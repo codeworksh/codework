@@ -140,7 +140,7 @@ Most code changes don't need a doc change; people and agents can read the code. 
 - `packages/harness` - the agent: the loop, tools, sandboxes, plugins, MCP, projects and spaces, settings and the durable store. Effect-native.
 - `packages/plugin` - the SDK third-party plugins and sandbox drivers build against. It owns the contracts the harness implements.
 - `packages/codework` - the `codework` CLI (`@codeworksh/cli`) and its RPC server. Ships on npm and as a Node SEA binary.
-- `packages/schema` - schemas shared across packages: ids, projects, spaces, locations, events, sandbox instances, Relay and signed machine requests. Browser-safe, published, one subpath per module.
+- `packages/schema` - schemas shared across packages: ids, projects, spaces, locations, events, sandbox instances, the host's RPC contract, Relay and signed machine requests. Browser-safe, published, one subpath per module.
 - `apps/desktop` - the Electron app. `apps/server` is its app server, `apps/web` its UI, `apps/contract` the RPC contract between them, and `apps/widget` the widget SDK.
 - `infra/relay` - Relay, the cloud API for accounts, workspaces and machines. `infra/catalog` serves the model catalog.
 - `extras/` - example third-party plugins, handy as templates.

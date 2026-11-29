@@ -11,7 +11,7 @@ CodeWork runs agents in one place: the host process that owns a home. Everything
 | App    | `apps/*`                                                | The Electron shell, the app server, the UI, the app's RPC contract and the widget SDK.                        |
 | Cloud  | `infra/relay`, `infra/catalog`                          | Accounts, workspaces and machines; the model catalog bucket. Never runs an agent.                             |
 
-`packages/schema` sits outside the domains. It holds the schemas more than one package speaks: ids, projects, spaces, locations, events and sandbox instances, which the core persists and plugins read, and the wire pieces of Relay's HTTP API, signed machine requests, pairing, and the listener's door (how a client offers its token on the WebSocket). It holds shapes only, no services and nothing from Node or aikit, so the desktop renderer can load it too. It is published as `@codeworksh/schema`, one subpath per module, so a consumer loads only what it imports.
+`packages/schema` sits outside the domains. It holds the schemas more than one package speaks: ids, projects, spaces, locations, events and sandbox instances, which the core persists and plugins read; the host's RPC contract and the harness errors and wire records it carries; and the wire pieces of Relay's HTTP API, signed machine requests, pairing, and the listener's door (how a client offers its token on the WebSocket). It holds shapes only, no services and nothing from Node or aikit, so the desktop renderer can load it too. It is published as `@codeworksh/schema`, one subpath per module, so a consumer loads only what it imports.
 
 ## Dependency Direction
 
@@ -23,7 +23,7 @@ The workspace dependencies point one way:
 
 The rules behind that shape:
 
-- **`plugin` never imports `harness`.** A third-party plugin builds against `@codeworksh/plugin` alone. A capability a plugin could provide gets its contract in `plugin` first, and the harness implements against it.
+- **`plugin` never imports `harness`.** A third-party plugin builds against `@codeworksh/plugin` (with its peer dependencies `@codeworksh/aikit`, `@codeworksh/schema` and `effect`), never `@codeworksh/harness`. A capability a plugin could provide gets its contract in `plugin` first, and the harness implements against it.
 - **The core never imports the host.** Nothing in `harness` reaches for the CLI or the RPC server. That is what lets three hosts (`serve`, in-process `run`, `acp`) boot the same harness.
 - **`aikit` is a plain SDK.** It has no Effect dependency and emits an `AsyncIterable` of canonical events. The harness meets it at one boundary, [llm.ts](../../packages/harness/src/runner/llm.ts), which owns interruption and durable terminal errors.
 - **Apps reach the host only over RPC.** The app server never imports harness code and never reads project files. Space state it shows (skills, git changes) is mirrored from daemon events on the host's event stream.
