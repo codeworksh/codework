@@ -64,22 +64,20 @@ export const handlers = Effect.gen(function* () {
 			yield* tracking(append, { _tag: "Thread", threadId, ...fields });
 		});
 
-	/** The `ordering` that puts a row of `table` at `to` in its organization's list. */
+	/** The `ordering` that puts a row of `table` at `to` in its list. */
 	const place = (table: Ordering.Table, id: string, to: Position) =>
 		Effect.gen(function* () {
-			const [row] = yield* sql<{
-				organizationId: string;
-			}>`SELECT organization_id FROM ${sql(table)} WHERE id = ${id}`;
+			const [row] = yield* sql`SELECT id FROM ${sql(table)} WHERE id = ${id}`;
 			if (row === undefined) return yield* missing(table, id);
-			if (typeof to === "string") return yield* Ordering.edge(table, row.organizationId, to);
+			if (typeof to === "string") return yield* Ordering.edge(table, to);
 			const neighbours = yield* sql<{ id: string; ordering: number }>`
 				SELECT id, ordering FROM ${sql(table)}
-				WHERE organization_id = ${row.organizationId} AND id IN ${sql.in([to.after, to.before])}
+				WHERE id IN ${sql.in([to.after, to.before])}
 			`;
 			const after = neighbours.find((neighbour) => neighbour.id === to.after);
 			const before = neighbours.find((neighbour) => neighbour.id === to.before);
-			if (after === undefined) return yield* missing(`${table} in its organization`, to.after);
-			if (before === undefined) return yield* missing(`${table} in its organization`, to.before);
+			if (after === undefined) return yield* missing(table, to.after);
+			if (before === undefined) return yield* missing(table, to.before);
 			return Ordering.midpoint(after.ordering, before.ordering);
 		});
 
@@ -136,15 +134,12 @@ export const handlers = Effect.gen(function* () {
 			readonly threadId: string;
 			readonly groupingId: string | null;
 		}) {
-			// Only a group of the thread's own organization takes it.
 			const guard =
 				groupingId === null
 					? sql.literal("")
-					: sql`AND EXISTS (SELECT 1 FROM grouping WHERE grouping.id = ${groupingId} AND grouping.organization_id = thread.organization_id)`;
+					: sql`AND EXISTS (SELECT 1 FROM grouping WHERE grouping.id = ${groupingId})`;
 			const notFound =
-				groupingId === null
-					? `No thread ${threadId}.`
-					: `No thread ${threadId} with a group ${groupingId} in its organization.`;
+				groupingId === null ? `No thread ${threadId}.` : `No thread ${threadId} with a group ${groupingId}.`;
 			yield* transact((append) => updateThread(threadId, { groupingId }, append, guard, notFound));
 		}),
 
@@ -180,11 +175,9 @@ export const handlers = Effect.gen(function* () {
 		}),
 
 		"groups.create": Effect.fn("groups.create")(function* ({
-			organizationId,
 			name,
 			color = null,
 		}: {
-			readonly organizationId: string;
 			readonly name: string;
 			readonly color?: string | null;
 		}) {
@@ -194,14 +187,15 @@ export const handlers = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const id = crypto.randomUUID();
 					const now = yield* Clock.currentTimeMillis;
-					const ordering = yield* Ordering.edge("grouping", organizationId, "last");
-					// Selected from the organization, so a missing one inserts nothing.
-					const [group] = yield* sql<Grouping>`
-						INSERT INTO grouping (id, organization_id, name, color, ordering, created_at, updated_at)
-						SELECT ${id}, id, ${trimmed}, ${color}, ${ordering}, ${now}, ${now} FROM organization WHERE id = ${organizationId}
-						RETURNING id, organization_id, name, color, ordering
-					`;
-					if (group === undefined) return yield* missing("organization", organizationId);
+					const ordering = yield* Ordering.edge("grouping", "last");
+					const group = yield* groupRow(
+						yield* sql<Grouping>`
+							INSERT INTO grouping (id, name, color, ordering, created_at, updated_at)
+							VALUES (${id}, ${trimmed}, ${color}, ${ordering}, ${now}, ${now})
+							RETURNING id, name, color, ordering
+						`,
+						id,
+					);
 					yield* tracking(append, { _tag: "Group", ...group });
 					return group;
 				}),
@@ -227,7 +221,7 @@ export const handlers = Effect.gen(function* () {
 					const group = yield* groupRow(
 						yield* sql<Grouping>`
 							UPDATE grouping SET ${sql.update({ ...fields, updatedAt })} WHERE id = ${groupingId}
-							RETURNING id, organization_id, name, color, ordering
+							RETURNING id, name, color, ordering
 						`,
 						groupingId,
 					);
@@ -250,7 +244,7 @@ export const handlers = Effect.gen(function* () {
 					const group = yield* groupRow(
 						yield* sql<Grouping>`
 							UPDATE grouping SET ordering = ${ordering}, updated_at = ${updatedAt} WHERE id = ${groupingId}
-							RETURNING id, organization_id, name, color, ordering
+							RETURNING id, name, color, ordering
 						`,
 						groupingId,
 					);

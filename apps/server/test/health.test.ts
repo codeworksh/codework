@@ -26,7 +26,7 @@ const kill = (child: ChildProcess) =>
 
 // The home names no CodeWork service until the test writes one; the install folder is empty too.
 beforeAll(async () => {
-	server = spawn(process.execPath, [entry], {
+	server = spawn(process.execPath, ["--conditions=development", entry], {
 		env: {
 			...process.env,
 			CODEWORK_DATABASE: join(home, "app.db"),

@@ -17,7 +17,7 @@ The desktop app links a machine it has already paired: it calls `machine.connect
 
 ## One Contract, Two Kinds of Caller
 
-The API is declared once in [packages/schema/src/relay.ts](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and the desktop renderer call it with typed clients. `packages/schema` is bundled into its consumers, never published.
+The API is declared once in [packages/schema/src/relay.ts](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and the desktop renderer call it with typed clients. `@codeworksh/schema` is published, and the CLI depends on it.
 
 People call with a Clerk session token as a bearer ([clerk.ts](../../infra/relay/src/clerk.ts)). Relay takes only the verified subject from it, and reads the person's email and name from Clerk once, on their first call. The `account` row is keyed by that subject, so a change of auth vendor migrates users and nothing else. Clerk being unreachable is `Unavailable` (try again), never `Unauthorized`. The desktop app shows the two differently. CORS admits only the desktop renderer's origins ([http.ts](../../infra/relay/src/http.ts)), so the renderer talks to Relay directly, not through the app server.
 

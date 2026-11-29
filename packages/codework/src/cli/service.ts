@@ -1,5 +1,5 @@
 import { Global } from "@codeworksh/harness/effect";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Effect, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { RpcClientError } from "effect/rpc";

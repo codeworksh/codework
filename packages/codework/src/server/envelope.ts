@@ -1,20 +1,8 @@
-import { EventList, EventSchema, optional } from "@codeworksh/harness/effect";
+import { EventList, EventSchema } from "@codeworksh/harness/effect";
+import { EncodingError, type EventEnvelope } from "@codeworksh/schema/host/envelope";
 import { Effect, Predicate, Schema } from "effect";
 
-/**
- * The wire form of an `EventSchema.Payload`. `data` is carried in its encoded
- * form — decoded payloads are not wire-safe (`Schema.Duration`, aikit class
- * transforms) — so clients decode it lazily through their own copy of the
- * registry and can skip types they do not know.
- */
-export const EventEnvelope = Schema.Struct({
-	id: EventSchema.ID,
-	type: Schema.String,
-	durable: optional(Schema.Struct({ aggregateId: Schema.String, seq: Schema.Int, version: Schema.Int })),
-	metadata: optional(Schema.Record(Schema.String, Schema.String)),
-	data: Schema.Unknown,
-});
-export type EventEnvelope = typeof EventEnvelope.Type;
+export { EventEnvelope } from "@codeworksh/schema/host/envelope";
 
 /** Whether an event belongs to a thread: every thread-scoped event names its `threadId`. */
 export const ofThread =
@@ -41,10 +29,7 @@ export type Registry = (type: string) => EventSchema.Definition | undefined;
 const core = EventSchema.latest([...EventList.PublicDefinitions, Connected]);
 export const Core: Registry = (type) => core.get(type);
 
-export class EncodingError extends Schema.TaggedError<EncodingError>()("EventEncodingError", {
-	type: Schema.String,
-	cause: Schema.Defect(),
-}) {}
+export { EncodingError };
 
 export const encode = Effect.fn("Envelope.encode")(function* (payload: EventSchema.Payload, registry: Registry = Core) {
 	const definition = registry(payload.type);

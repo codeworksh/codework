@@ -132,14 +132,12 @@
 	"groups": [
 		{
 			"id": "<group Second>",
-			"organizationId": "personal",
 			"name": "Second",
 			"color": null,
 			"ordering": -1
 		},
 		{
 			"id": "<group First>",
-			"organizationId": "personal",
 			"name": "First",
 			"color": "#112233",
 			"ordering": 0

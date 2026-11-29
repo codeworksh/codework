@@ -59,13 +59,7 @@ export const machineName = (row: MachineColumns) =>
 const onMachines = (sql: SqlClient.SqlClient, machines: "default" | "all") =>
 	machines === "all" ? sql.literal("") : sql`AND machine.is_default = 1`;
 
-export const sidebar = Effect.fn("Reads.sidebar")(function* ({
-	organizationId,
-	machines,
-}: {
-	readonly organizationId: string;
-	readonly machines: "default" | "all";
-}) {
+export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { readonly machines: "default" | "all" }) {
 	const sql = yield* SqlClient.SqlClient;
 	const projects = yield* sql<
 		MachineColumns & {
@@ -84,7 +78,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 			(SELECT location FROM space WHERE space.machine_id = project.machine_id AND space.project_id = project.id
 				AND space.env IS NULL ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS host_location
 		FROM project JOIN machine ON machine.id = project.machine_id
-		WHERE project.organization_id = ${organizationId} AND project.status = 'active' ${onMachines(sql, machines)}
+		WHERE project.status = 'active' ${onMachines(sql, machines)}
 		ORDER BY project.updated_at DESC
 	`;
 	const sessions = yield* sql<{
@@ -116,7 +110,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 		JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
 		JOIN thread ON thread.session_id = session.id AND thread.origin_kind = 'main' AND thread.deleted_at IS NULL
 		JOIN machine ON machine.id = session.machine_id
-		WHERE session.organization_id = ${organizationId} AND session.deleted_at IS NULL ${onMachines(sql, machines)}
+		WHERE session.deleted_at IS NULL ${onMachines(sql, machines)}
 		ORDER BY updated_at DESC
 	`;
 	const byProject = new Map<string, Array<SidebarSession>>();
@@ -202,13 +196,7 @@ export const titles = <Row extends Titled>(rows: ReadonlyArray<Row>) => {
 	};
 };
 
-export const threads = Effect.fn("Reads.threads")(function* ({
-	organizationId,
-	by,
-}: {
-	readonly organizationId: string;
-	readonly by: ThreadsBy;
-}) {
+export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly by: ThreadsBy }) {
 	const sql = yield* SqlClient.SqlClient;
 	const rows = yield* sql<
 		MachineColumns & {
@@ -237,12 +225,11 @@ export const threads = Effect.fn("Reads.threads")(function* ({
 		JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
 		JOIN project ON project.machine_id = space.machine_id AND project.id = space.project_id
 		JOIN machine ON machine.id = session.machine_id
-		WHERE thread.organization_id = ${organizationId} AND thread.deleted_at IS NULL AND thread.origin_kind <> 'subagent'
+		WHERE thread.deleted_at IS NULL AND thread.origin_kind <> 'subagent'
 		ORDER BY ${sql.literal(SPLIT[by])}
 	`;
 	const groups = yield* sql<Grouping>`
-		SELECT id, organization_id, name, color, ordering FROM grouping
-		WHERE organization_id = ${organizationId} ORDER BY ordering
+		SELECT id, name, color, ordering FROM grouping ORDER BY ordering
 	`;
 	const titleOf = titles(rows);
 	const listed = rows.map((row): ListedThread => ({

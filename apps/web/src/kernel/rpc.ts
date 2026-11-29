@@ -1,5 +1,5 @@
 import { Contract } from "@codeworksh/contract";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Effect, Layer } from "effect";
 import { type AsyncResult, type Atom, AtomRegistry, AtomRpc } from "effect/reactivity";
 import { RpcClient, RpcSerialization } from "effect/rpc";

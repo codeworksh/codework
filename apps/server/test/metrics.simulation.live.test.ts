@@ -51,7 +51,11 @@ const SEEDED_UNTIL = Date.UTC(2026, 10, 14, 12);
 const aside = async (m: Machine) => {
 	await m.net("restore");
 	await m.stop("KILL");
-	await m.sh(`[ -d ${m.cwHome} ] && mv ${m.cwHome} ${m.cwHome}.sim-$(date +%s%N); mkdir -p ${m.cwHome}/work`);
+	// The new home keeps the paired devices and the key they paired with, so the app still reaches it.
+	await m.sh(
+		`old=${m.cwHome}.sim-$(date +%s%N); [ -d ${m.cwHome} ] && mv ${m.cwHome} $old; mkdir -p ${m.cwHome}/work; ` +
+			`for f in devices.json machine.json; do [ ! -f $old/$f ] || cp -p $old/$f ${m.cwHome}/; done`,
+	);
 };
 
 /** A new store on `m` with `count` sessions and `days` of history, served again. */

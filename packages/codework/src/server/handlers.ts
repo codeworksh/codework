@@ -23,7 +23,7 @@ import {
 	ThreadSchema,
 	ThreadStore,
 } from "@codeworksh/harness/effect";
-import { Machine } from "@codeworksh/schema";
+import { Machine } from "@codeworksh/schema/machine";
 import { DateTime, Effect, Option, Predicate, Queue, Schema, Stream } from "effect";
 import { NodeServices } from "@effect/platform-node";
 import * as MachineFile from "../machine/file.ts";

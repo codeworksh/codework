@@ -6,23 +6,18 @@ import { SandboxIO } from "../sandbox/io.ts";
 import { AbsolutePath } from "../schema.ts";
 import * as Space from "../space/space.ts";
 import * as Worktree from "../worktree/worktree.ts";
-import { Info, Service } from "@codeworksh/plugin/location";
+import { Service } from "@codeworksh/plugin/location";
+import { Info } from "@codeworksh/schema/location";
 
 /**
  * Where work happens: a directory inside a space.
  *
- * The shape (`Info`) and the service tag live in `@codeworksh/plugin`, because a resolved
- * `Info` is on every plugin context and `Service` is half of a plugin's `Mount`. Resolving one
- * needs Project, Space, Repo, Worktree and Git, so the layers stay here.
+ * The shape (`Info`) lives in `@codeworksh/schema` and the service tag in `@codeworksh/plugin`,
+ * because a resolved `Info` is on every plugin context and `Service` is half of a plugin's `Mount`.
+ * Resolving one needs Project, Space, Repo, Worktree and Git, so the layers stay here.
  */
-export {
-	DirectoryNotFoundError,
-	type Error,
-	Info,
-	type Interface,
-	NotDirectoryError,
-	Service,
-} from "@codeworksh/plugin/location";
+export { DirectoryNotFoundError, type Error, Info, NotDirectoryError } from "@codeworksh/schema/location";
+export { type Interface, Service } from "@codeworksh/plugin/location";
 
 // `SandboxIO.Current` in the requirements is what makes "mount first" a
 // type-level fact rather than a convention: this Layer cannot be built outside a

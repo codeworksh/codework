@@ -67,3 +67,5 @@ export const layer = (options: { readonly admit: Admit; readonly origins: Readon
 			}),
 		{ global: true },
 	);
+
+export * as Door from "./door.ts";

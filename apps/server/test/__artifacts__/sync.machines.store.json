@@ -23,7 +23,6 @@
 		{
 			"id": "<ses 1>",
 			"machine_id": "<machine cw-c>",
-			"organization_id": "personal",
 			"space_id": "<id 1>",
 			"slug": "<id 2>",
 			"dir": "<home>/cw-home/work",
@@ -38,7 +37,6 @@
 		{
 			"id": "<ses 2>",
 			"machine_id": "<machine cw-c>",
-			"organization_id": "personal",
 			"space_id": "<id 1>",
 			"slug": "<id 3>",
 			"dir": "<home>/cw-home/work",
@@ -54,7 +52,6 @@
 	"thread": [
 		{
 			"id": "<thr 1>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -97,7 +94,6 @@
 		},
 		{
 			"id": "<thr 2>",
-			"organization_id": "personal",
 			"session_id": "<ses 2>",
 			"origin_kind": "main",
 			"origin_thread_id": null,

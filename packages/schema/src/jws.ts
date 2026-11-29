@@ -115,3 +115,5 @@ export const verify = Effect.fn("Jws.verify")(function* (token: string, key: Pub
 	if (!valid) return yield* new JwsError({ reason: "signature" });
 	return yield* decodeClaims(claims);
 });
+
+export * as Jws from "./jws.ts";

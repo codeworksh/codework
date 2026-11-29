@@ -79,6 +79,7 @@
 	"dependencies": {
 		"@codeworksh/aikit": "workspace:^",
 		"@codeworksh/plugin": "workspace:*",
+		"@codeworksh/schema": "workspace:^",
 		"@effect/platform-node": "4.0.5",
 		"@effect/platform-node-shared": "4.0.5",
 		"@effect/sql-sqlite-node": "4.0.5",

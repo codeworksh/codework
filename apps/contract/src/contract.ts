@@ -1,4 +1,5 @@
-import { Machine } from "@codeworksh/schema";
+import { optional } from "@codeworksh/schema/common";
+import { Machine } from "@codeworksh/schema/machine";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -23,9 +24,6 @@ import {
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
 
 export { CodeworkUnavailable, LineRequest, LineThread, SyncError, SyncThread, ThreadLine };
-
-/** The organization the UI shows until auth exists; every synced project starts in it. */
-export const PERSONAL_ORGANIZATION = "personal";
 
 /**
  * Where a thread's work is, as Linear's workflow states. `enqueued` and `working` follow its runs: a
@@ -252,16 +250,16 @@ export const SettingsFile = Schema.Struct({
 	exists: Schema.Boolean,
 	version: Schema.String,
 	/** The file's JSONC as a value; absent when it does not parse. */
-	value: Schema.optionalKey(Schema.Unknown),
-	error: Schema.optionalKey(Schema.String),
+	value: optional(Schema.Unknown),
+	error: optional(Schema.String),
 	/** For `settings.jsonc`: what applies where this file sets nothing. */
-	inherited: Schema.optionalKey(
+	inherited: optional(
 		Schema.Struct({
 			retry: Schema.Struct({ maxRetries: Schema.Int, baseDelayMs: Schema.Int, maxDelayMs: Schema.Int }),
 		}),
 	),
 	/** For `mcp.json`: the servers as sessions use them, user and project merged. */
-	servers: Schema.optionalKey(
+	servers: optional(
 		Schema.Array(
 			Schema.Struct({ name: Schema.String, from: Schema.Literals(["user", "project"]), enabled: Schema.Boolean }),
 		),
@@ -586,10 +584,9 @@ export const SyncStatus = Schema.Struct({
 });
 export type SyncStatus = typeof SyncStatus.Type;
 
-/** A custom group of an organization's threads, in its own `ordering`. */
+/** A custom group of threads, in its own `ordering`. */
 export const Grouping = Schema.Struct({
 	id: Schema.String,
-	organizationId: Schema.String,
 	name: Schema.String,
 	/** Hex, `#rrggbb`. */
 	color: Schema.NullOr(Schema.String),
@@ -597,7 +594,7 @@ export const Grouping = Schema.Struct({
 });
 export type Grouping = typeof Grouping.Type;
 
-/** Where a moved thread or group goes in its organization's list: first, last, or between two neighbours. */
+/** Where a moved thread or group goes in its list: first, last, or between two neighbours. */
 export const Position = Schema.Union([
 	Schema.Literals(["first", "last"]),
 	Schema.Struct({ after: Schema.String, before: Schema.String }),
@@ -623,7 +620,7 @@ export const SyncTracking = Schema.Union([
 ]);
 export type SyncTracking = typeof SyncTracking.Type;
 
-/** What All Threads splits an organization's threads by. */
+/** What All Threads splits the threads by. */
 export const ThreadsBy = Schema.Literals(["status", "priority", "grouping"]);
 export type ThreadsBy = typeof ThreadsBy.Type;
 
@@ -662,9 +659,9 @@ export const ThreadList = Schema.Union([
 export type ThreadList = typeof ThreadList.Type;
 
 /**
- * An organization's threads split into lists, each present even when empty: by status, by priority
- * (urgent first, none last), or by group (groups in their `ordering`, ungrouped last). The
- * organization's groups come with it, in their `ordering`, whatever the split.
+ * The threads split into lists, each present even when empty: by status, by priority (urgent first,
+ * none last), or by group (groups in their `ordering`, ungrouped last). The groups come with it, in
+ * their `ordering`, whatever the split.
  */
 export const AllThreads = Schema.Struct({
 	lists: Schema.Array(ThreadList),
@@ -798,7 +795,7 @@ export class MetricsError extends Schema.TaggedError<MetricsError>()("Server.Met
 	message: Schema.String,
 }) {}
 
-/** A desktop edit refused: a value out of range, or a thread, session, group or organization not found. */
+/** A desktop edit refused: a value out of range, or a thread, session or group not found. */
 export class TrackingError extends Schema.TaggedError<TrackingError>()("Server.TrackingError", {
 	message: Schema.String,
 }) {}
@@ -811,7 +808,7 @@ const OnMachine = { machineId: Schema.optionalKey(Schema.String) };
 
 export const Api = RpcGroup.make(
 	/**
-	 * An organization's active projects, newest activity first, each with its sessions that are not
+	 * The active projects, newest activity first, each with its sessions that are not
 	 * deleted: on the default machine only, or on every machine. Read from app.db alone.
 	 */
 	/** A project's directories, its main checkout first; read from app.db alone. */
@@ -845,7 +842,7 @@ export const Api = RpcGroup.make(
 		error: Schema.Union([CodeworkUnavailable, ChangesError]),
 	}),
 	Rpc.make("sidebar.list", {
-		payload: { organizationId: Schema.String, machines: Schema.Literals(["default", "all"]) },
+		payload: { machines: Schema.Literals(["default", "all"]) },
 		success: Schema.Array(SidebarProject),
 	}),
 	/** One page of a thread's line with its pending inbox, read from app.db alone; below `floor`, `sync.page` first. */
@@ -854,9 +851,9 @@ export const Api = RpcGroup.make(
 		success: ThreadLine,
 		error: SyncError,
 	}),
-	/** An organization's threads that are not deleted, subagents left out, split by `by` into lists in `ordering`. Read from app.db alone. */
+	/** The threads that are not deleted, subagents left out, split by `by` into lists in `ordering`. Read from app.db alone. */
 	Rpc.make("threads.list", {
-		payload: { organizationId: Schema.String, by: ThreadsBy },
+		payload: { by: ThreadsBy },
 		success: AllThreads,
 	}),
 	/** Usage from `since` to `until`, both local days included, summed over threads and stores. Read from app.db alone. */
@@ -916,7 +913,7 @@ export const Api = RpcGroup.make(
 	/** A new git-initialised folder under `projects`; `commitError` says why the first commit was skipped. */
 	Rpc.make("host.create", {
 		payload: { ...OnMachine, name: Schema.String },
-		success: Schema.Struct({ path: Schema.String, commitError: Schema.optionalKey(Schema.String) }),
+		success: Schema.Struct({ path: Schema.String, commitError: optional(Schema.String) }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
 	/** The `origin` URL of a project's main checkout, credentials taken out; null when it has none. */
@@ -996,7 +993,7 @@ export const Api = RpcGroup.make(
 	/** Whether `gh` is installed and signed in; `hint` says what to do when it is not. */
 	Rpc.make("github.status", {
 		payload: OnMachine,
-		success: Schema.Struct({ ready: Schema.Boolean, hint: Schema.optionalKey(Schema.String) }),
+		success: Schema.Struct({ ready: Schema.Boolean, hint: optional(Schema.String) }),
 		error: CodeworkUnavailable,
 	}),
 	/** A repository by `owner/name`, `host/owner/name`, its URL, or a bare name of the signed-in user's. */
@@ -1134,7 +1131,7 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: TrackingError,
 	}),
-	/** Puts a thread in a group of its organization; `null` ungroups it. */
+	/** Puts a thread in a group; `null` ungroups it. */
 	Rpc.make("threads.setGroup", {
 		payload: { threadId: Schema.String, groupingId: Schema.NullOr(Schema.String) },
 		success: Schema.Void,
@@ -1151,10 +1148,9 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: TrackingError,
 	}),
-	/** A new group, last in its organization. */
+	/** A new group, last in the list. */
 	Rpc.make("groups.create", {
 		payload: {
-			organizationId: Schema.String,
 			name: Schema.String,
 			color: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		},

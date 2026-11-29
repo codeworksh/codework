@@ -1,8 +1,8 @@
 import type { Model } from "@codeworksh/aikit";
 import type { Effect } from "effect";
-import type { Data, Definition, Payload, PublishOptions } from "../event.ts";
-import type { SessionID, ThreadID } from "../ids.ts";
-import type { Info as LocationInfo } from "../location.ts";
+import type { SessionID, ThreadID } from "@codeworksh/schema/ids";
+import type { Info as LocationInfo } from "@codeworksh/schema/location";
+import type { Data, Definition, Payload, PublishOptions } from "@codeworksh/schema/event";
 import type { SandboxIO } from "../sandbox/io.ts";
 import type { Info as SettingsInfo } from "../settings.ts";
 import type { PluginRegistry } from "./registry.ts";

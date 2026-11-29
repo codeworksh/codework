@@ -1,10 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import {
-	type AllThreads as Board,
-	type ListedThread,
-	PERSONAL_ORGANIZATION,
-	type Priority,
-} from "@codeworksh/contract";
+import { type AllThreads as Board, type ListedThread, type Priority } from "@codeworksh/contract";
 import { isMac, openMode, useShell, type WidgetProps } from "@codeworksh/widget/view";
 import { AsyncResult } from "effect/reactivity";
 import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -44,7 +39,7 @@ import { PICKER_KEYS, type Picker as Kind, Row, type RowActions } from "./row";
 import { Toolbar } from "./toolbar";
 
 /**
- * The organization's threads as a Linear-like list: sections by status, priority or group, each in
+ * The threads as a Linear-like list: sections by status, priority or group, each in
  * the chosen order. Dragging a thread moves it in the one manual order, and into the section it is
  * dropped on.
  */
@@ -64,10 +59,7 @@ export function AllThreads({ instanceId }: WidgetProps<unknown>) {
 		).values(),
 	];
 	const newGroup = () =>
-		create({ payload: { organizationId: PERSONAL_ORGANIZATION, name: "Untitled Group" } }).then(
-			(group) => setRenaming(group.id),
-			failed,
-		);
+		create({ payload: { name: "Untitled Group" } }).then((group) => setRenaming(group.id), failed);
 
 	return (
 		<div className="@container flex h-full flex-col">
@@ -530,7 +522,7 @@ function ThreadPicker({
 				noun: "group",
 				create: (name) =>
 					void set
-						.create({ payload: { organizationId: PERSONAL_ORGANIZATION, name } })
+						.create({ payload: { name } })
 						.then((created) => set.group({ payload: { threadId, groupingId: created.id } }))
 						.catch(failed),
 			}}

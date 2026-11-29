@@ -11,7 +11,7 @@
  * turn.
  */
 
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { applyEdits, modify } from "jsonc-parser";
 import { fileSystem, hostPath } from "../host.ts";
 import * as McpConfig from "../mcp/config.ts";
@@ -19,15 +19,9 @@ import { lock } from "../plugin/lock.ts";
 import * as Hash from "../util/hash.ts";
 import * as Jsonc from "../util/jsonc.ts";
 import { parse as decode, SettingsError, type Target } from "./settings.ts";
+import { SettingsConflictError } from "@codeworksh/schema/settings";
 
-/** The file changed since the caller read it. */
-export class SettingsConflictError extends Schema.TaggedError<SettingsConflictError>()("SettingsConflictError", {
-	path: Schema.String,
-}) {
-	override get message(): string {
-		return `${this.path} changed since it was read`;
-	}
-}
+export { SettingsConflictError };
 
 /** What a caller holds to write back: a missing file reads as empty. */
 export const version = (source: string) => Hash.sha256(source);

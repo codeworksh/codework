@@ -1,4 +1,5 @@
-import { type Machine, Relay } from "@codeworksh/schema";
+import type { Machine } from "@codeworksh/schema/machine";
+import { Relay } from "@codeworksh/schema/relay";
 import { Effect, Schema, Stream } from "effect";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { clerkUser, newRun, secretKey, startRelay } from "../../../infra/relay/test/utils.ts";

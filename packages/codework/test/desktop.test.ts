@@ -1,6 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- starts the real desktop server in a temporary home. */
 import { Session } from "@codeworksh/harness/effect";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 import { Contract as Desktop } from "../../../apps/contract/src/contract.ts";
-import { Codework as Mirror } from "../../../apps/widget/src/codework.ts";
+import { Host as Mirror } from "@codeworksh/schema/host";
 import { Json, threadKey, topics, type ThreadRef } from "../../../apps/web/src/widgets/session/schema.ts";
 import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Server from "../src/server/server.ts";
@@ -49,10 +49,17 @@ it("desktop keeps fork history, configuration and prompts separate from main", a
 			const ref = { sessionId, threadId: fork.thread.id };
 			const child = yield* Effect.acquireRelease(
 				Effect.sync(() =>
-					spawn(process.execPath, [fileURLToPath(new URL("../../../apps/server/src/index.ts", import.meta.url))], {
-						env: { ...process.env, CODEWORK_HOME_DIR: home, CODEWORK_DATABASE: join(home, "app.db") },
-						stdio: ["ignore", "pipe", "inherit"],
-					}),
+					spawn(
+						process.execPath,
+						[
+							"--conditions=development",
+							fileURLToPath(new URL("../../../apps/server/src/index.ts", import.meta.url)),
+						],
+						{
+							env: { ...process.env, CODEWORK_HOME_DIR: home, CODEWORK_DATABASE: join(home, "app.db") },
+							stdio: ["ignore", "pipe", "inherit"],
+						},
+					),
 				),
 				(child) =>
 					Effect.promise(

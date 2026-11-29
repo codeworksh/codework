@@ -1,1 +1,1 @@
-export * from "@codeworksh/plugin/repo";
+export * from "@codeworksh/schema/repo";

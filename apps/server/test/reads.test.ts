@@ -78,8 +78,7 @@ const registerLocal = (appHome: string, server: Codework, port: number) => {
 	);
 };
 
-const sidebar = (rpc: AppRpc, machines: "default" | "all" = "all") =>
-	rpc["sidebar.list"]({ organizationId: Contract.PERSONAL_ORGANIZATION, machines });
+const sidebar = (rpc: AppRpc, machines: "default" | "all" = "all") => rpc["sidebar.list"]({ machines });
 
 it("the sidebar reads app.db alone: a run started before the app shows running at launch, a fork's activity moves its session up, and it stays while CodeWork is stopped", async () => {
 	const cwHome = tempDir("sidebar-cw");

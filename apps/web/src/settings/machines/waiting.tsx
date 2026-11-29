@@ -1,6 +1,6 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretRightIcon } from "@phosphor-icons/react";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
 

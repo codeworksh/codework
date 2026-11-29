@@ -19,6 +19,7 @@
 			"@codeworksh/aikit/oauth/openai/codex": ["./packages/aikit/src/oauth/openai/codex.ts"],
 			"@codeworksh/plugin": ["./packages/plugin/src/index.ts"],
 			"@codeworksh/plugin/*": ["./packages/plugin/src/*.ts"],
+			"@codeworksh/schema/*": ["./packages/schema/src/*.ts"],
 			"@codeworksh/harness": ["./packages/harness/src/index.ts"],
 			"@codeworksh/harness/effect": ["./packages/harness/src/effect.ts"],
 			"@codeworksh/harness/sandbox": ["./packages/harness/src/sandbox.ts"],

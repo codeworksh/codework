@@ -1,4 +1,4 @@
-import { Codework as Mirror } from "@codeworksh/widget/codework";
+import { Host as Mirror } from "@codeworksh/schema/host";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { NodeSocket } from "@effect/platform-node";
 import { Deferred, Duration, Effect, FileSystem, Layer, Option, Schedule, Schema, Stream } from "effect";
@@ -7,7 +7,7 @@ import { Socket } from "effect/socket";
 /* @effect-diagnostics nodeBuiltinImport:off -- a home's registration is a file path. */
 import path from "node:path";
 import { CodeworkUnavailable, HostError } from "@codeworksh/contract";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Pairing } from "./pairing.ts";
 import { Servers } from "./servers.ts";
 

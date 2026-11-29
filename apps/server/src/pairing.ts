@@ -1,4 +1,6 @@
-import { Door, Jws, Pairing as Wire } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
+import { Jws } from "@codeworksh/schema/jws";
+import { Pairing as Wire } from "@codeworksh/schema/pairing";
 import { Clock, Effect, Option, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 

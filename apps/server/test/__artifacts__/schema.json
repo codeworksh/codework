@@ -46,13 +46,13 @@
 			"type": "table",
 			"name": "grouping",
 			"tbl_name": "grouping",
-			"sql": "CREATE TABLE grouping ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organization(id), name TEXT NOT NULL, color TEXT, ordering REAL NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )"
+			"sql": "CREATE TABLE grouping ( id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT, ordering REAL NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )"
 		},
 		{
 			"type": "index",
 			"name": "grouping_ordering_idx",
 			"tbl_name": "grouping",
-			"sql": "CREATE INDEX grouping_ordering_idx ON grouping (organization_id, ordering)"
+			"sql": "CREATE INDEX grouping_ordering_idx ON grouping (ordering)"
 		},
 		{
 			"type": "table",
@@ -76,19 +76,13 @@
 			"type": "table",
 			"name": "machine",
 			"tbl_name": "machine",
-			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL , label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT)"
+			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT )"
 		},
 		{
 			"type": "table",
 			"name": "machine_space_state",
 			"tbl_name": "machine_space_state",
 			"sql": "CREATE TABLE machine_space_state ( machine_id TEXT NOT NULL, space_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, observed_at INTEGER NOT NULL, PRIMARY KEY (machine_id, space_id, type), FOREIGN KEY (machine_id, space_id) REFERENCES space(machine_id, id) ON DELETE CASCADE )"
-		},
-		{
-			"type": "table",
-			"name": "organization",
-			"tbl_name": "organization",
-			"sql": "CREATE TABLE organization ( id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL )"
 		},
 		{
 			"type": "table",
@@ -112,25 +106,25 @@
 			"type": "table",
 			"name": "project",
 			"tbl_name": "project",
-			"sql": "CREATE TABLE project ( machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE, id TEXT NOT NULL, organization_id TEXT NOT NULL REFERENCES organization(id), namespace TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (machine_id, id) )"
+			"sql": "CREATE TABLE project ( machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE, id TEXT NOT NULL, namespace TEXT NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (machine_id, id) )"
 		},
 		{
 			"type": "index",
-			"name": "project_organization_idx",
+			"name": "project_status_idx",
 			"tbl_name": "project",
-			"sql": "CREATE INDEX project_organization_idx ON project (organization_id, namespace, status)"
+			"sql": "CREATE INDEX project_status_idx ON project (status)"
 		},
 		{
 			"type": "table",
 			"name": "session",
 			"tbl_name": "session",
-			"sql": "CREATE TABLE session ( id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE, organization_id TEXT NOT NULL REFERENCES organization(id), space_id TEXT NOT NULL, slug TEXT NOT NULL, dir TEXT NOT NULL, hostdir TEXT, tag TEXT, metadata TEXT, color TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER, FOREIGN KEY (machine_id, space_id) REFERENCES space(machine_id, id) )"
+			"sql": "CREATE TABLE session ( id TEXT PRIMARY KEY, machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE, space_id TEXT NOT NULL, slug TEXT NOT NULL, dir TEXT NOT NULL, hostdir TEXT, tag TEXT, metadata TEXT, color TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER, FOREIGN KEY (machine_id, space_id) REFERENCES space(machine_id, id) )"
 		},
 		{
 			"type": "index",
 			"name": "session_list_idx",
 			"tbl_name": "session",
-			"sql": "CREATE INDEX session_list_idx ON session (organization_id, updated_at) WHERE deleted_at IS NULL"
+			"sql": "CREATE INDEX session_list_idx ON session (updated_at) WHERE deleted_at IS NULL"
 		},
 		{
 			"type": "index",
@@ -142,7 +136,7 @@
 			"type": "table",
 			"name": "space",
 			"tbl_name": "space",
-			"sql": "CREATE TABLE space ( machine_id TEXT NOT NULL, id TEXT NOT NULL, organization_id TEXT NOT NULL REFERENCES organization(id), project_id TEXT NOT NULL, location TEXT NOT NULL, kind TEXT NOT NULL, env TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (machine_id, id), FOREIGN KEY (machine_id, project_id) REFERENCES project(machine_id, id) ON DELETE CASCADE )"
+			"sql": "CREATE TABLE space ( machine_id TEXT NOT NULL, id TEXT NOT NULL, project_id TEXT NOT NULL, location TEXT NOT NULL, kind TEXT NOT NULL, env TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (machine_id, id), FOREIGN KEY (machine_id, project_id) REFERENCES project(machine_id, id) ON DELETE CASCADE )"
 		},
 		{
 			"type": "index",
@@ -172,13 +166,13 @@
 			"type": "table",
 			"name": "thread",
 			"tbl_name": "thread",
-			"sql": "CREATE TABLE thread ( id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organization(id), session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE, origin_kind TEXT NOT NULL, origin_thread_id TEXT, origin_entry_id TEXT, origin_call_id TEXT, origin_committed_seq INTEGER, title TEXT, model_provider TEXT, model_id TEXT, thinking_level TEXT, foundation TEXT, placement_space_id TEXT, placement_dir TEXT, parked INTEGER NOT NULL DEFAULT 0, restarts INTEGER NOT NULL DEFAULT 0, attempt INTEGER, run_state TEXT NOT NULL DEFAULT 'idle', run_state_at INTEGER, run_started_at INTEGER, run_ended_at INTEGER, run_outcome TEXT, run_error TEXT, cost REAL NOT NULL DEFAULT 0, tokens_input INTEGER NOT NULL DEFAULT 0, tokens_output INTEGER NOT NULL DEFAULT 0, tokens_cache_read INTEGER NOT NULL DEFAULT 0, tokens_cache_write INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, status_at INTEGER NOT NULL, priority INTEGER NOT NULL DEFAULT 0, grouping_id TEXT REFERENCES grouping(id) ON DELETE SET NULL, ordering REAL NOT NULL, color TEXT, cursor INTEGER, floor INTEGER, created_seq INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER )"
+			"sql": "CREATE TABLE thread ( id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE, origin_kind TEXT NOT NULL, origin_thread_id TEXT, origin_entry_id TEXT, origin_call_id TEXT, origin_committed_seq INTEGER, title TEXT, model_provider TEXT, model_id TEXT, thinking_level TEXT, foundation TEXT, placement_space_id TEXT, placement_dir TEXT, parked INTEGER NOT NULL DEFAULT 0, restarts INTEGER NOT NULL DEFAULT 0, attempt INTEGER, run_state TEXT NOT NULL DEFAULT 'idle', run_state_at INTEGER, run_started_at INTEGER, run_ended_at INTEGER, run_outcome TEXT, run_error TEXT, cost REAL NOT NULL DEFAULT 0, tokens_input INTEGER NOT NULL DEFAULT 0, tokens_output INTEGER NOT NULL DEFAULT 0, tokens_cache_read INTEGER NOT NULL DEFAULT 0, tokens_cache_write INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, status_at INTEGER NOT NULL, priority INTEGER NOT NULL DEFAULT 0, grouping_id TEXT REFERENCES grouping(id) ON DELETE SET NULL, ordering REAL NOT NULL, color TEXT, cursor INTEGER, floor INTEGER, created_seq INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER )"
 		},
 		{
 			"type": "index",
 			"name": "thread_grouping_idx",
 			"tbl_name": "thread",
-			"sql": "CREATE INDEX thread_grouping_idx ON thread (organization_id, grouping_id, ordering) WHERE deleted_at IS NULL"
+			"sql": "CREATE INDEX thread_grouping_idx ON thread (grouping_id, ordering) WHERE deleted_at IS NULL"
 		},
 		{
 			"type": "index",
@@ -196,7 +190,7 @@
 			"type": "index",
 			"name": "thread_priority_idx",
 			"tbl_name": "thread",
-			"sql": "CREATE INDEX thread_priority_idx ON thread (organization_id, priority, ordering) WHERE deleted_at IS NULL"
+			"sql": "CREATE INDEX thread_priority_idx ON thread (priority, ordering) WHERE deleted_at IS NULL"
 		},
 		{
 			"type": "index",
@@ -208,7 +202,7 @@
 			"type": "index",
 			"name": "thread_status_idx",
 			"tbl_name": "thread",
-			"sql": "CREATE INDEX thread_status_idx ON thread (organization_id, status, ordering) WHERE deleted_at IS NULL"
+			"sql": "CREATE INDEX thread_status_idx ON thread (status, ordering) WHERE deleted_at IS NULL"
 		},
 		{
 			"type": "table",
@@ -252,14 +246,6 @@
 				"workspaces": null,
 				"device": null,
 				"machine_key": null
-			}
-		],
-		"organization": [
-			{
-				"id": "personal",
-				"name": "Personal",
-				"created_at": "<time>",
-				"updated_at": "<time>"
 			}
 		]
 	},

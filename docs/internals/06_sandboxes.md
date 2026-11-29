@@ -12,7 +12,7 @@ The identity is part of the contract because anything persisted about a sandbox 
 
 ## Env Ids
 
-An instance id is ours (`sbx_…`), separate from the provider's resource id ([instance.ts](../../packages/plugin/src/sandbox/instance.ts)). Callers never parse a provider's name format, the format may change, and a destroyed resource must stay identifiable in project and session history. A missing resource is never recreated under an existing id: a new resource is a new namespace and gets a new id.
+An instance id is ours (`sbx_…`), separate from the provider's resource id ([instance.ts](../../packages/schema/src/sandbox/instance.ts)). Callers never parse a provider's name format, the format may change, and a destroyed resource must stay identifiable in project and session history. A missing resource is never recreated under an existing id: a new resource is a new namespace and gets a new id.
 
 The host is the reserved id `local` and never has a row. Its column spelling is `NULL`:
 

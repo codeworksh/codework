@@ -1,7 +1,7 @@
 import { Context, Deferred, Effect } from "effect";
 import { posix } from "../posix.ts";
 import { type FileSystemError, type Interface as FileSystem, isNotFoundError } from "./filesystem.ts";
-import type { SandboxInstance } from "./instance.ts";
+import type { SandboxInstance } from "@codeworksh/schema/sandbox/instance";
 
 /**
  * Serializes mutations of one file.

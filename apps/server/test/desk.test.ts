@@ -18,7 +18,7 @@ let started: Ready;
 // CODEWORK_HOME_DIR keeps the server from finding a real CodeWork service; desk and tab
 // RPCs never need one. The same database is reused across starts.
 async function start() {
-	server = spawn(process.execPath, [entry], {
+	server = spawn(process.execPath, ["--conditions=development", entry], {
 		env: { ...process.env, CODEWORK_DATABASE: join(home, "app.db"), CODEWORK_HOME_DIR: home },
 		stdio: ["ignore", "pipe", "inherit"],
 	});

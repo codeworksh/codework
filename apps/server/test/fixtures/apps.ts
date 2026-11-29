@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { expect } from "vite-plus/test";
 import { Contract, type RemoteServerStatus, type ServerStatus } from "@codeworksh/contract";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import * as Client from "../../../../packages/codework/src/server/client.ts";
 
 const appEntry = fileURLToPath(new URL("../../src/index.ts", import.meta.url));
@@ -167,7 +167,7 @@ export type AppRpc = Effect.Success<typeof appClient>;
 
 /** The app server with its database in `home`; its own CLI home names no CodeWork server. `env` is added to its own. */
 export const app = async (home: string, env: Record<string, string> = {}) => {
-	const proc = spawn(process.execPath, [appEntry], {
+	const proc = spawn(process.execPath, ["--conditions=development", appEntry], {
 		env: { ...process.env, CODEWORK_DATABASE: join(home, "app.db"), CODEWORK_HOME_DIR: join(home, "cli"), ...env },
 		stdio: ["ignore", "pipe", "inherit"],
 	});

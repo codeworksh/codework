@@ -9,6 +9,7 @@ import { Schema } from "effect";
 import * as EventManifest from "./manifest.ts";
 import type { Data, Definition, ID, Payload } from "./schema.ts";
 import { EventSchema } from "./schema.ts";
+import { SubscriptionOverflowError } from "@codeworksh/schema/event";
 
 export type SerializedEvent = {
 	readonly id: ID;
@@ -123,10 +124,7 @@ export interface PublishOptions {
 	readonly metadata?: Record<string, string>;
 }
 
-export class SubscriptionOverflowError extends Schema.TaggedError<SubscriptionOverflowError>()(
-	"SubscriptionOverflowError",
-	{ capacity: Schema.Int },
-) {}
+export { SubscriptionOverflowError };
 
 export interface SubscribeOptions {
 	/** Maximum queued events per consumer. Defaults to 4096; must be a positive integer. */

@@ -6,7 +6,7 @@ Plugins extend the harness with tools, prompt sections and MCP servers. Sandbox 
 
 [`@codeworksh/plugin`](../../packages/plugin/src/index.ts) is the published SDK. The harness imports the same types, so a plugin compiled against them is exactly what the harness loads. The dependency points one way: `packages/harness` depends on `packages/plugin`, never the reverse. A new extension point gets its contract in `packages/plugin` first.
 
-The contract describes what a plugin writes and nothing about how the harness finds, installs or runs it. Loading, the store and `.npmrc` handling stay in [`packages/harness/src/plugin`](../../packages/harness/src/plugin). Subpaths such as `./event` or `./settings` exist because the harness imports them across the package boundary. They are not an authoring surface, and the root entry deliberately does not re-export them.
+The contract describes what a plugin writes and nothing about how the harness finds, installs or runs it. Loading, the store and `.npmrc` handling stay in [`packages/harness/src/plugin`](../../packages/harness/src/plugin). The shapes a plugin reads but does not own (ids, the location, the event core, sandbox instances) live in `@codeworksh/schema`, and the plugin package re-exports the ones on its surface. Subpaths such as `./event` or `./settings` exist because the harness imports them across the package boundary. They are not an authoring surface, and the root entry deliberately does not re-export them.
 
 ## Kinds
 

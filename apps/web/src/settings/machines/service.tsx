@@ -1,4 +1,4 @@
-import { shellQuoted } from "@codeworksh/schema";
+import { shellQuoted } from "@codeworksh/schema/shell";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useAtomSet } from "@effect/atom-react";
 import { type CliAction, type LocalServerStatus, type ServerUpdate } from "@codeworksh/contract";

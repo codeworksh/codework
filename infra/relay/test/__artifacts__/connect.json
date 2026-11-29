@@ -21,7 +21,7 @@
 		],
 		"link": {
 			"name": "Ada's Workspace",
-			"ownerName": "Ada Lovelace",
+			"accountName": "Ada Lovelace",
 			"relay": "<relay>",
 			"keyKty": "OKP",
 			"keyCrv": "Ed25519"
@@ -31,7 +31,7 @@
 		{
 			"id": "e2e-box",
 			"online": false,
-			"ownerIsApprover": true,
+			"accountIsApprover": true,
 			"keyIsLinkKey": true
 		}
 	],

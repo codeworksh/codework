@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 // because Postgres stores the id as a 32-bit integer. Only the numeric prefix orders them, and it must be
 // greater than every id already applied.
 export const migrations = {
-	"2026111701_identity": Effect.gen(function* () {
+	"2026112901_init": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
 
 		// One row per person, keyed by the auth vendor's subject so a vendor switch migrates users only.
@@ -23,7 +23,7 @@ export const migrations = {
 			CREATE TABLE workspace (
 				id         uuid PRIMARY KEY DEFAULT uuidv7(),
 				name       text NOT NULL,
-				created_by uuid NOT NULL REFERENCES account(id),
+				account_id uuid NOT NULL REFERENCES account(id),
 				created_at timestamptz NOT NULL DEFAULT now()
 			)
 		`;
@@ -31,16 +31,12 @@ export const migrations = {
 			CREATE TABLE member (
 				workspace_id uuid NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
 				account_id   uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-				role         text NOT NULL CHECK (role IN ('owner', 'admin', 'member')),
+				role         text NOT NULL,
 				created_at   timestamptz NOT NULL DEFAULT now(),
 				PRIMARY KEY (workspace_id, account_id)
 			)
 		`;
 		yield* sql`CREATE INDEX member_account ON member (account_id)`;
-	}),
-
-	"2026111702_machines": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
 
 		// A machine's link to one workspace. Each link has its own key, so one home connected to N
 		// workspaces is N rows, and the key's thumbprint (key_id) finds exactly one of them. The home's
@@ -55,7 +51,7 @@ export const migrations = {
 				os              text NOT NULL,
 				arch            text NOT NULL,
 				version         text NOT NULL,
-				owner_id        uuid NOT NULL REFERENCES account(id),
+				account_id      uuid NOT NULL REFERENCES account(id),
 				key             jsonb NOT NULL,
 				key_id          text NOT NULL UNIQUE,
 				identity_key_id text NOT NULL,

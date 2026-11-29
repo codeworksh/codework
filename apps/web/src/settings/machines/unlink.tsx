@@ -1,5 +1,5 @@
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import { useState } from "react";
 
 import {

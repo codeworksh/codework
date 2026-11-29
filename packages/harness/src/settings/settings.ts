@@ -44,6 +44,7 @@ import { fileSystem, hostPath } from "../host.ts";
 import { expandTilde } from "../util/home.ts";
 import * as Jsonc from "../util/jsonc.ts";
 import { merge, normalize } from "./merge.ts";
+import { SettingsError } from "@codeworksh/schema/settings";
 import { defaults, Patch, type Declared, type DeclaredModel, type Info, type PluginEntry } from "./schema.ts";
 
 export interface Options {
@@ -199,15 +200,7 @@ export const locate = Effect.fn("Settings.locate")(function* (input: {
 	} satisfies Target;
 });
 
-export class SettingsError extends Schema.TaggedError<SettingsError>()("SettingsError", {
-	path: Schema.String,
-	reason: Schema.Literals(["read", "write", "parse", "decode"]),
-	detail: Schema.String,
-}) {
-	override get message(): string {
-		return `${this.path}: ${this.reason}: ${this.detail}`;
-	}
-}
+export { SettingsError };
 
 /**
  * Decode failures name the field, and explain it only with a message a schema check wrote. Effect's

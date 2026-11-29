@@ -6,7 +6,7 @@ import { Migrator, SqlClient } from "effect/sql";
 // "YYYYMMDD<counter>_<label>"; the migrator runs by high-water mark, so a new
 // id must sort after every applied one.
 const migrations = {
-	"202611120001_init": Effect.gen(function* () {
+	"202611290001_init": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
 		yield* sql`
 			CREATE TABLE kv (
@@ -63,10 +63,14 @@ const migrations = {
 		`;
 
 		// The sync's copy of each machine's CodeWork: core columns are written only by the sync,
-		// desktop columns only by this app. A machine is named by what its server reports (`host`);
-		// `name` is only the user's override. `cursor` is how far the index was read while `boot` was
-		// the store's latest open; `rollup` is the usage cursor, counted in `rollup_store` while
-		// `rollup_boot` was its latest open: it moves apart from `cursor` and `store_id`.
+		// desktop columns only by this app. A local machine is named by what its server reports (`host`),
+		// and `name` is only the user's override; a remote machine is named by the `label` it last reported.
+		// `cursor` is how far the index was read while `boot` was the store's latest open; `rollup` is the
+		// usage cursor, counted in `rollup_store` while `rollup_boot` was its latest open: it moves apart
+		// from `cursor` and `store_id`. `seen_at` is when it last answered; `identity` and `workspaces`
+		// (JSON) are a remote machine's own id and the workspaces it is linked to, as it last reported them.
+		// A remote row keeps `device`, the id that machine gave this app, and `machine_key`, the machine's
+		// identity key (a public JWK).
 		yield* sql`
 			CREATE TABLE machine (
 				id TEXT PRIMARY KEY,
@@ -87,21 +91,19 @@ const migrations = {
 				rollup INTEGER NOT NULL DEFAULT 0,
 				rollup_store TEXT,
 				rollup_boot TEXT,
-				created_at INTEGER NOT NULL
-			)
-		`;
-		yield* sql`
-			CREATE TABLE organization (
-				id TEXT PRIMARY KEY,
-				name TEXT NOT NULL,
 				created_at INTEGER NOT NULL,
-				updated_at INTEGER NOT NULL
+				label TEXT,
+				version TEXT,
+				seen_at INTEGER,
+				identity TEXT,
+				workspaces TEXT,
+				device TEXT,
+				machine_key TEXT
 			)
 		`;
 		yield* sql`
 			CREATE TABLE grouping (
 				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL REFERENCES organization(id),
 				name TEXT NOT NULL,
 				color TEXT,
 				ordering REAL NOT NULL,
@@ -109,13 +111,12 @@ const migrations = {
 				updated_at INTEGER NOT NULL
 			)
 		`;
-		yield* sql`CREATE INDEX grouping_ordering_idx ON grouping (organization_id, ordering)`;
+		yield* sql`CREATE INDEX grouping_ordering_idx ON grouping (ordering)`;
 		// Core ids are repo hashes, so the same repo on two machines collides: keyed by machine too.
 		yield* sql`
 			CREATE TABLE project (
 				machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE,
 				id TEXT NOT NULL,
-				organization_id TEXT NOT NULL REFERENCES organization(id),
 				namespace TEXT NOT NULL,
 				name TEXT NOT NULL,
 				status TEXT NOT NULL,
@@ -124,12 +125,11 @@ const migrations = {
 				PRIMARY KEY (machine_id, id)
 			)
 		`;
-		yield* sql`CREATE INDEX project_organization_idx ON project (organization_id, namespace, status)`;
+		yield* sql`CREATE INDEX project_status_idx ON project (status)`;
 		yield* sql`
 			CREATE TABLE space (
 				machine_id TEXT NOT NULL,
 				id TEXT NOT NULL,
-				organization_id TEXT NOT NULL REFERENCES organization(id),
 				project_id TEXT NOT NULL,
 				location TEXT NOT NULL,
 				kind TEXT NOT NULL,
@@ -159,7 +159,6 @@ const migrations = {
 			CREATE TABLE session (
 				id TEXT PRIMARY KEY,
 				machine_id TEXT NOT NULL REFERENCES machine(id) ON DELETE CASCADE,
-				organization_id TEXT NOT NULL REFERENCES organization(id),
 				space_id TEXT NOT NULL,
 				slug TEXT NOT NULL,
 				dir TEXT NOT NULL,
@@ -174,12 +173,11 @@ const migrations = {
 			)
 		`;
 		yield* sql`CREATE INDEX session_space_idx ON session (machine_id, space_id)`;
-		yield* sql`CREATE INDEX session_list_idx ON session (organization_id, updated_at) WHERE deleted_at IS NULL`;
+		yield* sql`CREATE INDEX session_list_idx ON session (updated_at) WHERE deleted_at IS NULL`;
 		// No FK on origin_thread_id: a source can arrive after its fork.
 		yield* sql`
 			CREATE TABLE thread (
 				id TEXT PRIMARY KEY,
-				organization_id TEXT NOT NULL REFERENCES organization(id),
 				session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
 				origin_kind TEXT NOT NULL,
 				origin_thread_id TEXT,
@@ -224,9 +222,9 @@ const migrations = {
 		yield* sql`CREATE UNIQUE INDEX thread_main_idx ON thread (session_id) WHERE origin_kind = 'main'`;
 		yield* sql`CREATE INDEX thread_session_idx ON thread (session_id, updated_at) WHERE deleted_at IS NULL`;
 		yield* sql`CREATE INDEX thread_origin_idx ON thread (origin_thread_id) WHERE origin_thread_id IS NOT NULL`;
-		yield* sql`CREATE INDEX thread_status_idx ON thread (organization_id, status, ordering) WHERE deleted_at IS NULL`;
-		yield* sql`CREATE INDEX thread_grouping_idx ON thread (organization_id, grouping_id, ordering) WHERE deleted_at IS NULL`;
-		yield* sql`CREATE INDEX thread_priority_idx ON thread (organization_id, priority, ordering) WHERE deleted_at IS NULL`;
+		yield* sql`CREATE INDEX thread_status_idx ON thread (status, ordering) WHERE deleted_at IS NULL`;
+		yield* sql`CREATE INDEX thread_grouping_idx ON thread (grouping_id, ordering) WHERE deleted_at IS NULL`;
+		yield* sql`CREATE INDEX thread_priority_idx ON thread (priority, ordering) WHERE deleted_at IS NULL`;
 		yield* sql`
 			CREATE TABLE entry (
 				id TEXT PRIMARY KEY,
@@ -315,6 +313,8 @@ const migrations = {
 				PRIMARY KEY (store_id, hour, thread_id, kind, name)
 			)
 		`;
+		// This app's one pairing key (a private JWK); every remote machine keeps the public half.
+		yield* sql`CREATE TABLE device (key TEXT NOT NULL)`;
 
 		const now = yield* Clock.currentTimeMillis;
 		// The built-in local machine runs the CLI home's CodeWork: a null executable and home are the ones found.
@@ -326,42 +326,6 @@ const migrations = {
 			pos: 0,
 			createdAt: now,
 		})}`;
-		// The one organization the UI uses until auth exists.
-		yield* sql`INSERT INTO organization ${sql.insert({ id: "personal", name: "Personal", createdAt: now, updatedAt: now })}`;
-	}),
-
-	// A remote machine's session token, which its pairing gave and each socket's ticket is taken with.
-	"202611200001_token": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-		yield* sql`ALTER TABLE machine ADD COLUMN token TEXT`;
-	}),
-
-	// What a machine last reported over its connection, and when it last answered. A remote machine is
-	// named by the label stored on it, so `name` is a local machine's override only.
-	"202611200002_label": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-		yield* sql`ALTER TABLE machine ADD COLUMN label TEXT`;
-		yield* sql`ALTER TABLE machine ADD COLUMN version TEXT`;
-		yield* sql`ALTER TABLE machine ADD COLUMN seen_at INTEGER`;
-		yield* sql`UPDATE machine SET name = NULL WHERE kind = 'remote'`;
-	}),
-
-	// A remote machine's own id and the workspaces it is linked to (JSON), as it last reported them.
-	"202611210001_identity": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-		yield* sql`ALTER TABLE machine ADD COLUMN identity TEXT`;
-		yield* sql`ALTER TABLE machine ADD COLUMN workspaces TEXT`;
-	}),
-
-	// Pairing holds keys, not a session token. `device` is this app's one key (a private JWK), which every
-	// remote machine keeps the public half of; a remote row keeps the id that machine gave this app and the
-	// machine's identity key (a public JWK). A row paired with a token pairs again.
-	"202611210002_keys": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-		yield* sql`CREATE TABLE device (key TEXT NOT NULL)`;
-		yield* sql`ALTER TABLE machine DROP COLUMN token`;
-		yield* sql`ALTER TABLE machine ADD COLUMN device TEXT`;
-		yield* sql`ALTER TABLE machine ADD COLUMN machine_key TEXT`;
 	}),
 };
 

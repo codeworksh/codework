@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option } from "effect";
 import * as SandboxController from "../sandbox/control.ts";
 import { SandboxDriver } from "../sandbox/driver.ts";
 import {
@@ -10,8 +10,6 @@ import { SandboxInstance } from "../sandbox/instance.ts";
 import * as SandboxDriverLoader from "../sandbox/loader.ts";
 import * as SandboxDriverRegistry from "../sandbox/registry.ts";
 import { type DriverInfo } from "../sandbox/registry.ts";
-
-import { optional } from "../schema.ts";
 
 export type Info = SandboxInstance.Info;
 export type Driver = SandboxDriverLoader.Entry;
@@ -68,12 +66,8 @@ export const register = Effect.fn("Sandbox.register")(function* (input: Register
 	});
 });
 
-/** Coordinates for either reusing an instance or provisioning/registering one. */
-export const Selection = Schema.Union([
-	Schema.Struct({ id: SandboxInstance.ID }),
-	Schema.Struct({ driver: Schema.String, providerResourceId: optional(Schema.String) }),
-]);
-export type Selection = typeof Selection.Type;
+export const Selection = SandboxInstance.Selection;
+export type Selection = SandboxInstance.Selection;
 
 export const resolve = Effect.fn("Sandbox.resolve", { level: "Info" })(function* (input: Selection) {
 	if ("id" in input) {

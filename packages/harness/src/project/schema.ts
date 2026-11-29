@@ -1,1 +1,1 @@
-export * from "@codeworksh/plugin/project";
+export * from "@codeworksh/schema/project";

@@ -1,4 +1,4 @@
-import { Relay } from "@codeworksh/schema";
+import { Relay } from "@codeworksh/schema/relay";
 import { Cause, Context, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";

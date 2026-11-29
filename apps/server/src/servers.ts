@@ -25,7 +25,8 @@ import {
 	ServersError,
 	type ServerUpdate,
 } from "@codeworksh/contract";
-import { Jws, type Machine } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import type { Machine } from "@codeworksh/schema/machine";
 import { Pairing } from "./pairing.ts";
 
 /** The same home the CLI resolves: CODEWORK_HOME_DIR, else ~/.codework. Only the built-in server falls back to it. */

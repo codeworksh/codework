@@ -1,5 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the machine suite drives OrbStack machines through the orb CLI. */
-import { Jws, type Pairing as Wire } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import type { Pairing as Wire } from "@codeworksh/schema/pairing";
 import { Effect } from "effect";
 import { spawn, spawnSync } from "node:child_process";
 import { userInfo } from "node:os";
@@ -105,9 +106,11 @@ export const machine = (name: string) => {
 		sweep: () => script("start.sh", ["sweep"]),
 		stop: (signal: "TERM" | "KILL" = "TERM") => script("stop.sh", [signal]),
 		net: (mode: "cut" | "restore" | "slow" | "fast") => script("net.sh", [mode]),
-		/** A fresh CodeWork home: a new store, keeping the devices paired with it. */
+		/** A fresh CodeWork home: a new store, keeping the devices paired with it and the key they paired with. */
 		wipe: () =>
-			sh(`[ ! -d ${cwHome} ] || find ${cwHome} -mindepth 1 -maxdepth 1 ! -name devices.json -exec rm -rf {} +`),
+			sh(
+				`[ ! -d ${cwHome} ] || find ${cwHome} -mindepth 1 -maxdepth 1 ! -name devices.json ! -name machine.json -exec rm -rf {} +`,
+			),
 		pair,
 		sh,
 		/** The oldest held reply takes its next step. */

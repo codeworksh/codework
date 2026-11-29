@@ -24,8 +24,16 @@ export default defineConfig({
 		react({ compiler: true }),
 		tailwindcss(),
 	],
-	// shadcn components import through "@/"; tsconfig.json declares the same alias.
-	resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+	// shadcn components import through "@/", and @codeworksh/schema resolves to source; tsconfig.json declares the same.
+	resolve: {
+		alias: [
+			{ find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
+			{
+				find: /^@codeworksh\/schema\/(.*)$/,
+				replacement: fileURLToPath(new URL("../../packages/schema/src/$1.ts", import.meta.url)),
+			},
+		],
+	},
 	// The repo root's .env.local supplies the Clerk publishable key and, in development, the relay URL.
 	// The prefixes admit only those public values, never CLERK_SECRET_KEY or any other secret.
 	envDir: fileURLToPath(new URL("../..", import.meta.url)),

@@ -108,7 +108,6 @@
 			"event": {
 				"_tag": "Group",
 				"id": "<G3>",
-				"organizationId": "personal",
 				"name": "G3",
 				"color": null,
 				"ordering": -1
@@ -138,7 +137,6 @@
 			"event": {
 				"_tag": "Group",
 				"id": "<G2>",
-				"organizationId": "personal",
 				"name": "G2",
 				"color": null,
 				"ordering": -0.5
@@ -165,7 +163,6 @@
 			"event": {
 				"_tag": "Group",
 				"id": "<G3>",
-				"organizationId": "personal",
 				"name": "G3",
 				"color": null,
 				"ordering": 1

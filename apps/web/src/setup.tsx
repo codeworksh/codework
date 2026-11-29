@@ -1,6 +1,6 @@
-import { shellQuoted } from "@codeworksh/schema";
+import { shellQuoted } from "@codeworksh/schema/shell";
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import type { LocalServerStatus } from "@codeworksh/contract";
 import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";

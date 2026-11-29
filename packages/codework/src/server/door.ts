@@ -1,4 +1,5 @@
-import { Forwarded, Door as Knock } from "@codeworksh/schema";
+import { Forwarded } from "@codeworksh/schema/forwarded";
+import { Door as Knock } from "@codeworksh/schema/door";
 import { Context, Deferred, Effect, Layer, Option } from "effect";
 import { Headers, HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";

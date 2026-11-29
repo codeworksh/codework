@@ -33,7 +33,7 @@ let remote: Codework;
 // The home names no CodeWork service, and none is needed: only the app's own tables are read.
 beforeAll(async () => {
 	remote = await codework(tempDir("schema-remote"), await freePort());
-	server = spawn(process.execPath, [entry], {
+	server = spawn(process.execPath, ["--conditions=development", entry], {
 		env: {
 			...process.env,
 			CODEWORK_DATABASE: database,
@@ -67,21 +67,21 @@ const timeless = (row: Row): Row =>
 const insertTree = (db: DatabaseSync, machine: string, suffix: string, groupingId: string | null) => {
 	const now = 1;
 	db.prepare(
-		`INSERT INTO project (machine_id, id, organization_id, namespace, name, status, created_at, updated_at)
-		 VALUES (?, 'prj', 'personal', 'codework', 'repo', 'active', ?, ?)`,
+		`INSERT INTO project (machine_id, id, namespace, name, status, created_at, updated_at)
+		 VALUES (?, 'prj', 'codework', 'repo', 'active', ?, ?)`,
 	).run(machine, now, now);
 	db.prepare(
-		`INSERT INTO space (machine_id, id, organization_id, project_id, location, kind, status, created_at, updated_at)
-		 VALUES (?, 'spc', 'personal', 'prj', '/repo', 'primary', 'active', ?, ?)`,
+		`INSERT INTO space (machine_id, id, project_id, location, kind, status, created_at, updated_at)
+		 VALUES (?, 'spc', 'prj', '/repo', 'primary', 'active', ?, ?)`,
 	).run(machine, now, now);
 	db.prepare(
-		`INSERT INTO session (id, machine_id, organization_id, space_id, slug, dir, created_at, updated_at)
-		 VALUES (?, ?, 'personal', 'spc', 'slug', '/repo', ?, ?)`,
+		`INSERT INTO session (id, machine_id, space_id, slug, dir, created_at, updated_at)
+		 VALUES (?, ?, 'spc', 'slug', '/repo', ?, ?)`,
 	).run(`ses_${suffix}`, machine, now, now);
 	db.prepare(
-		`INSERT INTO thread (id, organization_id, session_id, origin_kind, status, status_at, grouping_id, ordering,
+		`INSERT INTO thread (id, session_id, origin_kind, status, status_at, grouping_id, ordering,
 		 created_seq, created_at, updated_at)
-		 VALUES (?, 'personal', ?, 'main', 'settled', ?, ?, -1, 1, ?, ?)`,
+		 VALUES (?, ?, 'main', 'settled', ?, ?, -1, 1, ?, ?)`,
 	).run(`thr_${suffix}`, `ses_${suffix}`, now, groupingId, now, now);
 	db.prepare(
 		`INSERT INTO entry (id, thread_id, seq, type, state, size, created_at, updated_at)
@@ -120,7 +120,6 @@ it("creates the sync tables, seeds them, and cascades a removed machine, keeping
 	).map((row) => ({ ...row, sql: String(row.sql).replace(/\s+/g, " ") }));
 	const seeded = {
 		machine: all("SELECT * FROM machine").map(timeless),
-		organization: all("SELECT * FROM organization").map(timeless),
 	};
 
 	const servers = await Effect.gen(function* () {
@@ -177,8 +176,8 @@ it("creates the sync tables, seeds them, and cascades a removed machine, keeping
 
 		// Rows the sync would have copied, under the remote machine and under the local one.
 		db.prepare(
-			`INSERT INTO grouping (id, organization_id, name, ordering, created_at, updated_at)
-			 VALUES ('grp', 'personal', 'Inbox', 1, 1, 1)`,
+			`INSERT INTO grouping (id, name, ordering, created_at, updated_at)
+			 VALUES ('grp', 'Inbox', 1, 1, 1)`,
 		).run();
 		insertTree(db, id, "remote", null);
 		insertTree(db, "local", "local", "grp");

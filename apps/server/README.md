@@ -14,7 +14,7 @@ The desktop app's own Node server. Electron main starts it, and the UI talks to 
 
 - It never touches project files. Folders, projects, clones, git diffs and skills are all RPC calls to a host. The host is where agents run and where files live, so the app works the same against a remote machine.
 - It never runs `codework serve`. A local server's lifecycle goes through `codework service <action>`.
-- The UI speaks [`@codeworksh/contract`](../contract). This server speaks the harness protocol through the mirror in [`@codeworksh/widget/codework`](../widget/src/codework.ts).
+- The UI speaks [`@codeworksh/contract`](../contract). This server speaks the harness protocol through its contract, [`@codeworksh/schema/host`](../../packages/schema/src/host.ts).
 
 ## Code Map
 

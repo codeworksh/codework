@@ -1,19 +1,220 @@
 {
 	"name": "@codeworksh/schema",
-	"version": "0.0.0",
-	"private": true,
-	"description": "Shared wire schemas: the relay API and the signed machine requests. Bundled into its consumers.",
+	"version": "0.1.0",
+	"description": "Schemas shared across CodeWork: ids, projects, spaces, locations, sessions, threads, events and sandboxes, the CodeWork RPC server's contract, the Relay API, signed machine requests, pairing and the server's WebSocket door.",
+	"keywords": [
+		"codework",
+		"effect",
+		"schema"
+	],
+	"homepage": "https://www.codework.sh",
+	"bugs": {
+		"url": "https://github.com/codeworksh/codework/issues"
+	},
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/codeworksh/codework.git",
+		"directory": "packages/schema"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
 	"type": "module",
 	"exports": {
-		".": "./src/index.ts"
+		"./common": {
+			"development": "./src/common.ts",
+			"types": "./dist/pack/common.d.mts",
+			"import": "./dist/pack/common.mjs",
+			"default": "./dist/pack/common.mjs"
+		},
+		"./daemon": {
+			"development": "./src/daemon.ts",
+			"types": "./dist/pack/daemon.d.mts",
+			"import": "./dist/pack/daemon.mjs",
+			"default": "./dist/pack/daemon.mjs"
+		},
+		"./door": {
+			"development": "./src/door.ts",
+			"types": "./dist/pack/door.d.mts",
+			"import": "./dist/pack/door.mjs",
+			"default": "./dist/pack/door.mjs"
+		},
+		"./event": {
+			"development": "./src/event.ts",
+			"types": "./dist/pack/event.d.mts",
+			"import": "./dist/pack/event.mjs",
+			"default": "./dist/pack/event.mjs"
+		},
+		"./forwarded": {
+			"development": "./src/forwarded.ts",
+			"types": "./dist/pack/forwarded.d.mts",
+			"import": "./dist/pack/forwarded.mjs",
+			"default": "./dist/pack/forwarded.mjs"
+		},
+		"./host": {
+			"development": "./src/host.ts",
+			"types": "./dist/pack/host.d.mts",
+			"import": "./dist/pack/host.mjs",
+			"default": "./dist/pack/host.mjs"
+		},
+		"./host/envelope": {
+			"development": "./src/host/envelope.ts",
+			"types": "./dist/pack/host/envelope.d.mts",
+			"import": "./dist/pack/host/envelope.mjs",
+			"default": "./dist/pack/host/envelope.mjs"
+		},
+		"./host/part": {
+			"development": "./src/host/part.ts",
+			"types": "./dist/pack/host/part.d.mts",
+			"import": "./dist/pack/host/part.mjs",
+			"default": "./dist/pack/host/part.mjs"
+		},
+		"./host/principal": {
+			"development": "./src/host/principal.ts",
+			"types": "./dist/pack/host/principal.d.mts",
+			"import": "./dist/pack/host/principal.mjs",
+			"default": "./dist/pack/host/principal.mjs"
+		},
+		"./host/records": {
+			"development": "./src/host/records.ts",
+			"types": "./dist/pack/host/records.d.mts",
+			"import": "./dist/pack/host/records.mjs",
+			"default": "./dist/pack/host/records.mjs"
+		},
+		"./ids": {
+			"development": "./src/ids.ts",
+			"types": "./dist/pack/ids.d.mts",
+			"import": "./dist/pack/ids.mjs",
+			"default": "./dist/pack/ids.mjs"
+		},
+		"./jws": {
+			"development": "./src/jws.ts",
+			"types": "./dist/pack/jws.d.mts",
+			"import": "./dist/pack/jws.mjs",
+			"default": "./dist/pack/jws.mjs"
+		},
+		"./location": {
+			"development": "./src/location.ts",
+			"types": "./dist/pack/location.d.mts",
+			"import": "./dist/pack/location.mjs",
+			"default": "./dist/pack/location.mjs"
+		},
+		"./machine": {
+			"development": "./src/machine.ts",
+			"types": "./dist/pack/machine.d.mts",
+			"import": "./dist/pack/machine.mjs",
+			"default": "./dist/pack/machine.mjs"
+		},
+		"./mcp": {
+			"development": "./src/mcp.ts",
+			"types": "./dist/pack/mcp.d.mts",
+			"import": "./dist/pack/mcp.mjs",
+			"default": "./dist/pack/mcp.mjs"
+		},
+		"./model": {
+			"development": "./src/model.ts",
+			"types": "./dist/pack/model.d.mts",
+			"import": "./dist/pack/model.mjs",
+			"default": "./dist/pack/model.mjs"
+		},
+		"./pairing": {
+			"development": "./src/pairing.ts",
+			"types": "./dist/pack/pairing.d.mts",
+			"import": "./dist/pack/pairing.mjs",
+			"default": "./dist/pack/pairing.mjs"
+		},
+		"./project": {
+			"development": "./src/project.ts",
+			"types": "./dist/pack/project.d.mts",
+			"import": "./dist/pack/project.mjs",
+			"default": "./dist/pack/project.mjs"
+		},
+		"./relay": {
+			"development": "./src/relay.ts",
+			"types": "./dist/pack/relay.d.mts",
+			"import": "./dist/pack/relay.mjs",
+			"default": "./dist/pack/relay.mjs"
+		},
+		"./repo": {
+			"development": "./src/repo.ts",
+			"types": "./dist/pack/repo.d.mts",
+			"import": "./dist/pack/repo.mjs",
+			"default": "./dist/pack/repo.mjs"
+		},
+		"./sandbox/driver": {
+			"development": "./src/sandbox/driver.ts",
+			"types": "./dist/pack/sandbox/driver.d.mts",
+			"import": "./dist/pack/sandbox/driver.mjs",
+			"default": "./dist/pack/sandbox/driver.mjs"
+		},
+		"./sandbox/errors": {
+			"development": "./src/sandbox/errors.ts",
+			"types": "./dist/pack/sandbox/errors.d.mts",
+			"import": "./dist/pack/sandbox/errors.mjs",
+			"default": "./dist/pack/sandbox/errors.mjs"
+		},
+		"./sandbox/instance": {
+			"development": "./src/sandbox/instance.ts",
+			"types": "./dist/pack/sandbox/instance.d.mts",
+			"import": "./dist/pack/sandbox/instance.mjs",
+			"default": "./dist/pack/sandbox/instance.mjs"
+		},
+		"./session": {
+			"development": "./src/session.ts",
+			"types": "./dist/pack/session.d.mts",
+			"import": "./dist/pack/session.mjs",
+			"default": "./dist/pack/session.mjs"
+		},
+		"./settings": {
+			"development": "./src/settings.ts",
+			"types": "./dist/pack/settings.d.mts",
+			"import": "./dist/pack/settings.mjs",
+			"default": "./dist/pack/settings.mjs"
+		},
+		"./shell": {
+			"development": "./src/shell.ts",
+			"types": "./dist/pack/shell.d.mts",
+			"import": "./dist/pack/shell.mjs",
+			"default": "./dist/pack/shell.mjs"
+		},
+		"./space": {
+			"development": "./src/space.ts",
+			"types": "./dist/pack/space.d.mts",
+			"import": "./dist/pack/space.mjs",
+			"default": "./dist/pack/space.mjs"
+		},
+		"./thread": {
+			"development": "./src/thread.ts",
+			"types": "./dist/pack/thread.d.mts",
+			"import": "./dist/pack/thread.mjs",
+			"default": "./dist/pack/thread.mjs"
+		},
+		"./usage": {
+			"development": "./src/usage.ts",
+			"types": "./dist/pack/usage.d.mts",
+			"import": "./dist/pack/usage.mjs",
+			"default": "./dist/pack/usage.mjs"
+		},
+		"./package.json": "./package.json"
+	},
+	"publishConfig": {
+		"access": "public"
 	},
 	"scripts": {
+		"build": "vp pack",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"effect": "4.0.5"
+		"uuidv7": "^1.2.1"
 	},
 	"devDependencies": {
+		"bumpp": "^12.3.0",
+		"effect": "4.0.5",
 		"typescript": "catalog:"
+	},
+	"peerDependencies": {
+		"effect": "4.0.5"
 	}
 }

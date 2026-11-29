@@ -29,3 +29,5 @@ export const encrypted = (
 	// A chain of proxies appends; the first is the one the client reached.
 	return request.headers["x-forwarded-proto"]?.split(",")[0]?.trim().toLowerCase() === "https";
 };
+
+export * as Forwarded from "./forwarded.ts";

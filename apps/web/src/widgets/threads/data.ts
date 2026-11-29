@@ -2,7 +2,6 @@ import {
 	type AllThreads,
 	type Grouping,
 	type ListedThread,
-	PERSONAL_ORGANIZATION,
 	type Position,
 	readTopics,
 	SyncChanged,
@@ -27,7 +26,7 @@ const touches = (event: Event) =>
 		(notice) => notice.thread.length + notice.project.length + notice.removed.length > 0,
 	);
 
-/** The organization's threads split by `by`: read when subscribed, and again after each change to them. */
+/** The threads split by `by`: read when subscribed, and again after each change to them. */
 export const threadsAtom = Atom.family((by: ThreadsBy) =>
 	Server.runtime.atom(
 		Stream.unwrap(
@@ -37,7 +36,7 @@ export const threadsAtom = Atom.family((by: ThreadsBy) =>
 						// `Synced` first, once subscribed: the first read can miss no change.
 						Stream.filter((item) => "_tag" in item || touches(item)),
 						Stream.debounce("50 millis"),
-						Stream.mapEffect(() => client("threads.list", { organizationId: PERSONAL_ORGANIZATION, by })),
+						Stream.mapEffect(() => client("threads.list", { by })),
 						Stream.mapAccum(
 							(): AllThreads | undefined => undefined,
 							(previous, next) => {
@@ -68,8 +67,7 @@ const sameThread = (a: ListedThread, b: ListedThread) =>
 	a.project.id === b.project.id &&
 	a.project.name === b.project.name;
 
-const sameGroup = (a: Grouping, b: Grouping) =>
-	a.name === b.name && a.color === b.color && a.ordering === b.ordering && a.organizationId === b.organizationId;
+const sameGroup = (a: Grouping, b: Grouping) => a.name === b.name && a.color === b.color && a.ordering === b.ordering;
 
 /**
  * `next` with every thread and group that did not change kept as the object `previous` had, so the

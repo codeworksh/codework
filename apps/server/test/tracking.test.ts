@@ -77,8 +77,7 @@ it("every edit changes its row with its event in the same transaction, and a sec
 	const { sessionId, threadId } = sessions[0]!;
 	const window = await follow(desk);
 	const sessionColor = () => query(appHome, "SELECT color FROM session WHERE id = ?", sessionId)[0]!.color;
-	const groups = () =>
-		query(appHome, "SELECT id, organization_id, name, color, ordering FROM grouping ORDER BY ordering");
+	const groups = () => query(appHome, "SELECT id, name, color, ordering FROM grouping ORDER BY ordering");
 
 	const steps: Array<Row> = [];
 	/** Runs one edit; once it returns, its row and exactly one event are there together. */
@@ -101,9 +100,7 @@ it("every edit changes its row with its event in the same transaction, and a sec
 	await edit("priority urgent", (rpc) => rpc["threads.setPriority"]({ threadId, priority: 1 }));
 	await edit("thread color", (rpc) => rpc["threads.setColor"]({ threadId, color: "#ff8800" }));
 	await edit("session color", (rpc) => rpc["sessions.setColor"]({ sessionId, color: "#00aaff" }));
-	const created = await edit("group created", (rpc) =>
-		rpc["groups.create"]({ organizationId: "personal", name: "Backlog", color: "#123456" }),
-	);
+	const created = await edit("group created", (rpc) => rpc["groups.create"]({ name: "Backlog", color: "#123456" }));
 	const groupingId = created.payload.id as string;
 	await edit("group renamed and color cleared", (rpc) =>
 		rpc["groups.update"]({ groupingId, name: "Next", color: null }),
@@ -135,9 +132,7 @@ it("every edit changes its row with its event in the same transaction, and a sec
 		"priority -1": await refuse((rpc) => rpc["threads.setPriority"]({ threadId, priority: -1 })),
 		"thread color orange": await refuse((rpc) => rpc["threads.setColor"]({ threadId, color: "orange" })),
 		"session color #12345": await refuse((rpc) => rpc["sessions.setColor"]({ sessionId, color: "#12345" })),
-		"group color #ggg000": await refuse((rpc) =>
-			rpc["groups.create"]({ organizationId: "personal", name: "Bad", color: "#ggg000" }),
-		),
+		"group color #ggg000": await refuse((rpc) => rpc["groups.create"]({ name: "Bad", color: "#ggg000" })),
 		"missing thread": await refuse((rpc) => rpc["threads.setPriority"]({ threadId: "thr_missing", priority: 2 })),
 		"missing group": await refuse((rpc) => rpc["threads.setGroup"]({ threadId, groupingId: "missing" })),
 	};
@@ -217,7 +212,7 @@ it("moving a thread or a group first, between two, or last writes one row with t
 
 	const groupNames = new Map<string, string>();
 	for (const name of ["G1", "G2", "G3"]) {
-		const group = await desk.run((rpc) => rpc["groups.create"]({ organizationId: "personal", name }));
+		const group = await desk.run((rpc) => rpc["groups.create"]({ name }));
 		groupNames.set(group.id, name);
 	}
 	const groupIds = new Map([...groupNames].map(([id, name]) => [name, id]));
@@ -276,8 +271,8 @@ it("moving a thread or a group first, between two, or last writes one row with t
 it("deleting a group leaves its threads ungrouped and names them in its event", async () => {
 	const { cwHome, appHome, desk, sessions } = await setup("delete", 3);
 	const [a, b, c] = sessions.map((ref) => ref.threadId as string) as [string, string, string];
-	const doomed = await desk.run((rpc) => rpc["groups.create"]({ organizationId: "personal", name: "Doomed" }));
-	const kept = await desk.run((rpc) => rpc["groups.create"]({ organizationId: "personal", name: "Kept" }));
+	const doomed = await desk.run((rpc) => rpc["groups.create"]({ name: "Doomed" }));
+	const kept = await desk.run((rpc) => rpc["groups.create"]({ name: "Kept" }));
 	for (const threadId of [a, b]) await desk.run((rpc) => rpc["threads.setGroup"]({ threadId, groupingId: doomed.id }));
 	await desk.run((rpc) => rpc["threads.setGroup"]({ threadId: c, groupingId: kept.id }));
 

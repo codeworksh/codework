@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Connected } from "./relay.ts";
+import { Connected } from "./records.ts";
 
 // A CodeWork server as a machine: what its clients (the desktop app) see over the CodeWork RPC.
 
@@ -43,3 +43,5 @@ export type ConnectEvent = typeof ConnectEvent.Type;
 export class ConnectError extends Schema.TaggedError<ConnectError>()("Machine.ConnectError", {
 	message: Schema.String,
 }) {}
+
+export * as Machine from "./machine.ts";

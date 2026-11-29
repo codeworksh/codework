@@ -79,7 +79,7 @@ Of note: Most CodeWork contributions will come from CodeWork itself, often contr
 The most common defect is a change that works on the path you tested and is missing everywhere else. Start with the core: harness and CLI first, then `apps/server`, then the UI. Before calling work done, walk this list and say which entries applied:
 
 - **Providers.** Every aikit provider needs a decision, even if it's "not supported here".
-- **Contracts.** Plugin-facing types go in `packages/plugin`, the app server's RPC in `apps/contract`, and Relay and signed machine requests in `packages/schema`. The host's RPC contract lives in `packages/codework/src/server/contract.ts` and is mirrored by hand in `apps/widget/src/codework.ts`, so a change there lands in both.
+- **Contracts.** Plugin-facing types go in `packages/plugin`, the app server's RPC in `apps/contract`, and schemas shared across packages (ids, projects, spaces, events, sandbox instances, the host's RPC contract, Relay and signed machine requests) in `packages/schema`, one module per subpath. The host's RPC contract is `@codeworksh/schema/host`: the server implements it and the apps import it, so a change there reaches both.
 - **Modes.** The CLI in-process and with `--server`; local, virtual and remote sandboxes.
 - **Connections.** Local network, Tailscale and Relay, across more than one machine.
 - **Reverse states.** Every way in needs a way out and a way to see it. A one-way door is a bug.
@@ -140,7 +140,7 @@ Most code changes don't need a doc change; people and agents can read the code. 
 - `packages/harness` - the agent: the loop, tools, sandboxes, plugins, MCP, projects and spaces, settings and the durable store. Effect-native.
 - `packages/plugin` - the SDK third-party plugins and sandbox drivers build against. It owns the contracts the harness implements.
 - `packages/codework` - the `codework` CLI (`@codeworksh/cli`) and its RPC server. Ships on npm and as a Node SEA binary.
-- `packages/schema` - wire schemas for Relay and signed machine requests. Private, and bundled into its consumers.
+- `packages/schema` - schemas shared across packages: ids, projects, spaces, locations, events, sandbox instances, Relay and signed machine requests. Browser-safe, published, one subpath per module.
 - `apps/desktop` - the Electron app. `apps/server` is its app server, `apps/web` its UI, `apps/contract` the RPC contract between them, and `apps/widget` the widget SDK.
 - `infra/relay` - Relay, the cloud API for accounts, workspaces and machines. `infra/catalog` serves the model catalog.
 - `extras/` - example third-party plugins, handy as templates.
