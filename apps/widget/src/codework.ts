@@ -1,6 +1,7 @@
-import type { RunState, ThreadRun } from "@codeworksh/schema/host";
+import type { RunState, ThreadRun } from "@codeworksh/schema/host/records";
 
-export * from "@codeworksh/schema/host";
+export type { Api } from "@codeworksh/schema/host";
+export * from "@codeworksh/schema/host/records";
 
 /** What a client calls a thread its first prompt has not named yet. */
 export const UNTITLED = "Session";

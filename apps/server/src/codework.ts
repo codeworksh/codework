@@ -1,4 +1,4 @@
-import { Codework as Mirror } from "@codeworksh/widget/codework";
+import { Host as Mirror } from "@codeworksh/schema/host";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { NodeSocket } from "@effect/platform-node";
 import { Deferred, Duration, Effect, FileSystem, Layer, Option, Schedule, Schema, Stream } from "effect";

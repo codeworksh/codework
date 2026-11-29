@@ -1,4 +1,4 @@
-import type { Info } from "@codeworksh/schema/location";
+import { Info } from "@codeworksh/schema/location";
 import { Context } from "effect";
 
 /**
@@ -6,7 +6,7 @@ import { Context } from "effect";
  * building one needs Project, Space, Repo and Git, which belong to the harness. A plugin receives a
  * resolved `Info` on its context and asks for {@link Service} when it needs the live one.
  */
-export { Info } from "@codeworksh/schema/location";
+export { Info };
 
 export interface Interface extends Info {}
 

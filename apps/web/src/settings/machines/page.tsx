@@ -357,7 +357,7 @@ function Linked({
 		return {
 			relation: "Not Paired",
 			via: { kind: "relay" },
-			allowed: workspace.role !== "member" || machine.accountId === accountId,
+			allowed: workspace.role === "owner" || workspace.role === "admin" || machine.accountId === accountId,
 		};
 	};
 	return (

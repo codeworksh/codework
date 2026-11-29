@@ -49,6 +49,8 @@ interface PairingRow {
 	readonly expired: boolean;
 }
 
+const canManageOthers = (role: string): boolean => role === "owner" || role === "admin";
+
 const toMachine = (row: MachineRow) =>
 	new Relay.Machine({
 		workspaceId: row.workspaceId,
@@ -358,7 +360,11 @@ export class Machines extends Context.Service<
 									SELECT account_id FROM machine
 									WHERE workspace_id = ${workspaceId} AND id = ${pairing.machine.id} AND revoked_at IS NULL
 								`;
-								if (existing !== undefined && existing.accountId !== approver.id && approverRole === "member") {
+								if (
+									existing !== undefined &&
+									existing.accountId !== approver.id &&
+									!canManageOthers(approverRole)
+								) {
 									return yield* new Relay.Forbidden({
 										message: "Only the machine's owner or a workspace admin can replace it",
 									});
@@ -439,7 +445,7 @@ export class Machines extends Context.Service<
 					`.pipe(Effect.orDie);
 					if (machine === undefined)
 						return yield* new Relay.NotFound({ message: "No such machine in this workspace" });
-					if (machine.accountId !== account.id && memberRole === "member") {
+					if (machine.accountId !== account.id && !canManageOthers(memberRole)) {
 						return yield* new Relay.Forbidden({
 							message: "Only the machine's owner or a workspace admin can remove it",
 						});

@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vite-plus/test";
 import { Contract as Desktop } from "../../../apps/contract/src/contract.ts";
-import { Codework as Mirror } from "../../../apps/widget/src/codework.ts";
+import { Host as Mirror } from "@codeworksh/schema/host";
 import { Json, threadKey, topics, type ThreadRef } from "../../../apps/web/src/widgets/session/schema.ts";
 import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Server from "../src/server/server.ts";

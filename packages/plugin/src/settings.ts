@@ -4,9 +4,10 @@ import * as IpInterface from "effect/net/IpInterface";
 import * as IpNetwork from "effect/net/IpNetwork";
 import type { ServerConfig } from "./plugin/mcp.ts";
 import { NonNegativeInt } from "@codeworksh/schema/common";
+import { ThinkingLevel } from "@codeworksh/schema/model";
 import { isAikitModelInfo, validateAikitModelInfo } from "./schema.ts";
 
-export const ThinkingLevel = Schema.Literals(Object.values(AikitModel.ThinkingLevelEnum));
+export { ThinkingLevel };
 export const ToolExecution = Schema.Literals(["sequential", "parallel"]);
 export type ToolExecution = typeof ToolExecution.Type;
 const Budgets = Schema.Record(

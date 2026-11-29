@@ -1,7 +1,7 @@
 import { AbsolutePath } from "@codeworksh/schema/common";
+import type * as Mirror from "@codeworksh/schema/host";
 import { Codework as Client } from "@codeworksh/widget/backend";
-import type * as Mirror from "@codeworksh/widget/codework";
-import { Effect, Predicate, Stream } from "effect";
+import { Effect, Predicate, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { Changes } from "./changes.ts";
 import { Cli } from "./cli.ts";
@@ -324,9 +324,22 @@ export const layer = Contract.Api.toLayer(
 
 			// The catalog's own errors are kept apart from an unreachable server, so their detail shows.
 			"models.list": Effect.fn("models.list")(function* ({ machineId, hostDir }) {
+				const decodedHostDir =
+					hostDir === undefined
+						? undefined
+						: yield* Schema.decodeEffect(AbsolutePath)(hostDir).pipe(
+								Effect.mapError(
+									() =>
+										new ModelsError({
+											source: "settings",
+											path: hostDir,
+											message: "Path must be an absolute POSIX path.",
+										}),
+								),
+							);
 				const listed = yield* onMachine(machineId)(
 					call((client) =>
-						client("model.list", hostDir === undefined ? {} : { hostDir: AbsolutePath.make(hostDir) }).pipe(
+						client("model.list", decodedHostDir === undefined ? {} : { hostDir: decodedHostDir }).pipe(
 							Effect.map((list) => ({ list })),
 							Effect.catchTags({
 								SettingsError: (error) =>

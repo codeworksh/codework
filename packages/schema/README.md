@@ -12,7 +12,7 @@ import { Relay } from "@codeworksh/schema/relay";
 ## Boundaries
 
 - **Only `effect`.** This code runs in Node and in the desktop renderer, a browser, so it uses Effect and WebCrypto and nothing from Node or `@codeworksh/aikit`. A Node import here would break the renderer.
-- **Shapes, not services.** It declares what crosses the wire and the small helpers both ends need to agree on it (signing, token checks). Who stores what, and how a call is handled, stays in the consumer.
+- **Shapes, not services.** It declares what crosses the wire and the small helpers both ends need to agree on it (signing, token checks), plus only the middleware and context tags Effect's `HttpApi` and `RpcGroup` require on the contract itself (`Relay.Person`, `Relay.PersonAuth`, `HostPrincipal.Current`, `HostPrincipal.Door`). Who stores what, and how a call is handled, stays in the consumer.
 - **One home per schema.** A shape two packages share is declared here once and imported, never redeclared: a brand or class declared twice is two types, and persisted rows and wire payloads depend on its tags and identifiers.
 - **Fields are wire format.** Machines, desktop apps and Relay update at different times, so an older peer may be on the other end. Add a new field as optional rather than renaming or removing one.
 
@@ -31,7 +31,7 @@ Every module but `shell` also exports itself as a namespace, the way the example
 - [`src/project.ts`](./src/project.ts), [`src/repo.ts`](./src/repo.ts), [`src/space.ts`](./src/space.ts) and [`src/location.ts`](./src/location.ts) describe where work happens.
 - [`src/event.ts`](./src/event.ts) is the event core: ids, payloads and `define`.
 - [`src/sandbox/instance.ts`](./src/sandbox/instance.ts), [`driver.ts`](./src/sandbox/driver.ts) and [`errors.ts`](./src/sandbox/errors.ts) are a sandbox's identity, state and lifecycle errors.
-- [`src/host.ts`](./src/host.ts) is the CodeWork RPC server's contract (`Host.Api`), which the CLI, the server and the desktop app all import, with event envelopes, message parts and the door's middleware in [`src/host`](./src/host).
+- [`src/host.ts`](./src/host.ts) is the CodeWork RPC server's contract (`Host.Api`), which the CLI, the server and the desktop app server import, re-exporting [`src/host/records.ts`](./src/host/records.ts) (the wire data records, kept apart so UI code does not load the `RpcGroup` or server errors), with event envelopes, message parts and the door's middleware in [`src/host`](./src/host).
 - [`src/session.ts`](./src/session.ts), [`thread.ts`](./src/thread.ts), [`settings.ts`](./src/settings.ts), [`model.ts`](./src/model.ts), [`mcp.ts`](./src/mcp.ts), [`daemon.ts`](./src/daemon.ts) and [`usage.ts`](./src/usage.ts) hold the harness's errors and values that cross that contract; the harness re-exports them.
 - [`src/common.ts`](./src/common.ts) holds the small schema helpers the rest build on (`AbsolutePath`, `optional`, `withStatics`).
 

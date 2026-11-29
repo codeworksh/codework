@@ -13,6 +13,7 @@ export default defineConfig({
 			"src/host/envelope.ts",
 			"src/host/part.ts",
 			"src/host/principal.ts",
+			"src/host/records.ts",
 			"src/ids.ts",
 			"src/jws.ts",
 			"src/location.ts",

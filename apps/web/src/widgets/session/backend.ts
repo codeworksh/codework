@@ -81,12 +81,16 @@ const describe = (error: { readonly _tag: string }) => {
 		case "RpcClientError":
 		case "Server.CodeworkUnavailable":
 			return "The CodeWork server is not reachable.";
+		case "SchemaError":
+			return "The request contains an invalid path or identifier.";
 		default:
 			return error._tag.startsWith("Sandbox") ? "The sandbox could not start." : "The session could not start.";
 	}
 };
 
 const decodePath = Schema.decodeEffect(AbsolutePath);
+const decodeSessionId = Schema.decodeEffect(SessionID);
+const decodeThreadId = Schema.decodeEffect(ThreadID);
 
 const encodeReply = Schema.encodeEffect(Json.Reply);
 const encodeCancelled = Schema.encodeEffect(Json.Cancelled);
@@ -119,8 +123,9 @@ export const session = defineBackend({
 		/** The RPC address: the concrete thread once known, else the request (`threadId` absent is the main thread). */
 		const addressed = (ref: ThreadRef) => {
 			const threadId = ref.threadId ?? open.get(threadKey(ref))?.threadId;
-			const sessionId = SessionID.make(ref.sessionId);
-			return threadId === undefined ? { sessionId } : { sessionId, threadId: ThreadID.make(threadId) };
+			return threadId === undefined
+				? Effect.map(decodeSessionId(ref.sessionId), (sessionId) => ({ sessionId }))
+				: Effect.all({ sessionId: decodeSessionId(ref.sessionId), threadId: decodeThreadId(threadId) });
 		};
 
 		const publish = (key: string, update: Update, ephemeral = false) =>
@@ -301,13 +306,21 @@ export const session = defineBackend({
 		);
 
 		/** Runs `use` against the CodeWork server of the machine the session is on. */
-		const on = <A, E>(sessionId: string, use: (client: typeof Codework.Service) => Effect.Effect<A, E>) =>
-			sync.machine(sessionId).pipe(Effect.flatMap(use));
+		const on = <A, E>(
+			ref: ThreadRef,
+			use: (
+				client: typeof Codework.Service,
+				target: { readonly sessionId: SessionID; readonly threadId?: ThreadID },
+			) => Effect.Effect<A, E>,
+		) =>
+			Effect.all([sync.machine(ref.sessionId), addressed(ref)]).pipe(
+				Effect.flatMap(([client, target]) => use(client, target)),
+			);
 
 		const prompt = ({ messageId, text, delivery, ...ref }: Prompt) =>
-			on(ref.sessionId, (client) =>
+			on(ref, (client, target) =>
 				client("thread.prompt", {
-					...addressed(ref),
+					...target,
 					text,
 					id: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
@@ -355,9 +368,9 @@ export const session = defineBackend({
 		// The thread's row moves with the change, so the notice that follows publishes the new info.
 		yield* handle(topics.configure, Configure, ({ model, thinkingLevel, ...ref }) =>
 			answer(
-				on(ref.sessionId, (client) =>
+				on(ref, (client, target) =>
 					client("thread.configure", {
-						...addressed(ref),
+						...target,
 						runtime: {
 							...(model === undefined ? {} : { model }),
 							...(thinkingLevel === undefined ? {} : { thinkingLevel }),
@@ -370,9 +383,7 @@ export const session = defineBackend({
 		// A cancel that lost to promotion answers `Sent`: the prompt is in the conversation, and the
 		// notice that follows shows it there.
 		yield* handle(topics.cancel, Cancel, ({ messageId, ...ref }) =>
-			on(ref.sessionId, (client) =>
-				client("thread.cancel", { ...addressed(ref), messageId: MessageID.make(messageId) }),
-			).pipe(
+			on(ref, (client, target) => client("thread.cancel", { ...target, messageId: MessageID.make(messageId) })).pipe(
 				Effect.map(({ cancelled }): Cancelled => (cancelled ? { _tag: "Cancelled" } : { _tag: "Sent" })),
 				Effect.catch((error) => Effect.succeed<Cancelled>({ _tag: "Failed", message: describe(error) })),
 				Effect.flatMap((reply) => encodeCancelled(reply).pipe(Effect.orDie)),
@@ -380,9 +391,9 @@ export const session = defineBackend({
 		);
 
 		yield* handle(topics.change, Change, ({ messageId, delivery, text, ...ref }) =>
-			on(ref.sessionId, (client) =>
+			on(ref, (client, target) =>
 				client("thread.update", {
-					...addressed(ref),
+					...target,
 					messageId: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
 					...(text === undefined ? {} : { text }),
@@ -398,7 +409,7 @@ export const session = defineBackend({
 
 		// Answered once the fork's row is in app.db, so the view it opens finds the thread.
 		yield* handle(topics.fork, Fork, ({ entryId, ...ref }) =>
-			on(ref.sessionId, (client) => client("thread.fork", { ...addressed(ref), entryId })).pipe(
+			on(ref, (client, target) => client("thread.fork", { ...target, entryId })).pipe(
 				Effect.tap(() => sync.settle(ref.sessionId)),
 				Effect.map(({ thread }): Forked => ({ _tag: "Forked", threadId: thread.id })),
 				Effect.catch((error) => Effect.succeed<Forked>({ _tag: "Failed", message: describe(error) })),
@@ -407,7 +418,7 @@ export const session = defineBackend({
 		);
 
 		yield* handle(topics.interrupt, Interrupt, (ref) =>
-			answer(on(ref.sessionId, (client) => client("thread.interrupt", addressed(ref)))),
+			answer(on(ref, (client, target) => client("thread.interrupt", target))),
 		);
 	}),
 });

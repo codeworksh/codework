@@ -9,7 +9,8 @@
 		"rootDir": "src",
 		"rewriteRelativeImportExtensions": true,
 		"paths": {
-			"@codeworksh/plugin/sandbox": ["../../packages/plugin/dist/pack/sandbox.d.mts"]
+			"@codeworksh/plugin/sandbox": ["../../packages/plugin/dist/pack/sandbox.d.mts"],
+			"@codeworksh/schema/*": ["../../packages/schema/dist/pack/*.d.mts"]
 		},
 		"noEmitOnError": true
 	}

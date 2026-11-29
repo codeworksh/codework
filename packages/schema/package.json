@@ -77,6 +77,12 @@
 			"import": "./dist/pack/host/principal.mjs",
 			"default": "./dist/pack/host/principal.mjs"
 		},
+		"./host/records": {
+			"development": "./src/host/records.ts",
+			"types": "./dist/pack/host/records.d.mts",
+			"import": "./dist/pack/host/records.mjs",
+			"default": "./dist/pack/host/records.mjs"
+		},
 		"./ids": {
 			"development": "./src/ids.ts",
 			"types": "./dist/pack/ids.d.mts",
