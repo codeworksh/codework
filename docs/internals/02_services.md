@@ -44,7 +44,7 @@ The host stacks its own layers on top, and order is behavior. In [server.ts](../
 - **Typed or defect.** A typed error is a failure a caller can act on. `PromptConflictError` is typed so a client that reused an id can react; an outdated database is typed because it is the user's to delete. A broken invariant is a defect: `Effect.die` or `Effect.orDie`.
 - **Exported errors** are `Schema.TaggedError` classes with structured fields. Some tags are bare (`ProjectNotFoundError`, `SandboxBusyError`); others carry their module as a prefix (`Runner.ProviderError`, `Mcp.ConnectError`, `Server.HostError`, `CLI.InvalidInputError`). Follow the module you are in, and never rename an existing tag to make it consistent.
 - **Private signals** that never leave their module use an unexported `Data.TaggedError`, like `Lock.Held` in [lock.ts](../../packages/harness/src/util/lock.ts).
-- **Wire format.** The RPC contract's error unions include harness error classes. Renaming a tag or field there breaks the app's mirror of the contract and every older client.
+- **Wire format.** The RPC contract's error unions include harness error classes. Renaming a tag or field there breaks every client built against the older contract.
 - **Presentation stays in each package.** Harness errors carry facts. The CLI renders them in its own words and hints in [error.ts](../../packages/codework/src/cli/error.ts); the server and the app have their own vocabularies. Do not share message formatting across packages.
 
 ## Thin Transport Handlers

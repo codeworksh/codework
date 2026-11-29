@@ -207,11 +207,8 @@ const names = async () => {
 	const rows = query(appHome, "SELECT id, kind, name, label, host FROM machine ORDER BY pos");
 	const reads = await desk.run((rpc) =>
 		Effect.gen(function* () {
-			const sidebar = yield* rpc["sidebar.list"]({
-				organizationId: Contract.PERSONAL_ORGANIZATION,
-				machines: "all",
-			});
-			const threads = yield* rpc["threads.list"]({ organizationId: Contract.PERSONAL_ORGANIZATION, by: "status" });
+			const sidebar = yield* rpc["sidebar.list"]({ machines: "all" });
+			const threads = yield* rpc["threads.list"]({ by: "status" });
 			const statuses = yield* rpc["servers.watch"](undefined).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 			const listed = threads.lists.flatMap((list) => list.threads);
 			return statuses.map((status) => ({

@@ -1,6 +1,7 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LocalServerStatus } from "@codeworksh/contract";
-import type { Machine, Relay } from "@codeworksh/schema";
+import type { Machine } from "@codeworksh/schema/machine";
+import type { Relay } from "@codeworksh/schema/relay";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";

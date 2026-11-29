@@ -3,10 +3,10 @@
 The SDK for building [CodeWork](https://www.codework.sh) plugins. A plugin is a module that default-exports one `Plugin.define(...)` object. During `setup` it adds MCP servers, registers tools or writes into the system prompt. `@codeworksh/harness` imports these same types, so a plugin compiled against them is exactly the plugin the harness loads.
 
 ```bash
-pnpm add @codeworksh/plugin @codeworksh/aikit effect@4.0.5
+pnpm add @codeworksh/plugin @codeworksh/aikit @codeworksh/schema effect@4.0.5
 ```
 
-`@codeworksh/aikit` and `effect` are peer dependencies, so the harness and every plugin share one copy of each.
+`@codeworksh/aikit`, `@codeworksh/schema` and `effect` are peer dependencies, so the harness and every plugin share one copy of each.
 
 ## A Tool Plugin
 
@@ -72,7 +72,7 @@ This package is the contract: what a plugin is and what it may write. It knows n
 
 Sandbox driver contracts live here too (`@codeworksh/plugin/sandbox`), but drivers are not plugins. The embedder hands them to the harness in code, and settings never select one.
 
-The authoring surface is the root entry (`Plugin`, `Section`, `Tool`) and `@codeworksh/plugin/sandbox`. Other subpaths such as `./event` or `./settings` exist because the harness imports them across the package boundary. They are not re-exported from the root and carry no stability promise.
+The authoring surface is the root entry (`Plugin`, `Section`, `Tool`) and `@codeworksh/plugin/sandbox`. The ids, location and event shapes come from `@codeworksh/schema`, and the ones a plugin meets are re-exported here (`Plugin.SessionID`, `SandboxInstance`, `./event`'s `define`). Other subpaths such as `./event` or `./settings` exist because the harness imports them across the package boundary. They are not re-exported from the root and carry no stability promise.
 
 ## Code Map
 

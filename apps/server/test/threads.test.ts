@@ -22,8 +22,7 @@ afterEach(cleanup);
 
 const snapshot = (name: string, artifact: unknown) => match(`threads.${name}`, artifact);
 
-const read = (rpc: AppRpc, by: ThreadsBy) =>
-	rpc["threads.list"]({ organizationId: Contract.PERSONAL_ORGANIZATION, by });
+const read = (rpc: AppRpc, by: ThreadsBy) => rpc["threads.list"]({ by });
 
 /** Each list as its key and its threads' names, in the order read: what All Threads draws. */
 const names = (all: AllThreads, label: (id: string) => string) =>
@@ -140,8 +139,8 @@ it("by grouping: groups in their ordering, ungrouped last, and a thread's color 
 	const id = (name: string) => threads.get(name)!;
 	const { first, second } = await desk.run((rpc) =>
 		Effect.gen(function* () {
-			const first = yield* rpc["groups.create"]({ organizationId: "personal", name: "First", color: "#112233" });
-			const second = yield* rpc["groups.create"]({ organizationId: "personal", name: "Second" });
+			const first = yield* rpc["groups.create"]({ name: "First", color: "#112233" });
+			const second = yield* rpc["groups.create"]({ name: "Second" });
 			// Created last, then moved first: the read follows the groups' ordering, not their creation.
 			yield* rpc["groups.move"]({ groupingId: second.id, to: "first" });
 			yield* rpc["threads.setGroup"]({ threadId: id("A"), groupingId: first.id });
@@ -243,7 +242,7 @@ it("All Threads' topics fire after a move, a status set and a group change, and 
 		rpc["threads.move"]({ threadId: id("A"), to: { after: id("D"), before: id("C") } }),
 	);
 	await change("set B review", "status", (rpc) => rpc["threads.setStatus"]({ threadId: id("B"), status: "review" }));
-	const group = await desk.run((rpc) => rpc["groups.create"]({ organizationId: "personal", name: "Next" }));
+	const group = await desk.run((rpc) => rpc["groups.create"]({ name: "Next" }));
 	await change("put C in a group", "grouping", (rpc) =>
 		rpc["threads.setGroup"]({ threadId: id("C"), groupingId: group.id }),
 	);

@@ -1,3 +1,4 @@
+import { SessionID, ThreadID } from "@codeworksh/schema/ids";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import type { Codework as Wire } from "@codeworksh/widget/codework";
 import {
@@ -217,8 +218,8 @@ export const layer = Layer.effect(
 				let first = row.cursor === null;
 				yield* batches<ThreadRow, ThreadSynced>(
 					live.client("thread.sync", {
-						sessionId,
-						threadId,
+						sessionId: SessionID.make(sessionId),
+						threadId: ThreadID.make(threadId),
 						...(row.cursor === null ? {} : { after: row.cursor }),
 					}),
 					(item) => item._tag === "Synced",
@@ -647,7 +648,13 @@ export const layer = Layer.effect(
 				if (live === undefined) return yield* unavailable(row.machineId);
 				const before = row.floor;
 				const { entries } = yield* Codework.call(
-					(client) => client("thread.page", { sessionId, threadId, before, limit }),
+					(client) =>
+						client("thread.page", {
+							sessionId: SessionID.make(sessionId),
+							threadId: ThreadID.make(threadId),
+							before,
+							limit,
+						}),
 					{ timeout: "30 seconds" },
 				).pipe(Effect.provideService(Client, live.client));
 				const floor = Math.min(before, ...entries.map((entry) => entry.seq));

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { AbsolutePath } from "./schema.ts";
+import { AbsolutePath } from "./common.ts";
 
 // Identified vcs type and its shared storage path.
 // Example: `{ type: "git", store: "/app/code/.git" }`

@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { Relay } from "@codeworksh/schema";
+import { Relay } from "@codeworksh/schema/relay";
 import { Clerk } from "./clerk.ts";
 
 /** People and the workspaces they belong to. */
@@ -31,21 +31,21 @@ export class Accounts extends Context.Service<
 				const workspaceName = `${profile.firstName ?? profile.email.split("@")[0]}'s Workspace`;
 				yield* sql.withTransaction(
 					Effect.gen(function* () {
-						const created = yield* sql<{ readonly id: string; readonly createdBy: string }>`
+						const created = yield* sql<{ readonly id: string; readonly accountId: string }>`
 							WITH inserted AS (
 								INSERT INTO account (auth_id, email, name)
 								VALUES (${authId}, ${profile.email}, ${profile.name})
 								ON CONFLICT (auth_id) DO NOTHING
 								RETURNING id
 							)
-							INSERT INTO workspace (name, created_by)
+							INSERT INTO workspace (name, account_id)
 							SELECT ${workspaceName}, id FROM inserted
-							RETURNING id, created_by
+							RETURNING id, account_id
 						`;
 						for (const workspace of created) {
 							yield* sql`
 								INSERT INTO member (workspace_id, account_id, role)
-								VALUES (${workspace.id}, ${workspace.createdBy}, 'owner')
+								VALUES (${workspace.id}, ${workspace.accountId}, 'owner')
 							`;
 						}
 					}),
@@ -82,7 +82,7 @@ export class Accounts extends Context.Service<
 						return yield* sql.withTransaction(
 							Effect.gen(function* () {
 								const [workspace] = yield* sql<{ readonly id: string }>`
-								INSERT INTO workspace (name, created_by) VALUES (${name}, ${account.id}) RETURNING id
+								INSERT INTO workspace (name, account_id) VALUES (${name}, ${account.id}) RETURNING id
 							`;
 								if (workspace === undefined) return yield* Effect.die(new Error("No workspace inserted"));
 								yield* sql`

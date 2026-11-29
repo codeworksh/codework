@@ -1,6 +1,6 @@
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import { LinkBreakIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";

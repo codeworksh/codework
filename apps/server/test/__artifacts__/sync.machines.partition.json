@@ -30,7 +30,6 @@
 		{
 			"machine_id": "<machine cw-a>",
 			"id": "<id 1>",
-			"organization_id": "personal",
 			"namespace": "codework",
 			"name": "Renamed while cut",
 			"status": "active",
@@ -42,7 +41,6 @@
 		{
 			"machine_id": "<machine cw-a>",
 			"id": "<id 2>",
-			"organization_id": "personal",
 			"project_id": "<id 1>",
 			"location": "<home>/cw-home/work",
 			"kind": "plain",
@@ -55,7 +53,6 @@
 	"thread": [
 		{
 			"id": "<thr 2>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -98,7 +95,6 @@
 		},
 		{
 			"id": "<thr 1>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "fork",
 			"origin_thread_id": "<thr 2>",

@@ -16,4 +16,13 @@ export class Info extends Schema.Class<Info>("Project.Info")({
 	vcs: Schema.optional(RepoSchema.Vcs),
 }) {}
 
+export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundError>()("ProjectNotFoundError", {
+	projectId: Schema.String,
+}) {}
+
+/** The project has no main checkout on this host, so no host file of its own. */
+export class ProjectCheckoutError extends Schema.TaggedError<ProjectCheckoutError>()("ProjectCheckoutError", {
+	projectId: Schema.String,
+}) {}
+
 export * as ProjectSchema from "./project.ts";

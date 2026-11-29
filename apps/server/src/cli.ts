@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Codework } from "./codework.ts";
 import { type CliAction, type CliInstall, type CliServer, ServersError, type ServerStatus } from "@codeworksh/contract";
-import { Jws } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
 import { Servers } from "./servers.ts";
 
 // Where the install script puts the binary unless told otherwise.

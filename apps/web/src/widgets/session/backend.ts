@@ -1,5 +1,7 @@
 import { readTopics, SyncChanged, syncTopics } from "@codeworksh/contract";
 import { Bus, Codework, defineBackend, handle, type LineThread, Sync } from "@codeworksh/widget/backend";
+import { AbsolutePath } from "@codeworksh/schema/common";
+import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
 import { LiveDelta, QueuedPrompt, stopping, UNTITLED } from "@codeworksh/widget/codework";
 import type { Event } from "@codeworksh/widget/event";
 import { Deferred, Effect, Fiber, Option, Result, Schema, Stream } from "effect";
@@ -84,6 +86,8 @@ const describe = (error: { readonly _tag: string }) => {
 	}
 };
 
+const decodePath = Schema.decodeEffect(AbsolutePath);
+
 const encodeReply = Schema.encodeEffect(Json.Reply);
 const encodeCancelled = Schema.encodeEffect(Json.Cancelled);
 const encodeCreated = Schema.encodeEffect(Json.Created);
@@ -115,7 +119,8 @@ export const session = defineBackend({
 		/** The RPC address: the concrete thread once known, else the request (`threadId` absent is the main thread). */
 		const addressed = (ref: ThreadRef) => {
 			const threadId = ref.threadId ?? open.get(threadKey(ref))?.threadId;
-			return threadId === undefined ? { sessionId: ref.sessionId } : { sessionId: ref.sessionId, threadId };
+			const sessionId = SessionID.make(ref.sessionId);
+			return threadId === undefined ? { sessionId } : { sessionId, threadId: ThreadID.make(threadId) };
 		};
 
 		const publish = (key: string, update: Update, ephemeral = false) =>
@@ -304,7 +309,7 @@ export const session = defineBackend({
 				client("thread.prompt", {
 					...addressed(ref),
 					text,
-					id: messageId,
+					id: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
 				}),
 			);
@@ -322,12 +327,15 @@ export const session = defineBackend({
 		// no folder to name its project after, so it is named here. A session opens on the machine
 		// asked for, else the default one, and is claimed there so its first prompt follows it.
 		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, model, thinkingLevel }) =>
-			(machineId === undefined ? Effect.succeed(codework) : sync.client(machineId)).pipe(
-				Effect.flatMap((client) =>
+			Effect.all([
+				machineId === undefined ? Effect.succeed(codework) : sync.client(machineId),
+				place._tag === "Folder"
+					? Effect.map(decodePath(place.path), (path) => ({ directory: path, hostDir: path }))
+					: Effect.succeed({ sandbox: { driver: "memory" }, project: { name: "Memory" } }),
+			]).pipe(
+				Effect.flatMap(([client, where]) =>
 					client("session.create", {
-						...(place._tag === "Folder"
-							? { directory: place.path, hostDir: place.path }
-							: { sandbox: { driver: "memory" }, project: { name: "Memory" } }),
+						...where,
 						runtime: {
 							...(model === undefined ? {} : { model }),
 							...(thinkingLevel === undefined ? {} : { thinkingLevel }),
@@ -362,7 +370,9 @@ export const session = defineBackend({
 		// A cancel that lost to promotion answers `Sent`: the prompt is in the conversation, and the
 		// notice that follows shows it there.
 		yield* handle(topics.cancel, Cancel, ({ messageId, ...ref }) =>
-			on(ref.sessionId, (client) => client("thread.cancel", { ...addressed(ref), messageId })).pipe(
+			on(ref.sessionId, (client) =>
+				client("thread.cancel", { ...addressed(ref), messageId: MessageID.make(messageId) }),
+			).pipe(
 				Effect.map(({ cancelled }): Cancelled => (cancelled ? { _tag: "Cancelled" } : { _tag: "Sent" })),
 				Effect.catch((error) => Effect.succeed<Cancelled>({ _tag: "Failed", message: describe(error) })),
 				Effect.flatMap((reply) => encodeCancelled(reply).pipe(Effect.orDie)),
@@ -373,7 +383,7 @@ export const session = defineBackend({
 			on(ref.sessionId, (client) =>
 				client("thread.update", {
 					...addressed(ref),
-					messageId,
+					messageId: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
 					...(text === undefined ? {} : { text }),
 				}),

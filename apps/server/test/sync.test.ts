@@ -86,7 +86,6 @@ it("first sync copies a session with a fork and a prompt, with first-seen deskto
 	expect(stored).toMatchObject({
 		id: sessionId,
 		machine_id: machineId,
-		organization_id: "personal",
 		space_id: created.session.spaceId,
 		slug: created.session.slug,
 		dir: created.session.directory,
@@ -98,7 +97,6 @@ it("first sync copies a session with a fork and a prompt, with first-seen deskto
 		const row = rows.thread!.find((candidate) => candidate.id === thread.id)!;
 		expect(row).toMatchObject({
 			session_id: sessionId,
-			organization_id: "personal",
 			origin_kind: thread.origin.kind,
 			origin_thread_id: thread.origin.kind === "main" ? null : thread.origin.threadId,
 			origin_committed_seq: thread.origin.kind === "main" ? null : (thread.origin.cut ?? null),
@@ -117,7 +115,7 @@ it("first sync copies a session with a fork and a prompt, with first-seen deskto
 			cursor: null,
 		});
 	}
-	// Each new thread goes first in its organization.
+	// Each new thread goes first.
 	expect(rows.thread!.map((row) => row.ordering)).toEqual([0, -1]);
 	expect(rows.thread!.find((row) => row.id === fork.id)?.origin_kind).toBe("fork");
 

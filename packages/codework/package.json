@@ -49,6 +49,7 @@
 		"@agentclientprotocol/sdk": "1.5.1",
 		"@codeworksh/aikit": "workspace:^",
 		"@codeworksh/harness": "workspace:*",
+		"@codeworksh/schema": "workspace:^",
 		"@effect/platform-node": "4.0.5",
 		"@effect/platform-node-shared": "4.0.5",
 		"effect": "4.0.5",
@@ -57,7 +58,6 @@
 		"zod": "4.6.5"
 	},
 	"devDependencies": {
-		"@codeworksh/schema": "workspace:*",
 		"@types/node": "catalog:",
 		"bumpp": "^12.3.0",
 		"node-gyp": "^13.0.2"

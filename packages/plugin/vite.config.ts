@@ -3,11 +3,18 @@ import { recommended } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "vite-plus";
 
 const ignoredPaths = ["dist/**", "**/dist/**", "node_modules/**", "**/node_modules/**", ".pnpm-store/**"];
-const aliases = {
-	"@codeworksh/aikit/modelgen": fileURLToPath(new URL("../aikit/src/modelgen.ts", import.meta.url)),
-	"@codeworksh/aikit/failure": fileURLToPath(new URL("../aikit/src/llm/failure.ts", import.meta.url)),
-	"@codeworksh/aikit": fileURLToPath(new URL("../aikit/src/index.ts", import.meta.url)),
-};
+const aliases = [
+	{
+		find: "@codeworksh/aikit/modelgen",
+		replacement: fileURLToPath(new URL("../aikit/src/modelgen.ts", import.meta.url)),
+	},
+	{
+		find: "@codeworksh/aikit/failure",
+		replacement: fileURLToPath(new URL("../aikit/src/llm/failure.ts", import.meta.url)),
+	},
+	{ find: "@codeworksh/aikit", replacement: fileURLToPath(new URL("../aikit/src/index.ts", import.meta.url)) },
+	{ find: /^@codeworksh\/schema\/(.*)$/, replacement: fileURLToPath(new URL("../schema/src/$1.ts", import.meta.url)) },
+];
 
 export default defineConfig({
 	resolve: {
@@ -15,8 +22,12 @@ export default defineConfig({
 	},
 	run: {
 		tasks: {
-			// tsconfig resolves aikit through its generated declarations.
-			typecheck: { command: "tsc --noEmit", dependsOn: ["@codeworksh/aikit#build"], cache: false },
+			// tsconfig resolves aikit and schema through their generated declarations.
+			typecheck: {
+				command: "tsc --noEmit",
+				dependsOn: ["@codeworksh/aikit#build", "@codeworksh/schema#build"],
+				cache: false,
+			},
 		},
 	},
 	pack: {
@@ -24,7 +35,6 @@ export default defineConfig({
 		// imports most of them, which is the point — both sides load the same modules.
 		entry: [
 			"src/event.ts",
-			"src/ids.ts",
 			"src/index.ts",
 			"src/location.ts",
 			"src/plugin.ts",
@@ -34,19 +44,15 @@ export default defineConfig({
 			"src/plugin/section.ts",
 			"src/plugin/tool.ts",
 			"src/posix.ts",
-			"src/project.ts",
-			"src/repo.ts",
 			"src/sandbox.ts",
 			"src/sandbox/driver.ts",
 			"src/sandbox/errors.ts",
 			"src/sandbox/filesystem.ts",
-			"src/sandbox/instance.ts",
 			"src/sandbox/io.ts",
 			"src/sandbox/resource.ts",
 			"src/sandbox/shell.ts",
 			"src/schema.ts",
 			"src/settings.ts",
-			"src/space.ts",
 			"src/tool.ts",
 			"src/tool/error.ts",
 			"src/tool/progress.ts",

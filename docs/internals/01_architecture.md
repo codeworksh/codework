@@ -11,24 +11,24 @@ CodeWork runs agents in one place: the host process that owns a home. Everything
 | App    | `apps/*`                                                | The Electron shell, the app server, the UI, the app's RPC contract and the widget SDK.                        |
 | Cloud  | `infra/relay`, `infra/catalog`                          | Accounts, workspaces and machines; the model catalog bucket. Never runs an agent.                             |
 
-`packages/schema` sits outside the domains. It holds the wire pieces more than one domain speaks: Relay's HTTP API, signed machine requests, pairing, and the listener's door (how a client offers its token on the WebSocket). It is private and bundled into its consumers, so it never ships on its own.
+`packages/schema` sits outside the domains. It holds the schemas more than one package speaks: ids, projects, spaces, locations, events and sandbox instances, which the core persists and plugins read, and the wire pieces of Relay's HTTP API, signed machine requests, pairing, and the listener's door (how a client offers its token on the WebSocket). It holds shapes only, no services and nothing from Node or aikit, so the desktop renderer can load it too. It is published as `@codeworksh/schema`, one subpath per module, so a consumer loads only what it imports.
 
 ## Dependency Direction
 
 The workspace dependencies point one way:
 
-- `aikit` depends on no other workspace package. `plugin` depends on `aikit`. `harness` depends on `plugin` and `aikit`. `codework` depends on `harness`, `aikit` and `schema`.
+- `aikit` and `schema` depend on no other workspace package. `plugin` depends on `schema` and `aikit`. `harness` depends on `plugin`, `schema` and `aikit`. `codework` depends on `harness`, `aikit` and `schema`.
 - `apps/server` depends on `contract`, `schema`, `web` and `widget`. No app package depends on `harness` or `codework`.
 - `infra/relay` depends only on `schema`.
 
 The rules behind that shape:
 
 - **`plugin` never imports `harness`.** A third-party plugin builds against `@codeworksh/plugin` alone. A capability a plugin could provide gets its contract in `plugin` first, and the harness implements against it.
-- **The core never imports the host.** Nothing in `harness` reaches for the CLI, the RPC server or `schema`. That is what lets three hosts (`serve`, in-process `run`, `acp`) boot the same harness.
+- **The core never imports the host.** Nothing in `harness` reaches for the CLI or the RPC server. That is what lets three hosts (`serve`, in-process `run`, `acp`) boot the same harness.
 - **`aikit` is a plain SDK.** It has no Effect dependency and emits an `AsyncIterable` of canonical events. The harness meets it at one boundary, [llm.ts](../../packages/harness/src/runner/llm.ts), which owns interruption and durable terminal errors.
 - **Apps reach the host only over RPC.** The app server never imports harness code and never reads project files. Space state it shows (skills, git changes) is mirrored from daemon events on the host's event stream.
 
-The host's RPC contract has a trap. Its source of truth is [contract.ts](../../packages/codework/src/server/contract.ts) (with `part.ts` and `envelope.ts` beside it), but the app side does not import it: [codework.ts](../../apps/widget/src/codework.ts) in the widget SDK is a hand-kept mirror. A contract change lands on both sides. The contract's error unions include harness error classes, so a harness error's tag and fields are wire format too.
+The host's RPC contract is declared once, in [host.ts](../../packages/schema/src/host.ts), and both the server and the apps import it. Its error unions include harness error classes, which live in `packages/schema` for that reason, so a harness error's tag and fields are wire format too.
 
 ## Where State Lives
 
@@ -70,4 +70,4 @@ With `--server`, commands use the RPC client. [service.ts](../../packages/codewo
 
 The desktop app is three processes. Electron main spawns the app server ([server.ts](../../apps/desktop/src/server.ts)) and loads the UI. The app server owns `app.db` and connects to one or more host RPC servers, local and paired.
 
-The app server does not run a CodeWork server itself. The CLI owns a server's lifecycle: the app asks it with `codework service start|stop|restart` in that server's home, and finds the running server through the home's `service.json` ([cli.ts](../../apps/server/src/cli.ts), [codework.ts](../../apps/server/src/codework.ts)). A feature that needs new host behavior is built in the harness, exposed in the host's contract, mirrored in the widget SDK, then used by the app.
+The app server does not run a CodeWork server itself. The CLI owns a server's lifecycle: the app asks it with `codework service start|stop|restart` in that server's home, and finds the running server through the home's `service.json` ([cli.ts](../../apps/server/src/cli.ts), [codework.ts](../../apps/server/src/codework.ts)). A feature that needs new host behavior is built in the harness, exposed in the host's contract, then used by the app.

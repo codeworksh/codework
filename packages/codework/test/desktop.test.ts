@@ -1,6 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- starts the real desktop server in a temporary home. */
 import { Session } from "@codeworksh/harness/effect";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { RpcClient, RpcSerialization } from "effect/rpc";
@@ -49,10 +49,17 @@ it("desktop keeps fork history, configuration and prompts separate from main", a
 			const ref = { sessionId, threadId: fork.thread.id };
 			const child = yield* Effect.acquireRelease(
 				Effect.sync(() =>
-					spawn(process.execPath, [fileURLToPath(new URL("../../../apps/server/src/index.ts", import.meta.url))], {
-						env: { ...process.env, CODEWORK_HOME_DIR: home, CODEWORK_DATABASE: join(home, "app.db") },
-						stdio: ["ignore", "pipe", "inherit"],
-					}),
+					spawn(
+						process.execPath,
+						[
+							"--conditions=development",
+							fileURLToPath(new URL("../../../apps/server/src/index.ts", import.meta.url)),
+						],
+						{
+							env: { ...process.env, CODEWORK_HOME_DIR: home, CODEWORK_DATABASE: join(home, "app.db") },
+							stdio: ["ignore", "pipe", "inherit"],
+						},
+					),
 				),
 				(child) =>
 					Effect.promise(

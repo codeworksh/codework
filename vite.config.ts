@@ -30,6 +30,10 @@ const aliases = [
 		replacement: fileURLToPath(new URL("./packages/plugin/src/$1.ts", import.meta.url)),
 	},
 	{
+		find: /^@codeworksh\/schema\/(.*)$/,
+		replacement: fileURLToPath(new URL("./packages/schema/src/$1.ts", import.meta.url)),
+	},
+	{
 		find: "@codeworksh/harness/effect",
 		replacement: fileURLToPath(new URL("./packages/harness/src/effect.ts", import.meta.url)),
 	},
@@ -127,8 +131,8 @@ export default defineConfig({
 			// Uncached tasks see the whole environment, which these need (npm OIDC in CI, git signing).
 			bump: { command: "node scripts/bump.mjs", cache: false },
 			release: { command: "node scripts/release.mjs", cache: false },
-			// CI's check gate. Type-aware lint, like each package's typecheck, resolves aikit through
-			// its generated declarations, so they are built first.
+			// CI's check gate. Type-aware lint, like each package's typecheck, resolves aikit (and, in the
+			// CLI, schema) through their generated declarations, so they are built first.
 			// Dead files and dependencies everywhere, dead exports in the workspaces kept clean so far.
 			// Both read the same files and write nothing, so they run side by side.
 			"knip:check:all": {
@@ -143,7 +147,7 @@ export default defineConfig({
 					"vp run --filter './packages/*' --concurrency-limit 2 typecheck",
 					"vp run knip:check",
 				],
-				dependsOn: ["@codeworksh/aikit#build"],
+				dependsOn: ["@codeworksh/aikit#build", "@codeworksh/schema#build"],
 				cache: false,
 			},
 		},

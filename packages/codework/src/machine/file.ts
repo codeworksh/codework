@@ -1,4 +1,5 @@
-import { Jws, Relay } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import { Relay } from "@codeworksh/schema/relay";
 import { Effect, FileSystem, Option, Schedule, Schema } from "effect";
 import { uuidv7 } from "uuidv7";
 import * as Private from "../framework/private.ts";
@@ -11,7 +12,7 @@ import * as Private from "../framework/private.ts";
  */
 const Link = Schema.Struct({
 	name: Schema.String,
-	owner: Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
+	account: Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) }),
 	/** The relay the link was made with; heartbeats and disconnect go there. */
 	relay: Schema.String,
 	key: Jws.PrivateKey,

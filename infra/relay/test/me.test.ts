@@ -1,4 +1,4 @@
-import { Relay } from "@codeworksh/schema";
+import { Relay } from "@codeworksh/schema/relay";
 import { Schema } from "effect";
 import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:http";

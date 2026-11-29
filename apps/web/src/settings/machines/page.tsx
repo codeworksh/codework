@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
 import { DevicesIcon, DotsThreeIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -357,7 +357,7 @@ function Linked({
 		return {
 			relation: "Not Paired",
 			via: { kind: "relay" },
-			allowed: workspace.role !== "member" || machine.ownerId === accountId,
+			allowed: workspace.role !== "member" || machine.accountId === accountId,
 		};
 	};
 	return (

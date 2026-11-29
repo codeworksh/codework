@@ -7,7 +7,7 @@
 		"types": ["vite-plus/client"],
 		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"tsBuildInfoFile": "../../.cache/typescript/web.tsbuildinfo",
-		"paths": { "@/*": ["./src/*"] }
+		"paths": { "@/*": ["./src/*"], "@codeworksh/schema/*": ["../../packages/schema/src/*.ts"] }
 	},
 	"include": ["src", "vite.config.ts"]
 }

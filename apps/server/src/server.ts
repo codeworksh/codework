@@ -8,7 +8,7 @@ import type { Socket } from "node:net";
 import path from "node:path";
 import { Codework } from "./codework.ts";
 import { Contract } from "@codeworksh/contract";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Db } from "./db.ts";
 import { Event } from "./event.ts";
 import { Handlers } from "./handlers.ts";

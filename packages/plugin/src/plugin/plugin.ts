@@ -1,5 +1,5 @@
 import type { Effect } from "effect";
-import type { Definition } from "../event.ts";
+import type { Definition } from "@codeworksh/schema/event";
 import type { Service as LocationService } from "../location.ts";
 import type { SandboxIO } from "../sandbox/io.ts";
 import type { SharedPluginContext } from "./context.ts";

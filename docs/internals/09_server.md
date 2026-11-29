@@ -2,11 +2,11 @@
 
 The RPC server (`codework serve`) is the only place an agent runs. It serves one home's harness over Effect RPC on a WebSocket. The CLI, the desktop app server and widget backends are all its clients. This page holds the rules for the contract, who may call it, how clients find it and how it stops.
 
-## One Contract, Two Copies
+## One Contract
 
-The contract is [contract.ts](../../packages/codework/src/server/contract.ts), with the wire shapes of events in [envelope.ts](../../packages/codework/src/server/envelope.ts) and message parts in [part.ts](../../packages/codework/src/server/part.ts). It is served at a versioned path. The version moves only with a breaking wire change.
+The contract is [host.ts](../../packages/schema/src/host.ts) in `@codeworksh/schema`, with the wire shapes of events in [envelope.ts](../../packages/schema/src/host/envelope.ts), message parts in [part.ts](../../packages/schema/src/host/part.ts) and the door's middleware and errors in [principal.ts](../../packages/schema/src/host/principal.ts). It is served at a versioned path. The version moves only with a breaking wire change.
 
-The desktop app and widgets do not import it. [apps/widget/src/codework.ts](../../apps/widget/src/codework.ts) is a hand-kept mirror of the subset they call. A change to an RPC the mirror carries, or to a part or envelope shape, must land in both files in the same change. The mirror has to agree on the wire, not on TypeScript identity: RPC names, payloads, success shapes and error `_tag`s. Its middleware tag is its own, but its `Unauthorized` must keep the server's tag.
+The server, the CLI, the desktop app and widgets all import that one declaration. It lives in the schema package because the app's renderer loads it too, so it holds shapes only: the harness error classes in its error unions live in `packages/schema` beside it, and the harness re-exports them. What runs on the server stays in [packages/codework/src/server](../../packages/codework/src/server): encoding events against the harness's registry, the home's token and the door's implementation.
 
 Event `data` crosses the wire in its encoded form and is decoded lazily on the client against its own registry. Decoded payloads are not wire-safe, and a server may know event types a client does not, such as ones a plugin registers. A client skips a type it cannot decode. It must never fail on one.
 

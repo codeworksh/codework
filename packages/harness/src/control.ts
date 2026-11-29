@@ -29,16 +29,9 @@ import * as Session from "./session/session.ts";
 import type { ThreadRow } from "./db/schema.sql.ts";
 import * as ThreadSchema from "./thread/schema.ts";
 import * as Thread from "./thread/thread.ts";
+import { PromptConflictError } from "@codeworksh/schema/session";
 
-/**
- * The prompt could not be admitted under the id it was given: either that id
- * already carries different content, or it has already left the inbox. Typed
- * rather than a defect — a client that retried with a reused id can act on it.
- */
-export class PromptConflictError extends Schema.TaggedError<PromptConflictError>()("PromptConflictError", {
-	threadId: Schema.String,
-	messageId: Schema.String,
-}) {}
+export { PromptConflictError };
 
 /** A thread of a session: `threadId`, or the session's `main` thread when absent. */
 export interface ThreadRef {

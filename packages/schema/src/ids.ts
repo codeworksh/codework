@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { uuidv7 } from "uuidv7";
-import { withStatics } from "./schema.ts";
+import { withStatics } from "./common.ts";
 
 /**
  * The identifiers that cross the plugin boundary.
@@ -72,3 +72,5 @@ export const MessageID = Schema.String.pipe(
 	})),
 );
 export type MessageID = typeof MessageID.Type;
+
+export * as Ids from "./ids.ts";

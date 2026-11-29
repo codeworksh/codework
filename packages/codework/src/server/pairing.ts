@@ -1,5 +1,8 @@
 import { Global } from "@codeworksh/harness/effect";
-import { Door, Forwarded, Jws, Pairing as Wire } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
+import { Forwarded } from "@codeworksh/schema/forwarded";
+import { Jws } from "@codeworksh/schema/jws";
+import { Pairing as Wire } from "@codeworksh/schema/pairing";
 import { NodeServices } from "@effect/platform-node";
 import { Clock, Context, Duration, Effect, FileSystem, Layer, Option, Path, Semaphore, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";

@@ -17,7 +17,6 @@
 		{
 			"machine_id": "<id 2>",
 			"id": "<id 3>",
-			"organization_id": "personal",
 			"namespace": "codework",
 			"name": "Alpha",
 			"status": "active",
@@ -29,7 +28,6 @@
 		{
 			"machine_id": "<id 2>",
 			"id": "<id 4>",
-			"organization_id": "personal",
 			"project_id": "<id 3>",
 			"location": "<home>",
 			"kind": "plain",
@@ -43,7 +41,6 @@
 		{
 			"id": "<ses 1>",
 			"machine_id": "<id 2>",
-			"organization_id": "personal",
 			"space_id": "<id 4>",
 			"slug": "<id 5>",
 			"dir": "<home>",
@@ -59,7 +56,6 @@
 	"thread": [
 		{
 			"id": "<thr 1>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -102,7 +98,6 @@
 		},
 		{
 			"id": "<thr 2>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "fork",
 			"origin_thread_id": "<thr 1>",

@@ -1,3 +1,4 @@
+import { AbsolutePath } from "@codeworksh/schema/common";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import type * as Mirror from "@codeworksh/widget/codework";
 import { Effect, Predicate, Stream } from "effect";
@@ -325,7 +326,7 @@ export const layer = Contract.Api.toLayer(
 			"models.list": Effect.fn("models.list")(function* ({ machineId, hostDir }) {
 				const listed = yield* onMachine(machineId)(
 					call((client) =>
-						client("model.list", hostDir === undefined ? {} : { hostDir }).pipe(
+						client("model.list", hostDir === undefined ? {} : { hostDir: AbsolutePath.make(hostDir) }).pipe(
 							Effect.map((list) => ({ list })),
 							Effect.catchTags({
 								SettingsError: (error) =>

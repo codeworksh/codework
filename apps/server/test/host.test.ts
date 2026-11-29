@@ -40,8 +40,8 @@ const project = (server: Codework, directory: string, name: string) =>
 /** What each read that names a machine shows, per server as Settings lists them. */
 const names = (rpc: AppRpc) =>
 	Effect.gen(function* () {
-		const sidebar = yield* rpc["sidebar.list"]({ organizationId: Contract.PERSONAL_ORGANIZATION, machines: "all" });
-		const threads = yield* rpc["threads.list"]({ organizationId: Contract.PERSONAL_ORGANIZATION, by: "status" });
+		const sidebar = yield* rpc["sidebar.list"]({ machines: "all" });
+		const threads = yield* rpc["threads.list"]({ by: "status" });
 		yield* rpc["servers.check"](undefined);
 		const statuses = yield* rpc["servers.watch"](undefined).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 		const listed = threads.lists.flatMap((list) => list.threads);

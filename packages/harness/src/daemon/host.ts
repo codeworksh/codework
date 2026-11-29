@@ -35,18 +35,9 @@ import { SandboxInstance } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import * as Work from "./work.ts";
 import { Detached, BudgetExceeded } from "@codeworksh/plugin/plugin/daemon";
+import { DaemonCallError } from "@codeworksh/schema/daemon";
 
-export class DaemonCallError extends Schema.TaggedError<DaemonCallError>()("DaemonCallError", {
-	reason: Schema.Literals([
-		"unavailable",
-		"detached",
-		"method_not_found",
-		"invalid_input",
-		"invalid_output",
-		"failed",
-	]),
-	message: Schema.String,
-}) {}
+export { DaemonCallError };
 
 /** A daemon's `start` ran past its deadline; it is left out until the next mount. */
 class DaemonStartTimeout extends Schema.TaggedError<DaemonStartTimeout>()("DaemonStartTimeout", {

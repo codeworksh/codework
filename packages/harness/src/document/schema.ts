@@ -1,4 +1,5 @@
-import { Model } from "@codeworksh/aikit";
+import type { Model } from "@codeworksh/aikit";
+import { ThinkingLevel } from "@codeworksh/schema/model";
 import { Schema } from "effect";
 import { AbsolutePath, optional } from "../schema.ts";
 
@@ -27,7 +28,12 @@ export interface Definition {
 	readonly fork?: Fork;
 }
 
-export const ThinkingLevel = Schema.Literals(Object.values(Model.ThinkingLevelEnum));
+export { ThinkingLevel };
+
+// The schema package cannot import aikit, so its thinking levels are held to aikit's here.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const sameThinkingLevel: Same<ThinkingLevel, Model.ThinkingLevel> = true;
+void sameThinkingLevel;
 
 export const ModelRef = Schema.Struct({ provider: Schema.String, id: Schema.String });
 

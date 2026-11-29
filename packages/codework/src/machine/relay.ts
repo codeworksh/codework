@@ -1,5 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
-import { Jws, Machine, Relay } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import { Machine } from "@codeworksh/schema/machine";
+import { Relay } from "@codeworksh/schema/relay";
 import { Clock, Config, Context, Duration, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -147,7 +149,7 @@ export const connect = Effect.fn("Machine.connect")(function* (options: {
 								...current.workspaces,
 								[connected.workspace.id]: {
 									name: connected.workspace.name,
-									owner: connected.owner,
+									account: connected.account,
 									relay: client.url,
 									key,
 									keyId,

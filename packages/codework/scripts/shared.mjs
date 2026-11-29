@@ -1,11 +1,12 @@
 // Generates the module a bundled CLI passes to the harness's `Plugin.share`: every public module
 // of the packages plugins share with it, with its export names and a lazy loader. Run under
-// `--conditions=development`, so `@codeworksh/plugin` resolves to source as the bundle does.
+// `--conditions=development`, so `@codeworksh/plugin` and `@codeworksh/schema` resolve to source as the
+// bundle does.
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-const packages = ["effect", "@codeworksh/plugin"];
+const packages = ["effect", "@codeworksh/plugin", "@codeworksh/schema"];
 // The harness owns the sharing, so its dependencies are the copies to describe.
 const require = createRequire(new URL("../../harness/package.json", import.meta.url));
 

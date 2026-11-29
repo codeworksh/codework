@@ -1,6 +1,6 @@
 import { Option, Schema } from "effect";
 import { uuidv7 } from "uuidv7";
-import { withStatics } from "../schema.ts";
+import { optional, withStatics } from "../common.ts";
 import type { SandboxDriver } from "./driver.ts";
 
 /**
@@ -153,5 +153,12 @@ export interface Info {
 	readonly lastUsedAt: Option.Option<Date>;
 	readonly removedAt: Option.Option<Date>;
 }
+
+/** Coordinates for either reusing an instance or provisioning/registering one. */
+export const Selection = Schema.Union([
+	Schema.Struct({ id: ID }),
+	Schema.Struct({ driver: Schema.String, providerResourceId: optional(Schema.String) }),
+]);
+export type Selection = typeof Selection.Type;
 
 export * as SandboxInstance from "./instance.ts";

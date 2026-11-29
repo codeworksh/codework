@@ -1,4 +1,4 @@
-import { Relay } from "@codeworksh/schema";
+import { Relay } from "@codeworksh/schema/relay";
 import { Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";

@@ -59,3 +59,5 @@ export const Refusal = Schema.Struct({
 	at: Schema.Finite,
 });
 export type Refusal = typeof Refusal.Type;
+
+export * as Pairing from "./pairing.ts";

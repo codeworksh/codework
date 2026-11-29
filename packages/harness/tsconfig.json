@@ -10,7 +10,8 @@
 			"@codeworksh/aikit/failure": ["../aikit/dist/pack/llm/failure.d.mts"],
 			"@codeworksh/aikit/modelgen": ["../aikit/dist/pack/modelgen.d.mts"],
 			"@codeworksh/aikit/oauth/openai/codex": ["../aikit/dist/pack/oauth/openai/codex.d.mts"],
-			"@codeworksh/aikit/oauth/github/copilot": ["../aikit/dist/pack/oauth/github/copilot.d.mts"]
+			"@codeworksh/aikit/oauth/github/copilot": ["../aikit/dist/pack/oauth/github/copilot.d.mts"],
+			"@codeworksh/schema/*": ["../schema/dist/pack/*.d.mts"]
 		},
 		"plugins": [
 			{

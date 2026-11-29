@@ -1,7 +1,9 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite reads the home's files and runs the CLI in temporary homes. */
 /* @effect-diagnostics globalFetch:off -- the pairing routes are plain HTTP, as another computer calls them. */
 /* @effect-diagnostics globalFetchInEffect:off -- the pairing routes are plain HTTP, as another computer calls them. */
-import { Door, Jws, Pairing as Wire } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
+import { Jws } from "@codeworksh/schema/jws";
+import { Pairing as Wire } from "@codeworksh/schema/pairing";
 import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema, Stream } from "effect";
 import { HttpServer } from "effect/http";
 import { RpcClientError } from "effect/rpc";

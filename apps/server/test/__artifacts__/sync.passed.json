@@ -111,7 +111,6 @@
 		{
 			"id": "<ses 2>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 8>",
 			"dir": "<home>",
@@ -126,7 +125,6 @@
 		{
 			"id": "<ses 3>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 9>",
 			"dir": "<home>",
@@ -141,7 +139,6 @@
 		{
 			"id": "<ses 7>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 10>",
 			"dir": "<home>",
@@ -156,7 +153,6 @@
 		{
 			"id": "<ses 1>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 11>",
 			"dir": "<home>",
@@ -171,7 +167,6 @@
 		{
 			"id": "<ses 4>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 12>",
 			"dir": "<home>",
@@ -186,7 +181,6 @@
 		{
 			"id": "<ses 5>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 13>",
 			"dir": "<home>",
@@ -201,7 +195,6 @@
 		{
 			"id": "<ses 6>",
 			"machine_id": "<id 1>",
-			"organization_id": "personal",
 			"space_id": "<id 3>",
 			"slug": "<id 14>",
 			"dir": "<home>",
@@ -217,7 +210,6 @@
 	"thread": [
 		{
 			"id": "<thr 2>",
-			"organization_id": "personal",
 			"session_id": "<ses 2>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -260,7 +252,6 @@
 		},
 		{
 			"id": "<thr 3>",
-			"organization_id": "personal",
 			"session_id": "<ses 3>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -303,7 +294,6 @@
 		},
 		{
 			"id": "<thr 7>",
-			"organization_id": "personal",
 			"session_id": "<ses 7>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -346,7 +336,6 @@
 		},
 		{
 			"id": "<thr 1>",
-			"organization_id": "personal",
 			"session_id": "<ses 1>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -389,7 +378,6 @@
 		},
 		{
 			"id": "<thr 4>",
-			"organization_id": "personal",
 			"session_id": "<ses 4>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -432,7 +420,6 @@
 		},
 		{
 			"id": "<thr 5>",
-			"organization_id": "personal",
 			"session_id": "<ses 5>",
 			"origin_kind": "main",
 			"origin_thread_id": null,
@@ -475,7 +462,6 @@
 		},
 		{
 			"id": "<thr 6>",
-			"organization_id": "personal",
 			"session_id": "<ses 6>",
 			"origin_kind": "main",
 			"origin_thread_id": null,

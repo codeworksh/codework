@@ -1,6 +1,6 @@
 # Projects
 
-A project is a body of work across every place it is checked out. A space is one directory of a project in one env. A location is a space plus the exact directory a run works in. The shapes live in `packages/plugin` ([project.ts](../../packages/plugin/src/project.ts), [space.ts](../../packages/plugin/src/space.ts), [location.ts](../../packages/plugin/src/location.ts), [repo.ts](../../packages/plugin/src/repo.ts)), because every plugin context carries a resolved location. Resolving one needs the database, git and a mount, so that code lives in the harness, mostly in [project.ts](../../packages/harness/src/project/project.ts).
+A project is a body of work across every place it is checked out. A space is one directory of a project in one env. A location is a space plus the exact directory a run works in. The shapes live in `packages/schema` ([project.ts](../../packages/schema/src/project.ts), [space.ts](../../packages/schema/src/space.ts), [location.ts](../../packages/schema/src/location.ts), [repo.ts](../../packages/schema/src/repo.ts)), because every plugin context carries a resolved location. Resolving one needs the database, git and a mount, so that code lives in the harness, mostly in [project.ts](../../packages/harness/src/project/project.ts).
 
 ## Identity Is Portable, Paths Are Not
 

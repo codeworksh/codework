@@ -1,5 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the machine suite drives OrbStack machines through the orb CLI. */
-import { Jws, type Pairing as Wire } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import type { Pairing as Wire } from "@codeworksh/schema/pairing";
 import { Effect } from "effect";
 import { spawn, spawnSync } from "node:child_process";
 import { userInfo } from "node:os";

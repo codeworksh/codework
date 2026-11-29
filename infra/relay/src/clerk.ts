@@ -1,7 +1,7 @@
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import { TokenVerificationError, TokenVerificationErrorReason } from "@clerk/backend/errors";
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
-import { Relay } from "@codeworksh/schema";
+import { Relay } from "@codeworksh/schema/relay";
 
 export interface Profile {
 	readonly email: string;

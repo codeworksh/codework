@@ -7,7 +7,7 @@ import { Socket } from "effect/socket";
 /* @effect-diagnostics nodeBuiltinImport:off -- a home's registration is a file path. */
 import path from "node:path";
 import { CodeworkUnavailable, HostError } from "@codeworksh/contract";
-import { Door } from "@codeworksh/schema";
+import { Door } from "@codeworksh/schema/door";
 import { Pairing } from "./pairing.ts";
 import { Servers } from "./servers.ts";
 

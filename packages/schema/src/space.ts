@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { ProjectSchema } from "./project.ts";
 import { SandboxInstance } from "./sandbox/instance.ts";
-import { AbsolutePath } from "./schema.ts";
+import { AbsolutePath } from "./common.ts";
 
 // hash(env, location) — no project component, so re-pointing a space to
 // another project never rewrites the key sessions reference.

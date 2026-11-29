@@ -1,5 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite spawns the real codework CLI and server. */
-import { Jws, Relay } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import { Relay } from "@codeworksh/schema/relay";
 import { Effect, Schema } from "effect";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -138,7 +139,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 				workspaces: Object.keys(file.workspaces).map((id) => (id === workspace.id ? "<workspace>" : id)),
 				link: {
 					name: link.name,
-					ownerName: link.owner.name,
+					accountName: link.account.name,
 					relay: link.relay === relay.base ? "<relay>" : link.relay,
 					keyKty: link.key.kty,
 					keyCrv: link.key.crv,
@@ -147,7 +148,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 			machinesBeforeServe: beforeServe.map((machine) => ({
 				id: machine.id,
 				online: machine.online,
-				ownerIsApprover: machine.ownerId === me.account.id,
+				accountIsApprover: machine.accountId === me.account.id,
 				keyIsLinkKey: machine.keyId === link.keyId,
 			})),
 			online: { id: online.id, online: online.online, version: online.version.length > 0 },

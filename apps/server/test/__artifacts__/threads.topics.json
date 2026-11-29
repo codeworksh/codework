@@ -110,7 +110,6 @@
 			"payload": {
 				"_tag": "Group",
 				"id": "<group>",
-				"organizationId": "personal",
 				"name": "Later",
 				"color": null,
 				"ordering": 0

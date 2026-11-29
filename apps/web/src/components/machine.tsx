@@ -1,5 +1,5 @@
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
-import type { Relay } from "@codeworksh/schema";
+import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomValue } from "@effect/atom-react";
 import {
 	CaretDownIcon,

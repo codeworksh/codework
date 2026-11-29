@@ -1,20 +1,13 @@
 import { Schema } from "effect";
 import { NonNegativeCost, NonNegativeInt, optional } from "../schema.ts";
 
-// Session identity lives in `@codeworksh/plugin`: it is on every plugin context and every
+// Session identity lives in `@codeworksh/schema`: it is on every plugin context and every
 // tool call, so the brand a plugin holds has to be the one the harness mints.
-export { SessionID as ID } from "@codeworksh/plugin/ids";
+export { SessionID as ID } from "@codeworksh/schema/ids";
 
 export const IDFromDb = Schema.String.pipe(Schema.brand("Session.ID"));
 
-/**
- * Why an execution stopped. Supplied by whoever asked for the interruption --
- * a stop the user asked for and a stop the process imposed on shutdown are
- * different facts, and inspecting the cause cannot tell them apart. `crash` is
- * the startup sweep's: the process that ran the execution died without ending it.
- */
-export const InterruptReason = Schema.Literals(["user", "shutdown", "crash"]);
-export type InterruptReason = typeof InterruptReason.Type;
+export { InterruptReason } from "@codeworksh/schema/session";
 
 // Shared persistence-boundary codecs. Append validates before writing; fork
 // decodes again because legacy/imported rows may predate that validation.

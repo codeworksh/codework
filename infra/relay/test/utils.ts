@@ -33,7 +33,7 @@ export const startRelay = async (run: string, env: Record<string, string> = {}) 
 	compose(["up", "-d", "--wait"]);
 	compose(["exec", "-T", "postgres", "psql", "-U", "relay", "-d", "relay", "-c", `CREATE DATABASE ${database}`]);
 	const serve = async (port: string) => {
-		const server = spawn(process.execPath, ["src/main.ts"], {
+		const server = spawn(process.execPath, ["--conditions=development", "src/main.ts"], {
 			cwd: root,
 			env: {
 				...process.env,

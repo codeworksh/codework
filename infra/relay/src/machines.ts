@@ -1,4 +1,5 @@
-import { Jws, Relay } from "@codeworksh/schema";
+import { Jws } from "@codeworksh/schema/jws";
+import { Relay } from "@codeworksh/schema/relay";
 import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { Accounts } from "./accounts.ts";
@@ -26,7 +27,7 @@ interface MachineRow {
 	readonly os: string;
 	readonly arch: string;
 	readonly version: string;
-	readonly ownerId: string;
+	readonly accountId: string;
 	readonly key: Jws.PublicKey;
 	readonly keyId: string;
 	readonly identityKeyId: string;
@@ -60,7 +61,7 @@ const toMachine = (row: MachineRow) =>
 		version: row.version,
 		keyId: row.keyId,
 		identityKeyId: row.identityKeyId,
-		ownerId: row.ownerId,
+		accountId: row.accountId,
 		online: row.online,
 		lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
 	});
@@ -140,7 +141,7 @@ export class Machines extends Context.Service<
 			});
 
 			const machineColumns = sql`
-				workspace_id, id, source, local_host_name, given_name, os, arch, version, owner_id, key, key_id,
+				workspace_id, id, source, local_host_name, given_name, os, arch, version, account_id, key, key_id,
 				identity_key_id, last_seen_at, revoked_at, coalesce(last_seen_at > now() - make_interval(secs => ${leaseSeconds}), false) AS online
 			`;
 
@@ -160,7 +161,7 @@ export class Machines extends Context.Service<
 				yield* fresh(decoded.iat);
 				if (row.revokedAt !== null)
 					return yield* new Relay.MachineRevoked({ message: "This machine was disconnected" });
-				if ((yield* role(row.workspaceId, row.ownerId)) === undefined) {
+				if ((yield* role(row.workspaceId, row.accountId)) === undefined) {
 					return yield* new Relay.MachineRevoked({ message: "The machine's owner left the workspace" });
 				}
 				return { row, claims: decoded };
@@ -205,7 +206,7 @@ export class Machines extends Context.Service<
 						// Replacing a live link keeps its owner; a new or revoked one belongs to the approver.
 						const [row] = yield* sql<MachineRow>`
 							INSERT INTO machine (
-								workspace_id, id, source, local_host_name, given_name, os, arch, version, owner_id, key, key_id,
+								workspace_id, id, source, local_host_name, given_name, os, arch, version, account_id, key, key_id,
 								identity_key_id
 							) VALUES (
 								${workspaceId}, ${info.id}, ${info.source}, ${info.localHostName}, ${info.givenName},
@@ -217,7 +218,7 @@ export class Machines extends Context.Service<
 								given_name = excluded.given_name, os = excluded.os, arch = excluded.arch,
 								version = excluded.version, key = excluded.key, key_id = excluded.key_id,
 								identity_key_id = excluded.identity_key_id,
-								owner_id = CASE WHEN machine.revoked_at IS NULL THEN machine.owner_id ELSE excluded.owner_id END,
+								account_id = CASE WHEN machine.revoked_at IS NULL THEN machine.account_id ELSE excluded.account_id END,
 								last_seen_at = NULL, revoked_at = NULL
 							RETURNING ${machineColumns}
 						`;
@@ -225,13 +226,13 @@ export class Machines extends Context.Service<
 						const [workspace] = yield* sql<{ readonly name: string }>`
 							SELECT name FROM workspace WHERE id = ${workspaceId}
 						`;
-						const [owner] = yield* sql<{ readonly name: string | null }>`
-							SELECT name FROM account WHERE id = ${row.ownerId}
+						const [account] = yield* sql<{ readonly name: string | null }>`
+							SELECT name FROM account WHERE id = ${row.accountId}
 						`;
 						const connected: Relay.Connected = {
 							machineId: row.id,
 							workspace: { id: workspaceId, name: workspace?.name ?? "" },
-							owner: { id: row.ownerId, name: owner?.name ?? null },
+							account: { id: row.accountId, name: account?.name ?? null },
 						};
 						yield* sql`
 							UPDATE pairing SET status = 'active', connected = ${JSON.stringify(connected)}::jsonb
@@ -353,11 +354,11 @@ export class Machines extends Context.Service<
 								if (approverRole === undefined) {
 									return yield* new Relay.Forbidden({ message: "You are not a member of this workspace" });
 								}
-								const [existing] = yield* sql<{ readonly ownerId: string }>`
-									SELECT owner_id FROM machine
+								const [existing] = yield* sql<{ readonly accountId: string }>`
+									SELECT account_id FROM machine
 									WHERE workspace_id = ${workspaceId} AND id = ${pairing.machine.id} AND revoked_at IS NULL
 								`;
-								if (existing !== undefined && existing.ownerId !== approver.id && approverRole === "member") {
+								if (existing !== undefined && existing.accountId !== approver.id && approverRole === "member") {
 									return yield* new Relay.Forbidden({
 										message: "Only the machine's owner or a workspace admin can replace it",
 									});
@@ -432,13 +433,13 @@ export class Machines extends Context.Service<
 
 				remove: Effect.fn("Machines.remove")(function* (authId, workspaceId, machineId, keyId) {
 					const { account, role: memberRole } = yield* member(authId, workspaceId);
-					const [machine] = yield* sql<{ readonly ownerId: string }>`
-						SELECT owner_id FROM machine
+					const [machine] = yield* sql<{ readonly accountId: string }>`
+						SELECT account_id FROM machine
 						WHERE workspace_id = ${workspaceId} AND id = ${machineId} AND key_id = ${keyId} AND revoked_at IS NULL
 					`.pipe(Effect.orDie);
 					if (machine === undefined)
 						return yield* new Relay.NotFound({ message: "No such machine in this workspace" });
-					if (machine.ownerId !== account.id && memberRole === "member") {
+					if (machine.accountId !== account.id && memberRole === "member") {
 						return yield* new Relay.Forbidden({
 							message: "Only the machine's owner or a workspace admin can remove it",
 						});

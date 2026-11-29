@@ -1,6 +1,6 @@
 import { type Effect, Schema } from "effect";
 import { AikitToolCallTerminalPart } from "../event.ts";
-import { MessageID, SessionID, ThreadID } from "../ids.ts";
+import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
 import { type AnyToolDef, type ModelContent, type RegisteredTool, ToolCallContext } from "../tool.ts";
 
 export const ToolBefore = Schema.Struct({

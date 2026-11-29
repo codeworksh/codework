@@ -1,4 +1,6 @@
-import { Machine, Relay, shellQuoted } from "@codeworksh/schema";
+import { Machine } from "@codeworksh/schema/machine";
+import { Relay } from "@codeworksh/schema/relay";
+import { shellQuoted } from "@codeworksh/schema/shell";
 import { Effect, Option, Schema } from "effect";
 import * as Runtime from "../../../framework/runtime.ts";
 import * as MachineRelay from "../../../machine/relay.ts";

@@ -47,7 +47,7 @@ The `codework` binary is a Node single executable application. `@codeworksh/cli`
 - [bundle.mjs](../../packages/codework/scripts/bundle.mjs) bundles the CLI from [sea.ts](../../packages/codework/src/sea.ts) into one ESM file. Packages that load files from beside their own modules (WASM, workers, native addons) cannot be bundled. They are copied as assets instead, and `node-liblzma` is rebuilt with xz linked statically, because a user's machine may lack liblzma.
 - [sea.mjs](../../packages/codework/scripts/sea.mjs) downloads a pinned official Node, checks its hash and injects the bundle. Injection breaks a macOS signature, so the binary is signed again ad hoc. Snapshots and code cache are off because they would tie the binary to the build machine's V8 flags.
 - At start, [sea.ts](../../packages/codework/src/sea.ts) unpacks the assets into a per-user cache keyed by their content hash, so a build never runs another build's files. The cache is in the shared temp directory, so it refuses a directory another user owns or one swapped for a symlink.
-- A plugin installed by the binary has no `effect` on disk to resolve. The binary shares its own copy of `effect` and `@codeworksh/plugin` with plugins before the CLI starts.
+- A plugin installed by the binary has no `effect` on disk to resolve. The binary shares its own copy of `effect`, `@codeworksh/plugin` and `@codeworksh/schema` with plugins before the CLI starts.
 
 Targets are macOS arm64 and Linux arm64 and x64, each built on its own platform because `--build-sea` runs that platform's Node. Intel Macs and Windows are not targets. Before upload, CI runs [sea.test.ts](../../packages/codework/test/sea.test.ts) against the binary with only system directories on `PATH`. The release carries a `SHA256SUMS` file, which the installer checks each download against.
 
@@ -55,7 +55,7 @@ Targets are macOS arm64 and Linux arm64 and x64, each built on its own platform 
 
 Releases move through three branches: `canary` → `dev` → `main`. Work lands on `canary` through squash-merged pull requests, and every push there publishes a canary. `canary` is merged into `dev`. Versions are bumped on `dev` just before a release, and `main` never bumps.
 
-`vp run bump <aikit|plugin|harness|cli|desktop> [version]` runs `bumpp` in that package ([bump.mjs](../../scripts/bump.mjs)). Its `bump.config.ts` commits as `release: <pkg>@v<version>`, tags `<pkg>@v<version>` and never pushes. Note that the npm package `@codeworksh/cli` is tagged `cli@v…`.
+`vp run bump <aikit|plugin|schema|harness|cli|desktop> [version]` runs `bumpp` in that package ([bump.mjs](../../scripts/bump.mjs)). Its `bump.config.ts` commits as `release: <pkg>@v<version>`, tags `<pkg>@v<version>` and never pushes. Note that the npm package `@codeworksh/cli` is tagged `cli@v…`.
 
 1. On `dev`, update `CHANGELOG.md`. The maintainers write release notes by hand, and nothing generates or edits this file.
 2. `vp run bump <pkg>` for each package being released.
