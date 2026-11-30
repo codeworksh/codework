@@ -6,6 +6,7 @@
  */
 
 import { type Message, Transcript } from "@codeworksh/aikit";
+import { Actor } from "@codeworksh/schema/actor";
 import { Cause, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import type * as ContextAssembly from "../context/assemble.ts";
 import * as ContextCodec from "../context/codec.ts";
@@ -622,10 +623,13 @@ export const layer = (options: Options = {}) =>
 				const hasSteer = yield* inputs.hasPending(input.threadId, "steer");
 				const hasFollowUp = yield* inputs.hasPending(input.threadId, "followUp");
 				if (!input.force && !hasSteer && !hasFollowUp) return "drained" as const;
+				const actor = yield* Actor.Current;
 				yield* Effect.annotateCurrentSpan({
 					"gen_ai.operation.name": "invoke_agent",
 					"gen_ai.agent.name": "codework",
 					"gen_ai.conversation.id": input.threadId,
+					"codework.actor.id": actor.id,
+					"codework.actor.scope": actor.scope,
 				});
 
 				// A recovered or explicitly resumed run first answers the reply it stopped in (cut off, or ended

@@ -27,6 +27,8 @@
 			"parent": null,
 			"error": false,
 			"attributes": {
+				"codework.actor.id": "local",
+				"codework.actor.scope": "local",
 				"gen_ai.agent.name": "codework",
 				"gen_ai.conversation.id": "<volatile>",
 				"gen_ai.operation.name": "invoke_agent"

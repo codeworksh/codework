@@ -1,4 +1,4 @@
-import { ClerkProvider, SignIn, SignUp, useAuth, useClerk } from "@clerk/electron/react";
+import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from "@clerk/electron/react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { setSession } from "./kernel/relay";
@@ -49,13 +49,15 @@ export function Auth({ children }: { readonly children: ReactNode }) {
 function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly children: ReactNode }) {
 	const clerk = useClerk();
 	const { isLoaded, isSignedIn, getToken, userId } = useAuth();
+	const { isLoaded: userLoaded, user } = useUser();
+	const personalWorkspaceName = user?.fullName?.trim().slice(0, 64) || undefined;
 	// Before the app renders, so the relay client's first call already carries the session.
-	setSession(getToken, userId);
+	setSession(getToken, userId, personalWorkspaceName);
 	// Clerk unreachable (offline): local work keeps running; only cloud features wait for it.
 	if (clerk.status === "error") return children;
 	// Clerk is briefly not loaded while it signs out too, after the splash is gone: the screen's backdrop
 	// holds the window instead of an empty page.
-	if (!isLoaded) return <Screen />;
+	if (!isLoaded || (isSignedIn && !userLoaded)) return <Screen />;
 	return isSignedIn ? children : <SignInScreen signingUp={signingUp} />;
 }
 

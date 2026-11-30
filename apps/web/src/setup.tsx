@@ -1,6 +1,6 @@
 import { shellQuoted } from "@codeworksh/schema/shell";
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import type { Relay } from "@codeworksh/schema/relay";
+import { Relay } from "@codeworksh/schema/relay";
 import type { LocalServerStatus } from "@codeworksh/contract";
 import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -229,7 +229,11 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							current={current}
 							title={`Link to ${workspaceName}`}
 							summary={`Linked to ${workspaceName}`}
-							line={`${name} shows up in ${workspaceName} for everyone in it.`}
+							line={
+								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
+									? `${name} shows up in your personal ${workspaceName} workspace.`
+									: `${name} shows up in ${workspaceName} for everyone in it.`
+							}
 							problem={null}
 							command={`codework connect${workspaceId === undefined ? "" : ` --workspace ${workspaceId}`}${home}`}
 							error={null}

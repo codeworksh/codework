@@ -1,3 +1,4 @@
+import { Actor } from "@codeworksh/schema/actor";
 import { Forwarded } from "@codeworksh/schema/forwarded";
 import { Door as Knock } from "@codeworksh/schema/door";
 import { Context, Deferred, Effect, Layer, Option } from "effect";
@@ -136,7 +137,10 @@ export const rpc = Layer.effect(
 			const principal = connections.find(Option.getOrUndefined(Headers.get(headers, header)));
 			return principal === undefined
 				? Effect.fail(new Principal.Unauthorized({ message: "This connection is not open to this server" }))
-				: Effect.provideService(effect, Principal.Current, principal);
+				: effect.pipe(
+						Effect.provideService(Principal.Current, principal),
+						Effect.provideService(Actor.Current, Principal.actorOf(principal).ref),
+					);
 		});
 	}),
 );

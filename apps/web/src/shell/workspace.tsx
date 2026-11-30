@@ -1,4 +1,5 @@
 import { useClerk } from "@clerk/electron/react";
+import { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, CheckIcon, PlusIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -27,8 +28,9 @@ export function WorkspaceSwitcher() {
 	const navigate = useNavigate();
 	const current = useAtomValue(workspaceAtom);
 	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
-	const id = workspace?.id ?? "codework";
-	const name = workspace?.name ?? "CodeWork";
+	const id = workspace?.id ?? Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG;
+	const name = workspace?.name ?? Relay.DEFAULT_PERSONAL_WORKSPACE_NAME;
+	const personal = workspace === undefined || Relay.isPersonalWorkspace(workspace);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger className="flex h-8 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-ui text-ink outline-none transition-colors duration-150 ease-out hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
@@ -38,8 +40,12 @@ export function WorkspaceSwitcher() {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="w-56">
 				<DropdownMenuItem onSelect={() => void navigate({ to: "/settings" })}>Settings</DropdownMenuItem>
-				{/* Members come with invites; the row marks where they will live. */}
-				<DropdownMenuItem disabled>Invite & Manage Members</DropdownMenuItem>
+				{personal ? (
+					<DropdownMenuLabel className="text-xs font-normal text-ink-muted">Personal · Only you</DropdownMenuLabel>
+				) : (
+					/* Members come with invites; the row marks where they will live. */
+					<DropdownMenuItem disabled>Invite & Manage Members</DropdownMenuItem>
+				)}
 				<DropdownMenuSeparator />
 				<SwitchWorkspace current={workspace?.id} />
 				<SignOut />
@@ -65,6 +71,9 @@ function SwitchWorkspace({ current }: { readonly current: string | undefined }) 
 					<DropdownMenuItem key={option.id} onSelect={() => choose(option.id)}>
 						<Monogram id={option.id} name={option.name} />
 						<span className="min-w-0 flex-1 truncate">{option.name}</span>
+						{Relay.isPersonalWorkspace(option) && (
+							<span className="shrink-0 text-2xs text-ink-muted">Personal</span>
+						)}
 						{option.id === current && <CheckIcon size={13} className="shrink-0" aria-hidden />}
 					</DropdownMenuItem>
 				))}

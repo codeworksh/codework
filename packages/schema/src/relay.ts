@@ -17,6 +17,12 @@ import {
 // The relay's HTTP API (relay.codework.sh): people call it with an auth-vendor session token, machines
 // with requests signed by their own key (see ./jws.ts). The relay implements it; codework is a client.
 
+export class BadRequest extends Schema.TaggedError<BadRequest>()(
+	"Relay.BadRequest",
+	{ message: Schema.String },
+	{ httpApiStatus: 400 },
+) {}
+
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()(
 	"Relay.Unauthorized",
 	{ message: Schema.String },
@@ -62,7 +68,14 @@ export class PersonAuth extends HttpApiMiddleware.Service<PersonAuth, { provides
 ) {}
 
 export class MeGroup extends HttpApiGroup.make("me")
-	.add(HttpApiEndpoint.get("get", "/v1/me", { success: Me }))
+	.add(
+		HttpApiEndpoint.get("get", "/v1/me", {
+			query: {
+				personalWorkspaceName: Schema.optional(WorkspaceName),
+			},
+			success: Me,
+		}),
+	)
 	.middleware(PersonAuth) {}
 
 /** People create workspaces, and manage pairings and machines in a workspace they belong to. */
@@ -71,6 +84,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 		HttpApiEndpoint.post("create", "/v1/workspaces", {
 			payload: Schema.Struct({ name: WorkspaceName }),
 			success: Workspace,
+			error: BadRequest,
 		}),
 		/** Approves a code; the machine's next poll links it, so it answers with what the machine said. */
 		HttpApiEndpoint.post("approve", "/v1/workspaces/:workspaceId/pairings/approve", {

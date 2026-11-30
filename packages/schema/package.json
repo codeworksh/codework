@@ -23,6 +23,12 @@
 	],
 	"type": "module",
 	"exports": {
+		"./actor": {
+			"development": "./src/actor.ts",
+			"types": "./dist/pack/actor.d.mts",
+			"import": "./dist/pack/actor.mjs",
+			"default": "./dist/pack/actor.mjs"
+		},
 		"./common": {
 			"development": "./src/common.ts",
 			"types": "./dist/pack/common.d.mts",

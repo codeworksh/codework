@@ -16,9 +16,12 @@ type TokenSource = (options?: { readonly skipCache?: boolean }) => Promise<strin
 let sessionToken: TokenSource = () => Promise.resolve(null);
 /** Where the signed-in person's account is remembered on this device, so it shows while out of reach. */
 let accountKey: string | undefined;
-export const setSession = (source: TokenSource, userId: string | null | undefined) => {
+/** Display name passed on first `/v1/me` so Relay names the personal workspace after the signed-in user. */
+let personalWorkspaceName: string | undefined;
+export const setSession = (source: TokenSource, userId: string | null | undefined, workspaceName?: string) => {
 	sessionToken = source;
 	accountKey = userId == null ? undefined : `codework.account.${userId}`;
+	personalWorkspaceName = workspaceName;
 };
 
 const remembered = (): Relay.Me | undefined => {
@@ -142,7 +145,9 @@ export const meAtom = runtime
 			// Without a session yet there is nothing to ask the relay with; wait for one.
 			const get = Effect.gen(function* () {
 				if ((yield* currentToken()) === null) return yield* pending();
-				return yield* client.me.get();
+				return yield* client.me.get({
+					query: personalWorkspaceName === undefined ? {} : { personalWorkspaceName },
+				});
 			});
 			return yield* get.pipe(
 				Effect.tap((me) => Effect.sync(() => remember(me))),
@@ -185,12 +190,15 @@ export const chooseWorkspaceAtom = Atom.writable(
 	(ctx, id: string) => ctx.set(chosenAtom, id),
 );
 
-/** The workspace the app works in: the one picked, while the account still belongs to it, else the first. */
+/** The workspace the app works in: the one picked, while the account still belongs to it, else the personal one. */
 export const workspaceAtom = Atom.make((get) => {
 	const chosen = get(chosenAtom);
 	return AsyncResult.map(
 		get(meAtom),
-		(me) => me.workspaces.find((workspace) => workspace.id === chosen) ?? me.workspaces[0],
+		(me) =>
+			me.workspaces.find((workspace) => workspace.id === chosen) ??
+			me.workspaces.find(Relay.isPersonalWorkspace) ??
+			me.workspaces[0],
 	);
 });
 

@@ -1,3 +1,4 @@
+export { Actor } from "@codeworksh/schema/actor";
 export * as Harness from "./effect/harness.ts";
 export * as Sandbox from "./effect/sandbox.ts";
 export * as Session from "./effect/session.ts";

@@ -12,6 +12,12 @@ The `subagent` origin is modelled in the schema and its constraints, but nothing
 
 Per-session overrides held by [runtime.ts](../../packages/harness/src/session/runtime.ts) are process memory and never reach the log. The model and thinking level are not among them; they are durable session config.
 
+## Runtime Actor
+
+Core sees only `ActorRef = { id, scope }` ([actor.ts](../../packages/schema/src/actor.ts)), never users, roles or workspaces. `Actor.Current` is an Effect `Context.Reference` defaulting to root (`{ id: "local", scope: "local" }`), so in-process CLI, ACP, SDK callers and background crash recovery (`resumeUnfinished`) all run as root without configuration.
+
+No harness table stores actor or workspace columns. Permission checks belong at request admission (`open()`), not inside the durable drain (`read()`), so a resumed run works its queue as the host daemon without needing a stored actor credential.
+
 ## Storage and Control
 
 [control.ts](../../packages/harness/src/control.ts) holds the commands that start, join and stop work. `Session.Service` and `Thread.Service` are repositories: they record what happened and never learn that a process manager exists. Control decides whether, when and for how long a session runs. Control depends on execution and storage, and neither depends back. Keep it that way: nothing below Control may reach up into fiber ownership.

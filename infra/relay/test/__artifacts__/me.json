@@ -16,7 +16,8 @@
 		"workspaces": [
 			{
 				"id": "<workspace-0>",
-				"name": "Ada's Workspace",
+				"slug": "local",
+				"name": "Personal Workspace",
 				"role": "owner"
 			}
 		]
@@ -24,7 +25,11 @@
 	"resignup": {
 		"status": 200,
 		"differentAccount": true,
-		"sameEmail": true
+		"sameEmail": true,
+		"personalWorkspace": {
+			"slug": "local",
+			"name": "Sanchit K"
+		}
 	},
 	"vendorDown": {
 		"token": {
