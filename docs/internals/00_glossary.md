@@ -36,7 +36,8 @@ The domains and the processes that make up CodeWork.
 | Sandbox driver | Code that provisions remote sandboxes. Its contract is in `packages/plugin`, but the embedder supplies it, not settings.              |
 | Paired         | A device given access to a server with a one-time code (`codework service pair`), like an SSH key. It cannot manage devices.          |
 | Linked machine | A machine that joined a workspace through Relay (`codework connect`). Membership, not access.                                         |
-| Workspace      | A group of people and machines in Relay. People are owners, admins or members.                                                        |
+| Actor          | Who is acting in the runtime (`ActorRef = { id, scope }`). Defaults to root (`local` / `local`), like Unix `uid 0` / `gid 0`.         |
+| Workspace      | A virtual permission boundary in Relay: either an account's personal workspace (`slug = local`, named `Personal Workspace` by default) or a team workspace with owners, admins and members. |
 
 ## Technical Details
 

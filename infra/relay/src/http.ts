@@ -24,9 +24,9 @@ const MeHandlers = HttpApiBuilder.group(
 	"me",
 	Effect.fn(function* (handlers) {
 		const accounts = yield* Accounts;
-		return handlers.handle("get", () =>
+		return handlers.handle("get", ({ query }) =>
 			Effect.gen(function* () {
-				return yield* accounts.ensure((yield* Relay.Person).authId);
+				return yield* accounts.ensure((yield* Relay.Person).authId, query.personalWorkspaceName);
 			}),
 		);
 	}),

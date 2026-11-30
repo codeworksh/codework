@@ -29,6 +29,7 @@ import * as Session from "./session/session.ts";
 import type { ThreadRow } from "./db/schema.sql.ts";
 import * as ThreadSchema from "./thread/schema.ts";
 import * as Thread from "./thread/thread.ts";
+import { Actor } from "@codeworksh/schema/actor";
 import { PromptConflictError } from "@codeworksh/schema/session";
 
 export { PromptConflictError };
@@ -184,13 +185,27 @@ export const layer = Layer.effect(
 			return admitted;
 		});
 
+		const annotateActor = Effect.gen(function* () {
+			const actor = yield* Actor.Current;
+			yield* Effect.annotateCurrentSpan({
+				"codework.actor.id": actor.id,
+				"codework.actor.scope": actor.scope,
+			});
+		});
+
 		const prompt = Effect.fn("Control.prompt")((input: PromptInput) =>
-			Effect.uninterruptible(admit(input).pipe(Effect.tap((admitted) => wake(admitted.threadId)))),
+			Effect.uninterruptible(
+				annotateActor.pipe(
+					Effect.andThen(admit(input)),
+					Effect.tap((admitted) => wake(admitted.threadId)),
+				),
+			),
 		);
 
 		const run = Effect.fn("Control.run")((input: PromptInput) =>
 			Effect.uninterruptibleMask((restore) =>
 				Effect.gen(function* () {
+					yield* annotateActor;
 					const admitted = yield* admit(input);
 					yield* wake(admitted.threadId);
 					yield* restore(execution.awaitIdle(admitted.threadId));
@@ -256,6 +271,7 @@ export const layer = Layer.effect(
 			) =>
 				Effect.uninterruptible(
 					Effect.gen(function* () {
+						yield* annotateActor;
 						const reason = options?.reason ?? "user";
 						// Recorded before anything is interrupted, as a prompt is admitted before its wake: a host
 						// that dies while the stop winds down ends the run as stopped instead of resuming it.

@@ -1,10 +1,26 @@
 import { Global } from "@codeworksh/harness/effect";
+import { Actor } from "@codeworksh/schema/actor";
 import { Door as Knock } from "@codeworksh/schema/door";
 import { NodeServices } from "@effect/platform-node";
-import { Current, Forbidden } from "@codeworksh/schema/host/principal";
+import { Current, Forbidden, type Principal } from "@codeworksh/schema/host/principal";
 import { Context, Effect, FileSystem, Layer } from "effect";
 
 export { Current, Door, Forbidden, type Principal, Unauthorized } from "@codeworksh/schema/host/principal";
+
+/** Outer-layer actor resolved at the door; the harness only ever receives `ref`. */
+export type HostActor =
+	| { readonly kind: "root"; readonly ref: Actor.ActorRef }
+	| { readonly kind: "user"; readonly ref: Actor.ActorRef; readonly name: string }
+	| {
+			readonly kind: "app";
+			readonly ref: Actor.ActorRef;
+			readonly name: string;
+			readonly issuer: string;
+			readonly owner: string;
+	  };
+
+/** Every caller the door admits today (local token or paired device) acts as root on this home. */
+export const actorOf = (_principal: Principal): HostActor => ({ kind: "root", ref: Actor.root });
 
 /** `effect`, for a local caller only; a device is refused. */
 export const local = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

@@ -8,6 +8,15 @@ export const Role = Schema.Literals(["owner", "admin", "member"]);
 /** A workspace's id, which the relay assigns; anything else is refused at the wire. */
 export const WorkspaceId = Schema.String.check(Schema.isUUID());
 
+/** A workspace's slug, unique per account: `"local"` is the personal workspace. */
+export const WorkspaceSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
+
+export const DEFAULT_PERSONAL_WORKSPACE_SLUG = "local";
+export const DEFAULT_PERSONAL_WORKSPACE_NAME = "Personal Workspace";
+
+export const isPersonalWorkspace = (workspace: { readonly slug: string }): boolean =>
+	workspace.slug === DEFAULT_PERSONAL_WORKSPACE_SLUG;
+
 /** A machine's id: generated (a UUID) or set with `--machine-id`, lowercase letters, digits and dashes. */
 export const MachineId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
 
@@ -19,6 +28,7 @@ export class Account extends Schema.Class<Account>("Relay.Account")({
 
 export class Workspace extends Schema.Class<Workspace>("Relay.Workspace")({
 	id: WorkspaceId,
+	slug: WorkspaceSlug,
 	name: Schema.String,
 	role: Role,
 }) {}

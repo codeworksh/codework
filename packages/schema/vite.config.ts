@@ -4,6 +4,7 @@ export default defineConfig({
 	pack: {
 		// Every subpath in `exports`, so a consumer loads only the modules it imports.
 		entry: [
+			"src/actor.ts",
 			"src/common.ts",
 			"src/daemon.ts",
 			"src/door.ts",
