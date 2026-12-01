@@ -1,0 +1,212 @@
+{
+	"schemaVersion": 1,
+	"generatedAt": "2026-12-01T00:00:00Z",
+	"categories": [
+		{ "id": "ai", "name": "AI" },
+		{ "id": "developer", "name": "Developer" },
+		{ "id": "productivity", "name": "Productivity" }
+	],
+	"connectors": {
+		"ai.openrouter": {
+			"id": "ai.openrouter",
+			"alias": "openrouter",
+			"name": "OpenRouter",
+			"description": "Unified access to hundreds of models through OpenRouter.",
+			"icon": "icons/ai.openrouter.svg",
+			"docsUrl": "https://openrouter.ai/docs",
+			"status": "stable",
+			"kinds": ["provider"],
+			"categories": ["ai"],
+			"featured": true,
+			"allowedHosts": ["openrouter.ai"],
+			"capabilities": {
+				"provider": {
+					"providerId": "openrouter"
+				}
+			},
+			"auth": {
+				"apikey": {
+					"defaultOwnership": "shared",
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+					"keyUrl": "https://openrouter.ai/keys",
+					"placeholder": "sk-or-..."
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["OPENROUTER_API_KEY"],
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " }
+				}
+			}
+		},
+		"app.linear": {
+			"id": "app.linear",
+			"alias": "linear",
+			"name": "Linear",
+			"description": "Issues, projects, and cycles via Linear's hosted MCP server.",
+			"icon": "icons/app.linear.svg",
+			"docsUrl": "https://developers.linear.app/",
+			"status": "stable",
+			"kinds": ["mcp"],
+			"categories": ["developer", "productivity"],
+			"featured": true,
+			"allowedHosts": ["mcp.linear.app", "api.linear.app"],
+			"capabilities": {
+				"mcp": {
+					"url": "https://mcp.linear.app/mcp",
+					"transport": "http",
+					"defaultExposure": "eager"
+				}
+			},
+			"auth": {
+				"oauth": {
+					"defaultOwnership": "personal",
+					"grants": ["authorization_code"],
+					"pkce": true,
+					"discovery": "auto"
+				},
+				"apikey": {
+					"defaultOwnership": "shared",
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+					"keyUrl": "https://linear.app/settings/api",
+					"placeholder": "lin_api_..."
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["LINEAR_API_KEY"],
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " }
+				}
+			}
+		},
+		"com.anthropic": {
+			"id": "com.anthropic",
+			"alias": "anthropic",
+			"name": "Anthropic",
+			"description": "Claude models via the Anthropic Messages API.",
+			"icon": "icons/com.anthropic.svg",
+			"docsUrl": "https://docs.anthropic.com/",
+			"status": "stable",
+			"kinds": ["provider"],
+			"categories": ["ai"],
+			"featured": true,
+			"allowedHosts": ["api.anthropic.com"],
+			"capabilities": {
+				"provider": {
+					"providerId": "anthropic"
+				}
+			},
+			"auth": {
+				"apikey": {
+					"defaultOwnership": "shared",
+					"inject": { "in": "header", "name": "x-api-key" },
+					"keyUrl": "https://console.anthropic.com/settings/keys",
+					"placeholder": "sk-ant-..."
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["ANTHROPIC_API_KEY"],
+					"inject": { "in": "header", "name": "x-api-key" }
+				}
+			}
+		},
+		"com.github.copilot": {
+			"id": "com.github.copilot",
+			"alias": "github-copilot",
+			"name": "GitHub Copilot",
+			"description": "Models included with your GitHub Copilot subscription.",
+			"icon": "icons/com.github.svg",
+			"docsUrl": "https://docs.github.com/en/copilot",
+			"status": "stable",
+			"kinds": ["provider"],
+			"categories": ["ai"],
+			"featured": true,
+			"allowedHosts": ["api.githubcopilot.com", "api.github.com", "github.com", "*.githubcopilot.com"],
+			"capabilities": {
+				"provider": {
+					"providerId": "github-copilot"
+				}
+			},
+			"auth": {
+				"oauth": {
+					"defaultOwnership": "personal",
+					"grants": ["device_code"],
+					"isSubscription": true,
+					"handler": "github-copilot",
+					"fields": [
+						{
+							"key": "enterpriseUrl",
+							"label": "GitHub Enterprise URL",
+							"placeholder": "https://company.ghe.com",
+							"required": false
+						}
+					]
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["COPILOT_GITHUB_TOKEN"]
+				}
+			}
+		},
+		"com.openai": {
+			"id": "com.openai",
+			"alias": "openai",
+			"name": "OpenAI",
+			"description": "GPT and reasoning models via the OpenAI API.",
+			"icon": "icons/com.openai.svg",
+			"docsUrl": "https://platform.openai.com/docs",
+			"status": "stable",
+			"kinds": ["provider"],
+			"categories": ["ai"],
+			"featured": true,
+			"allowedHosts": ["api.openai.com"],
+			"capabilities": {
+				"provider": {
+					"providerId": "openai"
+				}
+			},
+			"auth": {
+				"apikey": {
+					"defaultOwnership": "shared",
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " },
+					"keyUrl": "https://platform.openai.com/api-keys",
+					"placeholder": "sk-..."
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["OPENAI_API_KEY"],
+					"inject": { "in": "header", "name": "Authorization", "prefix": "Bearer " }
+				}
+			}
+		},
+		"com.openai.codex": {
+			"id": "com.openai.codex",
+			"alias": "openai-codex",
+			"name": "OpenAI Codex",
+			"description": "ChatGPT Plus and Pro models via OpenAI Codex OAuth.",
+			"icon": "icons/com.openai.svg",
+			"docsUrl": "https://openai.com/codex/",
+			"status": "stable",
+			"kinds": ["provider"],
+			"categories": ["ai"],
+			"featured": true,
+			"allowedHosts": ["chatgpt.com", "api.openai.com", "auth.openai.com"],
+			"capabilities": {
+				"provider": {
+					"providerId": "openai-codex"
+				}
+			},
+			"auth": {
+				"oauth": {
+					"defaultOwnership": "personal",
+					"grants": ["authorization_code", "device_code"],
+					"pkce": true,
+					"isSubscription": true,
+					"handler": "openai-codex"
+				},
+				"env": {
+					"defaultOwnership": "shared",
+					"vars": ["OPENAI_CODEX_API_KEY"]
+				}
+			}
+		}
+	}
+}

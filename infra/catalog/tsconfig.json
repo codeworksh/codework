@@ -3,5 +3,5 @@
 	"compilerOptions": {
 		"noEmit": true
 	},
-	"include": ["alchemy.run.ts"]
+	"include": ["alchemy.run.ts", "scripts/**/*.ts"]
 }
