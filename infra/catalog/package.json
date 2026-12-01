@@ -2,9 +2,10 @@
 	"name": "@codeworksh/catalog",
 	"version": "0.0.0",
 	"private": true,
-	"description": "The R2 bucket that serves the model catalog at catalog.codework.sh.",
+	"description": "The R2 bucket that serves the model and connectors catalogs at catalog.codework.sh.",
 	"type": "module",
 	"scripts": {
+		"connectors": "node scripts/connectors.ts",
 		"deploy": "alchemy deploy --stage live",
 		"typecheck": "tsc --noEmit"
 	},
