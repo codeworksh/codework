@@ -528,14 +528,18 @@ export const layer = Contract.Api.toLayer(
 							expiresAt: started.expiresAt,
 						};
 
+						// Arm the loopback waiter before emitting Authorize so a fast redirect cannot arrive early.
+						const expectedPath = new URL(started.redirectUrl).pathname;
+						const waitCallback = loopback
+							.wait(started.state, expectedPath)
+							.pipe(Effect.mapError((message) => new DesktopConnectorError({ message })));
+
 						const completion = Stream.fromEffect(
 							Effect.gen(function* () {
-								const code = yield* loopback
-									.wait(started.state)
-									.pipe(Effect.mapError((message) => new DesktopConnectorError({ message })));
+								const callbackUrl = yield* waitCallback;
 								const connection = yield* onMachine(machineId)(
 									connectorCall((client) =>
-										client("connections.oauth.finish", { state: started.state, code }),
+										client("connections.oauth.finish", { state: started.state, code: callbackUrl }),
 									),
 								);
 								return { _tag: "Connected", connection } satisfies OAuthRunEvent;

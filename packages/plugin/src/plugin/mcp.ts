@@ -63,11 +63,15 @@ export interface StdioServer extends Base {
 }
 
 /**
- * OAuth client settings, for servers that do not accept dynamic client registration or need a
- * fixed redirect URI.
+ * OAuth client settings, for servers that need a pre-registered client, a custom dynamic
+ * registration, or a fixed redirect URI.
  */
 export interface OAuthConfig {
-	/** A pre-registered client id. Without it, the harness registers a client with the server. */
+	/**
+	 * A pre-registered client id. Without it, the harness identifies with CodeWork's Client ID
+	 * Metadata Document when the server supports it, or falls back to dynamic client registration.
+	 * Setting `clientId` switches off the metadata document.
+	 */
 	readonly clientId?: string;
 	/** Resolves like a header value. */
 	readonly clientSecret?: string;
@@ -75,12 +79,17 @@ export interface OAuthConfig {
 	readonly callbackPort?: number;
 	/**
 	 * The redirect URI registered for `clientId`: `http` on `localhost`, `127.0.0.1` or `[::1]`.
-	 * Without a port, the callback listens on `callbackPort` or a free port.
+	 * Without a port, the callback listens on `callbackPort` or a free port. Any URI outside
+	 * `http://127.0.0.1/oauth/callback` or `http://localhost/oauth/callback` switches off the
+	 * metadata document.
 	 */
 	readonly callbackUrl?: string;
 	/** Scopes to request, separated by spaces. Default: the scopes the server advertises. */
 	readonly scope?: string;
-	/** `client_name` sent with dynamic client registration. Default: `CodeWork`. */
+	/**
+	 * `client_name` sent with dynamic client registration. Default: `CodeWork`. Setting a custom
+	 * `clientName` switches off the metadata document and uses dynamic client registration.
+	 */
 	readonly clientName?: string;
 	/**
 	 * Authorization server metadata (RFC 8414 or OpenID Connect discovery) to use instead of

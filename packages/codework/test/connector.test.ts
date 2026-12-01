@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { OAuthCimd } from "@codeworksh/harness/effect";
 import { Actor } from "@codeworksh/schema/actor";
 import { DEFAULT_CONNECTOR_CATALOG, type ConnectorCatalog, type ConnectionSummary } from "@codeworksh/schema/connector";
 import { Effect, Redacted } from "effect";
@@ -407,6 +408,191 @@ describe("connectors & connections", () => {
 		expect(artifact.leftoverCredAfterRemove).toBeNull();
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
 			"./__artifacts__/connector.cli.json",
+		);
+	});
+
+	it("identifies Connectors via shared and per-server CIMD without DCR, validates iss/path, and handles localhost rewrites", async () => {
+		const runCimdConnector = async (issSupported: boolean) => {
+			const home = makeHome();
+			const tokenClientIds: string[] = [];
+			const tokenRedirectHosts: string[] = [];
+			const refreshClientIds: string[] = [];
+
+			const { url } = await listenServer((req, res) => {
+				if (req.url === "/.well-known/oauth-protected-resource/mcp") {
+					res.writeHead(200, { "content-type": "application/json" }).end(
+						JSON.stringify({ resource: `${url}/mcp`, authorization_servers: [url] }),
+					);
+					return;
+				}
+				if (req.url === "/.well-known/oauth-authorization-server") {
+					res.writeHead(200, { "content-type": "application/json" }).end(
+						JSON.stringify({
+							issuer: url,
+							authorization_endpoint: `${url}/oauth/authorize`,
+							token_endpoint: `${url}/oauth/token`,
+							// Intentionally no registration_endpoint (like Clerk)
+							client_id_metadata_document_supported: true,
+							token_endpoint_auth_methods_supported: ["none"],
+							...(issSupported ? { authorization_response_iss_parameter_supported: true } : {}),
+						}),
+					);
+					return;
+				}
+				if (req.url === "/oauth/token" && req.method === "POST") {
+					const chunks: Buffer[] = [];
+					req.on("data", (c: Buffer) => chunks.push(c));
+					req.on("end", () => {
+						const params = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+						const grant = params.get("grant_type");
+						const clientId = params.get("client_id") ?? "";
+						if (grant === "authorization_code") {
+							tokenClientIds.push(clientId);
+							const r = params.get("redirect_uri");
+							if (r) tokenRedirectHosts.push(new URL(r).hostname);
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "cimd-access-v1",
+									refresh_token: "cimd-refresh-v1",
+									expires_in: 60,
+								}),
+							);
+							return;
+						}
+						if (grant === "refresh_token") {
+							refreshClientIds.push(clientId);
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "cimd-access-v2",
+									refresh_token: "cimd-refresh-v2",
+									expires_in: 3600,
+								}),
+							);
+							return;
+						}
+						res.writeHead(400).end();
+					});
+					return;
+				}
+				res.writeHead(404).end();
+			});
+
+			const mcpUrl = `${url}/mcp`;
+			const expectedId = OAuthCimd.callbackId(mcpUrl);
+			const mockCatalog: ConnectorCatalog = {
+				...DEFAULT_CONNECTOR_CATALOG,
+				connectors: {
+					...DEFAULT_CONNECTOR_CATALOG.connectors,
+					"app.linear": {
+						...DEFAULT_CONNECTOR_CATALOG.connectors["app.linear"]!,
+						allowedHosts: ["127.0.0.1"],
+						capabilities: {
+							mcp: { url: mcpUrl, transport: "http", defaultExposure: "eager" },
+						},
+					},
+				},
+			};
+			const catalogDir = join(home, "cache");
+			mkdirSync(catalogDir, { recursive: true });
+			writeFileSync(join(catalogDir, "connectors.json"), JSON.stringify(mockCatalog));
+
+			return Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const conn = yield* svc.create({ connector: "app.linear", authType: "oauth" });
+				const started = yield* svc.oauthStart({
+					ref: conn.uid,
+					redirectUrl: "http://127.0.0.1:43210/oauth/callback",
+				});
+				const authUrl = new URL(started.authorizeUrl);
+
+				let rejectedBareCode = false;
+				let rejectedWrongIss = false;
+				let rejectedWrongPath = false;
+
+				if (issSupported) {
+					const bareErr = yield* svc.oauthFinish({ state: started.state, code: "bare-code" }).pipe(Effect.flip);
+					rejectedBareCode = bareErr._tag === "Connector.AuthError";
+					const wrongIssUrl = new URL(started.redirectUrl);
+					wrongIssUrl.searchParams.set("code", "code-1");
+					wrongIssUrl.searchParams.set("state", started.state);
+					wrongIssUrl.searchParams.set("iss", "https://evil.example");
+					const issErr = yield* svc
+						.oauthFinish({ state: started.state, code: wrongIssUrl.href })
+						.pipe(Effect.flip);
+					rejectedWrongIss = issErr._tag === "Connector.AuthError";
+				} else {
+					const wrongPathUrl = new URL("http://127.0.0.1:43210/oauth/callback");
+					wrongPathUrl.searchParams.set("code", "code-1");
+					wrongPathUrl.searchParams.set("state", started.state);
+					const pathErr = yield* svc
+						.oauthFinish({ state: started.state, code: wrongPathUrl.href })
+						.pipe(Effect.flip);
+					rejectedWrongPath = pathErr._tag === "Connector.AuthError";
+				}
+
+				// Complete using Clerk-style `127.0.0.1` -> `localhost` rewrite on the valid path
+				const callbackUrl = new URL(started.redirectUrl);
+				if (issSupported) callbackUrl.hostname = "localhost";
+				callbackUrl.searchParams.set("code", "code-ok");
+				callbackUrl.searchParams.set("state", started.state);
+				if (issSupported) callbackUrl.searchParams.set("iss", url);
+
+				const finished = yield* svc.oauthFinish({ state: started.state, code: callbackUrl.href });
+				const resolved = yield* svc.resolve({ ref: conn.uid, targetHost: "127.0.0.1" });
+
+				return {
+					expectedId,
+					authorizeClientId: authUrl.searchParams.get("client_id"),
+					redirectPath: new URL(started.redirectUrl).pathname,
+					rejectedBareCode,
+					rejectedWrongIss,
+					rejectedWrongPath,
+					finishedStatus: finished.status,
+					tokenClientId: tokenClientIds[0],
+					tokenRedirectHost: tokenRedirectHosts[0],
+					refreshClientId: refreshClientIds[0],
+					resolvedToken: Redacted.value(resolved.token),
+				};
+			}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+		};
+
+		const shared = await runCimdConnector(true);
+		expect(shared.authorizeClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(shared.redirectPath).toBe("/oauth/callback");
+		expect(shared.rejectedBareCode).toBe(true);
+		expect(shared.rejectedWrongIss).toBe(true);
+		expect(shared.tokenRedirectHost).toBe("localhost");
+		expect(shared.refreshClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(shared.resolvedToken).toBe("cimd-access-v2");
+
+		const perServer = await runCimdConnector(false);
+		expect(perServer.authorizeClientId).toBe(`https://codework.sh/oauth/${perServer.expectedId}/client.json`);
+		expect(perServer.redirectPath).toBe(`/oauth/callback/${perServer.expectedId}`);
+		expect(perServer.rejectedWrongPath).toBe(true);
+		expect(perServer.refreshClientId).toBe(`https://codework.sh/oauth/${perServer.expectedId}/client.json`);
+		expect(perServer.resolvedToken).toBe("cimd-access-v2");
+
+		const artifact = {
+			shared: {
+				authorizeClientId: shared.authorizeClientId,
+				redirectPath: shared.redirectPath,
+				rejectedBareCode: shared.rejectedBareCode,
+				rejectedWrongIss: shared.rejectedWrongIss,
+				tokenRedirectHost: shared.tokenRedirectHost,
+				refreshClientId: shared.refreshClientId,
+				resolvedToken: shared.resolvedToken,
+			},
+			perServer: {
+				matchesExpectedClient:
+					perServer.authorizeClientId === `https://codework.sh/oauth/${perServer.expectedId}/client.json`,
+				matchesExpectedPath: perServer.redirectPath === `/oauth/callback/${perServer.expectedId}`,
+				rejectedWrongPath: perServer.rejectedWrongPath,
+				refreshMatchesClient: perServer.refreshClientId === perServer.authorizeClientId,
+				resolvedToken: perServer.resolvedToken,
+			},
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.cimd.json",
 		);
 	});
 });

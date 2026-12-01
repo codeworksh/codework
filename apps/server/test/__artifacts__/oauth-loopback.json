@@ -1,0 +1,12 @@
+{
+	"perStatus": 200,
+	"perPath": "/oauth/callback/-zkQPH0u2sKR",
+	"perCode": "code-per",
+	"wrongStatus": 400,
+	"wrongErr": "The authorization response arrived on another redirect URI",
+	"localStatus": 200,
+	"localHost": "localhost",
+	"localIss": "https://clerk.example",
+	"xssEscaped": true,
+	"xssErr": "<script>alert(1)</script>"
+}

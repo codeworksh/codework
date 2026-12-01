@@ -31,6 +31,7 @@ export * as McpConfig from "./mcp/config.ts";
 export * as Mcp from "./mcp/mcp.ts";
 export * as McpError from "./mcp/error.ts";
 export * as McpOAuth from "./mcp/oauth.ts";
+export * as OAuthCimd from "./mcp/cimd.ts";
 export * as ModelCatalog from "./model/catalog.ts";
 export * as Tool from "./tool/tool.ts";
 

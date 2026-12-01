@@ -1,0 +1,46 @@
+{
+	"knownVectors": {
+		"linear": "-zkQPH0u2sKR",
+		"notion": "HL0YvxgYx4DJ"
+	},
+	"cimdShared": {
+		"registerCalls": 0,
+		"authorizeClientId": "https://codework.sh/oauth/client.json",
+		"authorizeRedirectPath": "/oauth/callback",
+		"storedClientInformation": null,
+		"storedTokenClientId": "https://codework.sh/oauth/client.json",
+		"refreshClientId": "https://codework.sh/oauth/client.json"
+	},
+	"cimdPerServer": {
+		"registerCalls": 0,
+		"matchesExpectedPath": true,
+		"matchesExpectedClient": true,
+		"storedClientInformation": null,
+		"refreshMatchesClient": true
+	},
+	"dcrFallback": {
+		"registerCalls": 1,
+		"authorizeClientId": "dcr-client-1",
+		"storedClientInformation": "dcr-client-1",
+		"refreshClientId": "dcr-client-1"
+	},
+	"customName": {
+		"registerCalls": 1,
+		"authorizeClientId": "dcr-client-1"
+	},
+	"customId": {
+		"registerCalls": 0,
+		"authorizeClientId": "pre-registered-client"
+	},
+	"clerkRewrite": {
+		"ok": true,
+		"tokenRedirectHost": "localhost"
+	},
+	"wrongPathRejected": true,
+	"badIssRejected": true,
+	"oldDcrRefresh": {
+		"ok": true,
+		"registerCalls": 0,
+		"refreshClientId": "legacy-dcr-client"
+	}
+}

@@ -67,7 +67,7 @@ The CLI runs the harness in-process when there is no `--server`, and that mode s
 
 Threads are shared, so the event stream a CLI client reads carries other clients' work too. [client.ts](../../packages/codework/src/server/client.ts) attributes every terminal event to its own prompt before believing it.
 
-Browser callbacks stay on the client machine because a localhost redirect cannot cross RPC. For `codework connect` and the desktop app, the host starts PKCE/DCR and exchanges the code (`connections.oauth.*` in [oauth.ts](../../packages/codework/src/connector/oauth.ts)) while the client runs the temporary loopback listener (or device-code prompt). Legacy `codework auth` still runs the full login in the CLI and sends the resulting credentials to the server ([oauth.ts](../../packages/codework/src/server/oauth.ts)).
+Browser callbacks stay on the client machine because a localhost redirect cannot cross RPC. For `codework connect` and the desktop app, the client binds a local loopback listener on `/oauth/callback` and passes its base redirect URI to `connections.oauth.start`; the host runs discovery, selects CIMD (shared or per-server `/oauth/callback/<id>`) or DCR, returns the final `redirectUrl`, and validates the full observed callback URL (`state`, path, `iss`, and any `127.0.0.1` → `localhost` rewrite) in `connections.oauth.finish` ([oauth.ts](../../packages/codework/src/connector/oauth.ts)). Legacy `codework auth` still runs the full login in the CLI and sends the resulting credentials to the server ([oauth.ts](../../packages/codework/src/server/oauth.ts)).
 
 ## Two Ways to Keep Up
 

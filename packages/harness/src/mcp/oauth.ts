@@ -19,6 +19,7 @@ import {
 	type AuthProvider,
 	auth,
 	computeScopeUnion,
+	discoverOAuthServerInfo,
 	extractWWWAuthenticateParams,
 	type FetchLike,
 	type OAuthClientInformationMixed,
@@ -36,20 +37,24 @@ import { crypto as hostCrypto, fileSystem, hostPath } from "../host.ts";
 import * as Hash from "../util/hash.ts";
 import * as Lock from "../util/lock.ts";
 import * as McpCallback from "./callback.ts";
+import {
+	CALLBACK_HOST,
+	CALLBACK_PATH,
+	CLIENT_NAME,
+	CLIENT_URI,
+	DEFAULT_REDIRECT_URL,
+	LOGO_URI,
+	matchCallbackRedirect,
+	offersClientMetadataDocument,
+	selectClientMetadataDocument,
+	serverSpecificPath,
+} from "./cimd.ts";
 import * as McpClient from "./client.ts";
 import { namespace } from "./config.ts";
 import { NeedsAuthError, OAuthError } from "./error.ts";
 import * as McpValue from "./value.ts";
 
 const FILENAME = "mcpauth.json";
-/** How the client presents itself when it registers: authorization servers show these on consent. */
-const CLIENT_NAME = "CodeWork";
-const CLIENT_URI = "https://codework.sh";
-const LOGO_URI = "https://codework.sh/brand/icon.png";
-const CALLBACK_HOST = "127.0.0.1";
-const CALLBACK_PATH = "/callback";
-/** Redirect URI for refreshes when none is stored. Refreshing never redirects the user. */
-const FALLBACK_REDIRECT_URL = `http://${CALLBACK_HOST}${CALLBACK_PATH}`;
 /** Access tokens this close to expiry are refreshed before they are sent. */
 const REFRESH_SKEW = Duration.seconds(30);
 /** Bounds each request to the authorization server, so an unresponsive one cannot hold a lock for long. */
@@ -67,7 +72,10 @@ export interface Challenge {
 
 /** What is stored for one server. */
 export interface State {
+	/** Dynamically registered client (`redirect_uris` present). CIMD URLs are never stored here. */
 	readonly clientInformation?: OAuthClientInformationMixed;
+	/** CIMD URL that issued `tokens`, kept separate so future sign-ins always re-decide from discovery. */
+	readonly tokenClientId?: string;
 	readonly tokens?: OAuthTokens;
 	/** When the access token expires, in milliseconds since the epoch, from `expires_in` when it was saved. */
 	readonly tokensExpireAt?: number;
@@ -305,6 +313,11 @@ const provider = (input: {
 	readonly redirectUrl: string;
 	readonly fetchFn: FetchLike;
 	readonly state?: string;
+	readonly initialDiscovery?: OAuthDiscoveryState | undefined;
+	/** Set when this sign-in identifies via a Client ID Metadata Document (never persisted as DCR `clientInformation`). */
+	readonly cimdClientId?: string | undefined;
+	/** Refresh-only mode: uses stored DCR or CIMD client identity, never registers a new client. */
+	readonly refreshOnly?: boolean | undefined;
 	readonly onRedirect?: (url: URL) => void;
 }) => {
 	const { store, server, settings: oauth } = input;
@@ -322,11 +335,24 @@ const provider = (input: {
 	const isPresented = (state: State | undefined, scope: "all" | "client" | "tokens") =>
 		state?.tokens?.access_token === presented.access &&
 		state?.tokens?.refresh_token === presented.refresh &&
-		(scope === "tokens" || state?.clientInformation?.client_id === presented.client);
+		(scope === "tokens" ||
+			state?.clientInformation?.client_id === presented.client ||
+			state?.tokenClientId === presented.client);
 	let verifier: string | undefined;
-	let discovery: OAuthDiscoveryState | undefined;
+	let discovery: OAuthDiscoveryState | undefined = input.initialDiscovery;
+	let currentRedirectUrl = input.redirectUrl;
+	let sessionCimdClient: OAuthClientInformationMixed | undefined;
+	const dcrRedirectUris = (() => {
+		const url = new URL(input.redirectUrl);
+		if (url.hostname === "127.0.0.1") {
+			const localhost = new URL(url);
+			localhost.hostname = "localhost";
+			return [input.redirectUrl, localhost.href];
+		}
+		return [input.redirectUrl];
+	})();
 	const clientMetadata: OAuthClientMetadata = {
-		redirect_uris: [input.redirectUrl],
+		redirect_uris: dcrRedirectUris,
 		client_name: oauth.clientName ?? CLIENT_NAME,
 		client_uri: CLIENT_URI,
 		logo_uri: LOGO_URI,
@@ -336,8 +362,11 @@ const provider = (input: {
 		...(oauth.scope === undefined ? {} : { scope: oauth.scope }),
 	};
 	const sdk: OAuthClientProvider = {
-		redirectUrl: input.redirectUrl,
+		get redirectUrl() {
+			return currentRedirectUrl;
+		},
 		clientMetadata,
+		...(input.cimdClientId === undefined ? {} : { clientMetadataUrl: input.cimdClientId }),
 		...(input.state === undefined ? {} : { state: () => input.state! }),
 		clientInformation: async () => {
 			if (oauth.clientId !== undefined)
@@ -345,12 +374,30 @@ const provider = (input: {
 					client_id: oauth.clientId,
 					...(oauth.clientSecret === undefined ? {} : { client_secret: oauth.clientSecret }),
 				};
-			const clientInformation = (await toPromise(store.load(id)))?.clientInformation;
-			presented.client = clientInformation?.client_id;
-			return clientInformation;
+			if (input.cimdClientId !== undefined) return sessionCimdClient;
+			const state = await toPromise(store.load(id));
+			if (state?.clientInformation !== undefined) {
+				presented.client = state.clientInformation.client_id;
+				return state.clientInformation;
+			}
+			if (input.refreshOnly && state?.tokenClientId !== undefined) {
+				presented.client = state.tokenClientId;
+				return { client_id: state.tokenClientId };
+			}
+			return undefined;
 		},
-		saveClientInformation: (clientInformation) => {
+		saveClientInformation: async (clientInformation) => {
 			presented.client = clientInformation.client_id;
+			if (input.cimdClientId !== undefined) {
+				// Keep CIMD client info in memory for the callback exchange; never persist as a DCR registration.
+				sessionCimdClient = clientInformation;
+				return;
+			}
+			if (input.refreshOnly) {
+				// During refresh, only update an existing DCR client's issuer stamp; never persist CIMD or register.
+				const state = await toPromise(store.load(id));
+				if (state?.clientInformation === undefined) return;
+			}
 			return save((state) => ({ ...state, clientInformation }));
 		},
 		tokens: async () => {
@@ -362,8 +409,20 @@ const provider = (input: {
 			presents(tokens);
 			return save((state) => {
 				const { tokensExpireAt: _expired, ...rest } = state ?? {};
+				const next: State =
+					input.cimdClientId !== undefined
+						? (() => {
+								const { clientInformation: _dcr, ...withoutDcr } = rest;
+								return { ...withoutDcr, tokenClientId: input.cimdClientId };
+							})()
+						: input.refreshOnly
+							? rest
+							: (() => {
+									const { tokenClientId: _cimd, ...withoutCimd } = rest;
+									return withoutCimd;
+								})();
 				return {
-					...rest,
+					...next,
 					tokens,
 					// @effect-diagnostics-next-line globalDate:off
 					...(tokens.expires_in === undefined ? {} : { tokensExpireAt: Date.now() + tokens.expires_in * 1000 }),
@@ -400,15 +459,21 @@ const provider = (input: {
 					if (!isPresented(state, scope)) return state;
 					if (state === undefined || scope === "all") return undefined;
 					if (scope === "client") {
-						const { clientInformation: _client, ...rest } = state;
+						const { clientInformation: _client, tokenClientId: _cimd, ...rest } = state;
 						return rest;
 					}
-					const { tokens: _tokens, tokensExpireAt: _expires, ...rest } = state;
+					const { tokens: _tokens, tokensExpireAt: _expires, tokenClientId: _cimd, ...rest } = state;
 					return rest;
 				});
 		},
 	};
-	return { sdk, discovery: () => discovery };
+	return {
+		sdk,
+		discovery: () => discovery,
+		setRedirectUrl: (next: string) => {
+			currentRedirectUrl = next;
+		},
+	};
 };
 
 const authorize = (run: () => Promise<"AUTHORIZED" | "REDIRECT">) =>
@@ -447,10 +512,16 @@ export const connection = Effect.fn("McpOAuth.connection")(function* (input: {
 				if (state?.tokens?.access_token !== stale) return;
 				if (state?.tokens?.refresh_token === undefined) return yield* unauthorized(server);
 				const oauth = yield* settings(server);
+				if (
+					oauth.clientId === undefined &&
+					state.clientInformation === undefined &&
+					state.tokenClientId === undefined
+				)
+					return yield* unauthorized(server);
 				const redirectUrl =
-					callbackOf(oauth).fixed ?? registered(state.clientInformation)[0] ?? FALLBACK_REDIRECT_URL;
+					callbackOf(oauth).fixed ?? registered(state.clientInformation)[0] ?? DEFAULT_REDIRECT_URL;
 				const fetchFn = oauthFetch();
-				const { sdk } = provider({ store, server, settings: oauth, redirectUrl, fetchFn });
+				const { sdk } = provider({ store, server, settings: oauth, redirectUrl, fetchFn, refreshOnly: true });
 				// Not cancellable: a refresh the server answered may have rotated the refresh token, and its
 				// answer must be saved.
 				const result = yield* authorize(() =>
@@ -543,14 +614,14 @@ const fromRedirectUrl = (server: string, input: string, state: string, redirectU
 	const fail = (text: string) => Effect.fail(new OAuthError({ server, message: text }));
 	if (!URL.canParse(input.trim())) return fail("Expected the full redirect URL from the browser's address bar");
 	const url = new URL(input.trim());
-	if (url.origin !== redirectUrl.origin || url.pathname !== redirectUrl.pathname)
-		return fail("The redirect URL does not match this sign-in's redirect URI");
+	const matched = matchCallbackRedirect(url, redirectUrl);
+	if (matched === undefined) return fail("The redirect URL does not match this sign-in's redirect URI");
 	const error = url.searchParams.get("error");
 	if (error !== null) return fail(url.searchParams.get("error_description") ?? error);
 	if (url.searchParams.get("state") !== state) return fail("The redirect URL belongs to a different sign-in");
 	const code = url.searchParams.get("code");
 	if (code === null) return fail("The redirect URL has no authorization code");
-	return Effect.succeed({ code, iss: url.searchParams.get("iss") ?? undefined });
+	return Effect.succeed({ code, iss: url.searchParams.get("iss") ?? undefined, redirectUrl: matched });
 };
 
 /**
@@ -574,37 +645,9 @@ export const signIn = Effect.fn("McpOAuth.signIn")(function* (input: {
 	const challenge = stored?.challenge;
 	const stepUp = challenge?.error === "insufficient_scope";
 	const oauth = yield* settings(server).pipe(Effect.mapError(fail));
-	const where = callbackOf(oauth);
-	// Reuse the port of the registered redirect URI, so the registered client stays valid.
-	const first = registered(stored?.clientInformation)[0];
-	const port = where.port ?? (first === undefined ? undefined : Number(new URL(first).port) || undefined);
-	const callback = yield* McpCallback.listen({ ...where, port }, where.port !== undefined).pipe(Effect.mapError(fail));
-	const redirectUrl = where.fixed ?? callback.redirectUrl;
-	if (stored !== undefined) {
-		// A registered client cannot use another redirect URI, and its tokens belong to it.
-		const keep = oauth.clientId !== undefined || registered(stored.clientInformation).includes(redirectUrl);
-		if (!keep)
-			yield* store.update(
-				server.name,
-				id,
-				({ clientInformation: _c, tokens: _t, tokensExpireAt: _e, ...rest } = {}) => rest,
-			);
-	}
-
-	const state = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-	let authorizationUrl: URL | undefined;
 	const fetchFn = oauthFetch(signal);
-	const flow = provider({
-		store,
-		server,
-		settings: oauth,
-		redirectUrl,
-		fetchFn,
-		state,
-		onRedirect: (url) => {
-			authorizationUrl = url;
-		},
-	});
+	const done = store.update(server.name, id, ({ challenge: _challenge, ...rest } = {}) => rest);
+
 	// More scope comes on top of the configured scope and, since the challenge may list only the
 	// missing scopes, on top of the scope granted so far.
 	const scope = computeScopeUnion(
@@ -619,11 +662,128 @@ export const signIn = Effect.fn("McpOAuth.signIn")(function* (input: {
 			: { resourceMetadataUrl: new URL(challenge.resourceMetadataUrl) }),
 		...(scope === undefined ? {} : { scope }),
 	};
-	const done = store.update(server.name, id, ({ challenge: _challenge, ...rest } = {}) => rest);
 
-	// A refresh keeps the granted scope; a server asking for more needs the browser flow.
+	// First try refreshing with the grant's issuing client (DCR or CIMD) before opening a browser or
+	// touching stored client metadata. A step-up (`insufficient_scope`) always needs a browser flow.
+	const hasRefreshableGrant =
+		!stepUp &&
+		stored?.tokens?.refresh_token !== undefined &&
+		(oauth.clientId !== undefined || stored.clientInformation !== undefined || stored.tokenClientId !== undefined);
+	if (hasRefreshableGrant) {
+		const refreshed = yield* store
+			.withRefreshLock(
+				server.name,
+				id,
+				Effect.gen(function* () {
+					const latest = yield* store.load(id);
+					if (latest?.tokens?.refresh_token === undefined) return "REDIRECT" as const;
+					const refreshRedirect =
+						callbackOf(oauth).fixed ?? registered(latest.clientInformation)[0] ?? DEFAULT_REDIRECT_URL;
+					const { sdk } = provider({
+						store,
+						server,
+						settings: oauth,
+						redirectUrl: refreshRedirect,
+						fetchFn,
+						refreshOnly: true,
+					});
+					return yield* authorize(() => auth(sdk, options));
+				}),
+			)
+			.pipe(
+				Effect.catchIf(
+					(error) => error instanceof Rejected && error.error instanceof UnauthorizedError,
+					() => Effect.succeed("REDIRECT" as const),
+				),
+				Effect.mapError(fail),
+			);
+		if (refreshed === "AUTHORIZED") return yield* done;
+	}
+
+	const where = callbackOf(oauth);
+	const offersDoc = offersClientMetadataDocument({
+		clientId: oauth.clientId,
+		clientName: oauth.clientName,
+		redirectUrl: where.fixed ?? `http://${where.redirectHost}${where.path}`,
+	});
+	// Reuse the port of the registered redirect URI, so the registered client stays valid on DCR.
+	const first = registered(stored?.clientInformation)[0];
+	const port = where.port ?? (first === undefined ? undefined : Number(new URL(first).port) || undefined);
+	const callback = yield* McpCallback.listen(
+		{
+			...where,
+			port,
+			extraPaths: offersDoc ? [serverSpecificPath(where.path, server.url)] : undefined,
+		},
+		where.port !== undefined,
+	).pipe(Effect.mapError(fail));
+	const baseRedirectUrl = where.fixed ?? callback.redirectUrl;
+
+	// Discover once up front so CIMD selection (shared vs per-server) knows the server's capabilities
+	// before building the SDK provider.
+	const discoveryState: OAuthDiscoveryState = yield* Effect.tryPromise({
+		try: async () => {
+			if (oauth.authServerMetadataUrl !== undefined) {
+				return configuredDiscovery(oauth.authServerMetadataUrl, server.url, fetchFn);
+			}
+			const info = await discoverOAuthServerInfo(server.url, {
+				...(challenge?.resourceMetadataUrl === undefined
+					? {}
+					: { resourceMetadataUrl: new URL(challenge.resourceMetadataUrl) }),
+				fetchFn,
+			});
+			return {
+				authorizationServerUrl: String(info.authorizationServerUrl),
+				...(challenge?.resourceMetadataUrl === undefined
+					? {}
+					: { resourceMetadataUrl: challenge.resourceMetadataUrl }),
+				...(info.resourceMetadata === undefined ? {} : { resourceMetadata: info.resourceMetadata }),
+				...(info.authorizationServerMetadata === undefined
+					? {}
+					: { authorizationServerMetadata: info.authorizationServerMetadata }),
+			} satisfies OAuthDiscoveryState;
+		},
+		catch: (error) => new Rejected({ error }),
+	}).pipe(Effect.mapError(fail));
+
+	const cimd = offersDoc
+		? selectClientMetadataDocument({
+				resourceUrl: server.url,
+				redirectUrl: baseRedirectUrl,
+				metadata: discoveryState.authorizationServerMetadata,
+			})
+		: undefined;
+
+	if (cimd === undefined && stored !== undefined) {
+		// A registered DCR client cannot use another redirect URI, and its tokens belong to it.
+		const keep = oauth.clientId !== undefined || registered(stored.clientInformation).includes(baseRedirectUrl);
+		if (!keep)
+			yield* store.update(
+				server.name,
+				id,
+				({ clientInformation: _c, tokenClientId: _tci, tokens: _t, tokensExpireAt: _e, ...rest } = {}) => rest,
+			);
+	}
+
+	const redirectUrl = cimd?.redirectUrl ?? baseRedirectUrl;
+	const state = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+	let authorizationUrl: URL | undefined;
+	const flow = provider({
+		store,
+		server,
+		settings: oauth,
+		redirectUrl,
+		fetchFn,
+		state,
+		initialDiscovery: discoveryState,
+		cimdClientId: cimd?.clientId,
+		onRedirect: (url) => {
+			authorizationUrl = url;
+		},
+	});
+
 	if (
-		(yield* authorize(() => auth(flow.sdk, { ...options, forceReauthorization: stepUp })).pipe(
+		(yield* authorize(() => auth(flow.sdk, { ...options, forceReauthorization: true })).pipe(
 			Effect.mapError(fail),
 		)) === "AUTHORIZED"
 	)
@@ -633,9 +793,11 @@ export const signIn = Effect.fn("McpOAuth.signIn")(function* (input: {
 
 	// The flow picks the redirect URI, which may be specific to the server.
 	const expected = new URL(authorizationUrl.searchParams.get("redirect_uri") ?? redirectUrl);
+	// Arm the loopback waiter before opening the browser so a fast redirect cannot arrive early.
+	const waitCallback = callback.wait(state, expected.pathname).pipe(Effect.mapError(fail));
 	yield* prompt.show(authorizationUrl);
 	const response = yield* Effect.raceFirst(
-		callback.wait(state).pipe(Effect.mapError(fail)),
+		waitCallback,
 		prompt.paste.pipe(
 			Effect.flatMap((pasted) =>
 				pasted?.trim()
@@ -651,6 +813,8 @@ export const signIn = Effect.fn("McpOAuth.signIn")(function* (input: {
 			server: server.name,
 			message: `The authorization response names issuer ${response.iss}, but no authorization server metadata was discovered to check it against`,
 		});
+	// Preserve the exact observed redirect URI (including `127.0.0.1` -> `localhost` rewrites).
+	flow.setRedirectUrl(response.redirectUrl);
 	yield* authorize(() =>
 		auth(flow.sdk, {
 			...options,
