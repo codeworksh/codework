@@ -42,9 +42,9 @@ Every checkout shares Relay's one local database, and its README has the fix for
 vp run dev:cli serve --port 0
 ```
 
-This runs `packages/codework/src/index.ts` from source with the `development` condition, so the harness, aikit and plugin sources are used directly. `--port 0` picks a free port, because the installed server usually holds the default 7433. The server writes its address to `<home>/service.json`, which is how every client finds it. `vp run dev:cli service status` shows it.
+This runs `packages/codework/src/index.ts` from source with the `development` condition, so the harness, aikit, plugin and schema sources are used directly. `--port 0` picks a free port, because the installed server usually holds the default 7433. The server writes its address to `<home>/service.json`, which is how every client finds it. `vp run dev:cli service status` shows it.
 
-Flags after the task name go to the CLI. Any other command runs against the same home, for example `vp run dev:cli run "hello"` or `vp run dev:cli thread list`. Restart the server after changing harness or codework code; nothing reloads it.
+Flags after the task name go to the CLI. Any other command runs against the same home, for example `vp run dev:cli run "hello"` or `vp run dev:cli thread list`. Restart the server after changing schema, harness or codework code; nothing reloads it.
 
 ### 3. Desktop App and App Server
 
