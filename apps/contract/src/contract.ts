@@ -1,4 +1,16 @@
 import { optional } from "@codeworksh/schema/common";
+import {
+	ConnectionConfig,
+	ConnectionSummary,
+	ConnectorCategory,
+	ConnectorError,
+	ConnectorKind,
+	ConnectorSpec,
+	DevicePollResult,
+	DeviceStartResult,
+	Ownership,
+	StoredAuthType,
+} from "@codeworksh/schema/connector";
 import { Machine } from "@codeworksh/schema/machine";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
@@ -24,6 +36,47 @@ import {
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
 
 export { CodeworkUnavailable, LineRequest, LineThread, SyncError, SyncThread, ThreadLine };
+
+export class DesktopConnectorError extends Schema.TaggedError<DesktopConnectorError>()("Server.ConnectorError", {
+	message: Schema.String,
+	code: optional(Schema.String),
+}) {}
+
+export const ConnectorCatalogResponse = Schema.Struct({
+	schemaVersion: Schema.Literal(1),
+	generatedAt: Schema.String,
+	categories: Schema.Array(ConnectorCategory),
+	connectors: Schema.Array(ConnectorSpec),
+});
+export type ConnectorCatalogResponse = typeof ConnectorCatalogResponse.Type;
+
+export const OAuthRunEvent = Schema.Union([
+	Schema.Struct({
+		_tag: Schema.Literal("Authorize"),
+		state: Schema.String,
+		authorizeUrl: Schema.String,
+		redirectUrl: Schema.String,
+		expiresAt: Schema.Finite,
+	}),
+	Schema.Struct({
+		_tag: Schema.Literal("Connected"),
+		connection: ConnectionSummary,
+	}),
+]);
+export type OAuthRunEvent = typeof OAuthRunEvent.Type;
+
+export {
+	ConnectionConfig,
+	ConnectionSummary,
+	ConnectorCategory,
+	ConnectorError,
+	ConnectorKind,
+	ConnectorSpec,
+	DevicePollResult,
+	DeviceStartResult,
+	Ownership,
+	StoredAuthType,
+};
 
 /**
  * Where a thread's work is, as Linear's workflow states. `enqueued` and `working` follow its runs: a
@@ -1177,6 +1230,112 @@ export const Api = RpcGroup.make(
 		payload: { groupingId: Schema.String },
 		success: Schema.Void,
 		error: TrackingError,
+	}),
+	Rpc.make("connectors.catalog", {
+		payload: {
+			...OnMachine,
+			kind: optional(ConnectorKind),
+			category: optional(Schema.String),
+			query: optional(Schema.String),
+			refresh: optional(Schema.Boolean),
+		},
+		success: ConnectorCatalogResponse,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.list", {
+		payload: {
+			...OnMachine,
+			kind: optional(ConnectorKind),
+			connectorId: optional(Schema.String),
+			enabled: optional(Schema.Boolean),
+			includeEnv: optional(Schema.Boolean),
+		},
+		success: Schema.Array(ConnectionSummary),
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.get", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.create", {
+		payload: {
+			...OnMachine,
+			connector: Schema.String,
+			slug: optional(Schema.String),
+			label: optional(Schema.String),
+			authType: optional(StoredAuthType),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.update", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			uid: optional(Schema.String),
+			label: optional(Schema.NullOr(Schema.String)),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.remove", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: Schema.Struct({ removed: Schema.Boolean }),
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.setApiKey", {
+		payload: { ...OnMachine, ref: Schema.String, apiKey: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.disconnect", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	/**
+	 * Runs a client-side loopback OAuth callback flow against the target machine: emits `Authorize`
+	 * with the consent URL, waits for the browser redirect on localhost, exchanges the code on the
+	 * host machine, and emits `Connected`. Closing the stream cancels and closes the loopback server.
+	 */
+	Rpc.make("connections.oauth.run", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			scopes: optional(Schema.Array(Schema.String)),
+			isCodex: optional(Schema.Boolean),
+		},
+		success: OAuthRunEvent,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+		stream: true,
+	}),
+	Rpc.make("connections.oauth.finish", {
+		payload: { ...OnMachine, state: Schema.String, code: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.oauth.deviceStart", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			enterpriseUrl: optional(Schema.String),
+		},
+		success: DeviceStartResult,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.oauth.devicePoll", {
+		payload: { ...OnMachine, state: Schema.String },
+		success: DevicePollResult,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
 	}),
 	Rpc.make("kv.get", {
 		payload: KvKey,

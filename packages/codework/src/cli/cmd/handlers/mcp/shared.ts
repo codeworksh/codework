@@ -78,7 +78,10 @@ export const oauthServer = Effect.fn("CLI.mcp.oauthServer")(function* (name: str
 		});
 	if (config.auth !== undefined)
 		return yield* new InvalidInputError({
-			message: `MCP server "${name}" sends the credential of provider "${config.auth.provider}"; sign in to the provider with codework auth login`,
+			message:
+				"connection" in config.auth
+					? `MCP server "${name}" uses connector connection "${config.auth.connection}"; sign in with codework connect login ${config.auth.connection}`
+					: `MCP server "${name}" sends the credential of provider "${config.auth.provider}"; sign in to the provider with codework auth login`,
 		});
 	if (Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization"))
 		return yield* new InvalidInputError({

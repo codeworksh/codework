@@ -31,30 +31,33 @@ with none.
 
 ## Credentials
 
-API keys come only from the environment of the process running the harness. aikit tries the catalog
-entry's `key`, then each `env` name ([runtime.ts](../../packages/aikit/src/llm/runtime.ts)). Settings
-never hold a key: `apiKey: "${NAME}"` names the variable to read.
+Provider and hosted-MCP credentials flow through the `Connector.Broker` contract
+([connector.ts](../../packages/plugin/src/connector.ts)), implemented on the host by
+[service.ts](../../packages/codework/src/connector/service.ts). Secrets live in a dedicated `0600`
+SQLite database at `<home>/connections.db` ([db.ts](../../packages/codework/src/connector/db.ts)),
+never in `codework.db`, settings files or Relay. `aikit` stays storage-agnostic and receives the
+resolved credential per request; when no broker is supplied, it falls back to process env and
+`<home>/aikit/auth.json`.
 
-OAuth exists for `openai-codex` and `github-copilot`. Logins share one `auth.json`, keyed by provider
-([storage.ts](../../packages/aikit/src/oauth/storage.ts)). A read treats an unreadable file as "no
-login"; a write refuses it, because it rewrites the whole file and would drop the other logins.
+A Connector supports up to three auth modes: `oauth` (`personal` by default, or `shared`), `apikey`
+(`shared` by default) and `env` (a read-only, machine-global projection of host `process.env` that
+is never written to the database). Provider lookup resolves in order: an explicit connection ref,
+the workspace's default stored connection, a matching host `env` variable, then a single stored
+connection. Stored connections therefore own the provider over ambient env variables. Existing
+`<home>/aikit/auth.json` logins are imported once, non-destructively, when `connections.db` opens.
 
-[global.ts](../../packages/harness/src/global.ts) picks the file. An explicit `--home` pins
-`<home>/aikit/auth.json`; otherwise aikit resolves `CODEWORK_CREDENTIALS`, then the default home. The
-harness and the RPC server both ask `Global.authFile`, so a login saved by one is visible to the other.
-`Harness.layer` resolves it once and hands the same value to model calls, MCP and the `Credentials`
-service that provider lists read.
+Copilot's `env` projection reads only `COPILOT_GITHUB_TOKEN`, never `GITHUB_TOKEN`, `GH_TOKEN` or
+another app's sign-in: those usually lack Copilot access, and a token CodeWork was never given must
+not become the identity a run bills as. A Copilot login's plan-specific host travels only with that
+login's token ([catalog.ts](../../packages/harness/src/model/catalog.ts)).
 
-An environment token beats a stored login: `OPENAI_CODEX_API_KEY` for Codex, `COPILOT_GITHUB_TOKEN`
-for Copilot. Copilot reads only that variable, never `GITHUB_TOKEN`, `GH_TOKEN` or another app's
-sign-in: those usually lack Copilot access, and a token
-CodeWork was never given must not become the identity a run bills as. A Copilot login's plan-specific
-host travels only with that login's token ([catalog.ts](../../packages/harness/src/model/catalog.ts)).
-
-A browser callback or device code cannot cross RPC. The CLI runs the login locally and sends the
-credentials to the server, which stores them in its own home
-([oauth.ts](../../packages/codework/src/server/oauth.ts)). Provider lists report credentials by
-presence, not validity; nothing is sent to check them.
+OAuth flows split across the client and host: the host owns PKCE, RFC 9728/8414 discovery, RFC 7591
+DCR, token exchange and single-flight refresh (`connections.oauth.*` in
+[oauth.ts](../../packages/codework/src/connector/oauth.ts)), while the CLI or desktop app server
+holds the temporary loopback callback listener on the user's machine. Legacy `codework auth`
+([oauth.ts](../../packages/codework/src/server/oauth.ts)) remains supported alongside
+`codework connect`. Provider lists report credentials by presence, not validity; nothing is sent to
+check them.
 
 ## The Model Catalog
 

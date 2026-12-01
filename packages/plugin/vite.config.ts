@@ -34,6 +34,7 @@ export default defineConfig({
 		// Every subpath in `exports`. A plugin author imports one or two of these; the harness
 		// imports most of them, which is the point — both sides load the same modules.
 		entry: [
+			"src/connector.ts",
 			"src/event.ts",
 			"src/index.ts",
 			"src/location.ts",

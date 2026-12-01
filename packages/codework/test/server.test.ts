@@ -18,6 +18,7 @@ import { define as definePlugin } from "../../harness/src/plugin/plugin.ts";
 import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Client from "../src/server/client.ts";
 import * as Clones from "../src/server/clones.ts";
+import * as ConnectorService from "../src/connector/service.ts";
 import * as Contract from "../src/server/contract.ts";
 import * as Envelope from "../src/server/envelope.ts";
 import * as EventFeed from "../src/server/feed.ts";
@@ -58,6 +59,7 @@ const homes: string[] = [];
 const layer = (options: Harness.Options = {}) => {
 	const home = mkdtempSync(join(tmpdir(), "codework-server-"));
 	homes.push(home);
+	const connectors = ConnectorService.layer({ home });
 	return Handlers.layer.pipe(
 		Layer.provide(EventFeed.layer),
 		Layer.provide(Pairing.layer),
@@ -65,7 +67,9 @@ const layer = (options: Harness.Options = {}) => {
 		Layer.provide(Host.layer.pipe(Layer.provide(NodeServices.layer))),
 		Layer.provide(Clones.layer.pipe(Layer.provide(NodeServices.layer))),
 		Layer.provide(Identity.layer),
-		Layer.provideMerge(Harness.layer({ home, hostCwd: home, database: ":memory:", ...options })),
+		Layer.provideMerge(
+			Harness.layer({ home, hostCwd: home, database: ":memory:", ...options }).pipe(Layer.provideMerge(connectors)),
+		),
 		Layer.provideMerge(door),
 	);
 };

@@ -9,7 +9,8 @@
 
 import { stream as aikitStream, llm, type Event as AikitEvent, type Message, type Model } from "@codeworksh/aikit";
 import * as AikitFailure from "@codeworksh/aikit/failure";
-import { Cause, Data, Duration, Effect, Exit, Fiber, Schema, Scope, Stream } from "effect";
+import type { BrokerInterface } from "@codeworksh/plugin/connector";
+import { Cause, Data, Duration, Effect, Exit, Fiber, Redacted, Schema, Scope, Stream } from "effect";
 import * as ModelCatalog from "../model/catalog.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
 import { merge } from "../settings/merge.ts";
@@ -51,6 +52,8 @@ export interface OpenOptions {
 	 * environment variable. Omitted, aikit resolves its own default location.
 	 */
 	readonly authFile?: string;
+	/** Optional host connector broker; when present, resolves workspace/actor provider credentials first. */
+	readonly broker?: BrokerInterface;
 }
 
 export type Request = (
@@ -165,9 +168,36 @@ export const openWith = (options: OpenOptions = {}): Open =>
 
 		const resolved =
 			configured.apiKey === undefined
-				? yield* Effect.tryPromise({
-						try: () => ModelCatalog.oauthCredentials(model.protocol, options.authFile),
-						catch: (cause) => providerErrorFromUnknown(input, cause),
+				? yield* Effect.gen(function* () {
+						if (options.broker !== undefined) {
+							const fromBroker = yield* options.broker.resolveProvider(model.provider.id).pipe(
+								Effect.mapError(
+									(error) =>
+										new Runner.ProviderError({
+											provider: input.provider,
+											model: input.model,
+											reason: new Runner.ProviderAuthenticationError({
+												authentication:
+													error._tag === "Connector.AuthRequiredError" && error.reason === "expired"
+														? "expired"
+														: "missing",
+												message: error.message,
+												isRetryable: false,
+											}),
+										}),
+								),
+							);
+							if (fromBroker !== undefined) {
+								return {
+									apiKey: Redacted.value(fromBroker.token),
+									...(fromBroker.baseUrl === undefined ? {} : { baseURL: fromBroker.baseUrl }),
+								};
+							}
+						}
+						return yield* Effect.tryPromise({
+							try: () => ModelCatalog.oauthCredentials(model.protocol, options.authFile),
+							catch: (cause) => providerErrorFromUnknown(input, cause),
+						});
 					})
 				: {};
 		const request = {

@@ -101,10 +101,12 @@ export interface HttpServer extends Base {
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly oauth?: OAuthConfig;
 	/**
-	 * Send a model provider's credential (its login token, else its API key) as the bearer instead
-	 * of using OAuth. Only in the user `mcp.json`, and only to `https` URLs or loopback hosts.
+	 * Send a model provider's credential (its login token, else its API key) or a Connector
+	 * connection's resolved credential (`{ connection: "app.linear/default" }`) as the bearer
+	 * instead of using legacy mcpauth.json OAuth. Only in the user `mcp.json`, and only to
+	 * `https` URLs or loopback hosts.
 	 */
-	readonly auth?: { readonly provider: string };
+	readonly auth?: { readonly provider: string } | { readonly connection: string };
 }
 
 export type ServerConfig = StdioServer | HttpServer;

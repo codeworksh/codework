@@ -67,7 +67,7 @@ The CLI runs the harness in-process when there is no `--server`, and that mode s
 
 Threads are shared, so the event stream a CLI client reads carries other clients' work too. [client.ts](../../packages/codework/src/server/client.ts) attributes every terminal event to its own prompt before believing it.
 
-Logins run in the CLI, because a browser callback or a device code cannot travel over RPC. The CLI sends the resulting credentials to the server, which only stores, refreshes and clears them ([oauth.ts](../../packages/codework/src/server/oauth.ts)).
+Browser callbacks stay on the client machine because a localhost redirect cannot cross RPC. For `codework connect` and the desktop app, the host starts PKCE/DCR and exchanges the code (`connections.oauth.*` in [oauth.ts](../../packages/codework/src/connector/oauth.ts)) while the client runs the temporary loopback listener (or device-code prompt). Legacy `codework auth` still runs the full login in the CLI and sends the resulting credentials to the server ([oauth.ts](../../packages/codework/src/server/oauth.ts)).
 
 ## Two Ways to Keep Up
 

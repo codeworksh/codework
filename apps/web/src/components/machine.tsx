@@ -173,13 +173,21 @@ const resolveMachine = (machines: Machines, selected: string | undefined) => {
 };
 
 /**
+ * Resolves a picked machine row id to the ready entry it names, else the default machine.
+ * `machineId` is what host calls name: none for the default machine.
+ */
+export function useSelectedMachine(selected: string | undefined) {
+	const machines = useMachines();
+	const machine = resolveMachine(machines, selected);
+	return { machines, machine, machineId: machine === undefined || machine.isDefault ? undefined : machine.id };
+}
+
+/**
  * The start page's machine: the one picked while a session can start on it, else the default.
  * `machineId` is what host calls name: none for the default machine.
  */
 export function useStartMachine() {
-	const machines = useMachines();
-	const machine = resolveMachine(machines, useAtomValue(machineAtom));
-	return { machines, machine, machineId: machine === undefined || machine.isDefault ? undefined : machine.id };
+	return useSelectedMachine(useAtomValue(machineAtom));
 }
 
 /** What keeps a machine from being picked, in a few words. */

@@ -1,5 +1,6 @@
 import { Control, Harness, Sandbox } from "@codeworksh/harness/effect";
-import { Effect, Logger, Stdio } from "effect";
+import { Effect, Layer, Logger, Stdio } from "effect";
+import * as ConnectorService from "../connector/service.ts";
 import * as Agent from "./agent.ts";
 import * as Handlers from "./handlers.ts";
 
@@ -41,4 +42,12 @@ export const serve = (options: Harness.Options) =>
 		yield* Effect.addFinalizer(() => shutdown.pipe(Effect.ignore));
 		const handlers = yield* Handlers.make;
 		yield* Agent.serve(yield* Stdio.Stdio, handlers);
-	}).pipe(Effect.scoped, Effect.provide(Harness.layer(options)), Effect.provideService(Logger.LogToStderr, true));
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(
+			Harness.layer(options).pipe(
+				Layer.provide(ConnectorService.layer(options.home === undefined ? {} : { home: options.home })),
+			),
+		),
+		Effect.provideService(Logger.LogToStderr, true),
+	);
