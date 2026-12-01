@@ -8,7 +8,7 @@ function ProvidersSettings() {
 			kind="provider"
 			title="Providers"
 			description="Connect LLM providers via OAuth, API keys, or host environment variables."
-			emptyTitle="No providers available"
+			emptyTitle="No Providers Available"
 			emptyDescription="Refresh the catalog to load available LLM providers."
 		/>
 	);

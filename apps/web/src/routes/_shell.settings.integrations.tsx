@@ -8,7 +8,7 @@ function IntegrationsSettings() {
 			kind="integration"
 			title="Integrations"
 			description="Connect apps and CLI integrations to your workspace."
-			emptyTitle="App and CLI integrations are coming next"
+			emptyTitle="App and CLI Integrations Coming Next"
 			emptyDescription="This catalog group will host services like Gmail, GitHub, and Slack on the same local credential vault."
 		/>
 	);

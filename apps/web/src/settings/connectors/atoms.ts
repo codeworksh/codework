@@ -47,6 +47,11 @@ export const oauthRunAtom = Atom.family((key: string) => {
 	);
 });
 
+export function slugOf(uid: string): string {
+	const slash = uid.indexOf("/");
+	return slash === -1 ? uid : uid.slice(slash + 1);
+}
+
 export function errorMessage(cause: unknown): string {
 	const raw = Cause.isCause(cause) ? Cause.squash(cause) : cause;
 	if (typeof raw === "object" && raw !== null && "message" in raw && typeof raw.message === "string") {
