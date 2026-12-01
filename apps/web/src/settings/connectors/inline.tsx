@@ -37,6 +37,8 @@ interface InlineConnectPanelProps {
 	readonly machineName?: string | undefined;
 	/** True when inside a personal workspace; hides the personal/shared scope question. */
 	readonly isPersonal: boolean;
+	/** True when inset inside a `<Group>` card; false when rendered inside its own elevated card. */
+	readonly inset?: boolean;
 	readonly onConnected: () => void;
 	readonly onClose: () => void;
 }
@@ -114,11 +116,13 @@ export function InlineConnectPanel({
 	machineId,
 	machineName,
 	isPersonal,
+	inset = true,
 	onConnected,
 	onClose,
 }: InlineConnectPanelProps) {
 	const machineField = machineId === undefined ? {} : { machineId };
 	const targetHost = machineName ?? "this machine";
+	const fieldBg = inset ? "bg-frame-top" : "bg-frame dark:bg-input/30";
 	const methods = availableStoredAuths(connector);
 	const defaultAuth: StoredAuthType =
 		existing?.authType === "oauth" || existing?.authType === "apikey" ? existing.authType : (methods[0] ?? "apikey");
@@ -265,7 +269,7 @@ export function InlineConnectPanel({
 					onClose();
 				}
 			}}
-			className="border-t border-edge/60 bg-selection-subtle px-4 py-4"
+			className={inset ? "border-t border-edge/60 bg-selection-subtle px-4 py-4" : ""}
 		>
 			{step === "configure" && (
 				<div className="flex flex-col gap-4">
@@ -319,7 +323,7 @@ export function InlineConnectPanel({
 								placeholder={connector.auth.apikey?.placeholder ?? "Paste API key…"}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 bg-frame-top ${quietField}`}
+								className={`h-8 ${fieldBg} ${quietField}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -349,7 +353,7 @@ export function InlineConnectPanel({
 									placeholder="e.g. Work Account"
 									autoComplete="off"
 									spellCheck={false}
-									className={`h-8 flex-1 bg-frame-top ${quietField}`}
+									className={`h-8 flex-1 ${fieldBg} ${quietField}`}
 									onKeyDown={(e) => {
 										if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 									}}
@@ -361,7 +365,7 @@ export function InlineConnectPanel({
 									aria-label="Generate Random Connection Name"
 									title="Generate Random Name"
 									onClick={handleRollSlug}
-									className="relative shrink-0 bg-frame-top before:absolute before:-inset-1"
+									className={`relative shrink-0 ${fieldBg} before:absolute before:-inset-1`}
 								>
 									<ShuffleIcon size={14} aria-hidden />
 								</Button>
@@ -435,7 +439,7 @@ export function InlineConnectPanel({
 								placeholder={field.placeholder}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 bg-frame-top ${quietField}`}
+								className={`h-8 ${fieldBg} ${quietField}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -470,6 +474,7 @@ export function InlineConnectPanel({
 					connection={activeConn}
 					machineId={machineId}
 					isCodex={connector.auth.oauth?.handler === "openai-codex"}
+					fieldBg={fieldBg}
 					onDone={() => {
 						onConnected();
 						onClose();
@@ -498,12 +503,14 @@ function OAuthBrowserStep({
 	connection,
 	machineId,
 	isCodex,
+	fieldBg,
 	onDone,
 	onCancel,
 }: {
 	readonly connection: ConnectionSummary;
 	readonly machineId?: string | undefined;
 	readonly isCodex: boolean;
+	readonly fieldBg: string;
 	readonly onDone: () => void;
 	readonly onCancel: () => void;
 }) {
@@ -603,7 +610,7 @@ function OAuthBrowserStep({
 								placeholder="http://127.0.0.1:…/oauth/callback?code=…"
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 bg-frame-top ${quietField}`}
+								className={`h-8 ${fieldBg} ${quietField}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !finishing && manualInput.trim().length > 0) {
 										void handleManualSubmit();
