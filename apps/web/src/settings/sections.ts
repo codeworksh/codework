@@ -1,4 +1,13 @@
-import { DesktopTowerIcon, type Icon, PaletteIcon, StackIcon, UserIcon } from "@phosphor-icons/react";
+import {
+	CpuIcon,
+	DesktopTowerIcon,
+	type Icon,
+	PaletteIcon,
+	PlugsConnectedIcon,
+	PuzzlePieceIcon,
+	StackIcon,
+	UserIcon,
+} from "@phosphor-icons/react";
 
 /** Whether a path is a settings page: the app's own, or the account's and workspace's under a workspace. */
 export const isSettingsPath = (pathname: string) =>
@@ -7,13 +16,16 @@ export const isSettingsPath = (pathname: string) =>
 export interface SettingsSection {
 	readonly to:
 		| "/workspaces/$workspaceId/settings/account/profile"
+		| "/settings/providers"
+		| "/settings/mcp"
+		| "/settings/integrations"
 		| "/settings/tabs"
 		| "/settings/themes"
 		| "/settings/machines";
 	readonly label: string;
 	readonly icon: Icon;
 	/** Sidebar heading the section sits under. */
-	readonly group: "Personal" | "Application";
+	readonly group: "Personal" | "Connectors" | "Application";
 	/** Extra words the search matches, beyond the label. */
 	readonly keywords: readonly string[];
 }
@@ -25,6 +37,38 @@ const sections: readonly SettingsSection[] = [
 		icon: UserIcon,
 		group: "Personal",
 		keywords: ["account", "name", "email", "picture", "photo", "avatar"],
+	},
+	{
+		to: "/settings/providers",
+		label: "Providers",
+		icon: CpuIcon,
+		group: "Connectors",
+		keywords: [
+			"providers",
+			"models",
+			"llm",
+			"anthropic",
+			"openai",
+			"codex",
+			"copilot",
+			"openrouter",
+			"api key",
+			"oauth",
+		],
+	},
+	{
+		to: "/settings/mcp",
+		label: "MCP Connectors",
+		icon: PlugsConnectedIcon,
+		group: "Connectors",
+		keywords: ["mcp", "connectors", "linear", "tools", "oauth", "api key", "server"],
+	},
+	{
+		to: "/settings/integrations",
+		label: "Integrations",
+		icon: PuzzlePieceIcon,
+		group: "Connectors",
+		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
 	},
 	{
 		to: "/settings/tabs",

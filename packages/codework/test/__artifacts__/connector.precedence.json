@@ -1,0 +1,20 @@
+{
+	"dbModeOctal": "600",
+	"initialEnvUids": [
+		{
+			"uid": "com.anthropic/env",
+			"authType": "env",
+			"readOnly": true
+		}
+	],
+	"envToken": "sk-ant-from-env",
+	"storedToken": "sk-ant-stored-secret",
+	"allowedHostToken": "sk-ant-stored-secret",
+	"hostRejectedTag": "Connector.HostNotAllowedError",
+	"differentIdsAcrossWorkspaces": true,
+	"otherWorkspaceToken": "sk-ant-acme-secret",
+	"disconnectedStatus": "not_connected",
+	"afterDisconnectTag": "Connector.AuthRequiredError",
+	"removed": true,
+	"afterRemoveFallbackToken": "sk-ant-from-env"
+}

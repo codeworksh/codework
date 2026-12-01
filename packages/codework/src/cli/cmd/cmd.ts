@@ -351,7 +351,7 @@ export const Cmd = Spec.make("codework", {
 			],
 		}),
 		Spec.make("connect", {
-			description: "Connect this machine to a workspace",
+			description: "Connect this machine to a workspace, or manage external Connectors & Connections",
 			params: {
 				workspace: Flag.String("workspace").pipe(
 					Flag.withDescription("Workspace to connect to; otherwise the approver picks it"),
@@ -368,6 +368,199 @@ export const Cmd = Spec.make("codework", {
 					command: "codework connect --machine-id build-box-1",
 					description: "Connect with a fixed id, replacing a rebuilt machine's old link",
 				},
+				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
+				{
+					command: "codework connect create app.linear",
+					description: "Create and authorize a Linear MCP connection",
+				},
+			],
+			commands: [
+				Spec.make("discover", {
+					description: "Browse available Connectors in the catalog",
+					params: {
+						query: Argument.String("query").pipe(
+							Argument.withDescription("Optional search query"),
+							Argument.optional,
+						),
+						kind: Flag.Literals("kind", ["provider", "mcp", "integration"]).pipe(
+							Flag.withDescription("Filter by page group: provider, mcp, or integration"),
+							Flag.optional,
+						),
+						category: Flag.String("category").pipe(
+							Flag.withDescription("Filter by category slug (e.g. ai, developer, productivity)"),
+							Flag.optional,
+						),
+						refresh: Flag.Boolean("refresh").pipe(
+							Flag.withDescription("Fetch the latest catalog from catalog.codework.sh"),
+							Flag.withDefault(false),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect discover", description: "List all catalog connectors" },
+						{ command: "codework connect discover --kind mcp", description: "List MCP connectors" },
+					],
+				}),
+				Spec.make("categories", {
+					description: "List connector catalog categories",
+					params: {
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [{ command: "codework connect categories", description: "Show available categories" }],
+				}),
+				Spec.make("create", {
+					description: "Create a workspace Connection from a catalog Connector",
+					params: {
+						connector: Argument.String("connector").pipe(
+							Argument.withDescription(
+								"Connector reverse-DNS id or alias (e.g. app.linear, linear, com.anthropic)",
+							),
+						),
+						name: Flag.String("name").pipe(
+							Flag.withDescription("Connection slug within this workspace (default: default)"),
+							Flag.optional,
+						),
+						label: Flag.String("label").pipe(
+							Flag.withDescription("Display label shown in the UI"),
+							Flag.optional,
+						),
+						auth: Flag.Literals("auth", ["oauth", "apikey"]).pipe(
+							Flag.withDescription("Authentication method (oauth or apikey)"),
+							Flag.optional,
+						),
+						ownership: Flag.Literals("ownership", ["personal", "shared"]).pipe(
+							Flag.withDescription(
+								"Credential ownership: personal (default for oauth) or shared (default for apikey)",
+							),
+							Flag.optional,
+						),
+						apiKey: Flag.String("api-key").pipe(
+							Flag.withDescription("API key value (only for --auth apikey; omits interactive prompt)"),
+							Flag.optional,
+						),
+						device: Flag.Boolean("device").pipe(
+							Flag.withDescription("Use device-code OAuth flow when supported"),
+							Flag.withDefault(false),
+						),
+						enterprise: Flag.String("enterprise").pipe(
+							Flag.withDescription("GitHub Enterprise URL for GitHub Copilot"),
+							Flag.optional,
+						),
+						noAuth: Flag.Boolean("no-auth").pipe(
+							Flag.withDescription("Create the connection record without authenticating immediately"),
+							Flag.withDefault(false),
+						),
+						browser: Flag.Boolean("browser").pipe(
+							Flag.withDescription("Open the authorization URL in the default browser"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect create app.linear", description: "Create and sign in to Linear MCP" },
+						{
+							command: "codework connect create com.anthropic --name work --auth apikey",
+							description: "Create a named Anthropic API key connection",
+						},
+					],
+				}),
+				Spec.make("login", {
+					description: "Authenticate or re-authenticate an existing Connection",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						apiKey: Flag.String("api-key").pipe(
+							Flag.withDescription("API key value (for apikey connections)"),
+							Flag.optional,
+						),
+						device: Flag.Boolean("device").pipe(
+							Flag.withDescription("Use device-code OAuth flow when supported"),
+							Flag.withDefault(false),
+						),
+						enterprise: Flag.String("enterprise").pipe(
+							Flag.withDescription("GitHub Enterprise URL for GitHub Copilot"),
+							Flag.optional,
+						),
+						browser: Flag.Boolean("browser").pipe(
+							Flag.withDescription("Open the authorization URL in the default browser"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect login app.linear/default", description: "Sign in to Linear MCP" },
+					],
+				}),
+				Spec.make("list", {
+					description: "List workspace Connections (including auto-detected host env)",
+					params: {
+						kind: Flag.Literals("kind", ["provider", "mcp", "integration"]).pipe(
+							Flag.withDescription("Filter by page group: provider, mcp, or integration"),
+							Flag.optional,
+						),
+						connector: Flag.String("connector").pipe(
+							Flag.withDescription("Filter by connector reverse-DNS id"),
+							Flag.optional,
+						),
+						includeEnv: Flag.Boolean("include-env").pipe(
+							Flag.withDescription("Include read-only auto-detected host env connections"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect list", description: "List all connections in this workspace" },
+						{ command: "codework connect list --kind provider", description: "List LLM provider connections" },
+					],
+				}),
+				Spec.make("status", {
+					description: "Show status of a Connection without refreshing or printing secrets",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect status app.linear/default", description: "Show connection status" },
+					],
+				}),
+				Spec.make("disconnect", {
+					description: "Clear stored credentials for a Connection without deleting it",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect disconnect app.linear/default", description: "Sign out of Linear MCP" },
+					],
+				}),
+				Spec.make("remove", {
+					description: "Delete a Connection and all its stored credentials",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{
+							command: "codework connect remove app.linear/default",
+							description: "Delete the Linear MCP connection",
+						},
+					],
+				}),
 			],
 		}),
 		Spec.make("disconnect", {

@@ -16,7 +16,8 @@ import {
 	JsonGitHubCopilotAuthStorage,
 } from "@codeworksh/aikit/oauth/github/copilot";
 import { getOpenAICodexApiKey, JsonOpenAICodexAuthStorage } from "@codeworksh/aikit/oauth/openai/codex";
-import { Clock, Config, Context, Duration, Effect, Layer, Option, Ref, Schedule, Schema } from "effect";
+import type { BrokerInterface, ProviderConnectionState } from "@codeworksh/plugin/connector";
+import { Clock, Config, Context, Duration, Effect, Layer, Option, Redacted, Ref, Schedule, Schema } from "effect";
 import { fileSystem, hostPath } from "../host.ts";
 import * as Runner from "../runner/run.ts";
 import { type DeclaredModel, type Info, keyName } from "../settings/schema.ts";
@@ -175,9 +176,10 @@ export const providers = Effect.tryPromise({ try: () => Model.getProviders(), ca
  * otherwise `undefined`, which lets aikit resolve it (`CODEWORK_CREDENTIALS`, then the default home).
  * One value, so the model calls and {@link available} can never read different files.
  */
-export class Credentials extends Context.Service<Credentials, { readonly authFile: string | undefined }>()(
-	"@codeworksh/harness/model/catalog/Credentials",
-) {}
+export class Credentials extends Context.Service<
+	Credentials,
+	{ readonly authFile: string | undefined; readonly broker?: BrokerInterface | undefined }
+>()("@codeworksh/harness/model/catalog/Credentials") {}
 
 /** The storage options an aikit OAuth store takes for {@link Credentials.authFile}. */
 export const oauthStorage = (authFile: string | undefined) => (authFile === undefined ? {} : { path: authFile });
@@ -222,7 +224,12 @@ export const oauthCredentials = async (
 export const providerToken = Effect.fn("ModelCatalog.providerToken")(function* (
 	provider: string,
 	authFile: string | undefined,
+	broker?: BrokerInterface,
 ) {
+	if (broker !== undefined) {
+		const resolved = yield* broker.resolveProvider(provider).pipe(Effect.orElseSucceed(() => undefined));
+		if (resolved !== undefined) return Redacted.value(resolved.token);
+	}
 	const [model] = yield* Effect.tryPromise({ try: () => Model.getModels(provider), catch: catalogError });
 	if (model === undefined) return undefined;
 	const { apiKey } = yield* Effect.tryPromise({
@@ -305,13 +312,33 @@ const oauthProtocols: ReadonlySet<string> = new Set(["openai-codex", "github-cop
 export const available = Effect.fn("ModelCatalog.available")(function* (
 	filter: { readonly hostDir?: string; readonly credential?: Credential } = {},
 ) {
-	const { authFile } = yield* Credentials;
+	const { authFile, broker } = yield* Credentials;
 	const settings = yield* Settings.Service;
 	const catalog = yield* effective((yield* settings.load(filter.hostDir)).models);
+	const brokerStates =
+		broker === undefined
+			? new Map<string, ProviderConnectionState>()
+			: new Map(
+					(yield* broker.listProviderStates().pipe(Effect.orElseSucceed(() => []))).map((s) => [s.providerId, s]),
+				);
 	const usable: Array<Provider> = [];
 	for (const [id, entries] of Object.entries(catalog)) {
 		const first = entries === undefined ? undefined : Object.values(entries)[0];
 		if (entries === undefined || first === undefined) continue;
+		const brokerState = brokerStates.get(id);
+		if (brokerState !== undefined) {
+			if (brokerState.status !== "active") continue;
+			const credential: Credential = brokerState.authType === "oauth" ? "oauth" : "apiKey";
+			if (filter.credential !== undefined && filter.credential !== credential) continue;
+			const models =
+				credential === "oauth" && first.protocol === "github-copilot" && brokerState.availableModelIds !== undefined
+					? filterGitHubCopilotModels(entries, {
+							availableModelIds: [...brokerState.availableModelIds],
+						})
+					: entries;
+			usable.push({ id, credential, models });
+			continue;
+		}
 		const keyless =
 			first.provider.key === undefined && first.provider.env.length === 0 && !oauthProtocols.has(first.protocol);
 		const login =

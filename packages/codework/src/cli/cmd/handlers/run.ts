@@ -1,5 +1,6 @@
 import { EventList, type EventSchema, Harness, Sandbox, Session } from "@codeworksh/harness/effect";
-import { Effect, Exit, Fiber, Logger, Option, Queue, Ref, Schema, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Logger, Option, Queue, Ref, Schema, Stream } from "effect";
+import * as ConnectorService from "../../../connector/service.ts";
 import * as Runtime from "../../../framework/runtime.ts";
 import * as Client from "../../../server/client.ts";
 import * as Service from "../../service.ts";
@@ -250,9 +251,11 @@ export default Runtime.handler(
 		const execute = Effect.gen(function* () {
 			if (Option.isSome(server)) return yield* remote.pipe(Service.connect(server.value));
 			// Stdout carries only the response; harness logs go with the rest of the diagnostics.
+			const opts = harnessOptions(shared);
+			const connectorLayer = ConnectorService.layer(opts.home === undefined ? {} : { home: opts.home });
 			return yield* program.pipe(
 				Effect.scoped,
-				Effect.provide(Harness.layer(harnessOptions(shared))),
+				Effect.provide(Harness.layer(opts).pipe(Layer.provide(connectorLayer))),
 				Effect.provideService(Logger.LogToStderr, true),
 			);
 		});

@@ -1,0 +1,24 @@
+{
+	"discoveredMcpIds": [
+		"app.linear"
+	],
+	"createdUid": "com.anthropic/work",
+	"createdStatus": "active",
+	"listedUids": [
+		{
+			"uid": "com.github.copilot/default",
+			"authType": "oauth",
+			"status": "active"
+		},
+		{
+			"uid": "com.anthropic/work",
+			"authType": "apikey",
+			"status": "active"
+		}
+	],
+	"removedResult": {
+		"ref": "com.anthropic/work",
+		"removed": true
+	},
+	"leftoverCredAfterRemove": null
+}

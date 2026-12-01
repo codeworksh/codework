@@ -10,6 +10,7 @@ import { createServer } from "node:http";
 import * as MachineFile from "../machine/file.ts";
 import * as Heartbeat from "../machine/heartbeat.ts";
 import * as Clones from "./clones.ts";
+import * as ConnectorService from "../connector/service.ts";
 import * as Contract from "./contract.ts";
 import * as Door from "./door.ts";
 import * as EventFeed from "./feed.ts";
@@ -145,6 +146,10 @@ export const layer = (options: {
 	/** Who the server says it is; tests name its host. */
 	identity?: Layer.Layer<Identity.Service>;
 }) => {
+	const connectorLayer = ConnectorService.layer(
+		options.harness.home === undefined ? {} : { home: options.harness.home },
+	);
+	const harnessLayer = Harness.layer(options.harness).pipe(Layer.provideMerge(connectorLayer));
 	const app = HttpRouter.serve(endpoint(Contract.Api), { disableListenLog: true }).pipe(
 		Layer.provideMerge(managedShutdown),
 		Layer.provideMerge(resumeUnfinished),
@@ -163,6 +168,6 @@ export const layer = (options: {
 		// Built after the harness and before everything above it, the listener included.
 		Layer.provide(sweep),
 		Layer.provide(machine),
-		Layer.provide(Harness.layer(options.harness)),
+		Layer.provide(harnessLayer),
 	);
 };

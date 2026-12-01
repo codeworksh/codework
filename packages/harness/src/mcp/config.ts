@@ -116,8 +116,12 @@ export const validate = (name: string, raw: unknown): ServerConfig | string => {
 		const oauth = validateOAuth(value.oauth);
 		if (oauth !== undefined) return `server "${name}": ${oauth}`;
 		if (value.auth !== undefined) {
-			if (!isRecord(value.auth) || !Predicate.isString(value.auth.provider) || !value.auth.provider)
-				return `server "${name}": auth.provider must be a provider name`;
+			const hasProvider =
+				isRecord(value.auth) && Predicate.isString(value.auth.provider) && value.auth.provider.length > 0;
+			const hasConnection =
+				isRecord(value.auth) && Predicate.isString(value.auth.connection) && value.auth.connection.length > 0;
+			if (!hasProvider && !hasConnection)
+				return `server "${name}": auth must specify a non-empty "provider" or "connection"`;
 			// It sends a credential to `url`, so never in the clear beyond this machine.
 			if (!isSecure(new URL(value.url)))
 				return `server "${name}": auth requires an https URL, or http on localhost, 127.0.0.1 or [::1]`;

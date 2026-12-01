@@ -22,21 +22,21 @@ What users get and the words they see.
 
 The domains and the processes that make up CodeWork.
 
-| Term           | Meaning                                                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Core           | `packages/aikit`, `packages/harness`, `packages/plugin`. Libraries that never know how they are reached.                              |
-| Host           | `packages/codework`: the `codework` binary and its RPC server. The only place an agent runs.                                          |
-| App            | `apps/*`: the desktop app's Electron shell, app server and UI.                                                                        |
-| Cloud          | `infra/*`: Relay and the model catalog. Records membership; never carries traffic or runs an agent.                                   |
-| aikit          | One wire protocol over many model providers. Every model call goes through it.                                                        |
-| RPC server     | `codework serve`: one home's harness over WebSocket. Advertises itself in the home's `service.json`.                                  |
-| App server     | `apps/server`: the desktop app's own server and database. A client of RPC servers; never touches project files.                       |
-| Home           | The user-wide data directory (`--home`, else `CODEWORK_HOME_DIR`, else `~/.codework`): settings, credentials, plugin cache, data.     |
-| Machine        | A computer with a CodeWork home. Its id and keys are in the home's `machine.json`. The desktop app gives each machine row its own id. |
-| Sandbox driver | Code that provisions remote sandboxes. Its contract is in `packages/plugin`, but the embedder supplies it, not settings.              |
-| Paired         | A device given access to a server with a one-time code (`codework service pair`), like an SSH key. It cannot manage devices.          |
-| Linked machine | A machine that joined a workspace through Relay (`codework connect`). Membership, not access.                                         |
-| Actor          | Who is acting in the runtime (`ActorRef = { id, scope }`). Defaults to root (`local` / `local`), like Unix `uid 0` / `gid 0`.         |
+| Term           | Meaning                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Core           | `packages/aikit`, `packages/harness`, `packages/plugin`. Libraries that never know how they are reached.                                                                                    |
+| Host           | `packages/codework`: the `codework` binary and its RPC server. The only place an agent runs.                                                                                                |
+| App            | `apps/*`: the desktop app's Electron shell, app server and UI.                                                                                                                              |
+| Cloud          | `infra/*`: Relay and the model catalog. Records membership; never carries traffic or runs an agent.                                                                                         |
+| aikit          | One wire protocol over many model providers. Every model call goes through it.                                                                                                              |
+| RPC server     | `codework serve`: one home's harness over WebSocket. Advertises itself in the home's `service.json`.                                                                                        |
+| App server     | `apps/server`: the desktop app's own server and database. A client of RPC servers; never touches project files.                                                                             |
+| Home           | The user-wide data directory (`--home`, else `CODEWORK_HOME_DIR`, else `~/.codework`): settings, credentials, plugin cache, data.                                                           |
+| Machine        | A computer with a CodeWork home. Its id and keys are in the home's `machine.json`. The desktop app gives each machine row its own id.                                                       |
+| Sandbox driver | Code that provisions remote sandboxes. Its contract is in `packages/plugin`, but the embedder supplies it, not settings.                                                                    |
+| Paired         | A device given access to a server with a one-time code (`codework service pair`), like an SSH key. It cannot manage devices.                                                                |
+| Linked machine | A machine that joined a workspace through Relay (`codework connect`). Membership, not access.                                                                                               |
+| Actor          | Who is acting in the runtime (`ActorRef = { id, scope }`). Defaults to root (`local` / `local`), like Unix `uid 0` / `gid 0`.                                                               |
 | Workspace      | A virtual permission boundary in Relay: either an account's personal workspace (`slug = local`, named `Personal Workspace` by default) or a team workspace with owners, admins and members. |
 
 ## Technical Details
@@ -77,14 +77,16 @@ The domains and the processes that make up CodeWork.
 
 ### Models and Extensions
 
-| Term           | Meaning                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Provider       | A model vendor behind aikit, such as `anthropic` or `openai-codex`.                                                                                                           |
-| Thinking level | How hard a model reasons. Clamped to what the model supports before the call.                                                                                                 |
-| Tool           | Something the model can call: built in, from a plugin, or from an MCP server.                                                                                                 |
-| Prompt section | A tagged block of the system prompt, built in or from a plugin.                                                                                                               |
-| Settings       | Two layers: user (`<home>/settings.jsonc`, or `--user-config-dir`) under project (the nearest `.codework` directory at or above `hostDir`). `.json` is the fallback spelling. |
-| MCP server     | An external tool server. Always runs on the host, never in a sandbox.                                                                                                         |
+| Term           | Meaning                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Provider       | A model vendor behind aikit, such as `anthropic` or `openai-codex`.                                                                                                                                 |
+| Thinking level | How hard a model reasons. Clamped to what the model supports before the call.                                                                                                                       |
+| Tool           | Something the model can call: built in, from a plugin, or from an MCP server.                                                                                                                       |
+| Prompt section | A tagged block of the system prompt, built in or from a plugin.                                                                                                                                     |
+| Settings       | Two layers: user (`<home>/settings.jsonc`, or `--user-config-dir`) under project (the nearest `.codework` directory at or above `hostDir`). `.json` is the fallback spelling.                       |
+| MCP server     | An external tool server. Always runs on the host, never in a sandbox.                                                                                                                               |
+| Connector      | A static integration definition from `catalog.codework.sh/v1/connectors.json`, keyed by reverse-DNS id (e.g. `com.anthropic`, `app.linear`) and grouped by kind (`provider`, `mcp`, `integration`). |
+| Connection     | A workspace-scoped configured instance of a Connector (`<connector>/<slug>`), identified by UUIDv7, whose credentials live only on the host in `<home>/connections.db`.                             |
 
 ### Desktop App
 

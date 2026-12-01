@@ -35,6 +35,12 @@
 			"import": "./dist/pack/index.mjs",
 			"default": "./dist/pack/index.mjs"
 		},
+		"./connector": {
+			"development": "./src/connector.ts",
+			"types": "./dist/pack/connector.d.mts",
+			"import": "./dist/pack/connector.mjs",
+			"default": "./dist/pack/connector.mjs"
+		},
 		"./plugin": {
 			"development": "./src/plugin.ts",
 			"types": "./dist/pack/plugin.d.mts",

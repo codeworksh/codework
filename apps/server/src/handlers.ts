@@ -10,7 +10,9 @@ import {
 	type CliAction,
 	CodeworkUnavailable,
 	Contract,
+	DesktopConnectorError,
 	ModelsError,
+	type OAuthRunEvent,
 	ProjectError,
 	type ServerAdd,
 	ServersError,
@@ -24,6 +26,7 @@ import { Event } from "./event.ts";
 import { Health } from "./health.ts";
 import { Kv } from "./kv.ts";
 import { Metrics } from "./metrics.ts";
+import { acquireLoopback } from "./oauth-loopback.ts";
 import { Reads } from "./reads.ts";
 import { Skills } from "./skills.ts";
 import { Servers } from "./servers.ts";
@@ -154,6 +157,36 @@ export const layer = Contract.Api.toLayer(
 					Effect.map((value) => ({ value })),
 					Effect.catch((error) =>
 						isRefusal(error) ? Effect.succeed({ failed: refusal(error) }) : Effect.fail(error),
+					),
+				),
+			).pipe(
+				Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))),
+			);
+		const connectorErrorTags: ReadonlyArray<string> = [
+			"Connector.NotFoundError",
+			"Connection.NotFoundError",
+			"Connection.ConflictError",
+			"Connector.ValidationError",
+			"Connector.AuthRequiredError",
+			"Connector.HostNotAllowedError",
+			"Connector.AuthError",
+		];
+		const isConnectorFailure = (error: unknown): error is { readonly _tag: string; readonly message: string } =>
+			Predicate.hasProperty(error, "_tag") &&
+			typeof error._tag === "string" &&
+			connectorErrorTags.includes(error._tag) &&
+			Predicate.hasProperty(error, "message") &&
+			typeof error.message === "string";
+		const connectorCall = <A, E>(use: Parameters<typeof Codework.call<A, E>>[0]) =>
+			call((client) =>
+				use(client).pipe(
+					Effect.map((value) => ({ value })),
+					Effect.catch((error) =>
+						isConnectorFailure(error)
+							? Effect.succeed({
+									failed: new DesktopConnectorError({ message: error.message, code: error._tag }),
+								})
+							: Effect.fail(error),
 					),
 				),
 			).pipe(
@@ -451,6 +484,80 @@ export const layer = Contract.Api.toLayer(
 			"sync.open": (ref) => sync.open(ref),
 			"sync.close": (ref) => sync.close(ref),
 			"sync.page": (input) => sync.page(input),
+
+			"connectors.catalog": ({ machineId, ...input }) =>
+				onMachine(machineId)(connectorCall((client) => client("connectors.catalog", input))),
+			"connections.list": ({ machineId, ...input }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.list", input))),
+			"connections.get": ({ machineId, ref }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.get", { ref }))),
+			"connections.create": ({ machineId, ...input }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.create", input))),
+			"connections.update": ({ machineId, ...input }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.update", input))),
+			"connections.remove": ({ machineId, ref }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.remove", { ref }))),
+			"connections.setApiKey": ({ machineId, ref, apiKey }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.setApiKey", { ref, apiKey }))),
+			"connections.disconnect": ({ machineId, ref }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.disconnect", { ref }))),
+			"connections.oauth.run": ({ machineId, ref, scopes, isCodex }) =>
+				Stream.unwrap(
+					Effect.gen(function* () {
+						const loopback = yield* acquireLoopback(
+							isCodex
+								? { host: "127.0.0.1", redirectHost: "localhost", port: 1455, path: "/auth/callback" }
+								: { host: "127.0.0.1", redirectHost: "127.0.0.1", port: 0, path: "/oauth/callback" },
+						).pipe(Effect.mapError((message) => new DesktopConnectorError({ message })));
+
+						const started = yield* onMachine(machineId)(
+							connectorCall((client) =>
+								client("connections.oauth.start", {
+									ref,
+									redirectUrl: loopback.redirectUrl,
+									...(scopes === undefined ? {} : { scopes }),
+								}),
+							),
+						);
+
+						const authorizeEvent: OAuthRunEvent = {
+							_tag: "Authorize",
+							state: started.state,
+							authorizeUrl: started.authorizeUrl,
+							redirectUrl: started.redirectUrl,
+							expiresAt: started.expiresAt,
+						};
+
+						const completion = Stream.fromEffect(
+							Effect.gen(function* () {
+								const code = yield* loopback
+									.wait(started.state)
+									.pipe(Effect.mapError((message) => new DesktopConnectorError({ message })));
+								const connection = yield* onMachine(machineId)(
+									connectorCall((client) =>
+										client("connections.oauth.finish", { state: started.state, code }),
+									),
+								);
+								return { _tag: "Connected", connection } satisfies OAuthRunEvent;
+							}),
+						);
+
+						return Stream.make(authorizeEvent).pipe(Stream.concat(completion));
+					}),
+				),
+			"connections.oauth.finish": ({ machineId, state, code }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.oauth.finish", { state, code }))),
+			"connections.oauth.deviceStart": ({ machineId, ref, enterpriseUrl }) =>
+				onMachine(machineId)(
+					connectorCall((client) =>
+						client("connections.oauth.deviceStart", {
+							ref,
+							...(enterpriseUrl === undefined ? {} : { enterpriseUrl }),
+						}),
+					),
+				),
+			"connections.oauth.devicePoll": ({ machineId, state }) =>
+				onMachine(machineId)(connectorCall((client) => client("connections.oauth.devicePoll", { state }))),
 
 			"kv.get": ({ package: pkg, key }) => kv.get(pkg, key),
 			"kv.set": ({ package: pkg, key, value }) => kv.set(pkg, key, value),

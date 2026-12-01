@@ -46,6 +46,7 @@ import {
 import * as Envelope from "./envelope.ts";
 import { type EncodingError, type EventEnvelope } from "./envelope.ts";
 import * as Clones from "./clones.ts";
+import * as ConnectorService from "../connector/service.ts";
 import * as Door from "./door.ts";
 import * as EventFeed from "./feed.ts";
 import * as Host from "./host.ts";
@@ -285,6 +286,7 @@ export const layer = Contract.Api.toLayer(
 			control.resolve(ref).pipe(Effect.map((thread) => ThreadSchema.ID.make(thread.id)));
 		const state = yield* State.Service;
 		const oauth = yield* OAuth.Service;
+		const connectors = yield* ConnectorService.Service;
 		const identity = yield* Identity.Service;
 		const events = yield* Event.Service;
 		const registry = yield* EventRegistry.Service;
@@ -769,6 +771,18 @@ export const layer = Contract.Api.toLayer(
 						),
 				);
 			},
+			"connectors.catalog": (input) => connectors.catalog(input),
+			"connections.list": (input) => connectors.list(input),
+			"connections.get": ({ ref }) => connectors.get(ref),
+			"connections.create": (input) => connectors.create(input),
+			"connections.update": (input) => connectors.update(input),
+			"connections.remove": ({ ref }) => connectors.remove(ref).pipe(Effect.map((removed) => ({ removed }))),
+			"connections.setApiKey": ({ ref, apiKey }) => connectors.setApiKey(ref, apiKey),
+			"connections.disconnect": ({ ref }) => connectors.disconnect(ref),
+			"connections.oauth.start": (input) => connectors.oauthStart(input),
+			"connections.oauth.finish": (input) => connectors.oauthFinish(input),
+			"connections.oauth.deviceStart": (input) => connectors.deviceStart(input),
+			"connections.oauth.devicePoll": ({ state }) => connectors.devicePoll(state),
 			"daemon.call": (input) => daemons.call(input),
 		});
 	}),

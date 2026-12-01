@@ -1,6 +1,19 @@
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import { AbsolutePath, optional } from "./common.ts";
+import {
+	ConnectionConfig,
+	ConnectionSummary,
+	ConnectorCategory,
+	ConnectorError,
+	ConnectorKind,
+	ConnectorSpec,
+	DevicePollResult,
+	DeviceStartResult,
+	OAuthStartResult,
+	Ownership,
+	StoredAuthType,
+} from "./connector.ts";
 import { DaemonCallError } from "./daemon.ts";
 import { SubscriptionOverflowError } from "./event.ts";
 import { EncodingError, EventEnvelope } from "./host/envelope.ts";
@@ -696,6 +709,116 @@ export const Api = RpcGroup.make(
 		},
 		success: Schema.Unknown,
 		error: DaemonCallError,
+	}),
+	/** Browse the static connector catalog, filtered by page group (`provider`, `mcp`, `integration`), category, or search text. */
+	Rpc.make("connectors.catalog", {
+		payload: {
+			kind: optional(ConnectorKind),
+			category: optional(Schema.String),
+			query: optional(Schema.String),
+			refresh: optional(Schema.Boolean),
+		},
+		success: Schema.Struct({
+			schemaVersion: Schema.Literal(1),
+			generatedAt: Schema.String,
+			categories: Schema.Array(ConnectorCategory),
+			connectors: Schema.Array(ConnectorSpec),
+		}),
+	}),
+	/** List workspace connections (plus read-only host env projections unless `includeEnv: false`). */
+	Rpc.make("connections.list", {
+		payload: {
+			kind: optional(ConnectorKind),
+			connectorId: optional(Schema.String),
+			enabled: optional(Schema.Boolean),
+			includeEnv: optional(Schema.Boolean),
+		},
+		success: Schema.Array(ConnectionSummary),
+		error: ConnectorError,
+	}),
+	/** Inspect a single connection by workspace-unique `uid` or opaque `id`. */
+	Rpc.make("connections.get", {
+		payload: { ref: Schema.String },
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Create a new workspace connection from a catalog connector. */
+	Rpc.make("connections.create", {
+		payload: {
+			connector: Schema.String,
+			slug: optional(Schema.String),
+			label: optional(Schema.String),
+			authType: optional(StoredAuthType),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Update non-secret connection metadata, default status, or enabled flag. */
+	Rpc.make("connections.update", {
+		payload: {
+			ref: Schema.String,
+			uid: optional(Schema.String),
+			label: optional(Schema.NullOr(Schema.String)),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Delete a connection and cascade-delete all stored credentials for it. */
+	Rpc.make("connections.remove", {
+		payload: { ref: Schema.String },
+		success: Schema.Struct({ removed: Schema.Boolean }),
+		error: ConnectorError,
+	}),
+	/** Store or rotate the secret API key for an `apikey` connection (write-only; never returned). */
+	Rpc.make("connections.setApiKey", {
+		payload: { ref: Schema.String, apiKey: Schema.String },
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Clear stored credentials for the current subject without deleting the connection config. */
+	Rpc.make("connections.disconnect", {
+		payload: { ref: Schema.String },
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Start an OAuth 2.1 + PKCE authorization flow; the client handles the loopback callback and browser. */
+	Rpc.make("connections.oauth.start", {
+		payload: {
+			ref: Schema.String,
+			redirectUrl: Schema.String,
+			scopes: optional(Schema.Array(Schema.String)),
+		},
+		success: OAuthStartResult,
+		error: ConnectorError,
+	}),
+	/** Finish an OAuth authorization-code flow by handing the one-time code (or pasted redirect URL) to the host. */
+	Rpc.make("connections.oauth.finish", {
+		payload: { state: Schema.String, code: Schema.String },
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Start a device-code OAuth flow (e.g. GitHub Copilot, headless OpenAI Codex). */
+	Rpc.make("connections.oauth.deviceStart", {
+		payload: {
+			ref: Schema.String,
+			enterpriseUrl: optional(Schema.String),
+		},
+		success: DeviceStartResult,
+		error: ConnectorError,
+	}),
+	/** Perform one non-blocking poll step for a pending device-code login. */
+	Rpc.make("connections.oauth.devicePoll", {
+		payload: { state: Schema.String },
+		success: DevicePollResult,
+		error: ConnectorError,
 	}),
 	/**
 	 * Every event the server publishes, live, after a `server.connected` frame. With `threadId`,

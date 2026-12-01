@@ -13,6 +13,8 @@
  */
 
 import { Model, type Protocol } from "@codeworksh/aikit";
+import type { ActiveMcpConnection } from "@codeworksh/plugin/connector";
+import type { McpServer } from "@codeworksh/plugin/settings";
 import { Context, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import * as Event from "../event/event.ts";
 import * as EventList from "../event/list.ts";
@@ -40,6 +42,46 @@ import type { Block, Info, RetryPolicy } from "../settings/schema.ts";
 import * as Settings from "../settings/settings.ts";
 import type { Rendered } from "../plugin/prompt/render.ts";
 import type { Resolved } from "../tool/registry.ts";
+
+const mcpServerNameForConnection = (conn: ActiveMcpConnection): string => {
+	const slash = conn.uid.indexOf("/");
+	const connectorPart = slash === -1 ? conn.connectorId : conn.uid.slice(0, slash);
+	const slugPart = slash === -1 ? "default" : conn.uid.slice(slash + 1);
+	const shortBase = (connectorPart.split(".").pop() ?? connectorPart).replace(/[^A-Za-z0-9_-]/g, "_");
+	if (slugPart === "default" || slugPart === "env") return shortBase;
+	return `${shortBase}_${slugPart.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+};
+
+const withConnectorMcpServers = (loaded: Info, connections: ReadonlyArray<ActiveMcpConnection>): Info => {
+	if (connections.length === 0) return loaded;
+	const existingNames = new Set(loaded.mcp.servers.map((s) => s.name.replace(/-/g, "_").toLowerCase()));
+	const injected: Array<McpServer> = [];
+	for (const conn of connections) {
+		const name = mcpServerNameForConnection(conn);
+		if (existingNames.has(name.replace(/-/g, "_").toLowerCase())) continue;
+		existingNames.add(name.replace(/-/g, "_").toLowerCase());
+		injected.push({
+			name,
+			file: `connector:${conn.uid}`,
+			config: {
+				type: "http",
+				url: conn.url,
+				exposure: conn.exposure === "deferred" ? "deferred" : "direct",
+				enabled: true,
+				description: conn.name,
+				auth: { connection: conn.uid },
+			},
+		});
+	}
+	if (injected.length === 0) return loaded;
+	return {
+		...loaded,
+		mcp: {
+			...loaded.mcp,
+			servers: [...loaded.mcp.servers, ...injected],
+		},
+	};
+};
 
 /**
  * How a turn's tool calls are scheduled once the array has been re-read.
@@ -498,6 +540,12 @@ export const layer = (
 						});
 					}
 
+					const mcpConnections =
+						credentials.broker === undefined
+							? []
+							: yield* credentials.broker.listMcpConnections().pipe(Effect.orElseSucceed(() => []));
+					const effectiveSettings = withConnectorMcpServers(loadedSettings, mcpConnections);
+
 					const contributions = yield* setup(
 						chosen.selection,
 						{
@@ -506,7 +554,7 @@ export const layer = (
 							sandbox,
 							paths: global,
 							location,
-							settings: loadedSettings,
+							settings: effectiveSettings,
 							model: resolvedModel,
 							events,
 							config: {

@@ -35,6 +35,12 @@
 			"import": "./dist/pack/common.mjs",
 			"default": "./dist/pack/common.mjs"
 		},
+		"./connector": {
+			"development": "./src/connector.ts",
+			"types": "./dist/pack/connector.d.mts",
+			"import": "./dist/pack/connector.mjs",
+			"default": "./dist/pack/connector.mjs"
+		},
 		"./daemon": {
 			"development": "./src/daemon.ts",
 			"types": "./dist/pack/daemon.d.mts",

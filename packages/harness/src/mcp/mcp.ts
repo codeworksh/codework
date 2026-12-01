@@ -32,6 +32,7 @@
  * service down, stops the server process and ends the HTTP session.
  */
 
+import type { BrokerInterface } from "@codeworksh/plugin/connector";
 import type { Exposure, ServerConfig } from "@codeworksh/plugin/plugin/mcp";
 import type { AuthProvider, Tool } from "@modelcontextprotocol/client";
 import {
@@ -45,6 +46,7 @@ import {
 	Fiber,
 	FiberSet,
 	Layer,
+	Redacted,
 	Schema,
 	Scope,
 	Semaphore,
@@ -265,7 +267,9 @@ const usesOAuth = (config: ServerConfig) =>
 /** What the model reads about a server that needs sign-in: how the user signs in. */
 const signInHint = (name: string, config: ServerConfig) =>
 	"url" in config && config.auth !== undefined
-		? `MCP server "${name}" refused the credential of provider "${config.auth.provider}". Sign in to it with "codework auth login", or set its API key.`
+		? "connection" in config.auth
+			? `MCP server "${name}" requires sign-in for connection "${config.auth.connection}". Run "codework connect login ${config.auth.connection}" or reconnect it in Connectors.`
+			: `MCP server "${name}" refused the credential of provider "${config.auth.provider}". Sign in to it with "codework auth login", or set its API key.`
 		: `MCP server "${name}" requires sign-in. Run "codework mcp login ${name}".`;
 
 const hasTools = (config: ServerConfig, exposure: Exposure) =>
@@ -319,6 +323,8 @@ export const layer = (options: {
 	readonly home: string;
 	/** Where provider logins are read for `auth.provider`; see {@link ModelCatalog.Credentials}. */
 	readonly authFile?: string | undefined;
+	/** Optional host connector broker for `auth.connection` and broker-backed provider tokens. */
+	readonly broker?: BrokerInterface | undefined;
 	/** How long an instance no drain holds stays open. Default: 10 minutes. */
 	readonly idleTimeout?: Duration.Input | undefined;
 }) =>
@@ -451,10 +457,19 @@ export const layer = (options: {
 			/** The credential a request to the server carries, if the harness supplies one. */
 			const credential = Effect.fnUntraced(function* (server: Server) {
 				const config = server.config;
-				if ("url" in config && config.auth !== undefined)
-					return yield* ModelCatalog.providerToken(config.auth.provider, options.authFile).pipe(
+				if ("url" in config && config.auth !== undefined) {
+					if ("connection" in config.auth) {
+						if (options.broker === undefined) return undefined;
+						const host = new URL(config.url).hostname;
+						return yield* options.broker.resolve({ ref: config.auth.connection, targetHost: host }).pipe(
+							Effect.map((resolved) => Redacted.value(resolved.token)),
+							Effect.orElseSucceed(() => undefined),
+						);
+					}
+					return yield* ModelCatalog.providerToken(config.auth.provider, options.authFile, options.broker).pipe(
 						Effect.orElseSucceed(() => undefined),
 					);
+				}
 				const target = oauthServer(server);
 				if (target === undefined || !usesOAuth(config)) return undefined;
 				return yield* McpOAuth.accessToken(oauth, target);

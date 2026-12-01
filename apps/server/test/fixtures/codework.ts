@@ -12,6 +12,7 @@ import { assistant as scriptedAssistant } from "../../../../packages/harness/tes
 import { testModel } from "../../../../packages/harness/test/fixtures/model.ts";
 import type * as LLM from "../../../../packages/harness/src/runner/llm.ts";
 import * as Clones from "../../../../packages/codework/src/server/clones.ts";
+import * as ConnectorService from "../../../../packages/codework/src/connector/service.ts";
 import * as Contract from "../../../../packages/codework/src/server/contract.ts";
 import * as Host from "../../../../packages/codework/src/server/host.ts";
 import * as Identity from "../../../../packages/codework/src/server/identity.ts";
@@ -199,6 +200,7 @@ const older = HttpRouter.serve(Server.endpoint(Contract.Api.omit("usage.sync")),
 		),
 	),
 	Layer.provide(OAuth.layer({ home })),
+	Layer.provide(ConnectorService.layer({ home })),
 	Layer.provide(Host.layer),
 	Layer.provide(Clones.layer),
 	Layer.provide(NodeHttpServer.layer(createServer, { host, port: Number(port) })),

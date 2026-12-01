@@ -6,6 +6,7 @@ export default defineConfig({
 		entry: [
 			"src/actor.ts",
 			"src/common.ts",
+			"src/connector.ts",
 			"src/daemon.ts",
 			"src/door.ts",
 			"src/event.ts",
