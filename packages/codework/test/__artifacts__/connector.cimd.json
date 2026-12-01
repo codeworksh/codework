@@ -1,0 +1,18 @@
+{
+	"shared": {
+		"authorizeClientId": "https://codework.sh/oauth/client.json",
+		"redirectPath": "/oauth/callback",
+		"rejectedBareCode": true,
+		"rejectedWrongIss": true,
+		"tokenRedirectHost": "localhost",
+		"refreshClientId": "https://codework.sh/oauth/client.json",
+		"resolvedToken": "cimd-access-v2"
+	},
+	"perServer": {
+		"matchesExpectedClient": true,
+		"matchesExpectedPath": true,
+		"rejectedWrongPath": true,
+		"refreshMatchesClient": true,
+		"resolvedToken": "cimd-access-v2"
+	}
+}

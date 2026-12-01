@@ -42,7 +42,13 @@ export async function promptLine(message: string): Promise<string> {
 	}
 }
 
-function oauthPage(options: { title: string; heading: string; message: string; details?: string }): string {
+function oauthPage(options: {
+	ok: boolean;
+	title: string;
+	heading: string;
+	message: string;
+	details?: string;
+}): string {
 	const escapeHtml = (value: string) =>
 		value
 			.replaceAll("&", "&amp;")
@@ -51,6 +57,10 @@ function oauthPage(options: { title: string; heading: string; message: string; d
 			.replaceAll('"', "&quot;")
 			.replaceAll("'", "&#39;");
 	const details = options.details ? escapeHtml(options.details) : undefined;
+	const icon = options.ok
+		? `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5L8.25 14.25L15.5 6.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+		: `<svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M5.75 5.75L14.25 14.25M14.25 5.75L5.75 14.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>`;
+	const tone = options.ok ? "light-dark(#16a34a, #4cb782)" : "light-dark(#dc2626, #eb5757)";
 
 	return dedent`
 	<!doctype html>
@@ -60,29 +70,40 @@ function oauthPage(options: { title: string; heading: string; message: string; d
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>${escapeHtml(options.title)}</title>
 		<style>
-			html { color-scheme: dark; }
-			body {
-			margin: 0;
-			min-height: 100vh;
-			display: grid;
-			place-items: center;
-			padding: 24px;
-			background: #09090b;
-			color: #fafafa;
-			font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-			text-align: center;
+			:root {
+				color-scheme: light dark;
+				--bg: light-dark(#f9f9fa, #09090a);
+				--ink: light-dark(#1b1b1b, #f7f8f8);
+				--muted: light-dark(#5e5e60, #959597);
+				--edge: light-dark(#e2e2e2, #212224);
+				--tone: ${tone};
 			}
-			main { width: 100%; max-width: 560px; }
-			h1 { margin: 0 0 10px; font-size: 28px; line-height: 1.15; font-weight: 650; }
-			p { margin: 0; line-height: 1.7; color: #a1a1aa; font-size: 15px; }
-			.details { margin-top: 16px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #a1a1aa; white-space: pre-wrap; word-break: break-word; }
+			* { box-sizing: border-box; }
+			body {
+				margin: 0;
+				min-height: 100dvh;
+				display: grid;
+				place-items: center;
+				padding: 24px 24px 8vh;
+				background: var(--bg);
+				color: var(--ink);
+				font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+				-webkit-font-smoothing: antialiased;
+				text-align: center;
+			}
+			main { width: 100%; max-width: 360px; display: flex; flex-direction: column; align-items: center; }
+			.mark { color: var(--tone); margin-bottom: 14px; display: grid; place-items: center; }
+			h1 { margin: 0 0 6px; font-size: 17px; font-weight: 560; letter-spacing: -0.02em; line-height: 1.3; text-wrap: balance; }
+			p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--muted); text-wrap: balance; }
+			.details { margin-top: 16px; padding-top: 12px; width: 100%; border-top: 1px solid var(--edge); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 		</style>
 	</head>
 	<body>
 		<main>
+			<div class="mark">${icon}</div>
 			<h1>${escapeHtml(options.heading)}</h1>
 			<p>${escapeHtml(options.message)}</p>
-			${details ? `<div class="details">${details}</div>` : ""}
+			${details ? `<p class="details">${details}</p>` : ""}
 		</main>
 	</body>
 	</html>
@@ -92,8 +113,9 @@ function oauthPage(options: { title: string; heading: string; message: string; d
 /** The browser page an OAuth callback answers with after a sign-in. */
 export function oauthSuccessHtml(message: string): string {
 	return oauthPage({
-		title: "Authentication successful",
-		heading: "Authentication successful",
+		ok: true,
+		title: "Connected to CodeWork",
+		heading: "Connected to CodeWork",
 		message,
 	});
 }
@@ -101,6 +123,7 @@ export function oauthSuccessHtml(message: string): string {
 /** The browser page an OAuth callback answers with when a sign-in failed. */
 export function oauthErrorHtml(message: string, details?: string): string {
 	return oauthPage({
+		ok: false,
 		title: "Authentication failed",
 		heading: "Authentication failed",
 		message,

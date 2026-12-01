@@ -24,6 +24,7 @@ import {
 	refreshOpenAICodexToken,
 	type OpenAICodexOAuthCredentials,
 } from "@codeworksh/aikit/oauth/openai/codex";
+import { OAuthCimd } from "@codeworksh/harness/effect";
 import { ConnectorAuthError, type ConnectorSpec, type HeaderInjection } from "@codeworksh/schema/connector";
 import { Effect } from "effect";
 import type { ConnectionRow, StoredOAuthClient, StoredOAuthSecret } from "./db.ts";
@@ -46,11 +47,15 @@ const generatePkce = () => {
 };
 
 interface DiscoveredOAuth {
+	readonly issuer?: string | undefined;
 	readonly authorizeEndpoint: string;
 	readonly tokenEndpoint: string;
 	readonly registrationEndpoint?: string | undefined;
 	readonly resource?: string | undefined;
 	readonly scopesSupported?: ReadonlyArray<string> | undefined;
+	readonly clientIdMetadataDocumentSupported?: boolean | undefined;
+	readonly tokenEndpointAuthMethodsSupported?: ReadonlyArray<string> | undefined;
+	readonly authorizationResponseIssParameterSupported?: boolean | undefined;
 }
 
 const fetchJson = async (
@@ -126,6 +131,7 @@ const discoverOAuthMetadata = async (
 		const tokenEndpoint = meta["token_endpoint"];
 		if (typeof authorizeEndpoint === "string" && typeof tokenEndpoint === "string") {
 			return {
+				issuer: typeof meta["issuer"] === "string" ? meta["issuer"] : undefined,
 				authorizeEndpoint,
 				tokenEndpoint,
 				registrationEndpoint:
@@ -136,6 +142,11 @@ const discoverOAuthMetadata = async (
 					(Array.isArray(meta["scopes_supported"])
 						? meta["scopes_supported"].filter((s): s is string => typeof s === "string")
 						: undefined),
+				clientIdMetadataDocumentSupported: meta["client_id_metadata_document_supported"] === true,
+				tokenEndpointAuthMethodsSupported: Array.isArray(meta["token_endpoint_auth_methods_supported"])
+					? meta["token_endpoint_auth_methods_supported"].filter((s): s is string => typeof s === "string")
+					: undefined,
+				authorizationResponseIssParameterSupported: meta["authorization_response_iss_parameter_supported"] === true,
 			};
 		}
 	}
@@ -148,12 +159,26 @@ const registerDynamicClient = async (
 	redirectUrl: string,
 	fetcher: typeof globalThis.fetch,
 ): Promise<{ readonly clientId: string; readonly clientSecret?: string | undefined }> => {
+	const parsedRedirect = new URL(redirectUrl);
+	const redirectUris =
+		parsedRedirect.hostname === "127.0.0.1"
+			? [
+					redirectUrl,
+					(() => {
+						const alt = new URL(parsedRedirect);
+						alt.hostname = "localhost";
+						return alt.href;
+					})(),
+				]
+			: [redirectUrl];
 	const response = await fetcher(registrationEndpoint, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Accept: "application/json" },
 		body: JSON.stringify({
-			client_name: "CodeWork",
-			redirect_uris: [redirectUrl],
+			client_name: OAuthCimd.CLIENT_NAME,
+			client_uri: OAuthCimd.CLIENT_URI,
+			logo_uri: OAuthCimd.LOGO_URI,
+			redirect_uris: redirectUris,
 			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
 			token_endpoint_auth_method: "none",
@@ -184,6 +209,8 @@ interface PendingAuthCode {
 	readonly redirectUrl: string;
 	readonly codeVerifier: string;
 	readonly client: StoredOAuthClient;
+	readonly issuer?: string | undefined;
+	readonly issParameterSupported?: boolean | undefined;
 	readonly scopes?: ReadonlyArray<string> | undefined;
 	readonly expiresAt: number;
 }
@@ -324,22 +351,23 @@ export const startAuthCodeFlow = (input: {
 				throw new Error("GitHub Copilot uses device-code OAuth; start a device flow instead");
 			}
 
-			// Standard OAuth 2.1 + PKCE (+ optional discovery & DCR)
+			// Standard OAuth 2.1 + PKCE (+ optional discovery, CIMD, & DCR)
 			const fetcher = input.fetch ?? globalThis.fetch;
 			let authorizeEndpoint = spec.authorizeUrl;
 			let tokenEndpoint = spec.tokenUrl;
 			let registrationEndpoint: string | undefined;
 			let resource: string | undefined = input.connector.capabilities.mcp?.url;
+			let discovered: DiscoveredOAuth | undefined;
+			const discoveryTarget =
+				input.connector.capabilities.mcp?.url ??
+				input.connector.capabilities.integration?.baseUrl ??
+				input.connector.capabilities.provider?.baseUrl;
 
 			if (spec.discovery === "auto" || !authorizeEndpoint || !tokenEndpoint) {
-				const discoveryTarget =
-					input.connector.capabilities.mcp?.url ??
-					input.connector.capabilities.integration?.baseUrl ??
-					input.connector.capabilities.provider?.baseUrl;
 				if (!discoveryTarget) {
 					throw new Error(`Connector "${input.connector.id}" has no OAuth endpoints or discovery URL`);
 				}
-				const discovered = await discoverOAuthMetadata(discoveryTarget, fetcher);
+				discovered = await discoverOAuthMetadata(discoveryTarget, fetcher);
 				authorizeEndpoint = authorizeEndpoint ?? discovered.authorizeEndpoint;
 				tokenEndpoint = tokenEndpoint ?? discovered.tokenEndpoint;
 				registrationEndpoint = discovered.registrationEndpoint;
@@ -348,15 +376,38 @@ export const startAuthCodeFlow = (input: {
 
 			let clientId = spec.clientId;
 			let clientSecret: string | undefined;
+			let effectiveRedirectUrl = input.redirectUrl;
+
 			if (!clientId) {
-				if (!registrationEndpoint) {
-					throw new Error(
-						`OAuth server for "${input.connector.id}" does not advertise dynamic client registration`,
-					);
+				const cimdResource = discoveryTarget ?? resource;
+				const cimd =
+					cimdResource !== undefined &&
+					OAuthCimd.offersClientMetadataDocument({ clientId: spec.clientId, redirectUrl: input.redirectUrl })
+						? OAuthCimd.selectClientMetadataDocument({
+								resourceUrl: cimdResource,
+								redirectUrl: input.redirectUrl,
+								metadata: {
+									client_id_metadata_document_supported: discovered?.clientIdMetadataDocumentSupported,
+									token_endpoint_auth_methods_supported: discovered?.tokenEndpointAuthMethodsSupported,
+									authorization_response_iss_parameter_supported:
+										discovered?.authorizationResponseIssParameterSupported,
+								},
+							})
+						: undefined;
+
+				if (cimd !== undefined) {
+					clientId = cimd.clientId;
+					effectiveRedirectUrl = cimd.redirectUrl;
+				} else {
+					if (!registrationEndpoint) {
+						throw new Error(
+							`OAuth server for "${input.connector.id}" does not advertise dynamic client registration`,
+						);
+					}
+					const registered = await registerDynamicClient(registrationEndpoint, effectiveRedirectUrl, fetcher);
+					clientId = registered.clientId;
+					clientSecret = registered.clientSecret;
 				}
-				const registered = await registerDynamicClient(registrationEndpoint, input.redirectUrl, fetcher);
-				clientId = registered.clientId;
-				clientSecret = registered.clientSecret;
 			}
 
 			const { verifier, challenge } = generatePkce();
@@ -366,7 +417,7 @@ export const startAuthCodeFlow = (input: {
 			const url = new URL(authorizeEndpoint);
 			url.searchParams.set("response_type", "code");
 			url.searchParams.set("client_id", clientId);
-			url.searchParams.set("redirect_uri", input.redirectUrl);
+			url.searchParams.set("redirect_uri", effectiveRedirectUrl);
 			url.searchParams.set("state", state);
 			if (spec.pkce !== false) {
 				url.searchParams.set("code_challenge", challenge);
@@ -393,9 +444,13 @@ export const startAuthCodeFlow = (input: {
 				actorId: input.actorId,
 				connectionId: input.connection.id,
 				connector: input.connector,
-				redirectUrl: input.redirectUrl,
+				redirectUrl: effectiveRedirectUrl,
 				codeVerifier: verifier,
 				client,
+				...(discovered?.issuer !== undefined ? { issuer: discovered.issuer } : {}),
+				...(discovered?.authorizationResponseIssParameterSupported !== undefined
+					? { issParameterSupported: discovered.authorizationResponseIssParameterSupported }
+					: {}),
 				scopes,
 				expiresAt,
 			});
@@ -403,7 +458,7 @@ export const startAuthCodeFlow = (input: {
 			return {
 				state,
 				authorizeUrl: url.toString(),
-				redirectUrl: input.redirectUrl,
+				redirectUrl: effectiveRedirectUrl,
 				expiresAt,
 			};
 		},
@@ -420,22 +475,21 @@ export const finishAuthCodeFlow = (input: {
 }) =>
 	Effect.tryPromise({
 		try: async (): Promise<{ readonly connectionId: string; readonly secret: StoredOAuthSecret }> => {
-			const pending = input.store.consume(input.state, input.workspaceId, input.actorId);
+			const pending = input.store.peek(input.state, input.workspaceId, input.actorId);
 			if (pending === undefined || pending.kind !== "auth_code") {
 				throw new Error("Invalid, expired, or unauthorized OAuth state");
 			}
 
-			// Allow pasting either a bare authorization code or a full redirect URL.
-			const parsedInput = parseOpenAICodexAuthorizationInput(input.codeOrUrl);
-			const code = parsedInput.code ?? input.codeOrUrl.trim();
-			if (parsedInput.state !== undefined && parsedInput.state !== input.state) {
-				throw new Error("OAuth state mismatch");
-			}
-			if (code.length === 0) {
-				throw new Error("Missing authorization code");
-			}
-
 			if (pending.handler === "openai-codex") {
+				const parsedInput = parseOpenAICodexAuthorizationInput(input.codeOrUrl);
+				const code = parsedInput.code ?? input.codeOrUrl.trim();
+				if (parsedInput.state !== undefined && parsedInput.state !== input.state) {
+					throw new Error("OAuth state mismatch");
+				}
+				if (code.length === 0) {
+					throw new Error("Missing authorization code");
+				}
+				input.store.consume(input.state, input.workspaceId, input.actorId);
 				const result = await exchangeOpenAICodexAuthorizationCode(code, pending.codeVerifier, pending.redirectUrl);
 				if (result.type !== "success") {
 					throw new Error(result.message);
@@ -453,16 +507,76 @@ export const finishAuthCodeFlow = (input: {
 				};
 			}
 
+			const trimmed = input.codeOrUrl.trim();
+			let code: string;
+			let exchangeRedirectUrl = pending.redirectUrl;
+
+			if (URL.canParse(trimmed)) {
+				const callbackUrl = new URL(trimmed);
+				const matchedRedirect = OAuthCimd.matchCallbackRedirect(callbackUrl, new URL(pending.redirectUrl));
+				if (matchedRedirect === undefined) {
+					throw new Error("The redirect URL does not match this sign-in's redirect URI");
+				}
+				const callbackError = callbackUrl.searchParams.get("error");
+				if (callbackError !== null) {
+					throw new Error(callbackUrl.searchParams.get("error_description") ?? callbackError);
+				}
+				if (callbackUrl.searchParams.get("state") !== input.state) {
+					throw new Error("OAuth state mismatch");
+				}
+				const iss = callbackUrl.searchParams.get("iss") ?? undefined;
+				if (pending.issParameterSupported === true) {
+					if (iss === undefined) {
+						throw new Error("OAuth authorization response is missing required issuer (iss) parameter");
+					}
+					if (pending.issuer === undefined || iss !== pending.issuer) {
+						throw new Error(`OAuth issuer mismatch: expected ${pending.issuer ?? "(unknown)"}, got ${iss}`);
+					}
+				} else if (iss !== undefined) {
+					if (pending.issuer === undefined) {
+						throw new Error(
+							`The authorization response names issuer ${iss}, but no authorization server metadata was discovered to check it against`,
+						);
+					}
+					if (iss !== pending.issuer) {
+						throw new Error(`OAuth issuer mismatch: expected ${pending.issuer}, got ${iss}`);
+					}
+				}
+				const parsedCode = callbackUrl.searchParams.get("code");
+				if (parsedCode === null || parsedCode.length === 0) {
+					throw new Error("Missing authorization code");
+				}
+				code = parsedCode;
+				exchangeRedirectUrl = matchedRedirect;
+			} else {
+				if (pending.issParameterSupported === true) {
+					throw new Error("Expected the full redirect URL from the browser's address bar");
+				}
+				const parsedInput = parseOpenAICodexAuthorizationInput(trimmed);
+				code = parsedInput.code ?? trimmed;
+				if (parsedInput.state !== undefined && parsedInput.state !== input.state) {
+					throw new Error("OAuth state mismatch");
+				}
+				if (code.length === 0) {
+					throw new Error("Missing authorization code");
+				}
+			}
+
 			const tokenEndpoint = pending.client.tokenEndpoint;
 			if (!tokenEndpoint) {
 				throw new Error("Missing OAuth token endpoint");
+			}
+
+			const consumed = input.store.consume(input.state, input.workspaceId, input.actorId);
+			if (consumed === undefined || consumed.kind !== "auth_code") {
+				throw new Error("Invalid, expired, or unauthorized OAuth state");
 			}
 
 			const body = new URLSearchParams({
 				grant_type: "authorization_code",
 				client_id: pending.client.clientId,
 				code,
-				redirect_uri: pending.redirectUrl,
+				redirect_uri: exchangeRedirectUrl,
 				code_verifier: pending.codeVerifier,
 			});
 			if (pending.client.clientSecret) {

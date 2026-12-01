@@ -600,7 +600,7 @@ function OAuthBrowserStep({
 
 					<div className="flex flex-col gap-1.5">
 						<label htmlFor={`oauth-manual-${connection.id}`} className="text-2xs text-ink-muted">
-							Browser didn’t redirect back? Paste the redirected URL or code:
+							Browser didn’t redirect back? Paste the full redirected URL:
 						</label>
 						<div className="flex gap-2">
 							<Input

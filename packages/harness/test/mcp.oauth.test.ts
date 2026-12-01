@@ -1,7 +1,9 @@
 import { readFileSync, statSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { Deferred, Effect, Exit, Fiber, Schedule } from "effect";
 import { expect } from "vite-plus/test";
+import * as OAuthCimd from "../src/mcp/cimd.ts";
 import * as McpClient from "../src/mcp/client.ts";
 import * as McpOAuth from "../src/mcp/oauth.ts";
 import * as Process from "../src/sandbox/utils/process.ts";
@@ -111,6 +113,332 @@ it(
 			expect(`${JSON.stringify({ afterUnauthorized, beforeSend }, null, "\t")}\n`).toMatchFileSnapshot(
 				"./__artifacts__/mcp.oauth.interrupt.json",
 			),
+		);
+	}),
+	30_000,
+);
+
+const readBody = async (req: IncomingMessage) => {
+	const chunks: Buffer[] = [];
+	for await (const chunk of req) chunks.push(chunk as Buffer);
+	return Buffer.concat(chunks).toString("utf8");
+};
+
+const sendJson = (res: ServerResponse, status: number, body: unknown) =>
+	void res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+
+interface MockAuthServerOptions {
+	readonly cimd?: boolean;
+	readonly issSupported?: boolean;
+	readonly includeNoneAuth?: boolean;
+	readonly includeDcr?: boolean;
+	readonly sendIss?: string | false;
+	readonly rewriteToLocalhost?: boolean;
+	readonly wrongCallbackPath?: string;
+}
+
+const mockAuthServer = (opts: MockAuthServerOptions) => {
+	const state = {
+		registerCalls: 0,
+		authorizeClientIds: [] as string[],
+		authorizeRedirectPaths: [] as string[],
+		tokenClientIds: [] as string[],
+		tokenRedirectHosts: [] as string[],
+		refreshClientIds: [] as string[],
+		tokenCounter: 0,
+	};
+
+	const handler = async (req: IncomingMessage, res: ServerResponse) => {
+		const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+		const base = url.origin;
+		if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+			return sendJson(res, 200, { resource: `${base}/mcp`, authorization_servers: [base] });
+		}
+		if (url.pathname === "/.well-known/oauth-authorization-server") {
+			return sendJson(res, 200, {
+				issuer: base,
+				authorization_endpoint: `${base}/authorize`,
+				token_endpoint: `${base}/token`,
+				...(opts.includeDcr !== false ? { registration_endpoint: `${base}/register` } : {}),
+				response_types_supported: ["code"],
+				grant_types_supported: ["authorization_code", "refresh_token"],
+				code_challenge_methods_supported: ["S256"],
+				token_endpoint_auth_methods_supported: opts.includeNoneAuth === false ? ["client_secret_post"] : ["none"],
+				...(opts.cimd ? { client_id_metadata_document_supported: true } : {}),
+				...(opts.issSupported ? { authorization_response_iss_parameter_supported: true } : {}),
+			});
+		}
+		if (url.pathname === "/register" && req.method === "POST") {
+			state.registerCalls += 1;
+			const body = JSON.parse(await readBody(req)) as { redirect_uris?: string[]; client_name?: string };
+			return sendJson(res, 201, {
+				client_id: `dcr-client-${state.registerCalls}`,
+				client_name: body.client_name,
+				redirect_uris: body.redirect_uris ?? [],
+			});
+		}
+		if (url.pathname === "/token" && req.method === "POST") {
+			const form = new URLSearchParams(await readBody(req));
+			const grant = form.get("grant_type");
+			const clientId = form.get("client_id") ?? "";
+			if (grant === "authorization_code") {
+				state.tokenClientIds.push(clientId);
+				const redirect = form.get("redirect_uri");
+				if (redirect) state.tokenRedirectHosts.push(new URL(redirect).hostname);
+				state.tokenCounter += 1;
+				return sendJson(res, 200, {
+					access_token: `access-${state.tokenCounter}`,
+					refresh_token: `refresh-${state.tokenCounter}`,
+					token_type: "Bearer",
+					expires_in: 3600,
+				});
+			}
+			if (grant === "refresh_token") {
+				state.refreshClientIds.push(clientId);
+				state.tokenCounter += 1;
+				return sendJson(res, 200, {
+					access_token: `access-${state.tokenCounter}`,
+					refresh_token: `refresh-${state.tokenCounter}`,
+					token_type: "Bearer",
+					expires_in: 3600,
+				});
+			}
+			return sendJson(res, 400, { error: "unsupported_grant_type" });
+		}
+		return void res.writeHead(404).end();
+	};
+
+	const completeBrowser = (authUrl: URL) =>
+		Effect.tryPromise(async () => {
+			const clientId = authUrl.searchParams.get("client_id") ?? "";
+			const redirectParam = authUrl.searchParams.get("redirect_uri") ?? "";
+			const stateParam = authUrl.searchParams.get("state") ?? "";
+			state.authorizeClientIds.push(clientId);
+			const target = new URL(redirectParam);
+			state.authorizeRedirectPaths.push(target.pathname);
+			if (opts.wrongCallbackPath !== undefined) target.pathname = opts.wrongCallbackPath;
+			target.searchParams.set("code", "auth-code-1");
+			target.searchParams.set("state", stateParam);
+			if (opts.sendIss !== false) {
+				const iss = opts.sendIss ?? authUrl.origin;
+				if (opts.issSupported || opts.sendIss !== undefined) target.searchParams.set("iss", iss);
+			}
+			if (opts.rewriteToLocalhost) {
+				target.hostname = "localhost";
+			}
+			// @effect-diagnostics-next-line globalFetchInEffect:off
+			await fetch(target.href);
+		}).pipe(Effect.ignore);
+
+	return { state, handler, completeBrowser };
+};
+
+it(
+	"mcp oauth: CIMD identity selection, per-server mix-up isolation, Clerk rewrite, and refresh",
+	Effect.gen(function* () {
+		// Known Pi / Codex callbackId vectors and URL normalization
+		expect(OAuthCimd.callbackId("https://mcp.linear.app/mcp")).toBe("-zkQPH0u2sKR");
+		expect(OAuthCimd.callbackId("https://MCP.LINEAR.APP/mcp#section")).toBe("-zkQPH0u2sKR");
+		expect(OAuthCimd.callbackId("https://mcp.notion.com/mcp")).toBe("HL0YvxgYx4DJ");
+
+		const runScenario = Effect.fn(function* (
+			name: string,
+			opts: MockAuthServerOptions,
+			oauthConfig?: McpOAuth.Server["oauth"],
+			seed?: (serverUrl: string) => McpOAuth.State,
+		) {
+			const dir = yield* Effect.acquireRelease(
+				Effect.promise(() => tmpdir()),
+				(d) => Effect.promise(() => d[Symbol.asyncDispose]()),
+			);
+			const mock = mockAuthServer(opts);
+			const baseUrl = yield* listen(mock.handler);
+			const serverUrl = `${baseUrl.origin}/mcp`;
+			const server: McpOAuth.Server = { name, url: serverUrl, oauth: oauthConfig };
+			const store = McpOAuth.store(dir.path);
+			const id = McpOAuth.key(server);
+			if (seed) yield* store.update(name, id, () => seed(serverUrl));
+
+			const exit = yield* Effect.exit(
+				McpOAuth.signIn({
+					store,
+					server,
+					prompt: {
+						show: (authUrl) => mock.completeBrowser(authUrl),
+						paste: Effect.never,
+					},
+				}),
+			);
+
+			const saved = yield* store.load(id);
+			let refreshClientId: string | undefined;
+			if (Exit.isSuccess(exit)) {
+				// Force expiry and re-sign-in to verify refresh reuses the grant's issuing client_id.
+				yield* store.update(name, id, (s) => ({ ...s, tokensExpireAt: 0 }));
+				yield* McpOAuth.signIn({
+					store,
+					server,
+					prompt: { show: () => Effect.void, paste: Effect.never },
+				});
+				refreshClientId = mock.state.refreshClientIds[0];
+			}
+
+			return {
+				ok: Exit.isSuccess(exit),
+				error: Exit.isFailure(exit) ? String(exit.cause) : undefined,
+				expectedId: OAuthCimd.callbackId(serverUrl),
+				registerCalls: mock.state.registerCalls,
+				authorizeClientId: mock.state.authorizeClientIds[0],
+				authorizeRedirectPath: mock.state.authorizeRedirectPaths[0],
+				tokenClientId: mock.state.tokenClientIds[0],
+				tokenRedirectHost: mock.state.tokenRedirectHosts[0],
+				refreshClientId,
+				storedClientInformation: saved?.clientInformation?.client_id ?? null,
+				storedTokenClientId: saved?.tokenClientId ?? null,
+			};
+		});
+
+		// 1. CIMD + iss (no DCR endpoint, like Clerk)
+		const cimdShared = yield* runScenario("cimd-shared", { cimd: true, issSupported: true, includeDcr: false });
+		expect(cimdShared.ok).toBe(true);
+		expect(cimdShared.registerCalls).toBe(0);
+		expect(cimdShared.authorizeClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(cimdShared.authorizeRedirectPath).toBe("/oauth/callback");
+		expect(cimdShared.storedClientInformation).toBeNull();
+		expect(cimdShared.storedTokenClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(cimdShared.refreshClientId).toBe("https://codework.sh/oauth/client.json");
+
+		// 2. CIMD without iss -> per-server document & path
+		const cimdPerServer = yield* runScenario("cimd-per-server", {
+			cimd: true,
+			issSupported: false,
+			includeDcr: false,
+		});
+		expect(cimdPerServer.ok).toBe(true);
+		expect(cimdPerServer.registerCalls).toBe(0);
+		expect(cimdPerServer.authorizeClientId).toBe(`https://codework.sh/oauth/${cimdPerServer.expectedId}/client.json`);
+		expect(cimdPerServer.authorizeRedirectPath).toBe(`/oauth/callback/${cimdPerServer.expectedId}`);
+		expect(cimdPerServer.storedClientInformation).toBeNull();
+		expect(cimdPerServer.refreshClientId).toBe(`https://codework.sh/oauth/${cimdPerServer.expectedId}/client.json`);
+
+		// 3. Server without CIMD -> DCR fallback
+		const dcrFallback = yield* runScenario("dcr-fallback", { cimd: false, includeDcr: true });
+		expect(dcrFallback.ok).toBe(true);
+		expect(dcrFallback.registerCalls).toBe(1);
+		expect(dcrFallback.authorizeClientId).toBe("dcr-client-1");
+		expect(dcrFallback.storedClientInformation).toBe("dcr-client-1");
+		expect(dcrFallback.storedTokenClientId).toBeNull();
+		expect(dcrFallback.refreshClientId).toBe("dcr-client-1");
+
+		// 4. Configured clientName disables CIMD and uses DCR
+		const customName = yield* runScenario(
+			"custom-name",
+			{ cimd: true, issSupported: true, includeDcr: true },
+			{
+				clientName: "CustomApp",
+			},
+		);
+		expect(customName.ok).toBe(true);
+		expect(customName.registerCalls).toBe(1);
+		expect(customName.authorizeClientId).toBe("dcr-client-1");
+
+		// 5. Configured clientId disables CIMD
+		const customId = yield* runScenario(
+			"custom-id",
+			{ cimd: true, issSupported: true, includeDcr: false },
+			{
+				clientId: "pre-registered-client",
+			},
+		);
+		expect(customId.ok).toBe(true);
+		expect(customId.registerCalls).toBe(0);
+		expect(customId.authorizeClientId).toBe("pre-registered-client");
+
+		// 6. Clerk 127.0.0.1 -> localhost rewrite sends localhost URI at token exchange
+		const clerkRewrite = yield* runScenario("clerk-rewrite", {
+			cimd: true,
+			issSupported: true,
+			includeDcr: false,
+			rewriteToLocalhost: true,
+		});
+		expect(clerkRewrite.ok).toBe(true);
+		expect(clerkRewrite.tokenRedirectHost).toBe("localhost");
+
+		// 7. Wrong callback path with valid state is rejected
+		const wrongPath = yield* runScenario("wrong-path", {
+			cimd: true,
+			issSupported: false,
+			includeDcr: false,
+			wrongCallbackPath: "/oauth/callback",
+		});
+		expect(wrongPath.ok).toBe(false);
+
+		// 8. Mismatched iss is rejected
+		const badIss = yield* runScenario("bad-iss", {
+			cimd: true,
+			issSupported: true,
+			includeDcr: false,
+			sendIss: "https://evil.example",
+		});
+		expect(badIss.ok).toBe(false);
+
+		// 9. Existing old DCR grant on /callback refreshes cleanly even after server starts advertising CIMD
+		const oldDcrRefresh = yield* runScenario(
+			"old-dcr-refresh",
+			{ cimd: true, issSupported: true, includeDcr: false },
+			undefined,
+			() => ({
+				clientInformation: { client_id: "legacy-dcr-client", redirect_uris: ["http://127.0.0.1/callback"] },
+				tokens: { access_token: "old-access", refresh_token: "old-refresh", token_type: "Bearer" },
+				tokensExpireAt: 0,
+			}),
+		);
+		expect(oldDcrRefresh.ok).toBe(true);
+		expect(oldDcrRefresh.registerCalls).toBe(0);
+		expect(oldDcrRefresh.authorizeClientId).toBeUndefined();
+		expect(oldDcrRefresh.refreshClientId).toBe("legacy-dcr-client");
+
+		const artifact = {
+			knownVectors: {
+				linear: OAuthCimd.callbackId("https://mcp.linear.app/mcp"),
+				notion: OAuthCimd.callbackId("https://mcp.notion.com/mcp"),
+			},
+			cimdShared: {
+				registerCalls: cimdShared.registerCalls,
+				authorizeClientId: cimdShared.authorizeClientId,
+				authorizeRedirectPath: cimdShared.authorizeRedirectPath,
+				storedClientInformation: cimdShared.storedClientInformation,
+				storedTokenClientId: cimdShared.storedTokenClientId,
+				refreshClientId: cimdShared.refreshClientId,
+			},
+			cimdPerServer: {
+				registerCalls: cimdPerServer.registerCalls,
+				matchesExpectedPath: cimdPerServer.authorizeRedirectPath === `/oauth/callback/${cimdPerServer.expectedId}`,
+				matchesExpectedClient:
+					cimdPerServer.authorizeClientId === `https://codework.sh/oauth/${cimdPerServer.expectedId}/client.json`,
+				storedClientInformation: cimdPerServer.storedClientInformation,
+				refreshMatchesClient: cimdPerServer.refreshClientId === cimdPerServer.authorizeClientId,
+			},
+			dcrFallback: {
+				registerCalls: dcrFallback.registerCalls,
+				authorizeClientId: dcrFallback.authorizeClientId,
+				storedClientInformation: dcrFallback.storedClientInformation,
+				refreshClientId: dcrFallback.refreshClientId,
+			},
+			customName: { registerCalls: customName.registerCalls, authorizeClientId: customName.authorizeClientId },
+			customId: { registerCalls: customId.registerCalls, authorizeClientId: customId.authorizeClientId },
+			clerkRewrite: { ok: clerkRewrite.ok, tokenRedirectHost: clerkRewrite.tokenRedirectHost },
+			wrongPathRejected: !wrongPath.ok,
+			badIssRejected: !badIss.ok,
+			oldDcrRefresh: {
+				ok: oldDcrRefresh.ok,
+				registerCalls: oldDcrRefresh.registerCalls,
+				refreshClientId: oldDcrRefresh.refreshClientId,
+			},
+		};
+
+		yield* Effect.promise(() =>
+			expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/mcp.oauth.cimd.json"),
 		);
 	}),
 	30_000,

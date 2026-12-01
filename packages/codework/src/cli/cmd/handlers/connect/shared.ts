@@ -137,6 +137,8 @@ export const withConnectApi = <A, R = never>(
 const replyHtml = (res: ServerResponse, status: number, html: string) =>
 	res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
 
+const PER_SERVER_CALLBACK = /^\/oauth\/callback\/[A-Za-z0-9_-]{12}$/;
+
 const startLoopback = (opts: {
 	readonly host: string;
 	readonly redirectHost: string;
@@ -145,26 +147,43 @@ const startLoopback = (opts: {
 }) =>
 	new Promise<{
 		readonly redirectUrl: string;
-		readonly wait: (expectedState: string, signal: AbortSignal) => Promise<string>;
+		readonly wait: (expectedState: string, expectedPath: string, signal: AbortSignal) => Promise<string>;
 		readonly close: () => void;
 	}>((resolve, reject) => {
 		const server = createServer();
 		let pending:
-			| { readonly state: string; readonly done: (code: string) => void; readonly fail: (err: Error) => void }
+			| {
+					readonly state: string;
+					readonly expectedPath: string;
+					readonly done: (callbackUrl: string) => void;
+					readonly fail: (err: Error) => void;
+			  }
 			| undefined;
 
 		server.on("request", (req, res) => {
 			const addr = server.address();
 			const port = addr !== null && typeof addr === "object" ? addr.port : opts.port;
-			const base = `http://${opts.redirectHost}:${port}`;
-			const url = new URL(req.url ?? "/", base);
-			if (url.pathname !== opts.path) return replyHtml(res, 404, oauthErrorHtml("Not found."));
+			const defaultHost = `${opts.redirectHost}:${port}`;
+			const rawHost = req.headers.host?.trim().toLowerCase();
+			const allowedHosts = new Set([
+				defaultHost.toLowerCase(),
+				...(opts.redirectHost === "127.0.0.1" ? [`localhost:${port}`] : []),
+			]);
+			const effectiveHost = rawHost !== undefined && allowedHosts.has(rawHost) ? rawHost : defaultHost;
+			const url = new URL(req.url ?? "/", `http://${effectiveHost}`);
+			const pathAccepted =
+				url.pathname === opts.path || (opts.path === "/oauth/callback" && PER_SERVER_CALLBACK.test(url.pathname));
+			if (!pathAccepted) return replyHtml(res, 404, oauthErrorHtml("Not found."));
 			const state = url.searchParams.get("state");
 			if (!pending || state !== pending.state) {
 				return replyHtml(res, 400, oauthErrorHtml("Invalid or expired OAuth state."));
 			}
 			const current = pending;
 			pending = undefined;
+			if (url.pathname !== current.expectedPath) {
+				current.fail(new Error("The authorization response arrived on another redirect URI"));
+				return replyHtml(res, 400, oauthErrorHtml("Unexpected redirect URI."));
+			}
 			const error = url.searchParams.get("error");
 			const code = url.searchParams.get("code");
 			if (error !== null) {
@@ -176,7 +195,7 @@ const startLoopback = (opts: {
 				current.fail(new Error("Missing authorization code"));
 				return replyHtml(res, 400, oauthErrorHtml("Missing authorization code."));
 			}
-			current.done(code);
+			current.done(url.href);
 			return replyHtml(res, 200, oauthSuccessHtml("Connected to CodeWork. You may close this window."));
 		});
 
@@ -190,7 +209,7 @@ const startLoopback = (opts: {
 			}
 			resolve({
 				redirectUrl: `http://${opts.redirectHost}:${addr.port}${opts.path}`,
-				wait: (expectedState, signal) =>
+				wait: (expectedState, expectedPath, signal) =>
 					new Promise<string>((done, fail) => {
 						if (signal.aborted) {
 							fail(new Error("Cancelled"));
@@ -203,9 +222,10 @@ const startLoopback = (opts: {
 						signal.addEventListener("abort", onAbort, { once: true });
 						pending = {
 							state: expectedState,
-							done: (code) => {
+							expectedPath,
+							done: (callbackUrl) => {
 								signal.removeEventListener("abort", onAbort);
-								done(code);
+								done(callbackUrl);
 							},
 							fail: (err) => {
 								signal.removeEventListener("abort", onAbort);
@@ -215,6 +235,7 @@ const startLoopback = (opts: {
 					}),
 				close: () => {
 					server.close();
+					server.closeIdleConnections();
 				},
 			});
 		});
@@ -301,6 +322,10 @@ export const authenticateConnection = (
 				ref: connection.uid,
 				redirectUrl: listener.redirectUrl,
 			});
+			const controller = new AbortController();
+			const expectedPath = new URL(started.redirectUrl).pathname;
+			const callbackPromise = listener.wait(started.state, expectedPath, controller.signal);
+
 			process.stderr.write(`Authorize ${connection.uid} in your browser:\n${started.authorizeUrl}\n`);
 			if (options.browser !== false) {
 				void openBrowser(started.authorizeUrl, (err) => {
@@ -308,14 +333,12 @@ export const authenticateConnection = (
 				});
 			}
 
-			const controller = new AbortController();
 			const code = yield* Effect.tryPromise({
 				try: async () => {
-					const callbackPromise = listener.wait(started.state, controller.signal);
 					if (!process.stdin.isTTY) {
 						return await callbackPromise;
 					}
-					const manualPromise = promptLine("Waiting for browser callback (or paste redirected URL / code here): ");
+					const manualPromise = promptLine("Waiting for browser callback (or paste redirected URL here): ");
 					try {
 						return await Promise.race([callbackPromise, manualPromise]);
 					} finally {
