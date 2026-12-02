@@ -1,0 +1,35 @@
+{
+	"missing": {
+		"exit": 1,
+		"state": "disabled",
+		"connectionState": "not_connected",
+		"error": "no app.linear connection; create one with: codework connect create app.linear"
+	},
+	"refused": {
+		"exit": 1,
+		"state": "authenticate",
+		"connection": "app.linear/default",
+		"connectionState": "connected",
+		"error": "MCP server \"keyed\" requires sign-in for connection \"app.linear/default\". Sign in to it again in Connectors, or run \"codework connect login app.linear/default\"."
+	},
+	"asked": {
+		"declared": [],
+		"answer": "Tool said: Unknown Tool: mcp__keyed__whoami"
+	},
+	"accepted": {
+		"exit": 0,
+		"state": "connected",
+		"connection": "app.linear/default",
+		"connectionState": "connected"
+	},
+	"called": {
+		"declared": [
+			"mcp__keyed__whoami"
+		],
+		"answer": "Tool said: called with provider-key"
+	},
+	"presented": [
+		"wrong-key",
+		"provider-key"
+	]
+}

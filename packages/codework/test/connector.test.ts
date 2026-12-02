@@ -321,7 +321,7 @@ describe("connectors & connections", () => {
 				{ concurrency: "unbounded" },
 			);
 
-			const mcpList = yield* svc.listMcpConnections();
+			const mcpList = yield* svc.mcpConnections();
 
 			return {
 				registerCalls,
@@ -332,7 +332,7 @@ describe("connectors & connections", () => {
 				finishedStatus: finished.status,
 				ownership: finished.ownership,
 				resolvedTokens: concurrent.map((r) => Redacted.value(r.token)),
-				autoRegisteredMcp: mcpList.map((m) => ({ uid: m.uid, authType: m.authType })),
+				mcpConnections: mcpList.map((m) => ({ uid: m.uid, authType: m.authType, isDefault: m.isDefault })),
 			};
 		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
 

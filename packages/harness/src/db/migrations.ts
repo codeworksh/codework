@@ -406,6 +406,33 @@ export const migrations = {
 			)
 		`;
 	}),
+	// The soft layers over mcp.json (Project Settings, This Session), and the accounts a thread's run
+	// is pinned to. Not synced: the app reads them from the host that runs the session.
+	"202612020001_mcp_layers": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`
+			CREATE TABLE project_mcp (
+				project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+				layer      TEXT NOT NULL,
+				updated_at INTEGER NOT NULL
+			)
+		`;
+		yield* sql`
+			CREATE TABLE session_mcp (
+				session_id TEXT PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
+				layer      TEXT NOT NULL,
+				updated_at INTEGER NOT NULL
+			)
+		`;
+		yield* sql`
+			CREATE TABLE mcp_account (
+				thread_id  TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+				connector  TEXT NOT NULL,
+				connection TEXT NOT NULL,
+				PRIMARY KEY (thread_id, connector)
+			)
+		`;
+	}),
 };
 
 /**

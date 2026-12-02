@@ -101,7 +101,7 @@ export interface OAuthConfig {
 /**
  * A Streamable HTTP server. `headers` values resolve like a stdio server's `env`.
  *
- * A server without an `Authorization` header or `auth` signs in with OAuth when it answers 401
+ * A server without an `Authorization` header signs in with OAuth when it answers 401
  * (`codework mcp login <name>`).
  */
 export interface HttpServer extends Base {
@@ -109,16 +109,22 @@ export interface HttpServer extends Base {
 	readonly url: string;
 	readonly headers?: Readonly<Record<string, string>>;
 	readonly oauth?: OAuthConfig;
-	/**
-	 * Send a model provider's credential (its login token, else its API key) or a Connector
-	 * connection's resolved credential (`{ connection: "app.linear/default" }`) as the bearer
-	 * instead of using legacy mcpauth.json OAuth. Only in the user `mcp.json`, and only to
-	 * `https` URLs or loopback hosts.
-	 */
-	readonly auth?: { readonly provider: string } | { readonly connection: string };
 }
 
-export type ServerConfig = StdioServer | HttpServer;
+/**
+ * A catalog connector (`{ "connector": "app.linear" }`). Its endpoint comes from the catalog and its
+ * credential from a stored connection, never from a file.
+ */
+export interface ConnectorServer extends Base {
+	readonly connector: string;
+	/**
+	 * The stored connection it runs on (`app.linear/side`). The harness sets it from the run's account
+	 * choice; without one the server does not start.
+	 */
+	readonly connection?: string;
+}
+
+export type ServerConfig = StdioServer | HttpServer | ConnectorServer;
 
 /** The settings a plugin can change on a server without restating where it runs. */
 export type ServerPatch = Pick<Base, "enabled" | "exposure" | "toolExposure" | "timeout" | "description">;

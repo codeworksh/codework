@@ -28,6 +28,8 @@ export * as SkillsDaemon from "./daemon/skills.ts";
 export * as Location from "./location/location.ts";
 export * as Project from "./project/project.ts";
 export * as McpConfig from "./mcp/config.ts";
+export * as McpLayers from "./mcp/layers.ts";
+export * as McpStore from "./mcp/store.ts";
 export * as Mcp from "./mcp/mcp.ts";
 export * as McpError from "./mcp/error.ts";
 export * as McpOAuth from "./mcp/oauth.ts";

@@ -23,6 +23,13 @@ const Handlers = Runtime.handlers(Cmd, {
 		logout: () => import("./cli/cmd/handlers/mcp/logout.ts"),
 		reconnect: () => import("./cli/cmd/handlers/mcp/reconnect.ts"),
 		disconnect: () => import("./cli/cmd/handlers/mcp/disconnect.ts"),
+		view: () => import("./cli/cmd/handlers/mcp/view.ts"),
+		off: () => import("./cli/cmd/handlers/mcp/off.ts"),
+		on: () => import("./cli/cmd/handlers/mcp/on.ts"),
+		attach: () => import("./cli/cmd/handlers/mcp/attach.ts"),
+		detach: () => import("./cli/cmd/handlers/mcp/detach.ts"),
+		account: () => import("./cli/cmd/handlers/mcp/account.ts"),
+		reset: () => import("./cli/cmd/handlers/mcp/reset.ts"),
 	},
 	connect: {
 		$: () => import("./cli/cmd/handlers/connect.ts"),

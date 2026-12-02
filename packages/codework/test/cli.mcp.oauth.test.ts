@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmdirSync, rmSync, st
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { unreachableCatalog, writeCatalog } from "./fixtures/catalog.ts";
 import { models, provider, runCli, type ToolCall, writeSettings } from "./fixtures/cli.ts";
 // @ts-expect-error -- a plain ESM fixture without types.
 import { start } from "./fixtures/mcp-oauth.mjs";
@@ -28,7 +29,10 @@ type Stored = Record<
 const AUTHORIZE = /http:\/\/127\.0\.0\.1:\d+\/authorize\S+/;
 const PROMPT = "Or paste the URL the browser was redirected to:";
 
-/** A home with `mcp.json` built from the fixture's URL, and the CLI commands a case runs in it. */
+/**
+ * A home with `mcp.json` built from the fixture's URL, and the CLI commands a case runs in it. The
+ * catalog's `app.linear` connector is the fixture's `/keyed` server, signing in with an API key.
+ */
 const setup = async (options: object, servers: (url: string) => Record<string, object>) => {
 	const home = mkdtempSync(join(tmpdir(), "codework-cli-mcp-oauth-"));
 	onTestFinished(() => rmSync(home, { recursive: true, force: true }));
@@ -41,11 +45,17 @@ const setup = async (options: object, servers: (url: string) => Record<string, o
 	let calls: ReadonlyArray<ToolCall> = [];
 	const fake = await provider(() => calls);
 	writeSettings(settings, fake.url);
+	writeCatalog(home, { "app.linear": { url: `${server.url}/keyed` } });
 	const configure = (next: Record<string, object>) =>
 		writeFileSync(join(settings, "mcp.json"), JSON.stringify({ mcpServers: next }));
 	configure(servers(server.url));
 	// Read by each command as it starts, so a case may change it between commands.
-	const env = { ...process.env, HOME: home, CODEWORK_MODELS_FILE: models, OPENAI_API_KEY: "provider-key" };
+	const env = {
+		...process.env,
+		HOME: home,
+		CODEWORK_MODELS_FILE: models,
+		CODEWORK_CONNECTORS_CATALOG_URL: unreachableCatalog,
+	};
 	const shared = ["--home", home, "--database", ":memory:", "--user-config-dir", settings];
 	const port = new URL(server.url).port;
 	const normalise = (text: string) =>
@@ -62,9 +72,11 @@ const setup = async (options: object, servers: (url: string) => Record<string, o
 		const result = await runCli([...shared, "run", prompt], { cwd: project, env });
 		expect(result.status, result.stderr).toBe(0);
 		const request = fake.requests.findLast((one) => one.messages.some((message) => message.content === prompt));
+		// Sorted: servers connect concurrently, so their tools arrive in either order.
 		const declared = (request?.tools ?? [])
 			.map((tool) => tool.function.name)
-			.filter((name) => name.startsWith("mcp__"));
+			.filter((name) => name.startsWith("mcp__"))
+			.toSorted();
 		return { declared, answer: normalise(result.stdout.trim()) };
 	};
 
@@ -124,9 +136,19 @@ const setup = async (options: object, servers: (url: string) => Record<string, o
 		};
 	};
 
+	/** The `app.linear` connection, signed in with `key`; a second call signs it in again. */
+	const connect = async (key: string, again = false) => {
+		const args = again
+			? ["connect", "login", "app.linear/default", "--api-key", key]
+			: ["connect", "create", "app.linear", "--auth", "apikey", "--api-key", key];
+		const result = await runCli([...shared, ...args], { cwd: project, env });
+		expect(result.status, result.stderr).toBe(0);
+	};
+
 	return {
 		server,
 		env,
+		connect,
 		configure,
 		run,
 		login,
@@ -140,15 +162,16 @@ const setup = async (options: object, servers: (url: string) => Record<string, o
 const whoami = (server: string): ToolCall => ({ name: `mcp__${server}__whoami`, arguments: {} });
 
 it("codework mcp login signs in to an OAuth server; runs refresh its tokens and report a revoked sign-in", async () => {
-	const { server, run, login, stored, file, normalise, cli } = await setup({}, (url) => ({
+	const { server, run, login, stored, file, normalise, cli, connect } = await setup({}, (url) => ({
 		secure: { url: `${url}/mcp` },
 		// The same URL under another name is another account, and stays signed out.
 		twin: { url: `${url}/mcp` },
-		// A provider's API key as the bearer, read from the environment like a model call reads it.
-		keyed: { url: `${url}/keyed`, auth: { provider: "openai" } },
+		// A connector: its stored connection's API key is the bearer, never an OAuth sign-in here.
+		keyed: { connector: "app.linear" },
 	}));
+	await connect("provider-key");
 
-	// Before sign-in the OAuth servers offer no tools; the provider-keyed one works.
+	// Before sign-in the OAuth servers offer no tools; the connector one works.
 	const before = await run("Before sign-in.", [whoami("keyed")]);
 	expect(before.declared).toEqual(["mcp__keyed__whoami"]);
 	expect(before.answer).toContain("called with provider-key");
@@ -166,7 +189,7 @@ it("codework mcp login signs in to an OAuth server; runs refresh its tokens and 
 	expect(again.callback).toBeUndefined();
 
 	const named = await run("Both names.", [whoami("secure")]);
-	expect(named.declared).toEqual(["mcp__secure__whoami", "mcp__keyed__whoami"]);
+	expect(named.declared).toEqual(["mcp__keyed__whoami", "mcp__secure__whoami"]);
 
 	// Two processes find the same token rejected: the refresh lock lets one refresh, and the other
 	// uses what it saved.
@@ -358,17 +381,17 @@ it("codework mcp login and logout refuse servers that do not sign in with OAuth"
 	const { cli } = await setup({}, (url) => ({
 		secure: { url: `${url}/mcp` },
 		local: { command: process.execPath, args: ["--version"] },
-		keyed: { url: `${url}/keyed`, auth: { provider: "openai" } },
+		keyed: { connector: "app.linear" },
 		token: { url: `${url}/mcp`, headers: { Authorization: "Bearer mine" } },
 	}));
 	const outcomes: Record<string, string> = {};
 	for (const [label, args] of [
 		["unknown server", ["mcp", "login", "missing"]],
 		["stdio server", ["mcp", "login", "local"]],
-		["provider credential", ["mcp", "login", "keyed"]],
+		["connector server", ["mcp", "login", "keyed"]],
 		["own Authorization header", ["mcp", "login", "token"]],
 		["logout of an unknown server", ["mcp", "logout", "missing"]],
-		["logout of a provider-keyed server", ["mcp", "logout", "keyed"]],
+		["logout of a connector server", ["mcp", "logout", "keyed"]],
 		["logout without a sign-in", ["mcp", "logout", "secure"]],
 	] as const) {
 		const result = await cli(args);
@@ -379,36 +402,49 @@ it("codework mcp login and logout refuse servers that do not sign in with OAuth"
 	);
 }, 120_000);
 
-it("a provider-keyed server that refuses the key asks for the provider's sign-in, and connects with the right key", async () => {
-	const { server, env, cli, run } = await setup({}, (url) => ({
-		keyed: { url: `${url}/keyed`, auth: { provider: "openai" } },
-	}));
+it("a connector server whose connection's key is refused asks for the connection's sign-in, and connects once it signs in again", async () => {
+	const { server, cli, run, connect } = await setup({}, () => ({ keyed: { connector: "app.linear" } }));
 	const status = async () => {
 		const listed = await cli(["mcp", "list", "--json"]);
-		const [report] = (JSON.parse(listed.stdout) as { servers: Array<{ state: string; error?: string }> }).servers;
-		return { exit: listed.status, state: report?.state, error: report?.error };
+		const [report] = (
+			JSON.parse(listed.stdout) as {
+				servers: Array<{ state: string; connection?: string; connectionState?: string; error?: string }>;
+			}
+		).servers;
+		return {
+			exit: listed.status,
+			state: report?.state,
+			connection: report?.connection,
+			connectionState: report?.connectionState,
+			error: report?.error,
+		};
 	};
 
-	env.OPENAI_API_KEY = "wrong-key";
+	const missing = await status();
+	expect(missing).toMatchObject({ exit: 1, state: "disabled", connectionState: "not_connected" });
+
+	await connect("wrong-key");
 	const refused = await status();
-	expect(refused).toEqual({
-		exit: 1,
-		state: "authenticate",
-		error: 'MCP server "keyed" refused the credential of provider "openai". Sign in to it with "codework auth login", or set its API key.',
-	});
+	expect(refused).toMatchObject({ exit: 1, state: "authenticate", connection: "app.linear/default" });
 	const asked = await run("Wrong key.", [whoami("keyed")]);
 	expect(asked.declared).toEqual([]);
 
-	env.OPENAI_API_KEY = "provider-key";
+	await connect("provider-key", true);
 	const accepted = await status();
-	expect(accepted).toEqual({ exit: 0, state: "connected", error: undefined });
+	expect(accepted).toEqual({
+		exit: 0,
+		state: "connected",
+		connection: "app.linear/default",
+		connectionState: "connected",
+		error: undefined,
+	});
 	const called = await run("Right key.", [whoami("keyed")]);
 	expect(called.answer).toBe("Tool said: called with provider-key");
 	expect([...server.state.presented]).toEqual(["wrong-key", "provider-key"]);
 
 	await expect(
-		`${JSON.stringify({ refused, asked, accepted, called, presented: [...server.state.presented] }, null, "\t")}\n`,
-	).toMatchFileSnapshot("./__artifacts__/cli.mcp.oauth.provider.json");
+		`${JSON.stringify({ missing, refused, asked, accepted, called, presented: [...server.state.presented] }, null, "\t")}\n`,
+	).toMatchFileSnapshot("./__artifacts__/cli.mcp.oauth.connector.json");
 }, 120_000);
 
 it("the sign-in callback ignores stray and replayed requests, and a denied authorization fails the login", async () => {

@@ -39,6 +39,7 @@ import { assistant, immediateOpen, toolTurn } from "./fixtures/llm.ts";
 import { seedSpace } from "./fixtures/space.ts";
 import { testEffect } from "./utils/effect.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
+import * as McpStore from "../src/mcp/store.ts";
 import * as Process from "../src/sandbox/utils/process.ts";
 import { named, credentials } from "./fixtures/model.ts";
 
@@ -79,6 +80,7 @@ const runtime = (
 		),
 		Layer.provideMerge(credentials),
 		Layer.provideMerge(Mcp.layer({ hostCwd: "/", home: "/unused/home" }).pipe(Layer.provide(Process.host))),
+		Layer.provideMerge(McpStore.layer),
 		Layer.provideMerge(SessionRuntime.layer),
 		Layer.provideMerge(
 			Layer.succeed(Settings.Service, {

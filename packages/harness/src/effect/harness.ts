@@ -17,6 +17,7 @@ import * as PluginSource from "../plugin/source.ts";
 import * as PluginStore from "../plugin/store.ts";
 import * as RunnerExecute from "../runner/execute.ts";
 import * as Mcp from "../mcp/mcp.ts";
+import * as McpStore from "../mcp/store.ts";
 import * as LLM from "../runner/llm.ts";
 import * as Hooks from "../runner/hooks.ts";
 import * as Loop from "../runner/loop.ts";
@@ -276,7 +277,6 @@ export const layer = (options: Options = {}) =>
 					Mcp.layer({
 						hostCwd,
 						home: paths.home,
-						authFile,
 						broker,
 						idleTimeout: options.mcpIdleTimeout,
 					}).pipe(Layer.provide(Process.host)),
@@ -288,6 +288,7 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(SessionLive.layer),
 				Layer.provideMerge(Event.layer),
 				Layer.provideMerge(EventRegistry.layer(definitions)),
+				Layer.provideMerge(McpStore.layer),
 				Layer.provideMerge(database),
 				Layer.provideMerge(global),
 				Layer.provideMerge(ModelCatalog.layer({ home: paths.home, watch: options.watchModels ?? false })),

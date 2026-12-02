@@ -43,24 +43,28 @@ export default Runtime.handler(
 			const dash = process.argv.indexOf("--");
 			const command = dash === -1 ? [...input.command] : process.argv.slice(dash + 1);
 			const url = Option.getOrUndefined(input.url);
-			if (url === undefined && command.length === 0)
+			const connector = Option.getOrUndefined(input.connector);
+			const given = [url, connector, command.length > 0 ? command : undefined].filter(
+				(one) => one !== undefined,
+			).length;
+			if (given !== 1)
 				return yield* new InvalidInputError({
-					message: "give either --url <url> or the server's command after --",
+					message: `give one of --url <url>, --connector <id> or the server's command after --${given > 1 ? ", not several" : ""}`,
 				});
-			if (url !== undefined && command.length > 0)
-				return yield* new InvalidInputError({
-					message: "give either --url <url> or the server's command after --, not both",
-				});
-			const misplaced = (url === undefined ? HTTP_ONLY : STDIO_ONLY).find((key) =>
-				Option.isSome(input[key] as Option.Option<unknown>),
-			);
+			const misplaced = (
+				connector !== undefined ? [...HTTP_ONLY, ...STDIO_ONLY] : url === undefined ? HTTP_ONLY : STDIO_ONLY
+			).find((key) => Option.isSome(input[key] as Option.Option<unknown>));
 			if (misplaced !== undefined)
 				return yield* new InvalidInputError({
-					message: `${FLAGS[misplaced]} only applies to ${url === undefined ? "HTTP servers (--url)" : "stdio servers"}`,
+					message:
+						connector !== undefined
+							? `${FLAGS[misplaced]} does not apply to a connector server; its connection says where it runs and how it signs in`
+							: `${FLAGS[misplaced]} only applies to ${url === undefined ? "HTTP servers (--url)" : "stdio servers"}`,
 				});
 
 			let config: Record<string, unknown>;
-			if (url !== undefined) {
+			if (connector !== undefined) config = { connector };
+			else if (url !== undefined) {
 				const headers = { ...Option.getOrElse(input.header, () => ({})) };
 				if (Option.isSome(input.bearerTokenEnvVar))
 					headers.Authorization = `Bearer \${${input.bearerTokenEnvVar.value}}`;
@@ -103,9 +107,13 @@ export default Runtime.handler(
 			const signIn =
 				"url" in validated &&
 				!Object.keys(validated.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
-			yield* writeOut(
-				`Check it with: codework mcp list${signIn ? `. If it requires sign-in: codework mcp login ${name}` : ""}\n`,
-			);
+			const hint =
+				connector !== undefined
+					? `. It runs on your Default ${connector} connection; create one with: codework connect create ${connector}`
+					: signIn
+						? `. If it requires sign-in: codework mcp login ${name}`
+						: "";
+			yield* writeOut(`Check it with: codework mcp list${hint}\n`);
 		});
 		return yield* program.pipe(Effect.catch(reportFailure));
 	}),

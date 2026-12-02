@@ -898,23 +898,28 @@ const make = (options: LayerOptions = {}) =>
 						return yield* resolveEnvFallback(spec, undefined);
 					}),
 
-				listMcpConnections: () =>
+				mcpConnections: () =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
-						const rows = db.listConnections(actor.scope, { kind: "mcp", enabled: true });
-						const active: Array<Connector.ActiveMcpConnection> = [];
-						const seenConnectors = new Set<string>();
-
+						const now = yield* Clock.currentTimeMillis;
+						const rows = db.listConnections(actor.scope, { kind: "mcp" });
+						const out: Array<Connector.McpConnection> = [];
 						for (const row of rows) {
 							const spec = specForRow(row);
 							const mcp = spec?.capabilities.mcp;
 							if (spec === undefined || mcp === undefined) continue;
-							seenConnectors.add(row.connectorId);
-							active.push({
-								id: row.id,
+							const subject = subjectFor(row, actor);
+							const summary = summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now);
+							const account = summary.accountLabel ?? (row.label !== spec.name ? row.label : undefined);
+							out.push({
 								uid: row.uid,
 								connectorId: row.connectorId,
-								name: row.label ?? spec.name,
+								name: spec.name,
+								// The provider's account name, else a label the person gave it.
+								...(account === undefined ? {} : { account }),
+								isDefault: row.isDefault,
+								enabled: row.enabled,
+								status: summary.status,
 								url: mcp.url,
 								transport: mcp.transport ?? "http",
 								exposure: row.config.mcp?.exposure ?? mcp.defaultExposure ?? "eager",
@@ -923,31 +928,10 @@ const make = (options: LayerOptions = {}) =>
 									? { inject: spec.auth.apikey.inject }
 									: {}),
 								allowedHosts: row.allowedHosts,
+								createdAt: row.createdAt,
 							});
 						}
-
-						// Also surface ambient env MCP connections if no explicit connection exists for that connector.
-						const env = getEnv();
-						for (const spec of Object.values(cachedCatalog.connectors)) {
-							if (seenConnectors.has(spec.id)) continue;
-							const mcp = spec.capabilities.mcp;
-							if (mcp === undefined || spec.auth.env === undefined) continue;
-							const found = readEnvVar(env, spec.auth.env.vars);
-							if (found === undefined) continue;
-							active.push({
-								id: `env:${spec.id}`,
-								uid: formatUid(spec.id, "env"),
-								connectorId: spec.id,
-								name: spec.name,
-								url: mcp.url,
-								transport: mcp.transport ?? "http",
-								exposure: mcp.defaultExposure ?? "eager",
-								authType: "env",
-								...(spec.auth.env.inject !== undefined ? { inject: spec.auth.env.inject } : {}),
-								allowedHosts: spec.allowedHosts,
-							});
-						}
-						return active;
+						return out.toSorted((a, b) => a.createdAt - b.createdAt);
 					}),
 
 				listProviderStates: () =>

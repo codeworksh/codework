@@ -70,7 +70,6 @@ import * as McpSection from "./section.ts";
 import * as McpTool from "./tool.ts";
 import * as McpValue from "./value.ts";
 import { hostPath } from "../host.ts";
-import * as ModelCatalog from "../model/catalog.ts";
 import { expandTilde } from "../util/home.ts";
 
 /**
@@ -260,17 +259,17 @@ const exposureOf = (config: ServerConfig) => config.exposure ?? "direct";
 
 /** An `Authorization` header is the user's own credential; OAuth stays out of its way. */
 const usesOAuth = (config: ServerConfig) =>
-	"url" in config &&
-	config.auth === undefined &&
-	!Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
+	"url" in config && !Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
 
 /** What the model reads about a server that needs sign-in: how the user signs in. */
 const signInHint = (name: string, config: ServerConfig) =>
-	"url" in config && config.auth !== undefined
-		? "connection" in config.auth
-			? `MCP server "${name}" requires sign-in for connection "${config.auth.connection}". Run "codework connect login ${config.auth.connection}" or reconnect it in Connectors.`
-			: `MCP server "${name}" refused the credential of provider "${config.auth.provider}". Sign in to it with "codework auth login", or set its API key.`
+	"connector" in config
+		? `MCP server "${name}" requires sign-in for connection "${config.connection ?? config.connector}". Sign in to it again in Connectors, or run "codework connect login ${config.connection ?? config.connector}".`
 		: `MCP server "${name}" requires sign-in. Run "codework mcp login ${name}".`;
+
+/** Where a server's connects queue up: one at a time per remote endpoint. */
+const endpointKey = (config: ServerConfig) =>
+	"url" in config ? config.url : "connector" in config ? `connector:${config.connector}` : undefined;
 
 const hasTools = (config: ServerConfig, exposure: Exposure) =>
 	exposureOf(config) === exposure || Object.values(config.toolExposure ?? {}).some((one) => one === exposure);
@@ -321,9 +320,7 @@ const eventStatus = (server: Server): EventList.McpServerState => {
 export const layer = (options: {
 	readonly hostCwd: string;
 	readonly home: string;
-	/** Where provider logins are read for `auth.provider`; see {@link ModelCatalog.Credentials}. */
-	readonly authFile?: string | undefined;
-	/** Optional host connector broker for `auth.connection` and broker-backed provider tokens. */
+	/** The host's connection vault, which `connector` servers run on; without it they do not start. */
 	readonly broker?: BrokerInterface | undefined;
 	/** How long an instance no drain holds stays open. Default: 10 minutes. */
 	readonly idleTimeout?: Duration.Input | undefined;
@@ -430,9 +427,24 @@ export const layer = (options: {
 					return release(live);
 				});
 
+			/** The stored connection a connector server runs on, while it exists and is turned on. */
+			const connectionOf = (config: ServerConfig) =>
+				"connector" in config && config.connection !== undefined && options.broker !== undefined
+					? options.broker.mcpConnections().pipe(
+							Effect.map((all) => all.find((one) => one.uid === config.connection && one.enabled)),
+							Effect.orElseSucceed(() => undefined),
+						)
+					: Effect.undefined;
+
 			const endpoint = Effect.fnUntraced(function* (server: Server) {
 				const config = server.config;
 				const what = `MCP server "${server.name}"`;
+				if ("connector" in config) {
+					const found = yield* connectionOf(config);
+					if (found === undefined)
+						return yield* new ConnectError({ server: server.name, message: `${what} has no connection` });
+					return { _tag: "Http", url: new URL(found.url), headers: {} } satisfies McpClient.Http;
+				}
 				if ("url" in config)
 					return {
 						_tag: "Http",
@@ -457,16 +469,11 @@ export const layer = (options: {
 			/** The credential a request to the server carries, if the harness supplies one. */
 			const credential = Effect.fnUntraced(function* (server: Server) {
 				const config = server.config;
-				if ("url" in config && config.auth !== undefined) {
-					if ("connection" in config.auth) {
-						if (options.broker === undefined) return undefined;
-						const host = new URL(config.url).hostname;
-						return yield* options.broker.resolve({ ref: config.auth.connection, targetHost: host }).pipe(
-							Effect.map((resolved) => Redacted.value(resolved.token)),
-							Effect.orElseSucceed(() => undefined),
-						);
-					}
-					return yield* ModelCatalog.providerToken(config.auth.provider, options.authFile, options.broker).pipe(
+				if ("connector" in config) {
+					const found = yield* connectionOf(config);
+					if (found === undefined || options.broker === undefined) return undefined;
+					return yield* options.broker.resolve({ ref: found.uid, targetHost: new URL(found.url).hostname }).pipe(
+						Effect.map((resolved) => Redacted.value(resolved.token)),
 						Effect.orElseSucceed(() => undefined),
 					);
 				}
@@ -477,14 +484,13 @@ export const layer = (options: {
 
 			const authProvider = Effect.fnUntraced(function* (server: Server) {
 				const config = server.config;
-				if (!("url" in config)) return undefined;
-				if (config.auth !== undefined) {
-					// Read on every request, so the provider's refreshes apply; MCP keeps no copy.
+				if ("connector" in config) {
+					// Read on every request, so the connection's refreshes apply; MCP keeps no copy.
 					return {
 						token: () => Effect.runPromiseWith(context)(credential(server)),
 					} satisfies AuthProvider;
 				}
-				if (!usesOAuth(config)) return undefined;
+				if (!("url" in config) || !usesOAuth(config)) return undefined;
 				return yield* McpOAuth.connection({ store: oauth, server: oauthServer(server)! });
 			});
 
@@ -586,7 +592,8 @@ export const layer = (options: {
 						const listing = yield* connection.listing();
 						return { connection, listing };
 					});
-					const exit = yield* ("url" in config ? endpointLock(config.url).withPermit(connect) : connect).pipe(
+					const key = endpointKey(config);
+					const exit = yield* (key === undefined ? connect : endpointLock(key).withPermit(connect)).pipe(
 						Effect.onInterrupt(() => Scope.close(scope, Exit.void)),
 						Effect.exit,
 					);
@@ -708,6 +715,9 @@ export const layer = (options: {
 							if (entry === undefined || server === undefined)
 								return yield* refuse(`MCP server "${name}" is disabled.`);
 							if (server.closed) return yield* refuse(`MCP server "${name}" is shut down.`);
+							// A connection turned off or removed mid-turn: the server is gone, never "sign in".
+							if ("connector" in entry.config && (yield* connectionOf(entry.config)) === undefined)
+								return yield* refuse(`MCP server "${name}" is disabled.`);
 							const reason = unavailable(entry, server);
 							if (reason !== undefined) return yield* refuse(reason);
 							const live = yield* open(server).pipe(

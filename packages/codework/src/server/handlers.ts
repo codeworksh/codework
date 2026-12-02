@@ -9,6 +9,8 @@ import {
 	EventSchema,
 	Mcp,
 	McpConfig,
+	McpLayers,
+	McpStore,
 	ModelCatalog,
 	Project,
 	PromptSchema,
@@ -24,6 +26,7 @@ import {
 	ThreadStore,
 } from "@codeworksh/harness/effect";
 import { Machine } from "@codeworksh/schema/machine";
+import { McpSchema } from "@codeworksh/schema/mcp";
 import { DateTime, Effect, Option, Predicate, Queue, Schema, Stream } from "effect";
 import { NodeServices } from "@effect/platform-node";
 import * as MachineFile from "../machine/file.ts";
@@ -308,12 +311,73 @@ export const layer = Contract.Api.toLayer(
 			});
 
 		const settings = yield* Settings.Service;
+		const mcpStore = yield* McpStore.Service;
 		/** The project's file is the one sessions in its main checkout read. */
 		const settingsTarget = Effect.fnUntraced(function* (projectId: string | undefined, file: "settings" | "mcp") {
 			if (projectId === undefined) return yield* settings.locate(undefined, file);
 			const checkout = yield* Project.mainCheckout(projectId);
 			if (checkout === undefined) return yield* new Project.ProjectCheckoutError({ projectId });
 			return yield* settings.locate(checkout, file);
+		});
+
+		/** The files a project's or session's runs read, both soft layers and the vault, gathered for resolving. */
+		const mcpInput = Effect.fnUntraced(function* (input: {
+			readonly projectId?: string | undefined;
+			readonly sessionId?: string | undefined;
+			readonly directory?: string | undefined;
+		}) {
+			let projectId =
+				input.projectId ?? (input.directory === undefined ? undefined : yield* mcpStore.projectAt(input.directory));
+			if (input.projectId === undefined && input.directory !== undefined && projectId === undefined)
+				return yield* new Project.ProjectNotFoundError({ projectId: input.directory });
+			let mcp: { readonly servers: McpLayers.Input["servers"]; readonly errors: ReadonlyArray<string> };
+			if (input.sessionId !== undefined) {
+				const owner = yield* mcpStore.owner(input.sessionId);
+				if (owner === undefined)
+					return yield* new SessionStore.SessionNotFoundError({ sessionId: input.sessionId });
+				projectId = owner.projectId;
+				// The files as the session's own runs read them, from its host directory.
+				mcp = (yield* settings.load(owner.hostDir)).mcp;
+			} else {
+				if (projectId === undefined) return yield* new Project.ProjectNotFoundError({ projectId: "" });
+				const target = yield* settingsTarget(projectId, "mcp");
+				mcp = yield* McpConfig.load({
+					userDir: target.userDir,
+					...(target.root === undefined ? {} : { root: target.root }),
+				});
+			}
+			const layers: McpLayers.Input = {
+				servers: mcp.servers,
+				project: yield* mcpStore.project(projectId),
+				session: input.sessionId === undefined ? undefined : yield* mcpStore.session(input.sessionId),
+				connections: yield* connectors.mcpConnections().pipe(Effect.orElseSucceed(() => [])),
+			};
+			return { projectId, sessionId: input.sessionId, layers, errors: mcp.errors };
+		});
+
+		/** Project Settings, and This Session over it, as their rows and Add Connector offers. */
+		const mcpView = Effect.fnUntraced(function* (gathered: Effect.Success<ReturnType<typeof mcpInput>>) {
+			const { layers } = gathered;
+			// A connector with no connection on this machine still shows its catalog name.
+			const catalog = yield* connectors.catalog({}).pipe(
+				Effect.map((all) => new Map(all.connectors.map((one) => [one.id, one.name]))),
+				Effect.orElseSucceed(() => new Map<string, string>()),
+			);
+			const named = <A extends { readonly connector?: string | undefined; readonly title: string }>(one: A): A =>
+				one.connector === undefined || layers.connections.some((conn) => conn.connectorId === one.connector)
+					? one
+					: { ...one, title: catalog.get(one.connector) ?? one.title };
+			const view = (layer: McpLayers.Layer) => ({
+				layer: layer === "project" ? layers.project : (layers.session ?? McpSchema.emptyLayer),
+				rows: (layer === "project" ? McpLayers.projectRows(layers) : McpLayers.sessionRows(layers)).map(named),
+				addable: McpLayers.addable(layers, layer).map(named),
+			});
+			return {
+				projectId: gathered.projectId,
+				project: view("project"),
+				...(gathered.sessionId === undefined ? {} : { session: view("session") }),
+				errors: gathered.errors,
+			};
 		});
 
 		return Contract.Api.of({
@@ -462,10 +526,7 @@ export const layer = Contract.Api.toLayer(
 						: {
 								servers: merged.servers.map((server) => ({
 									name: server.name,
-									from:
-										server.file === target.path && target.scope === "project"
-											? ("project" as const)
-											: ("user" as const),
+									from: server.from,
 									enabled: server.config.enabled !== false,
 								})),
 							}),
@@ -478,6 +539,18 @@ export const layer = Contract.Api.toLayer(
 			"settings.set": Effect.fnUntraced(function* ({ projectId, file, at, value }) {
 				const target = yield* settingsTarget(projectId, file);
 				return { version: yield* SettingsFile.set(target, at, value) };
+			}),
+			"mcp.view": (input) => mcpInput(input).pipe(Effect.flatMap(mcpView)),
+			"mcp.edit": Effect.fnUntraced(function* ({ projectId, sessionId, directory, edit }) {
+				const gathered = yield* mcpInput(sessionId === undefined ? { projectId, directory } : { sessionId });
+				const layer = sessionId === undefined ? "project" : "session";
+				const next = McpLayers.edit(gathered.layers, layer, edit);
+				if (typeof next === "string") return yield* new McpSchema.McpEditError({ message: next });
+				if (sessionId === undefined) yield* mcpStore.setProject(gathered.projectId, next);
+				else yield* mcpStore.setSession(sessionId, next);
+				return yield* mcpView(
+					yield* mcpInput(sessionId === undefined ? { projectId: gathered.projectId } : { sessionId }),
+				);
 			}),
 			"plugin.reload": Effect.fnUntraced(function* () {
 				return yield* state.reload;

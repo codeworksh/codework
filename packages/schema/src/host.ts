@@ -43,7 +43,7 @@ import {
 import { MessageID, SessionID, ThreadID } from "./ids.ts";
 import { DirectoryNotFoundError, NotDirectoryError } from "./location.ts";
 import { Machine } from "./machine.ts";
-import { McpSkipped, McpState, UnknownServerError } from "./mcp.ts";
+import { McpEdit, McpEditError, McpSkipped, McpState, McpView, UnknownServerError } from "./mcp.ts";
 import { ModelCatalogError } from "./model.ts";
 import { ProjectCheckoutError, ProjectNotFoundError } from "./project.ts";
 import {
@@ -537,6 +537,41 @@ export const Api = RpcGroup.make(
 		payload: McpServerRef,
 		success: McpStatus,
 		error: McpErrors,
+	}),
+	/**
+	 * A project's MCP servers as Project Settings shows them, and with `sessionId` also as This Session
+	 * shows them over it: every `mcp.json` entry resolved through the soft layers and the vault, and what
+	 * Add Connector offers at each layer. `sessionId` alone reads the project from the session;
+	 * `directory` names it by a host directory inside it, without creating one.
+	 */
+	Rpc.make("mcp.view", {
+		payload: {
+			projectId: optional(Schema.String),
+			sessionId: optional(SessionID),
+			directory: optional(AbsolutePath),
+		},
+		success: McpView,
+		error: Schema.Union([SessionNotFoundError, ProjectNotFoundError, ProjectCheckoutError, SettingsError]),
+	}),
+	/**
+	 * Change a soft layer: Project Settings with `projectId`, This Session with `sessionId`. Never
+	 * writes `mcp.json`. Answers with the view after the change.
+	 */
+	Rpc.make("mcp.edit", {
+		payload: {
+			projectId: optional(Schema.String),
+			sessionId: optional(SessionID),
+			directory: optional(AbsolutePath),
+			edit: McpEdit,
+		},
+		success: McpView,
+		error: Schema.Union([
+			SessionNotFoundError,
+			ProjectNotFoundError,
+			ProjectCheckoutError,
+			SettingsError,
+			McpEditError,
+		]),
 	}),
 	/** This machine and the workspaces it is connected to. */
 	Rpc.make("machine.info", {

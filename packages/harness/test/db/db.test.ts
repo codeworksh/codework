@@ -96,6 +96,7 @@ describe("Database", () => {
 					"202611140001_usage",
 					"202611140002_boot",
 					"202611260001_space_state",
+					"202612020001_mcp_layers",
 				]);
 				const tables = yield* sql<{ name: string }>`
 					SELECT name FROM sqlite_master
@@ -108,13 +109,16 @@ describe("Database", () => {
 					"entry",
 					"event",
 					"inbox",
+					"mcp_account",
 					"part",
 					"project",
+					"project_mcp",
 					"removed",
 					"revision",
 					"sandbox",
 					"sequence",
 					"session",
+					"session_mcp",
 					"space",
 					"space_state",
 					"store",
