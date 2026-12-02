@@ -57,7 +57,7 @@ export function Shell() {
 				void navigate(tabRoute(target));
 			} else if (settingsShortcut(event)) {
 				event.preventDefault();
-				void navigate({ to: "/settings/tabs" });
+				void navigate({ to: "/settings" });
 			}
 		};
 		window.addEventListener("keydown", onKeyDown);

@@ -1,6 +1,6 @@
 import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { Contract, type Tab, type TabCreate, type TabId, type TabOrder, type TabUpdate } from "@codeworksh/contract";
+import { Contract, type Tab, type TabCreate, type TabId, type TabUpdate } from "@codeworksh/contract";
 
 // webwm tag bits a tab may hold; also the Cmd+1–9 keys.
 const MAX = 9;
@@ -78,24 +78,6 @@ export const handlers = Effect.gen(function* () {
 				id: string;
 			}>`UPDATE tab SET ${sql.update(fields)} WHERE id = ${id} RETURNING id`.pipe(Effect.orDie);
 			if (updated.length === 0) return yield* fail(`No tab ${id}`);
-		}),
-
-		"tabs.reorder": Effect.fn("tabs.reorder")(function* ({ ids }: typeof TabOrder.Type) {
-			yield* sql
-				.withTransaction(
-					Effect.gen(function* () {
-						const current = yield* list;
-						const known = new Set(current.map((tab) => tab.id));
-						if (
-							ids.length !== known.size ||
-							new Set(ids).size !== ids.length ||
-							!ids.every((id) => known.has(id))
-						)
-							return yield* fail("The order must name every tab once");
-						yield* renumber(ids);
-					}),
-				)
-				.pipe(Effect.catchTag("SqlError", Effect.die));
 		}),
 
 		// The deleted bit leaves every widget's mask with it; a widget left on no tab goes too.
