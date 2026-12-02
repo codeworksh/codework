@@ -18,6 +18,7 @@ import {
 	createOpenAICodexAuthorizationFlow,
 	createOpenAICodexDeviceAuth,
 	exchangeOpenAICodexAuthorizationCode,
+	getOpenAICodexAccountEmail,
 	getOpenAICodexAccountId,
 	openAICodexHeaders,
 	parseOpenAICodexAuthorizationInput,
@@ -494,7 +495,6 @@ export const finishAuthCodeFlow = (input: {
 				if (result.type !== "success") {
 					throw new Error(result.message);
 				}
-				const accountId = getOpenAICodexAccountId(result.access) ?? undefined;
 				return {
 					connectionId: pending.connectionId,
 					secret: {
@@ -502,7 +502,7 @@ export const finishAuthCodeFlow = (input: {
 						accessToken: result.access,
 						refreshToken: result.refresh,
 						expiresAt: result.expires,
-						...(accountId !== undefined ? { accountId, accountLabel: accountId } : {}),
+						...codexAccount(result),
 					},
 				};
 			}
@@ -802,7 +802,6 @@ export const pollDeviceCodeStep = (input: {
 					CODEX_DEVICE_REDIRECT_URI,
 				);
 				if (exchanged.type !== "success") throw new Error(exchanged.message);
-				const accountId = getOpenAICodexAccountId(exchanged.access) ?? undefined;
 				return {
 					status: "complete",
 					connectionId: pending.connectionId,
@@ -811,7 +810,7 @@ export const pollDeviceCodeStep = (input: {
 						accessToken: exchanged.access,
 						refreshToken: exchanged.refresh,
 						expiresAt: exchanged.expires,
-						...(accountId !== undefined ? { accountId, accountLabel: accountId } : {}),
+						...codexAccount(exchanged),
 					},
 				};
 			}
@@ -836,6 +835,21 @@ export const pollDeviceCodeStep = (input: {
 		catch: (cause) => new ConnectorAuthError({ message: errorMessage(cause) }),
 	});
 
+// Labelled by the id_token's email, as Codex does. A refresh may send no id_token, so it keeps the
+// label it had; without an email the account id stands in.
+const codexAccount = (
+	token: { readonly access: string; readonly idToken?: string | undefined },
+	current?: StoredOAuthSecret,
+) => {
+	const accountId = getOpenAICodexAccountId(token.access) ?? current?.accountId;
+	const label =
+		(token.idToken !== undefined ? getOpenAICodexAccountEmail(token.idToken) : current?.accountLabel) ?? accountId;
+	return {
+		...(accountId !== undefined ? { accountId } : {}),
+		...(label !== undefined ? { accountLabel: label } : {}),
+	};
+};
+
 /**
  * Network refresh step (called under the broker's double-checked lock).
  */
@@ -857,13 +871,12 @@ export const refreshOAuthSecret = async (
 
 	if (handler === "openai-codex") {
 		const refreshed = await refreshOpenAICodexToken(current.refreshToken);
-		const accountId = getOpenAICodexAccountId(refreshed.access) ?? current.accountId;
 		return {
 			...current,
 			accessToken: refreshed.access,
 			refreshToken: refreshed.refresh,
 			expiresAt: refreshed.expires,
-			...(accountId !== undefined ? { accountId, accountLabel: accountId } : {}),
+			...codexAccount(refreshed, current),
 		};
 	}
 

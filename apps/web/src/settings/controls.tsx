@@ -1,7 +1,9 @@
-import { CheckCircleIcon } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { CheckCircleIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { type ReactNode, useRef } from "react";
 
+import { Input } from "@/components/ui/input";
 import { useNowMinute } from "@/hooks/now";
+import { quietField } from "./blocks";
 import { ago } from "../widgets/time";
 
 export type StatusTone = "success" | "warning" | "danger" | "info" | "muted";
@@ -81,4 +83,59 @@ export function EmptyState({
 function LastSeen({ time }: { readonly time: number }) {
 	const since = ago(time, useNowMinute());
 	return since === "now" ? "Last Seen Now" : `Last Seen ${since} Ago`;
+}
+
+/** A list's search box: Escape or its own clear button empties it, in place of the browser's. */
+export function SearchField({
+	value,
+	onChange,
+	label,
+	placeholder,
+	className = "h-8",
+}: {
+	readonly value: string;
+	readonly onChange: (next: string) => void;
+	readonly label: string;
+	readonly placeholder: string;
+	readonly className?: string;
+}) {
+	const input = useRef<HTMLInputElement>(null);
+	return (
+		<div className="relative">
+			<MagnifyingGlassIcon
+				size={14}
+				className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+				aria-hidden
+			/>
+			<Input
+				ref={input}
+				type="search"
+				aria-label={label}
+				value={value}
+				onChange={(event) => onChange(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Escape" && value !== "") {
+						event.preventDefault();
+						onChange("");
+					}
+				}}
+				placeholder={placeholder}
+				className={`bg-frame-top pr-8 pl-8 ${quietField} [&::-webkit-search-cancel-button]:appearance-none ${className}`}
+			/>
+			{value !== "" && (
+				<button
+					type="button"
+					aria-label="Clear search"
+					title="Clear search (Esc)"
+					onClick={() => {
+						onChange("");
+						input.current?.focus();
+					}}
+					className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<XIcon className="size-3.5" aria-hidden />
+				</button>
+			)}
+		</div>
+	);
 }

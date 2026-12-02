@@ -5,7 +5,8 @@
  *
  * 1. Server OAuth integration (storage-free, bring your own routes):
  *    `createOpenAICodexAuthorizationFlow`, `exchangeOpenAICodexAuthorizationCode`,
- *    `parseOpenAICodexAuthorizationInput`, `refreshOpenAICodexToken`, `getOpenAICodexAccountId`.
+ *    `parseOpenAICodexAuthorizationInput`, `refreshOpenAICodexToken`, `getOpenAICodexAccountId`,
+ *    `getOpenAICodexAccountEmail`.
  * 2. CLI / interactive login (localhost callback server, persisted credentials):
  *    `OpenAICodexOAuthClient`, `JsonOpenAICodexAuthStorage`, `OpenAICodexAuthStorage`.
  * 3. Application credential access (get key, auto-refresh, request headers):
@@ -38,6 +39,7 @@ const DEFAULT_SCOPE = "openid profile email offline_access";
 const DEFAULT_ORIGINATOR = "codework";
 const DEFAULT_PROVIDER_ID = "openai-codex";
 const JWT_CLAIM_PATH = "https://api.openai.com/auth";
+const JWT_PROFILE_PATH = "https://api.openai.com/profile";
 const REFRESH_SKEW_MS = 60 * 1000;
 
 export type OpenAICodexOAuthCredentials = {
@@ -52,6 +54,8 @@ export type OpenAICodexTokenSuccess = {
 	access: string;
 	refresh: string;
 	expires: number;
+	/** Sent on every sign-in; a refresh may leave it out. */
+	idToken?: string;
 };
 
 export type OpenAICodexTokenFailure = {
@@ -112,6 +116,10 @@ type JwtPayload = {
 	[JWT_CLAIM_PATH]?: {
 		chatgpt_account_id?: string;
 	};
+	[JWT_PROFILE_PATH]?: {
+		email?: unknown;
+	};
+	email?: unknown;
 	[key: string]: unknown;
 };
 
@@ -125,6 +133,7 @@ type OAuthServerInfo = {
 type TokenEndpointPayload = {
 	access_token?: string;
 	refresh_token?: string;
+	id_token?: string;
 	expires_in?: number;
 };
 
@@ -169,6 +178,7 @@ function tokenEndpointResult(payload: TokenEndpointPayload, operation: "exchange
 		access: payload.access_token!,
 		refresh: payload.refresh_token!,
 		expires: Date.now() + payload.expires_in! * 1000,
+		...(payload.id_token ? { idToken: payload.id_token } : {}),
 	};
 }
 
@@ -265,6 +275,13 @@ export function getOpenAICodexAccountId(accessToken: string): string | null {
 	const auth = payload?.[JWT_CLAIM_PATH];
 	const accountId = auth?.chatgpt_account_id;
 	return typeof accountId === "string" && accountId.length > 0 ? accountId : null;
+}
+
+/** The account's email from the id_token: its own claim first, then the profile claim. */
+export function getOpenAICodexAccountEmail(idToken: string): string | null {
+	const payload = decodeJwt(idToken);
+	const email = payload?.email ?? payload?.[JWT_PROFILE_PATH]?.email;
+	return typeof email === "string" && email.length > 0 ? email : null;
 }
 
 export async function createOpenAICodexAuthorizationFlow(
@@ -636,7 +653,9 @@ async function loginOpenAICodexDeviceCode(options: OpenAICodexLoginOptions): Pro
 	return credentialsFromCode(authorizationCode, codeVerifier, DEVICE_REDIRECT_URI);
 }
 
-export async function refreshOpenAICodexToken(refreshToken: string): Promise<OpenAICodexOAuthCredentials> {
+export async function refreshOpenAICodexToken(
+	refreshToken: string,
+): Promise<OpenAICodexOAuthCredentials & { idToken?: string }> {
 	const result = await refreshAccessToken(refreshToken);
 	if (result.type !== "success") {
 		throw new Error(result.message);
@@ -652,6 +671,7 @@ export async function refreshOpenAICodexToken(refreshToken: string): Promise<Ope
 		refresh: result.refresh,
 		expires: result.expires,
 		accountId,
+		...(result.idToken !== undefined ? { idToken: result.idToken } : {}),
 	};
 }
 
@@ -723,7 +743,7 @@ export class OpenAICodexOAuthClient {
 			return credentials;
 		}
 
-		const refreshed = await refreshOpenAICodexToken(credentials.refresh);
+		const { idToken: _, ...refreshed } = await refreshOpenAICodexToken(credentials.refresh);
 		await this.storage.set(refreshed);
 		return refreshed;
 	}

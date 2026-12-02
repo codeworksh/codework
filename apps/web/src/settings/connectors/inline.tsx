@@ -6,13 +6,25 @@ import type {
 	Ownership,
 	StoredAuthType,
 } from "@codeworksh/contract";
-import { ArrowSquareOutIcon, CheckIcon, CopyIcon, KeyIcon, ShieldCheckIcon, ShuffleIcon } from "@phosphor-icons/react";
+import {
+	ArrowSquareOutIcon,
+	CheckIcon,
+	CopyIcon,
+	KeyIcon,
+	PlusIcon,
+	ShieldCheckIcon,
+	ShuffleIcon,
+	SignInIcon,
+	XIcon,
+} from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { Collapse } from "@/components/collapse";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { quietField } from "../blocks";
+import { Failure } from "../machines/shared";
 import {
 	createConnectionAtom,
 	devicePollAtom,
@@ -43,54 +55,92 @@ interface InlineConnectPanelProps {
 	readonly onClose: () => void;
 }
 
-const EXIT_MS = 160;
+// Past `Collapse`'s close, so the panel unmounts once it is out of sight.
+const UNMOUNT_MS = 320;
 
 /**
- * Interruptible CSS-grid disclosure: enters at 220ms and exits 27% faster at 160ms with `--ease-drawer`.
- * Unmounts children after the exit transition settles so closed rows hold no state or live streams.
+ * A connector's panel opening beneath its row. It mounts on open and unmounts once closed, so a closed
+ * row holds no typed secret or live stream; `Collapse` draws the motion. Once open it scrolls into view,
+ * since a row near the bottom would otherwise open below the fold.
  */
 export function CollapsiblePanel({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
+	const box = useRef<HTMLDivElement>(null);
 	const [mounted, setMounted] = useState(open);
-	const [visible, setVisible] = useState(false);
+	const [shown, setShown] = useState(false);
+	if (open && !mounted) setMounted(true);
+
+	// The closed state is laid out once before opening, so it opens with motion instead of appearing.
+	useLayoutEffect(() => {
+		if (!open || !mounted || shown) return;
+		void box.current?.offsetHeight;
+		setShown(true);
+	}, [open, mounted, shown]);
 
 	useEffect(() => {
-		if (open) {
-			setMounted(true);
-			let frame2: number | undefined;
-			const frame1 = requestAnimationFrame(() => {
-				frame2 = requestAnimationFrame(() => setVisible(true));
-			});
-			return () => {
-				cancelAnimationFrame(frame1);
-				if (frame2 !== undefined) cancelAnimationFrame(frame2);
-			};
-		}
-		setVisible(false);
-		const timer = setTimeout(() => setMounted(false), EXIT_MS + 20);
+		if (open) return;
+		setShown(false);
+		const timer = setTimeout(() => setMounted(false), UNMOUNT_MS);
 		return () => clearTimeout(timer);
 	}, [open]);
 
 	if (!mounted) return null;
 
 	return (
-		<div
-			aria-hidden={!visible}
-			className={`grid transition-[grid-template-rows,opacity] ease-(--ease-drawer) motion-reduce:transition-none ${
-				visible
-					? "grid-rows-[1fr] opacity-100 duration-[220ms]"
-					: "pointer-events-none grid-rows-[0fr] opacity-0 duration-[160ms]"
-			}`}
-		>
-			<div className="min-h-0 overflow-hidden">
-				<div
-					className={`transition-transform ease-(--ease-drawer) motion-reduce:transition-none ${
-						visible ? "translate-y-0 duration-[220ms]" : "-translate-y-1 duration-[160ms]"
-					}`}
-				>
-					{children}
-				</div>
-			</div>
+		<div ref={box}>
+			<Collapse
+				open={shown}
+				onOpened={() => {
+					// Focused only once open: closed content is inert, and focus mid-motion fights the scroll.
+					box.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
+					// A frame later, once `Collapse` has dropped its clip: scrolling in the same commit gets cut short.
+					requestAnimationFrame(() => {
+						const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+						box.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+					});
+				}}
+			>
+				{children}
+			</Collapse>
 		</div>
+	);
+}
+
+/** "OAuth · API Key · Env", then how many Connections this connector already has. */
+export const authSummary = (spec: ConnectorSpec, connected = 0): string =>
+	[
+		...(spec.auth.oauth !== undefined ? ["OAuth"] : []),
+		...(spec.auth.apikey !== undefined ? ["API Key"] : []),
+		...(spec.auth.env !== undefined ? ["Env"] : []),
+		...(connected > 0 ? [`${connected} connected`] : []),
+	].join(" · ");
+
+/** The row button that opens and closes a connector's inline panel. */
+export function ConnectToggle({
+	open,
+	name,
+	action = "connect",
+	onClick,
+}: {
+	readonly open: boolean;
+	readonly name: string;
+	readonly action?: "connect" | "sign-in";
+	readonly onClick: () => void;
+}) {
+	const label = action === "connect" ? "Connect" : "Sign In";
+	const Icon = action === "connect" ? PlusIcon : SignInIcon;
+	return (
+		<Button
+			type="button"
+			variant="outline"
+			size="sm"
+			aria-label={`${open ? "Close" : label} ${name}`}
+			aria-expanded={open}
+			className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
+			onClick={onClick}
+		>
+			{open ? <XIcon size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
+			<span>{open ? "Close" : label}</span>
+		</Button>
 	);
 }
 
@@ -165,8 +215,8 @@ export function InlineConnectPanel({
 	const [submitting, setSubmitting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
+	const root = useRef<HTMLDivElement>(null);
 	const keyInputRef = useRef<HTMLInputElement>(null);
-	const nameInputRef = useRef<HTMLInputElement>(null);
 
 	const createConnection = useAtomSet(createConnectionAtom, { mode: "promise" });
 	const saveApiKey = useAtomSet(setApiKeyAtom, { mode: "promise" });
@@ -177,18 +227,26 @@ export function InlineConnectPanel({
 	const derivedSlug = slugifyConnectionName(name) || "default";
 	const previewUid = `${connector.id}/${derivedSlug}`;
 
-	// Focus without scrolling while the panel expands so Chromium doesn't jump the scroll position.
-	useEffect(() => {
-		if (!open || step !== "configure") return;
-		const target = authType === "apikey" ? keyInputRef.current : !existing ? nameInputRef.current : null;
-		if (target === null) return;
-		const timer = setTimeout(() => target.focus({ preventScroll: true }), 40);
-		return () => clearTimeout(timer);
-	}, [open, step, authType, existing]);
+	// The panel unmounts on close, so focus is handed back by hand: to the button that opened it, or once
+	// that is gone (a reconnect opened from the row's menu), to the row's menu.
+	const close = () => {
+		const row = root.current?.closest("[data-connector]");
+		const opener = row?.querySelector<HTMLElement>('button[aria-expanded="true"]');
+		const hadFocus = root.current?.contains(document.activeElement) ?? false;
+		onClose();
+		if (!hadFocus) return;
+		opener?.focus({ preventScroll: true });
+		// After the close renders: the opener may have left with the panel.
+		setTimeout(() => {
+			if (opener?.isConnected) return;
+			row?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+		}, 0);
+	};
 
 	const handleSelectAuth = (next: StoredAuthType) => {
 		setAuthType(next);
 		setError(null);
+		if (next === "apikey") requestAnimationFrame(() => keyInputRef.current?.focus());
 		setOwnership(
 			next === "oauth"
 				? (connector.auth.oauth?.defaultOwnership ?? "personal")
@@ -246,7 +304,7 @@ export function InlineConnectPanel({
 			if (authType === "apikey") {
 				await saveApiKey({ payload: { ...machineField, ref: conn.uid, apiKey: apiKey.trim() } });
 				onConnected();
-				onClose();
+				close();
 				return;
 			}
 
@@ -260,13 +318,16 @@ export function InlineConnectPanel({
 
 	const slugId = `connector-slug-${connector.id}-${existing?.id ?? "new"}`;
 	const keyId = `connector-apikey-${connector.id}-${existing?.id ?? "new"}`;
+	const authId = `connector-auth-${connector.id}-${existing?.id ?? "new"}`;
+	const envVars = existing === undefined ? connector.auth.env?.vars : undefined;
 
 	return (
 		<div
+			ref={root}
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) {
 					event.preventDefault();
-					onClose();
+					close();
 				}
 			}}
 			className={inset ? "border-t border-edge/60 bg-selection-subtle px-4 py-4" : ""}
@@ -275,12 +336,20 @@ export function InlineConnectPanel({
 				<div className="flex flex-col gap-4">
 					{!existing && methods.length > 1 && (
 						<div className="flex items-center justify-between gap-3">
-							<span className="text-xs font-medium text-ink-muted">Authentication</span>
-							<div className="inline-flex items-center gap-0.5 rounded-lg bg-selection p-0.5">
+							<span id={`${authId}-label`} className="text-xs font-medium text-ink-muted">
+								Authentication
+							</span>
+							<div
+								role="radiogroup"
+								aria-labelledby={`${authId}-label`}
+								className="inline-flex items-center gap-0.5 rounded-lg bg-selection p-0.5"
+							>
 								{methods.map((method) => (
 									<button
 										key={method}
 										type="button"
+										role="radio"
+										aria-checked={authType === method}
 										onClick={() => handleSelectAuth(method)}
 										className={segmentedButton(authType === method)}
 									>
@@ -307,7 +376,7 @@ export function InlineConnectPanel({
 										href={connector.auth.apikey.keyUrl}
 										target="_blank"
 										rel="noopener noreferrer"
-										className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-ink-muted transition-colors duration-150 ease-(--ease-out) hover:text-ink"
+										className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap text-xs text-ink-muted outline-none transition-colors duration-150 ease-(--ease-out) hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<span>Get Key</span>
 										<ArrowSquareOutIcon size={12} aria-hidden />
@@ -316,6 +385,7 @@ export function InlineConnectPanel({
 							</div>
 							<Input
 								ref={keyInputRef}
+								data-autofocus
 								id={keyId}
 								type="password"
 								value={apiKey}
@@ -346,7 +416,7 @@ export function InlineConnectPanel({
 							</div>
 							<div className="flex items-center gap-1.5">
 								<Input
-									ref={nameInputRef}
+									data-autofocus
 									id={slugId}
 									value={name}
 									onChange={(e) => setName(e.target.value)}
@@ -365,7 +435,7 @@ export function InlineConnectPanel({
 									aria-label="Generate Random Connection Name"
 									title="Generate Random Name"
 									onClick={handleRollSlug}
-									className={`relative shrink-0 ${fieldBg} before:absolute before:-inset-1`}
+									className={`relative shrink-0 ${fieldBg} before:absolute before:-inset-1.5`}
 								>
 									<ShuffleIcon size={14} aria-hidden />
 								</Button>
@@ -376,18 +446,26 @@ export function InlineConnectPanel({
 					{showScopePicker && (
 						<div className="flex items-center justify-between gap-3">
 							<div className="flex flex-col gap-0.5">
-								<span className="text-xs font-medium text-ink-muted">Access</span>
+								<span id={`${authId}-access`} className="text-xs font-medium text-ink-muted">
+									Access
+								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{ownership === "personal"
 										? "Each workspace member signs in with their own account."
 										: "Shared across members of this workspace."}
 								</span>
 							</div>
-							<div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5">
+							<div
+								role="radiogroup"
+								aria-labelledby={`${authId}-access`}
+								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
+							>
 								{(["personal", "shared"] as const).map((mode) => (
 									<button
 										key={mode}
 										type="button"
+										role="radio"
+										aria-checked={ownership === mode}
 										onClick={() => setOwnership(mode)}
 										className={segmentedButton(ownership === mode)}
 									>
@@ -401,22 +479,36 @@ export function InlineConnectPanel({
 					{authType === "oauth" && supportsBothGrants && (
 						<div className="flex items-center justify-between gap-3">
 							<div className="flex flex-col gap-0.5">
-								<span className="text-xs font-medium text-ink-muted">Sign-In Method</span>
+								<span id={`${authId}-method`} className="text-xs font-medium text-ink-muted">
+									Sign-In Method
+								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{useDevice
 										? "One-time device code without a local callback port."
 										: "Sign in via browser redirect."}
 								</span>
 							</div>
-							<div className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5">
+							<div
+								role="radiogroup"
+								aria-labelledby={`${authId}-method`}
+								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
+							>
 								<button
 									type="button"
+									role="radio"
+									aria-checked={!useDevice}
 									onClick={() => setUseDevice(false)}
 									className={segmentedButton(!useDevice)}
 								>
 									Browser
 								</button>
-								<button type="button" onClick={() => setUseDevice(true)} className={segmentedButton(useDevice)}>
+								<button
+									type="button"
+									role="radio"
+									aria-checked={useDevice}
+									onClick={() => setUseDevice(true)}
+									className={segmentedButton(useDevice)}
+								>
 									Device Code
 								</button>
 							</div>
@@ -447,14 +539,25 @@ export function InlineConnectPanel({
 						</div>
 					))}
 
-					{error && <p className="text-xs text-destructive">{error}</p>}
+					{error && <Failure>{error}</Failure>}
 
 					<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-						<span className="text-2xs text-ink-muted">Stored locally on {targetHost}</span>
+						<div className="flex min-w-0 flex-col gap-0.5 text-2xs text-ink-muted">
+							<span>Stored locally on {targetHost}</span>
+							{envVars !== undefined && envVars.length > 0 && (
+								<span>
+									Or set{" "}
+									{envVars.map((name, index) => (
+										<span key={name}>
+											{index > 0 && " or "}
+											<code className="font-mono">{name}</code>
+										</span>
+									))}{" "}
+									in its environment
+								</span>
+							)}
+						</div>
 						<div className="flex shrink-0 items-center gap-2">
-							<Button type="button" variant="ghost" size="sm" onClick={onClose}>
-								Cancel
-							</Button>
 							<Button type="button" size="sm" disabled={submitting} onClick={() => void handleSubmitConfigure()}>
 								{submitting
 									? "Connecting…"
@@ -477,9 +580,8 @@ export function InlineConnectPanel({
 					fieldBg={fieldBg}
 					onDone={() => {
 						onConnected();
-						onClose();
+						close();
 					}}
-					onCancel={onClose}
 				/>
 			)}
 
@@ -490,9 +592,8 @@ export function InlineConnectPanel({
 					enterpriseUrl={fields["enterpriseUrl"]?.trim() || undefined}
 					onDone={() => {
 						onConnected();
-						onClose();
+						close();
 					}}
-					onCancel={onClose}
 				/>
 			)}
 		</div>
@@ -505,14 +606,12 @@ function OAuthBrowserStep({
 	isCodex,
 	fieldBg,
 	onDone,
-	onCancel,
 }: {
 	readonly connection: ConnectionSummary;
 	readonly machineId?: string | undefined;
 	readonly isCodex: boolean;
 	readonly fieldBg: string;
 	readonly onDone: () => void;
-	readonly onCancel: () => void;
 }) {
 	const key = `${machineId ?? ""}\0${connection.uid}\0${isCodex ? "1" : "0"}`;
 	const progress = useAtomValue(oauthRunAtom(key));
@@ -536,10 +635,15 @@ function OAuthBrowserStep({
 		}
 	}, [event, onDone]);
 
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(timer);
+	}, [copied]);
+
 	const handleCopy = async (url: string) => {
 		await navigator.clipboard.writeText(url);
 		setCopied(true);
-		setTimeout(() => setCopied(false), 1500);
 	};
 
 	const handleManualSubmit = async () => {
@@ -593,7 +697,7 @@ function OAuthBrowserStep({
 								onClick={() => void handleCopy(event.authorizeUrl)}
 							>
 								{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
-								<span>{copied ? "Copied" : "Copy Link"}</span>
+								<span aria-live="polite">{copied ? "Copied" : "Copy Link"}</span>
 							</Button>
 						</div>
 					</div>
@@ -632,13 +736,7 @@ function OAuthBrowserStep({
 				</>
 			)}
 
-			{(streamError ?? manualError) && <p className="text-xs text-destructive">{streamError ?? manualError}</p>}
-
-			<div className="flex justify-end">
-				<Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-					Cancel
-				</Button>
-			</div>
+			{(streamError ?? manualError) && <Failure>{streamError ?? manualError}</Failure>}
 		</div>
 	);
 }
@@ -648,13 +746,11 @@ function OAuthDeviceStep({
 	machineId,
 	enterpriseUrl,
 	onDone,
-	onCancel,
 }: {
 	readonly connection: ConnectionSummary;
 	readonly machineId?: string | undefined;
 	readonly enterpriseUrl?: string | undefined;
 	readonly onDone: () => void;
-	readonly onCancel: () => void;
 }) {
 	const startDevice = useAtomSet(deviceStartAtom, { mode: "promise" });
 	const pollDevice = useAtomSet(devicePollAtom, { mode: "promise" });
@@ -717,11 +813,16 @@ function OAuthDeviceStep({
 		};
 	}, [device, machineId, onDone, pollDevice]);
 
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(timer);
+	}, [copied]);
+
 	const copyCode = async () => {
 		if (!device) return;
 		await navigator.clipboard.writeText(device.userCode);
 		setCopied(true);
-		setTimeout(() => setCopied(false), 1500);
 	};
 
 	return (
@@ -742,7 +843,7 @@ function OAuthDeviceStep({
 							onClick={() => void copyCode()}
 						>
 							{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
-							<span>{copied ? "Copied" : "Copy"}</span>
+							<span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
 						</Button>
 					</div>
 					<div className="flex items-center gap-2.5">
@@ -760,13 +861,7 @@ function OAuthDeviceStep({
 				</div>
 			)}
 
-			{error && <p className="text-xs text-destructive">{error}</p>}
-
-			<div className="flex justify-end">
-				<Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-					Cancel
-				</Button>
-			</div>
+			{error && <Failure>{error}</Failure>}
 		</div>
 	);
 }

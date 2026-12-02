@@ -6,6 +6,7 @@ import {
 	JsonOpenAICodexAuthStorage,
 	OpenAICodexOAuthClient,
 	createOpenAICodexAuthorizationFlow,
+	getOpenAICodexAccountEmail,
 	getOpenAICodexAccountId,
 	parseOpenAICodexAuthorizationInput,
 	refreshOpenAICodexToken,
@@ -53,6 +54,23 @@ describe("getOpenAICodexAccountId", () => {
 		expect(getOpenAICodexAccountId("not-a-jwt")).toBeNull();
 		expect(getOpenAICodexAccountId("one.two")).toBeNull();
 		expect(getOpenAICodexAccountId(`a.${Buffer.from("not json").toString("base64url")}.c`)).toBeNull();
+	});
+});
+
+describe("getOpenAICodexAccountEmail", () => {
+	it("reads the id_token's email claim first, then its profile claim", () => {
+		const both = makeJwt({
+			email: "top@example.com",
+			"https://api.openai.com/profile": { email: "nested@example.com" },
+		});
+		expect(getOpenAICodexAccountEmail(both)).toBe("top@example.com");
+		const nested = makeJwt({ "https://api.openai.com/profile": { email: "nested@example.com" } });
+		expect(getOpenAICodexAccountEmail(nested)).toBe("nested@example.com");
+	});
+
+	it("returns null when the id_token has no email or is malformed", () => {
+		expect(getOpenAICodexAccountEmail(makeJwt({ sub: "user" }))).toBeNull();
+		expect(getOpenAICodexAccountEmail("not-a-jwt")).toBeNull();
 	});
 });
 
@@ -323,6 +341,7 @@ describe("OpenAICodexOAuthClient", () => {
 			Response.json({
 				access_token: refreshedAccess,
 				refresh_token: "new-refresh",
+				id_token: makeJwt({ email: "user@example.com" }),
 				expires_in: 3600,
 			}),
 		);
@@ -337,8 +356,24 @@ describe("OpenAICodexOAuthClient", () => {
 			refresh: "new-refresh",
 			accountId: "acct_refreshed",
 		});
-		// The refreshed credentials must be persisted.
+		// The refreshed credentials must be persisted, without the id_token.
 		expect(storage.credentials).toEqual(refreshed);
+		expect(storage.credentials).not.toHaveProperty("idToken");
+	});
+
+	it("returns the id_token from a refresh when the endpoint sends one", async () => {
+		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_refreshed" } });
+		const idToken = makeJwt({ email: "user@example.com" });
+		const respond = (extra: Record<string, unknown>) =>
+			vi.fn(async () =>
+				Response.json({ access_token: access, refresh_token: "new-refresh", expires_in: 3600, ...extra }),
+			);
+
+		vi.stubGlobal("fetch", respond({ id_token: idToken }));
+		expect((await refreshOpenAICodexToken("refresh")).idToken).toBe(idToken);
+
+		vi.stubGlobal("fetch", respond({}));
+		expect(await refreshOpenAICodexToken("refresh")).not.toHaveProperty("idToken");
 	});
 
 	it("redacts refresh tokens from endpoint failures", async () => {

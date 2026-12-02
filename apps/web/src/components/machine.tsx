@@ -245,7 +245,7 @@ function MachineIcon({
 
 /** A quiet selector above the composer: no fill until hovered or open. */
 export const headerTrigger =
-	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] data-[state=open]:bg-selection data-[state=open]:text-ink";
+	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] data-[state=open]:bg-selection data-[state=open]:text-ink";
 
 const panel = "rounded-xl border-ink/10 bg-popover/95 p-0 shadow-(--cw-menu-shadow) backdrop-blur-xl";
 const heading =
