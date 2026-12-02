@@ -1,15 +1,14 @@
 import { type Effect, type Layer, Option, Schema } from "effect";
-import type { SandboxProviderError } from "./errors.ts";
-import { SandboxInstance } from "./instance.ts";
+import { Name } from "@codeworksh/schema/sandbox/driver";
+import type { SandboxProviderError } from "@codeworksh/schema/sandbox/errors";
+import { SandboxInstance } from "@codeworksh/schema/sandbox/instance";
 import { SandboxIO } from "./io.ts";
 
 /** Version of the loadable sandbox-driver module ABI. */
 export const apiVersion = 1 as const;
 export type ApiVersion = typeof apiVersion;
 
-/** Open driver identity. Adding a driver never extends a union in core. */
-export const Name = Schema.String.check(Schema.isNonEmpty()).pipe(Schema.brand("SandboxDriver.Name"));
-export type Name = typeof Name.Type;
+export { Name };
 
 /** A path whose coordinate system is the mounted namespace. */
 export const AbsolutePath = Schema.String.check(Schema.isStartingWith("/")).pipe(

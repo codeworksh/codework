@@ -25,7 +25,14 @@ const LIVE = [
 ] as const;
 
 const PLUGIN = `import { Plugin, Tool } from "@codeworksh/plugin";
+import { AbsolutePath } from "@codeworksh/schema/common";
+import { SessionID } from "@codeworksh/schema/ids";
 import { Effect, Schema } from "effect";
+
+// Exercise shared @codeworksh/schema subpaths at module load inside the standalone binary.
+if (!SessionID.create().startsWith("ses_") || AbsolutePath.make("/tmp") !== "/tmp") {
+	throw new Error("shared @codeworksh/schema check failed");
+}
 
 export default Plugin.define({
 	id: "acme.tool.finite",

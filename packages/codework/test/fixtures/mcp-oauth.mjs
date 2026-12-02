@@ -3,7 +3,7 @@
  * the wire protocols: protected resource and authorization server metadata, dynamic client
  * registration, the authorization code flow with PKCE, rotating refresh tokens.
  *
- * `/mcp` takes the tokens it issued; `/keyed` takes one fixed bearer, for `auth.provider`. The
+ * `/mcp` takes the tokens it issued; `/keyed` takes one fixed bearer, a connector's API key. The
  * metadata, registration and token answers carry `null` and `""` for fields they have no value for,
  * as some real servers do. `/authorize` approves at once and redirects back.
  *

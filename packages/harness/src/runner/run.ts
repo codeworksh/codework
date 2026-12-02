@@ -16,6 +16,7 @@ import type { SessionLinkedSpaceNotFoundError, SessionNotFoundError } from "../s
 import type * as ThreadSchema from "../thread/schema.ts";
 import type { ThreadNotFoundError } from "../thread/thread.ts";
 import type * as State from "../state/state.ts";
+import { ModelCatalogError } from "@codeworksh/schema/model";
 
 export class SandboxDirectoryNotFoundError extends Schema.TaggedError<SandboxDirectoryNotFoundError>()(
 	"Runner.SandboxDirectoryNotFoundError",
@@ -141,15 +142,7 @@ export class ProviderError extends Schema.TaggedError<ProviderError>()("Runner.P
 	}
 }
 
-export class ModelCatalogError extends Schema.TaggedError<ModelCatalogError>()("Runner.ModelCatalogError", {
-	path: Schema.String,
-	reason: Schema.Literals(["unreadable", "empty", "invalid"]),
-	detail: Schema.String,
-}) {
-	override get message(): string {
-		return this.detail;
-	}
-}
+export { ModelCatalogError };
 
 export class ModelNotFoundError extends Schema.TaggedError<ModelNotFoundError>()("Runner.ModelNotFoundError", {
 	provider: Schema.String,

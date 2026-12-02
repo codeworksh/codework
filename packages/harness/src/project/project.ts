@@ -18,6 +18,7 @@ import * as Hash from "../util/hash.ts";
 import { posix as path } from "../util/posix.ts";
 import * as Worktree from "../worktree/worktree.ts";
 import { ProjectSchema } from "./schema.ts";
+import { ProjectCheckoutError, ProjectNotFoundError } from "@codeworksh/schema/project";
 
 /** Deterministic, env-local id for a directory without a portable identity. Never written to a marker. */
 export const provisional = (env: SandboxInstance.ID, location: string): ProjectSchema.ID =>
@@ -231,14 +232,7 @@ export const layer = Layer.effect(
 	}),
 );
 
-export class ProjectNotFoundError extends Schema.TaggedError<ProjectNotFoundError>()("ProjectNotFoundError", {
-	projectId: Schema.String,
-}) {}
-
-/** The project has no main checkout on this host, so no host file of its own. */
-export class ProjectCheckoutError extends Schema.TaggedError<ProjectCheckoutError>()("ProjectCheckoutError", {
-	projectId: Schema.String,
-}) {}
+export { ProjectCheckoutError, ProjectNotFoundError };
 
 /** Renames a project. Needs only the database, not a mount: a name is the same in every env. */
 export const rename = Effect.fn("Project.rename")(function* (input: {

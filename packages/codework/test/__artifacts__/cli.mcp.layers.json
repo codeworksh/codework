@@ -1,0 +1,353 @@
+{
+	"unknown": {
+		"status": 1,
+		"stdout": "",
+		"stderr": "error: <home>/project is in no project this home's server knows; start a session there, or pass --project <id>\n"
+	},
+	"first": {
+		"declared": [
+			"mcp__echo__echo",
+			"mcp__linear__whoami"
+		],
+		"answer": "Tool said: called with provider-key"
+	},
+	"viewed": "Project Settings (<project>)\n  on   echo        (user mcp.json)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json)\n         account: app.linear/default (Default), connected\n         other accounts: app.linear/side\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n",
+	"project": {
+		"off": {
+			"status": 0,
+			"stdout": "Switched echo off in Project Settings (<project>).\n",
+			"stderr": ""
+		},
+		"lockedOn": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: locked is configured via mcp.json\n"
+		},
+		"account": {
+			"status": 0,
+			"stdout": "app.linear runs on app.linear/side in Project Settings (<project>).\n",
+			"stderr": ""
+		},
+		"view": {
+			"status": 0,
+			"stdout": "Project Settings (<project>)\n  off  echo        (user mcp.json, changed here)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json, changed here)\n         account: app.linear/side, connected\n         other accounts: app.linear/default (Default)\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n",
+			"stderr": ""
+		}
+	},
+	"session": {
+		"before": {
+			"status": 0,
+			"stdout": "Project Settings (<project>)\n  off  echo        (user mcp.json, changed here)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json, changed here)\n         account: app.linear/side, connected\n         other accounts: app.linear/default (Default)\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n\nThis Session (<session>)\n  off  echo        (user mcp.json)\n         locked: off in Project Settings\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json)\n         account: app.linear/side, connected\n         other accounts: app.linear/default (Default)\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n",
+			"stderr": ""
+		},
+		"projectOffOn": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: echo is off in Project Settings\n"
+		},
+		"account": {
+			"status": 0,
+			"stdout": "app.linear runs on app.linear/default in This Session (<session>).\n",
+			"stderr": ""
+		},
+		"attach": {
+			"status": 0,
+			"stdout": "Attached dev.fixture in This Session (<session>).\n",
+			"stderr": ""
+		},
+		"attachAgain": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: Fixture is already added\n"
+		},
+		"attachFile": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: Linear is configured via mcp.json\n"
+		},
+		"unknownAccount": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: No connection app.linear/none for Linear\n"
+		},
+		"off": {
+			"status": 0,
+			"stdout": "Switched app.linear off in This Session (<session>).\n",
+			"stderr": ""
+		},
+		"after": {
+			"status": 0,
+			"stdout": "Project Settings (<project>)\n  off  echo        (user mcp.json, changed here)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json, changed here)\n         account: app.linear/side, connected\n         other accounts: app.linear/default (Default)\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n\nThis Session (<session>)\n  off  echo         (user mcp.json)\n         locked: off in Project Settings\n         <node> <echo>\n  off  app.linear   Linear  (user mcp.json, changed here)\n         account: app.linear/default (Default), connected\n         other accounts: app.linear/side\n  off  locked       (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  on   dev.fixture  Fixture  (attached here)\n         account: dev.fixture/default (Default), connected\n",
+			"stderr": ""
+		}
+	},
+	"second": {
+		"declared": [
+			"mcp__fixture__whoami"
+		],
+		"answer": "Tool said: called with provider-key"
+	},
+	"json": {
+		"projectId": "<project>",
+		"project": {
+			"layer": {
+				"off": [
+					"echo"
+				],
+				"added": [],
+				"account": {
+					"app.linear": "app.linear/side"
+				}
+			},
+			"rows": [
+				{
+					"slot": "echo",
+					"name": "echo",
+					"title": "echo",
+					"from": "user",
+					"detail": "<node> <echo>",
+					"on": false,
+					"changed": true,
+					"own": false,
+					"accounts": []
+				},
+				{
+					"slot": "app.linear",
+					"name": "linear",
+					"title": "Linear",
+					"from": "user",
+					"connector": "app.linear",
+					"on": true,
+					"changed": true,
+					"own": false,
+					"connection": "app.linear/side",
+					"state": "connected",
+					"accounts": [
+						{
+							"uid": "app.linear/default",
+							"isDefault": true,
+							"expired": false
+						},
+						{
+							"uid": "app.linear/side",
+							"isDefault": false,
+							"expired": false
+						}
+					]
+				},
+				{
+					"slot": "locked",
+					"name": "locked",
+					"title": "locked",
+					"from": "user",
+					"detail": "<node> <echo>",
+					"on": false,
+					"locked": "file",
+					"changed": false,
+					"own": false,
+					"accounts": []
+				}
+			],
+			"addable": [
+				{
+					"connector": "dev.fixture",
+					"title": "Fixture",
+					"accounts": [
+						{
+							"uid": "dev.fixture/default",
+							"isDefault": true,
+							"expired": false
+						}
+					]
+				},
+				{
+					"connector": "app.linear",
+					"title": "Linear",
+					"accounts": [
+						{
+							"uid": "app.linear/default",
+							"isDefault": true,
+							"expired": false
+						},
+						{
+							"uid": "app.linear/side",
+							"isDefault": false,
+							"expired": false
+						}
+					],
+					"taken": "file"
+				}
+			]
+		},
+		"session": {
+			"layer": {
+				"off": [
+					"app.linear"
+				],
+				"added": [
+					"dev.fixture"
+				],
+				"account": {
+					"app.linear": "app.linear/default"
+				}
+			},
+			"rows": [
+				{
+					"slot": "echo",
+					"name": "echo",
+					"title": "echo",
+					"from": "user",
+					"detail": "<node> <echo>",
+					"on": false,
+					"locked": "project",
+					"changed": false,
+					"own": false,
+					"accounts": []
+				},
+				{
+					"slot": "app.linear",
+					"name": "linear",
+					"title": "Linear",
+					"from": "user",
+					"connector": "app.linear",
+					"on": false,
+					"changed": true,
+					"own": false,
+					"connection": "app.linear/default",
+					"state": "connected",
+					"accounts": [
+						{
+							"uid": "app.linear/default",
+							"isDefault": true,
+							"expired": false
+						},
+						{
+							"uid": "app.linear/side",
+							"isDefault": false,
+							"expired": false
+						}
+					]
+				},
+				{
+					"slot": "locked",
+					"name": "locked",
+					"title": "locked",
+					"from": "user",
+					"detail": "<node> <echo>",
+					"on": false,
+					"locked": "file",
+					"changed": false,
+					"own": false,
+					"accounts": []
+				},
+				{
+					"slot": "dev.fixture",
+					"name": "fixture",
+					"title": "Fixture",
+					"from": "added",
+					"connector": "dev.fixture",
+					"on": true,
+					"changed": false,
+					"own": true,
+					"connection": "dev.fixture/default",
+					"state": "connected",
+					"accounts": [
+						{
+							"uid": "dev.fixture/default",
+							"isDefault": true,
+							"expired": false
+						}
+					]
+				}
+			],
+			"addable": [
+				{
+					"connector": "dev.fixture",
+					"title": "Fixture",
+					"accounts": [
+						{
+							"uid": "dev.fixture/default",
+							"isDefault": true,
+							"expired": false
+						}
+					],
+					"taken": "added"
+				},
+				{
+					"connector": "app.linear",
+					"title": "Linear",
+					"accounts": [
+						{
+							"uid": "app.linear/default",
+							"isDefault": true,
+							"expired": false
+						},
+						{
+							"uid": "app.linear/side",
+							"isDefault": false,
+							"expired": false
+						}
+					],
+					"taken": "file"
+				}
+			]
+		},
+		"errors": []
+	},
+	"reset": {
+		"session": {
+			"status": 0,
+			"stdout": "Reset app.linear in This Session (<session>).\n",
+			"stderr": ""
+		},
+		"detach": {
+			"status": 0,
+			"stdout": "Detached dev.fixture from This Session (<session>).\n",
+			"stderr": ""
+		},
+		"detachAgain": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: dev.fixture was not added here\n"
+		},
+		"echo": {
+			"status": 0,
+			"stdout": "Reset echo in Project Settings (<project>).\n",
+			"stderr": ""
+		},
+		"linear": {
+			"status": 0,
+			"stdout": "Reset app.linear in Project Settings (<project>).\n",
+			"stderr": ""
+		},
+		"view": {
+			"status": 0,
+			"stdout": "Project Settings (<project>)\n  on   echo        (user mcp.json)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json)\n         account: app.linear/default (Default), connected\n         other accounts: app.linear/side\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n\nThis Session (<session>)\n  on   echo        (user mcp.json)\n         <node> <echo>\n  on   app.linear  Linear  (user mcp.json)\n         account: app.linear/default (Default), connected\n         other accounts: app.linear/side\n  off  locked      (user mcp.json)\n         locked: configured via mcp.json\n         <node> <echo>\n  Attachable:\n    dev.fixture  Fixture  (dev.fixture/default (Default))\n",
+			"stderr": ""
+		}
+	},
+	"third": {
+		"declared": [
+			"mcp__echo__echo",
+			"mcp__linear__whoami"
+		],
+		"answer": "Tool said: called with provider-key"
+	},
+	"refused": {
+		"both": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: give --session or --project, not both\n"
+		},
+		"noProject": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: no project nope on this home's server\n"
+		},
+		"noSession": {
+			"status": 1,
+			"stdout": "",
+			"stderr": "error: no session ses_00000000-0000-7000-8000-000000000000 on this home's server\n"
+		}
+	}
+}

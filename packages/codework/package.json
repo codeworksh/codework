@@ -1,6 +1,6 @@
 {
 	"name": "@codeworksh/cli",
-	"version": "0.9.0",
+	"version": "0.10.0",
 	"description": "CLI for running CodeWork coding agent harness.",
 	"keywords": [
 		"agent",
@@ -49,6 +49,7 @@
 		"@agentclientprotocol/sdk": "1.5.1",
 		"@codeworksh/aikit": "workspace:^",
 		"@codeworksh/harness": "workspace:*",
+		"@codeworksh/schema": "workspace:^",
 		"@effect/platform-node": "4.0.5",
 		"@effect/platform-node-shared": "4.0.5",
 		"effect": "4.0.5",

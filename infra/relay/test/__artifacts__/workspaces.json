@@ -1,0 +1,38 @@
+{
+	"reserved": {
+		"status": 400,
+		"tag": "Relay.BadRequest"
+	},
+	"created": [
+		{
+			"validSlug": true,
+			"endsWithIdTail": true,
+			"name": "Acme Corp",
+			"role": "owner"
+		},
+		{
+			"validSlug": true,
+			"endsWithIdTail": true,
+			"name": "Acme Corp",
+			"role": "owner"
+		}
+	],
+	"distinctSlugs": true,
+	"order": [
+		{
+			"slug": "local",
+			"name": "Sanchit K",
+			"personal": true
+		},
+		{
+			"slug": "<generated>",
+			"name": "Acme Corp",
+			"personal": false
+		},
+		{
+			"slug": "<generated>",
+			"name": "Acme Corp",
+			"personal": false
+		}
+	]
+}

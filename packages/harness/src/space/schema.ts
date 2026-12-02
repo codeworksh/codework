@@ -1,1 +1,1 @@
-export * from "@codeworksh/plugin/space";
+export * from "@codeworksh/schema/space";

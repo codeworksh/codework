@@ -1,21 +1,7 @@
-import { Predicate, Schema } from "effect";
-import { optional } from "../schema.ts";
+import { Predicate } from "effect";
+import type { Failure } from "@codeworksh/schema/session";
 
-/**
- * The public description of a failed execution.
- *
- * Open by design: `type` is a kebab-case category ending in `-error`, not a closed union.
- * A client older than the server degrades to the message instead of failing to
- * decode, and a new category is an additive change. The typed cause stays
- * server-side -- this is what crosses the wire.
- */
-export const Error = Schema.Struct({
-	type: Schema.String,
-	message: Schema.String,
-	/** Provider HTTP status, when the failure came from one. */
-	status: optional(Schema.Int),
-});
-export type Error = typeof Error.Type;
+export { Failure as Error } from "@codeworksh/schema/session";
 
 const providerCategory = (tag: string): string => {
 	switch (tag) {
@@ -89,7 +75,7 @@ const message = (cause: unknown): string =>
 	cause instanceof globalThis.Error ? cause.message : typeof cause === "string" ? cause : "Session execution failed";
 
 /** Projects a typed drain failure onto the category vocabulary clients see. */
-export const fromCause = (cause: unknown): Error => {
+export const fromCause = (cause: unknown): Failure => {
 	const tag = Predicate.hasProperty(cause, "_tag") && typeof cause._tag === "string" ? cause._tag : undefined;
 	if (tag === undefined) return { type: "unknown-error", message: message(cause) };
 	if (tag === "Runner.ProviderError") {

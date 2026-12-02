@@ -4,7 +4,8 @@
 		"allowImportingTsExtensions": true,
 		"paths": {
 			"@codeworksh/plugin": ["../../packages/plugin/src/index.ts"],
-			"@codeworksh/plugin/*": ["../../packages/plugin/src/*.ts"]
+			"@codeworksh/plugin/*": ["../../packages/plugin/src/*.ts"],
+			"@codeworksh/schema/*": ["../../packages/schema/src/*.ts"]
 		},
 		"tsBuildInfoFile": "../../.cache/typescript/sandbox-vercel-smoke.tsbuildinfo"
 	},

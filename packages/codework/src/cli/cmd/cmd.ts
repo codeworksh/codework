@@ -45,8 +45,8 @@ const ServerAddress = {
 
 /** For commands that only talk to a server that is already running. */
 const RunningServer = Flag.String("server").pipe(
-	Flag.withDescription("RPC server URL (ws://host:port/rpc/v1)"),
-	Flag.withDefault("ws://127.0.0.1:7433/rpc/v1"),
+	Flag.withDescription("RPC server URL (defaults to this home's server)"),
+	Flag.optional,
 );
 
 /** A thread's MCP server in a running server: every thread sharing its instance is affected. */
@@ -59,6 +59,28 @@ const McpControlParams = {
 	),
 	server: RunningServer,
 };
+
+/**
+ * The soft layer an MCP command acts on, on this home's server: This Session with --session, else
+ * Project Settings of --project or of the project this directory is in.
+ */
+const McpLayerTarget = {
+	session: Flag.String("session").pipe(
+		Flag.withAlias("s"),
+		Flag.withDescription("Act on This Session of this session instead of Project Settings"),
+		Flag.optional,
+	),
+	project: Flag.String("project").pipe(
+		Flag.withDescription("Project ID (default: the project of this directory)"),
+		Flag.optional,
+	),
+	server: RunningServer,
+};
+
+const McpSlot = Argument.String("slot").pipe(
+	Argument.withDescription("A connector id for a connector server, else the server name"),
+);
+const McpConnector = Argument.String("connector").pipe(Argument.withDescription("Connector id, e.g. app.linear"));
 
 const JsonFlag = Flag.Boolean("json").pipe(
 	Flag.withDescription("Print machine-readable output"),
@@ -149,6 +171,12 @@ export const Cmd = Spec.make("codework", {
 							Flag.withDescription("Streamable HTTP server URL (instead of a command)"),
 							Flag.optional,
 						),
+						connector: Flag.String("connector").pipe(
+							Flag.withDescription(
+								"Catalog connector id, run on your stored connection (instead of a url or command)",
+							),
+							Flag.optional,
+						),
 						env: Flag.KeyValuePair("env").pipe(
 							Flag.withDescription("Environment variable of a stdio server, as KEY=VALUE"),
 							Flag.optional,
@@ -208,6 +236,10 @@ export const Cmd = Spec.make("codework", {
 						{
 							command: "codework mcp add tools -l --url http://127.0.0.1:8080/mcp",
 							description: "Add a server to this project only",
+						},
+						{
+							command: "codework mcp add linear --connector app.linear",
+							description: "Add a catalog connector; it runs on your app.linear connection",
 						},
 					],
 				}),
@@ -283,6 +315,77 @@ export const Cmd = Spec.make("codework", {
 						},
 					],
 				}),
+				Spec.make("view", {
+					description: "Show Project Settings, and with --session This Session, as the server resolves them",
+					params: { ...McpLayerTarget, json: JsonFlag },
+					examples: [
+						{ command: "codework mcp view", description: "Project Settings of this directory's project" },
+						{ command: "codework mcp view --session ses_01h9", description: "This Session over its project's" },
+					],
+				}),
+				Spec.make("off", {
+					description: "Switch a server off in Project Settings, or in This Session with --session",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [
+						{
+							command: "codework mcp off app.linear",
+							description: "Switch the Linear connector off for this project",
+						},
+						{
+							command: "codework mcp off fs --session ses_01h9",
+							description: "Switch the fs server off in one session",
+						},
+					],
+				}),
+				Spec.make("on", {
+					description: "Switch back on a server this layer switched off",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [{ command: "codework mcp on app.linear", description: "Undo this project's off" }],
+				}),
+				Spec.make("attach", {
+					description: "Add a connector no mcp.json names to Project Settings, or This Session with --session",
+					params: {
+						connector: McpConnector,
+						account: Flag.String("account").pipe(
+							Flag.withDescription("Connection uid to run it on (default: the layer's account)"),
+							Flag.optional,
+						),
+						...McpLayerTarget,
+					},
+					examples: [
+						{ command: "codework mcp attach app.linear", description: "Add Linear to this project" },
+						{
+							command: "codework mcp attach app.linear --account app.linear/side --session ses_01h9",
+							description: "Add it to one session on another account",
+						},
+					],
+				}),
+				Spec.make("detach", {
+					description: "Remove a connector this layer attached",
+					params: { connector: McpConnector, ...McpLayerTarget },
+					examples: [
+						{ command: "codework mcp detach app.linear", description: "Remove Linear from this project" },
+					],
+				}),
+				Spec.make("account", {
+					description: "Pick the connection a connector runs on in this layer",
+					params: {
+						connector: McpConnector,
+						uid: Argument.String("uid").pipe(Argument.withDescription("Connection uid, e.g. app.linear/side")),
+						...McpLayerTarget,
+					},
+					examples: [
+						{
+							command: "codework mcp account app.linear app.linear/side",
+							description: "Run Linear on the side account for this project",
+						},
+					],
+				}),
+				Spec.make("reset", {
+					description: "Drop this layer's off and account pick for a server",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [{ command: "codework mcp reset app.linear", description: "Follow the layer below again" }],
+				}),
 			],
 		}),
 		Spec.make("run", {
@@ -350,6 +453,229 @@ export const Cmd = Spec.make("codework", {
 				},
 			],
 		}),
+		Spec.make("connect", {
+			description: "Connect this machine to a workspace, or manage external Connectors & Connections",
+			params: {
+				workspace: Flag.String("workspace").pipe(
+					Flag.withDescription("Workspace to connect to; otherwise the approver picks it"),
+					Flag.optional,
+				),
+				machineId: Flag.String("machine-id").pipe(
+					Flag.withDescription("Set this home's machine id instead of generating one, e.g. build-box-1"),
+					Flag.optional,
+				),
+			},
+			examples: [
+				{ command: "codework connect", description: "Show a code to approve in the CodeWork app" },
+				{
+					command: "codework connect --machine-id build-box-1",
+					description: "Connect with a fixed id, replacing a rebuilt machine's old link",
+				},
+				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
+				{
+					command: "codework connect create app.linear",
+					description: "Create and authorize a Linear MCP connection",
+				},
+			],
+			commands: [
+				Spec.make("discover", {
+					description: "Browse available Connectors in the catalog",
+					params: {
+						query: Argument.String("query").pipe(
+							Argument.withDescription("Optional search query"),
+							Argument.optional,
+						),
+						kind: Flag.Literals("kind", ["provider", "mcp", "integration"]).pipe(
+							Flag.withDescription("Filter by page group: provider, mcp, or integration"),
+							Flag.optional,
+						),
+						category: Flag.String("category").pipe(
+							Flag.withDescription("Filter by category slug (e.g. ai, developer, productivity)"),
+							Flag.optional,
+						),
+						refresh: Flag.Boolean("refresh").pipe(
+							Flag.withDescription("Fetch the latest catalog from catalog.codework.sh"),
+							Flag.withDefault(false),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect discover", description: "List all catalog connectors" },
+						{ command: "codework connect discover --kind mcp", description: "List MCP connectors" },
+					],
+				}),
+				Spec.make("categories", {
+					description: "List connector catalog categories",
+					params: {
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [{ command: "codework connect categories", description: "Show available categories" }],
+				}),
+				Spec.make("create", {
+					description: "Create a workspace Connection from a catalog Connector",
+					params: {
+						connector: Argument.String("connector").pipe(
+							Argument.withDescription(
+								"Connector reverse-DNS id or alias (e.g. app.linear, linear, com.anthropic)",
+							),
+						),
+						name: Flag.String("name").pipe(
+							Flag.withDescription("Connection slug within this workspace (default: default)"),
+							Flag.optional,
+						),
+						label: Flag.String("label").pipe(
+							Flag.withDescription("Display label shown in the UI"),
+							Flag.optional,
+						),
+						auth: Flag.Literals("auth", ["oauth", "apikey"]).pipe(
+							Flag.withDescription("Authentication method (oauth or apikey)"),
+							Flag.optional,
+						),
+						ownership: Flag.Literals("ownership", ["personal", "shared"]).pipe(
+							Flag.withDescription(
+								"Credential ownership: personal (default for oauth) or shared (default for apikey)",
+							),
+							Flag.optional,
+						),
+						apiKey: Flag.String("api-key").pipe(
+							Flag.withDescription("API key value (only for --auth apikey; omits interactive prompt)"),
+							Flag.optional,
+						),
+						device: Flag.Boolean("device").pipe(
+							Flag.withDescription("Use device-code OAuth flow when supported"),
+							Flag.withDefault(false),
+						),
+						enterprise: Flag.String("enterprise").pipe(
+							Flag.withDescription("GitHub Enterprise URL for GitHub Copilot"),
+							Flag.optional,
+						),
+						noAuth: Flag.Boolean("no-auth").pipe(
+							Flag.withDescription("Create the connection record without authenticating immediately"),
+							Flag.withDefault(false),
+						),
+						browser: Flag.Boolean("browser").pipe(
+							Flag.withDescription("Open the authorization URL in the default browser"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect create app.linear", description: "Create and sign in to Linear MCP" },
+						{
+							command: "codework connect create com.anthropic --name work --auth apikey",
+							description: "Create a named Anthropic API key connection",
+						},
+					],
+				}),
+				Spec.make("login", {
+					description: "Authenticate or re-authenticate an existing Connection",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						apiKey: Flag.String("api-key").pipe(
+							Flag.withDescription("API key value (for apikey connections)"),
+							Flag.optional,
+						),
+						device: Flag.Boolean("device").pipe(
+							Flag.withDescription("Use device-code OAuth flow when supported"),
+							Flag.withDefault(false),
+						),
+						enterprise: Flag.String("enterprise").pipe(
+							Flag.withDescription("GitHub Enterprise URL for GitHub Copilot"),
+							Flag.optional,
+						),
+						browser: Flag.Boolean("browser").pipe(
+							Flag.withDescription("Open the authorization URL in the default browser"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect login app.linear/default", description: "Sign in to Linear MCP" },
+					],
+				}),
+				Spec.make("list", {
+					description: "List workspace Connections (including auto-detected host env)",
+					params: {
+						kind: Flag.Literals("kind", ["provider", "mcp", "integration"]).pipe(
+							Flag.withDescription("Filter by page group: provider, mcp, or integration"),
+							Flag.optional,
+						),
+						connector: Flag.String("connector").pipe(
+							Flag.withDescription("Filter by connector reverse-DNS id"),
+							Flag.optional,
+						),
+						includeEnv: Flag.Boolean("include-env").pipe(
+							Flag.withDescription("Include read-only auto-detected host env connections"),
+							Flag.withDefault(true),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect list", description: "List all connections in this workspace" },
+						{ command: "codework connect list --kind provider", description: "List LLM provider connections" },
+					],
+				}),
+				Spec.make("status", {
+					description: "Show status of a Connection without refreshing or printing secrets",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect status app.linear/default", description: "Show connection status" },
+					],
+				}),
+				Spec.make("disconnect", {
+					description: "Clear stored credentials for a Connection without deleting it",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{ command: "codework connect disconnect app.linear/default", description: "Sign out of Linear MCP" },
+					],
+				}),
+				Spec.make("remove", {
+					description: "Delete a Connection and all its stored credentials",
+					params: {
+						ref: Argument.String("ref").pipe(
+							Argument.withDescription("Connection uid (e.g. app.linear/default) or id"),
+						),
+						server: RunningServer,
+						json: JsonFlag,
+					},
+					examples: [
+						{
+							command: "codework connect remove app.linear/default",
+							description: "Delete the Linear MCP connection",
+						},
+					],
+				}),
+			],
+		}),
+		Spec.make("disconnect", {
+			description: "Disconnect this machine from a workspace",
+			params: {
+				workspace: Flag.String("workspace").pipe(
+					Flag.withDescription("Workspace to leave; optional when only one is connected"),
+					Flag.optional,
+				),
+			},
+			examples: [{ command: "codework disconnect", description: "Leave the only connected workspace" }],
+		}),
 		Spec.make("serve", {
 			description: "Start the CodeWork RPC server",
 			params: {
@@ -368,10 +694,20 @@ export const Cmd = Spec.make("codework", {
 					),
 					Flag.withDefault(false),
 				),
+				trustedProxy: Flag.String("trusted-proxy").pipe(
+					Flag.withDescription(
+						"Address or CIDR range of a TLS proxy in front of the server, repeatable or comma-separated (default: CODEWORK_TRUSTED_PROXY, then server.trustedProxy in user settings)",
+					),
+					Flag.atLeast(0),
+				),
 			},
 			examples: [
 				{ command: "codework serve", description: "Start the RPC server on 127.0.0.1:7433" },
 				{ command: "codework serve --port 0", description: "Choose an available local port" },
+				{
+					command: "codework serve --host 0.0.0.0 --trusted-proxy 10.0.0.0/8",
+					description: "Believe X-Forwarded-Proto from a proxy in 10.0.0.0/8",
+				},
 			],
 		}),
 		Spec.make("service", {
@@ -381,6 +717,14 @@ export const Cmd = Spec.make("codework", {
 				Spec.make("restart", { description: "Restart the background server", params: ServerAddress }),
 				Spec.make("status", { description: "Show background server status" }),
 				Spec.make("stop", { description: "Stop the background server" }),
+				Spec.make("pair", {
+					description: "Print a one-time code another computer pairs with, valid 10 minutes",
+				}),
+				Spec.make("devices", { description: "List paired devices" }),
+				Spec.make("revoke", {
+					description: "Unpair a device and end its connections",
+					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
+				}),
 			],
 		}),
 		Spec.make("session", {

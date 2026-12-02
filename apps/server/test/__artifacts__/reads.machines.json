@@ -8,6 +8,7 @@
 			"id": "<id 1>",
 			"name": "Local",
 			"path": "<home>",
+			"onHost": true,
 			"created": "<time>",
 			"sessions": [
 				{
@@ -35,6 +36,7 @@
 			"id": "<id 1>",
 			"name": "Local",
 			"path": "<home>",
+			"onHost": true,
 			"created": "<time>",
 			"sessions": [
 				{
@@ -55,11 +57,12 @@
 		{
 			"machine": {
 				"id": "<id 2>",
-				"name": "Scripted"
+				"name": "Fixture"
 			},
 			"id": "<id 3>",
 			"name": "Remote",
 			"path": "<home>",
+			"onHost": true,
 			"created": "<time>",
 			"sessions": [
 				{

@@ -2,7 +2,7 @@ import { Context, Effect, Layer as EffectLayer } from "effect";
 import { posix } from "../posix.ts";
 import type { SandboxDriver } from "./driver.ts";
 import { SandboxFileSystem } from "./filesystem.ts";
-import { SandboxInstance } from "./instance.ts";
+import { SandboxInstance } from "@codeworksh/schema/sandbox/instance";
 import * as SandboxMutation from "./mutation.ts";
 import { type ISandboxExe, Shell as ShellTag, withCwd as shellWithCwd } from "./shell.ts";
 

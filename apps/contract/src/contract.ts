@@ -1,3 +1,18 @@
+import { optional } from "@codeworksh/schema/common";
+import {
+	ConnectionConfig,
+	ConnectionSummary,
+	ConnectorCategory,
+	ConnectorError,
+	ConnectorKind,
+	ConnectorSpec,
+	DevicePollResult,
+	DeviceStartResult,
+	Ownership,
+	StoredAuthType,
+} from "@codeworksh/schema/connector";
+import { Machine } from "@codeworksh/schema/machine";
+import { McpEdit, McpView } from "@codeworksh/schema/mcp";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -23,8 +38,46 @@ import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widge
 
 export { CodeworkUnavailable, LineRequest, LineThread, SyncError, SyncThread, ThreadLine };
 
-/** The organization the UI shows until auth exists; every synced project starts in it. */
-export const PERSONAL_ORGANIZATION = "personal";
+export class DesktopConnectorError extends Schema.TaggedError<DesktopConnectorError>()("Server.ConnectorError", {
+	message: Schema.String,
+	code: optional(Schema.String),
+}) {}
+
+export const ConnectorCatalogResponse = Schema.Struct({
+	schemaVersion: Schema.Literal(1),
+	generatedAt: Schema.String,
+	categories: Schema.Array(ConnectorCategory),
+	connectors: Schema.Array(ConnectorSpec),
+});
+export type ConnectorCatalogResponse = typeof ConnectorCatalogResponse.Type;
+
+export const OAuthRunEvent = Schema.Union([
+	Schema.Struct({
+		_tag: Schema.Literal("Authorize"),
+		state: Schema.String,
+		authorizeUrl: Schema.String,
+		redirectUrl: Schema.String,
+		expiresAt: Schema.Finite,
+	}),
+	Schema.Struct({
+		_tag: Schema.Literal("Connected"),
+		connection: ConnectionSummary,
+	}),
+]);
+export type OAuthRunEvent = typeof OAuthRunEvent.Type;
+
+export {
+	ConnectionConfig,
+	ConnectionSummary,
+	ConnectorCategory,
+	ConnectorError,
+	ConnectorKind,
+	ConnectorSpec,
+	DevicePollResult,
+	DeviceStartResult,
+	Ownership,
+	StoredAuthType,
+};
 
 /**
  * Where a thread's work is, as Linear's workflow states. `enqueued` and `working` follow its runs: a
@@ -72,6 +125,8 @@ export const SidebarProject = Schema.Struct({
 	name: Schema.String,
 	/** Its newest primary-space session's folder, else its primary space's location: where a new thread starts. */
 	path: Schema.String,
+	/** Whether `path` is a folder on its machine; a project only in sandboxes has none to start a session in. */
+	onHost: Schema.Boolean,
 	/** When it was first seen; epoch milliseconds. */
 	created: Schema.Finite,
 	sessions: Schema.Array(SidebarSession),
@@ -203,9 +258,10 @@ export class ChangesError extends Schema.TaggedError<ChangesError>()("Server.Cha
 	message: Schema.String,
 }) {}
 
-/** A host folder operation that failed: unreadable, not a directory, taken, or git/gh refused. */
+/** A host folder operation that failed: unreadable, not a directory, taken, or git/gh refused; `reason` as the host's. */
 export class HostError extends Schema.TaggedError<HostError>()("Server.HostError", {
 	message: Schema.String,
+	reason: Schema.optionalKey(Schema.Literals(["missing", "file"])),
 }) {}
 
 /** A project operation that failed, such as renaming one the server no longer has. */
@@ -228,6 +284,13 @@ export class SettingsError extends Schema.TaggedError<SettingsError>()("Server.S
 	message: Schema.String,
 }) {}
 
+/** An MCP layer change the server refused, saying why: a server a file locks, an unknown account. */
+export class McpRefused extends Schema.TaggedError<McpRefused>()("Server.McpRefused", {
+	message: Schema.String,
+}) {}
+
+export { McpEdit, McpView };
+
 /** A settings file changed since it was read; nothing was written. */
 export class SettingsConflict extends Schema.TaggedError<SettingsConflict>()("Server.SettingsConflict", {
 	path: Schema.String,
@@ -235,6 +298,8 @@ export class SettingsConflict extends Schema.TaggedError<SettingsConflict>()("Se
 
 /** `settings.jsonc` or `mcp.json`: the project's with `projectId`, else the user's. */
 export const SettingsFileRef = {
+	/** The machine whose files these are, by its row id; the default machine when omitted. */
+	machineId: Schema.optionalKey(Schema.String),
 	projectId: Schema.optionalKey(Schema.String),
 	file: Schema.Literals(["settings", "mcp"]),
 };
@@ -246,16 +311,16 @@ export const SettingsFile = Schema.Struct({
 	exists: Schema.Boolean,
 	version: Schema.String,
 	/** The file's JSONC as a value; absent when it does not parse. */
-	value: Schema.optionalKey(Schema.Unknown),
-	error: Schema.optionalKey(Schema.String),
+	value: optional(Schema.Unknown),
+	error: optional(Schema.String),
 	/** For `settings.jsonc`: what applies where this file sets nothing. */
-	inherited: Schema.optionalKey(
+	inherited: optional(
 		Schema.Struct({
 			retry: Schema.Struct({ maxRetries: Schema.Int, baseDelayMs: Schema.Int, maxDelayMs: Schema.Int }),
 		}),
 	),
 	/** For `mcp.json`: the servers as sessions use them, user and project merged. */
-	servers: Schema.optionalKey(
+	servers: optional(
 		Schema.Array(
 			Schema.Struct({ name: Schema.String, from: Schema.Literals(["user", "project"]), enabled: Schema.Boolean }),
 		),
@@ -294,12 +359,10 @@ export const TabCreate = Schema.Struct({
 });
 export const TabUpdate = Schema.Struct({
 	id: Schema.String,
-	name: Schema.optional(Schema.String),
 	layout: Schema.optional(Layout),
 	mfact: Schema.optional(Schema.Number),
 	label: Schema.optional(Schema.String),
 });
-export const TabOrder = Schema.Struct({ ids: Schema.Array(Schema.String) });
 export const TabId = Schema.Struct({ id: Schema.String });
 
 export class TabError extends Schema.TaggedError<TabError>()("Server.TabError", {
@@ -374,7 +437,10 @@ export const ServerKind = Schema.Literals(["local", "remote"]);
 /** The server the app always has, which cannot be removed. */
 export const LOCAL_SERVER = "local";
 
-/** How a server is named: the user's `override`, else the `host` name its server reports, else where it is. */
+/** How a local server is named: the user's `override`, else the `host` name its server reports. */
+/** How long the last health check's call to its server took, in ms; none while not connected or not answering. */
+const RoundTrip = { rtt: Schema.NullOr(Schema.Finite) };
+
 const ServerNaming = {
 	/** As shown. */
 	name: Schema.String,
@@ -389,6 +455,7 @@ export const LocalServerStatus = Schema.Struct({
 	id: Schema.String,
 	kind: Schema.Literal("local"),
 	...ServerNaming,
+	...RoundTrip,
 	/** The one the app connects to. */
 	isDefault: Schema.Boolean,
 	/**
@@ -405,13 +472,58 @@ export const LocalServerStatus = Schema.Struct({
 });
 export type LocalServerStatus = typeof LocalServerStatus.Type;
 
-/** A remote server: only where to reach it; it has no executable or home here. */
+/**
+ * What keeps a paired machine from connecting: `machine`, its address answers with another key;
+ * `clock`, its clock is past the proof window from this computer's.
+ */
+export const Mismatch = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("machine"),
+		/** The fingerprint of the key the address answers with, `SHA256:<thumbprint>`; none when it presents none. */
+		fingerprint: Schema.NullOr(Schema.String),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("clock"),
+		/** The machine's clock minus this computer's, in milliseconds; positive when the machine is ahead. */
+		skew: Schema.Number,
+	}),
+]);
+export type Mismatch = typeof Mismatch.Type;
+
+/**
+ * A paired machine: a server on another computer, reached with a pairing code. It has no executable or
+ * home here. Its hostname and label are the machine's own, as it last reported them.
+ */
 export const RemoteServerStatus = Schema.Struct({
 	id: Schema.String,
 	kind: Schema.Literal("remote"),
-	...ServerNaming,
+	...RoundTrip,
+	/** As shown: its label, else its hostname, else where it is. */
+	name: Schema.String,
+	/** The computer's own name; none before the machine was ever reached. */
+	host: Schema.NullOr(Schema.String),
+	/** The friendly name stored on the machine; none when it has none. */
+	label: Schema.NullOr(Schema.String),
 	isDefault: Schema.Boolean,
 	url: Schema.String,
+	/** Whether this app's key is paired on it; false once the server refuses it (revoked or lapsed): pair again. */
+	paired: Schema.Boolean,
+	/** The fingerprint of the key it paired with, `SHA256:<thumbprint>`; none on a row from before keys. */
+	fingerprint: Schema.NullOr(Schema.String),
+	/** What last kept it from connecting while paired; pairing again takes the key a `machine` mismatch answers with. */
+	mismatch: Schema.NullOr(Mismatch),
+	/** Whether it is answering now. */
+	online: Schema.Boolean,
+	/** When it last answered, in epoch milliseconds; none before it ever did. */
+	seenAt: Schema.NullOr(Schema.Number),
+	/** The build it last reported; none before it was ever reached. */
+	version: Schema.NullOr(Schema.String),
+	/** The machine's own id, as it last reported it; none before it was reached or before its first connect. */
+	machineId: Schema.NullOr(Schema.String),
+	/** The workspaces it is linked to, each with the thumbprint of its key, as it last reported them. */
+	workspaces: Schema.Array(
+		Schema.Struct({ id: Schema.String, keyId: Schema.String, leaving: Schema.optionalKey(Schema.Boolean) }),
+	),
 });
 export type RemoteServerStatus = typeof RemoteServerStatus.Type;
 
@@ -431,24 +543,20 @@ export const CliAction = Schema.Literals(["start", "restart", "stop"]);
 export type CliAction = typeof CliAction.Type;
 
 /**
- * A new server. A local one needs a home of its own, since a home names one server; a remote one
- * needs its WebSocket URL. A blank or absent `name` is no override.
+ * A paired machine: its WebSocket URL and a pairing code from `codework service pair` on that machine;
+ * it is named by its own label. Another server on this computer is paired the same way, at localhost.
  */
-export const ServerAdd = Schema.Union([
-	Schema.Struct({
-		kind: Schema.Literal("local"),
-		name: Schema.optionalKey(Schema.String),
-		executable: Schema.NullOr(Schema.String),
-		home: Schema.String,
-		args: Schema.String,
-	}),
-	Schema.Struct({ kind: Schema.Literal("remote"), name: Schema.optionalKey(Schema.String), url: Schema.String }),
-]);
+export const ServerAdd = Schema.Struct({
+	kind: Schema.Literal("remote"),
+	url: Schema.String,
+	code: Schema.String,
+});
 export type ServerAdd = typeof ServerAdd.Type;
 
 /**
  * Changes to a server; an absent field is left as it is. A `null` path goes back to the one found;
- * a blank `name` removes the override; `env` replaces every variable. `url` is for a remote server only, the rest but `name` for a local one.
+ * a blank `name` removes the override; `env` replaces every variable. `url` and `code` are for a remote
+ * server only, the rest for a local one; a `code` pairs again, at the new `url` when given.
  */
 export const ServerUpdate = Schema.Struct({
 	id: Schema.String,
@@ -458,12 +566,18 @@ export const ServerUpdate = Schema.Struct({
 	args: Schema.optionalKey(Schema.String),
 	env: Schema.optionalKey(Schema.Array(CliEnvVar)),
 	url: Schema.optionalKey(Schema.String),
+	code: Schema.optionalKey(Schema.String),
 });
 export type ServerUpdate = typeof ServerUpdate.Type;
 
 export const ServerId = Schema.Struct({ id: Schema.String });
 
 export class ServersError extends Schema.TaggedError<ServersError>()("Server.ServersError", {
+	message: Schema.String,
+}) {}
+
+/** A remote server refused the pairing code: wrong, used or expired. */
+export class PairingRefused extends Schema.TaggedError<PairingRefused>()("Server.PairingRefused", {
 	message: Schema.String,
 }) {}
 
@@ -529,10 +643,9 @@ export const SyncStatus = Schema.Struct({
 });
 export type SyncStatus = typeof SyncStatus.Type;
 
-/** A custom group of an organization's threads, in its own `ordering`. */
+/** A custom group of threads, in its own `ordering`. */
 export const Grouping = Schema.Struct({
 	id: Schema.String,
-	organizationId: Schema.String,
 	name: Schema.String,
 	/** Hex, `#rrggbb`. */
 	color: Schema.NullOr(Schema.String),
@@ -540,7 +653,7 @@ export const Grouping = Schema.Struct({
 });
 export type Grouping = typeof Grouping.Type;
 
-/** Where a moved thread or group goes in its organization's list: first, last, or between two neighbours. */
+/** Where a moved thread or group goes in its list: first, last, or between two neighbours. */
 export const Position = Schema.Union([
 	Schema.Literals(["first", "last"]),
 	Schema.Struct({ after: Schema.String, before: Schema.String }),
@@ -566,7 +679,7 @@ export const SyncTracking = Schema.Union([
 ]);
 export type SyncTracking = typeof SyncTracking.Type;
 
-/** What All Threads splits an organization's threads by. */
+/** What All Threads splits the threads by. */
 export const ThreadsBy = Schema.Literals(["status", "priority", "grouping"]);
 export type ThreadsBy = typeof ThreadsBy.Type;
 
@@ -605,9 +718,9 @@ export const ThreadList = Schema.Union([
 export type ThreadList = typeof ThreadList.Type;
 
 /**
- * An organization's threads split into lists, each present even when empty: by status, by priority
- * (urgent first, none last), or by group (groups in their `ordering`, ungrouped last). The
- * organization's groups come with it, in their `ordering`, whatever the split.
+ * The threads split into lists, each present even when empty: by status, by priority (urgent first,
+ * none last), or by group (groups in their `ordering`, ungrouped last). The groups come with it, in
+ * their `ordering`, whatever the split.
  */
 export const AllThreads = Schema.Struct({
 	lists: Schema.Array(ThreadList),
@@ -741,7 +854,7 @@ export class MetricsError extends Schema.TaggedError<MetricsError>()("Server.Met
 	message: Schema.String,
 }) {}
 
-/** A desktop edit refused: a value out of range, or a thread, session, group or organization not found. */
+/** A desktop edit refused: a value out of range, or a thread, session or group not found. */
 export class TrackingError extends Schema.TaggedError<TrackingError>()("Server.TrackingError", {
 	message: Schema.String,
 }) {}
@@ -749,9 +862,12 @@ export class TrackingError extends Schema.TaggedError<TrackingError>()("Server.T
 /** Package-scoped JSON storage: `package` namespaces keys so packages never collide. */
 const KvKey = { package: Schema.String, key: Schema.String };
 
+/** The machine a host call goes to, by its row id; the default machine when omitted. */
+const OnMachine = { machineId: Schema.optionalKey(Schema.String) };
+
 export const Api = RpcGroup.make(
 	/**
-	 * An organization's active projects, newest activity first, each with its sessions that are not
+	 * The active projects, newest activity first, each with its sessions that are not
 	 * deleted: on the default machine only, or on every machine. Read from app.db alone.
 	 */
 	/** A project's directories, its main checkout first; read from app.db alone. */
@@ -785,7 +901,7 @@ export const Api = RpcGroup.make(
 		error: Schema.Union([CodeworkUnavailable, ChangesError]),
 	}),
 	Rpc.make("sidebar.list", {
-		payload: { organizationId: Schema.String, machines: Schema.Literals(["default", "all"]) },
+		payload: { machines: Schema.Literals(["default", "all"]) },
 		success: Schema.Array(SidebarProject),
 	}),
 	/** One page of a thread's line with its pending inbox, read from app.db alone; below `floor`, `sync.page` first. */
@@ -794,9 +910,9 @@ export const Api = RpcGroup.make(
 		success: ThreadLine,
 		error: SyncError,
 	}),
-	/** An organization's threads that are not deleted, subagents left out, split by `by` into lists in `ordering`. Read from app.db alone. */
+	/** The threads that are not deleted, subagents left out, split by `by` into lists in `ordering`. Read from app.db alone. */
 	Rpc.make("threads.list", {
-		payload: { organizationId: Schema.String, by: ThreadsBy },
+		payload: { by: ThreadsBy },
 		success: AllThreads,
 	}),
 	/** Usage from `since` to `until`, both local days included, summed over threads and stores. Read from app.db alone. */
@@ -813,30 +929,55 @@ export const Api = RpcGroup.make(
 	}),
 	/** The models a new session can use; `hostDir` is its folder, whose project settings apply. */
 	Rpc.make("models.list", {
-		payload: { hostDir: Schema.optionalKey(Schema.String) },
+		payload: { ...OnMachine, hostDir: Schema.optionalKey(Schema.String) },
 		success: ModelList,
 		error: Schema.Union([CodeworkUnavailable, ModelsError]),
 	}),
+	/** The default machine and the workspaces it is connected to. */
+	Rpc.make("machine.info", {
+		success: Machine.Status,
+		error: CodeworkUnavailable,
+	}),
+	/** Names the default machine for people; an empty name goes back to the OS's. */
+	Rpc.make("machine.rename", {
+		payload: { givenName: Schema.String },
+		success: Machine.Status,
+		error: CodeworkUnavailable,
+	}),
+	/** Disconnects the default machine, or the paired machine `serverId`, from a workspace. */
+	Rpc.make("machine.disconnect", {
+		payload: { ...Machine.Disconnect.fields, serverId: Schema.optionalKey(Schema.String) },
+		success: Machine.Disconnected,
+		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
+	}),
+	/** Connects the default machine, or the paired machine `serverId`, to a workspace: the code to approve, then the link. */
+	Rpc.make("machine.connect", {
+		payload: { workspaceId: Schema.String, serverId: Schema.optionalKey(Schema.String) },
+		success: Machine.ConnectEvent,
+		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
+		stream: true,
+	}),
 	/** The OS home directory, and the folder `host.create` makes projects in. */
 	Rpc.make("host.info", {
+		payload: OnMachine,
 		success: Schema.Struct({ home: Schema.String, projects: Schema.String }),
 		error: CodeworkUnavailable,
 	}),
-	/** The directories in `path` (a leading `~` is the OS home), hidden ones included; an unreadable one lists empty. */
+	/** The directories in `path` (a leading `~` is the OS home), hidden ones included; an unreadable one lists empty, `readable` false. */
 	Rpc.make("host.browse", {
-		payload: { path: Schema.String },
-		success: Schema.Struct({ path: Schema.String, entries: Schema.Array(Folder) }),
+		payload: { ...OnMachine, path: Schema.String },
+		success: Schema.Struct({ path: Schema.String, entries: Schema.Array(Folder), readable: Schema.Boolean }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
 	/** A new git-initialised folder under `projects`; `commitError` says why the first commit was skipped. */
 	Rpc.make("host.create", {
-		payload: { name: Schema.String },
-		success: Schema.Struct({ path: Schema.String, commitError: Schema.optionalKey(Schema.String) }),
+		payload: { ...OnMachine, name: Schema.String },
+		success: Schema.Struct({ path: Schema.String, commitError: optional(Schema.String) }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
 	/** The `origin` URL of a project's main checkout, credentials taken out; null when it has none. */
 	Rpc.make("projects.remote", {
-		payload: { projectId: Schema.String },
+		payload: { ...OnMachine, projectId: Schema.String },
 		success: Schema.Struct({ url: Schema.NullOr(Schema.String) }),
 		error: Schema.Union([CodeworkUnavailable, HostError, ProjectError]),
 	}),
@@ -862,21 +1003,45 @@ export const Api = RpcGroup.make(
 		success: Schema.Struct({ version: Schema.String }),
 		error: Schema.Union(SettingsErrors),
 	}),
+	/**
+	 * A project's MCP servers as Project Settings shows them, and with `sessionId` as This Session shows
+	 * them over it, read from the machine the project or session is on.
+	 */
+	Rpc.make("mcp.view", {
+		payload: {
+			...OnMachine,
+			projectId: Schema.optionalKey(Schema.String),
+			sessionId: Schema.optionalKey(Schema.String),
+		},
+		success: McpView,
+		error: Schema.Union([...SettingsErrors, McpRefused]),
+	}),
+	/** One change to Project Settings (`projectId`) or This Session (`sessionId`); never writes mcp.json. */
+	Rpc.make("mcp.edit", {
+		payload: {
+			...OnMachine,
+			projectId: Schema.optionalKey(Schema.String),
+			sessionId: Schema.optionalKey(Schema.String),
+			edit: McpEdit,
+		},
+		success: McpView,
+		error: Schema.Union([...SettingsErrors, McpRefused]),
+	}),
 	/** Renames a project on the CodeWork server; the sidebar follows once the change syncs back. */
 	Rpc.make("projects.rename", {
-		payload: { projectId: Schema.String, name: Schema.Trimmed.check(Schema.isNonEmpty()) },
+		payload: { ...OnMachine, projectId: Schema.String, name: Schema.Trimmed.check(Schema.isNonEmpty()) },
 		success: Schema.Struct({ id: Schema.String, name: Schema.String }),
 		error: Schema.Union([CodeworkUnavailable, HostError, ProjectError]),
 	}),
 	/** An existing folder as an absolute path; a missing one is created. */
 	Rpc.make("host.add", {
-		payload: { path: Schema.String },
+		payload: { ...OnMachine, path: Schema.String },
 		success: Schema.Struct({ path: Schema.String }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
 	/** Starts a background clone of `remote` into `path`, which must be missing or empty; `host.clones` follows it. */
 	Rpc.make("host.clone", {
-		payload: { remote: Schema.String, path: Schema.String },
+		payload: { ...OnMachine, remote: Schema.String, path: Schema.String },
 		success: Schema.Struct({ path: Schema.String, remote: Schema.String }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
@@ -885,36 +1050,38 @@ export const Api = RpcGroup.make(
 	 * server goes away; subscribe again to pick up the list it has then.
 	 */
 	Rpc.make("host.clones", {
+		payload: OnMachine,
 		success: Schema.Array(Clone),
 		error: CodeworkUnavailable,
 		stream: true,
 	}),
 	/** Stops a running clone and empties its folder; `applied` is false when it was not running. */
 	Rpc.make("host.cancel", {
-		payload: { path: Schema.String },
+		payload: { ...OnMachine, path: Schema.String },
 		success: Schema.Struct({ applied: Schema.Boolean }),
 		error: CodeworkUnavailable,
 	}),
 	/** Clones a failed or cancelled one again into its emptied folder; `applied` is false otherwise. */
 	Rpc.make("host.retry", {
-		payload: { path: Schema.String },
+		payload: { ...OnMachine, path: Schema.String },
 		success: Schema.Struct({ applied: Schema.Boolean }),
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
 	/** Stops tracking a clone, stopping it and emptying its folder unless it finished. */
 	Rpc.make("host.discard", {
-		payload: { path: Schema.String },
+		payload: { ...OnMachine, path: Schema.String },
 		success: Schema.Void,
 		error: CodeworkUnavailable,
 	}),
 	/** Whether `gh` is installed and signed in; `hint` says what to do when it is not. */
 	Rpc.make("github.status", {
-		success: Schema.Struct({ ready: Schema.Boolean, hint: Schema.optionalKey(Schema.String) }),
+		payload: OnMachine,
+		success: Schema.Struct({ ready: Schema.Boolean, hint: optional(Schema.String) }),
 		error: CodeworkUnavailable,
 	}),
 	/** A repository by `owner/name`, `host/owner/name`, its URL, or a bare name of the signed-in user's. */
 	Rpc.make("github.lookup", {
-		payload: { repository: Schema.String },
+		payload: { ...OnMachine, repository: Schema.String },
 		success: Repository,
 		error: Schema.Union([CodeworkUnavailable, HostError]),
 	}),
@@ -928,12 +1095,6 @@ export const Api = RpcGroup.make(
 	}),
 	Rpc.make("tabs.update", {
 		payload: TabUpdate,
-		success: Schema.Void,
-		error: TabError,
-	}),
-	/** Puts the tabs in this order; `ids` must name every tab once. */
-	Rpc.make("tabs.reorder", {
-		payload: TabOrder,
 		success: Schema.Void,
 		error: TabError,
 	}),
@@ -970,14 +1131,24 @@ export const Api = RpcGroup.make(
 		payload: ServerHealth,
 		success: Schema.Void,
 	}),
+	/** A remote server is paired with its code before it is stored. */
 	Rpc.make("servers.add", {
 		payload: ServerAdd,
 		success: Schema.String,
-		error: ServersError,
+		error: Schema.Union([ServersError, PairingRefused]),
 	}),
 	/** A new home for the default server reconnects the app at once. */
 	Rpc.make("servers.update", {
 		payload: ServerUpdate,
+		success: Schema.Void,
+		error: Schema.Union([ServersError, PairingRefused]),
+	}),
+	/**
+	 * Sets the label stored on a paired machine, over its connection; an empty one clears it. Pairing is
+	 * direct access to the machine, so this needs nothing more.
+	 */
+	Rpc.make("servers.label", {
+		payload: { id: Schema.String, label: Schema.String },
 		success: Schema.Void,
 		error: ServersError,
 	}),
@@ -987,9 +1158,9 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: ServersError,
 	}),
-	/** The app reconnects through the new default's home at once; only a local server can be the default. */
-	Rpc.make("servers.setDefault", {
-		payload: ServerId,
+	/** Installs codework with the install script, into its default folder, then starts the local server `id`. */
+	Rpc.make("servers.install", {
+		payload: { id: Schema.String },
 		success: Schema.Void,
 		error: ServersError,
 	}),
@@ -1037,7 +1208,7 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: TrackingError,
 	}),
-	/** Puts a thread in a group of its organization; `null` ungroups it. */
+	/** Puts a thread in a group; `null` ungroups it. */
 	Rpc.make("threads.setGroup", {
 		payload: { threadId: Schema.String, groupingId: Schema.NullOr(Schema.String) },
 		success: Schema.Void,
@@ -1054,10 +1225,9 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: TrackingError,
 	}),
-	/** A new group, last in its organization. */
+	/** A new group, last in the list. */
 	Rpc.make("groups.create", {
 		payload: {
-			organizationId: Schema.String,
 			name: Schema.String,
 			color: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		},
@@ -1084,6 +1254,112 @@ export const Api = RpcGroup.make(
 		payload: { groupingId: Schema.String },
 		success: Schema.Void,
 		error: TrackingError,
+	}),
+	Rpc.make("connectors.catalog", {
+		payload: {
+			...OnMachine,
+			kind: optional(ConnectorKind),
+			category: optional(Schema.String),
+			query: optional(Schema.String),
+			refresh: optional(Schema.Boolean),
+		},
+		success: ConnectorCatalogResponse,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.list", {
+		payload: {
+			...OnMachine,
+			kind: optional(ConnectorKind),
+			connectorId: optional(Schema.String),
+			enabled: optional(Schema.Boolean),
+			includeEnv: optional(Schema.Boolean),
+		},
+		success: Schema.Array(ConnectionSummary),
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.get", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.create", {
+		payload: {
+			...OnMachine,
+			connector: Schema.String,
+			slug: optional(Schema.String),
+			label: optional(Schema.String),
+			authType: optional(StoredAuthType),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.update", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			uid: optional(Schema.String),
+			label: optional(Schema.NullOr(Schema.String)),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.remove", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: Schema.Struct({ removed: Schema.Boolean }),
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.setApiKey", {
+		payload: { ...OnMachine, ref: Schema.String, apiKey: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.disconnect", {
+		payload: { ...OnMachine, ref: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	/**
+	 * Runs a client-side loopback OAuth callback flow against the target machine: emits `Authorize`
+	 * with the consent URL, waits for the browser redirect on localhost, exchanges the code on the
+	 * host machine, and emits `Connected`. Closing the stream cancels and closes the loopback server.
+	 */
+	Rpc.make("connections.oauth.run", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			scopes: optional(Schema.Array(Schema.String)),
+			isCodex: optional(Schema.Boolean),
+		},
+		success: OAuthRunEvent,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+		stream: true,
+	}),
+	Rpc.make("connections.oauth.finish", {
+		payload: { ...OnMachine, state: Schema.String, code: Schema.String },
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.oauth.deviceStart", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			enterpriseUrl: optional(Schema.String),
+		},
+		success: DeviceStartResult,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.oauth.devicePoll", {
+		payload: { ...OnMachine, state: Schema.String },
+		success: DevicePollResult,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
 	}),
 	Rpc.make("kv.get", {
 		payload: KvKey,

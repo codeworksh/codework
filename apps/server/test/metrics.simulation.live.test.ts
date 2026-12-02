@@ -51,7 +51,11 @@ const SEEDED_UNTIL = Date.UTC(2026, 10, 14, 12);
 const aside = async (m: Machine) => {
 	await m.net("restore");
 	await m.stop("KILL");
-	await m.sh(`[ -d ${m.cwHome} ] && mv ${m.cwHome} ${m.cwHome}.sim-$(date +%s%N); mkdir -p ${m.cwHome}/work`);
+	// The new home keeps the paired devices and the key they paired with, so the app still reaches it.
+	await m.sh(
+		`old=${m.cwHome}.sim-$(date +%s%N); [ -d ${m.cwHome} ] && mv ${m.cwHome} $old; mkdir -p ${m.cwHome}/work; ` +
+			`for f in devices.json machine.json; do [ ! -f $old/$f ] || cp -p $old/$f ${m.cwHome}/; done`,
+	);
 };
 
 /** A new store on `m` with `count` sessions and `days` of history, served again. */
@@ -224,8 +228,10 @@ describeMachines("metrics simulation across OrbStack machines", () => {
 		cases.seeded = { "cw-a": a, "cw-b": b };
 		appHome = tempDir("metrics-simulation-app");
 		desk = await app(appHome);
-		for (const m of pool)
-			ids.set(m.name, await desk.run((rpc) => rpc["servers.add"]({ kind: "remote", url: m.url })));
+		for (const m of pool) {
+			const code = await m.pair();
+			ids.set(m.name, await desk.run((rpc) => rpc["servers.add"]({ kind: "remote", url: m.url, code })));
+		}
 	}, 3_600_000);
 
 	afterAll(async () => {
@@ -407,7 +413,8 @@ describeMachines("metrics simulation across OrbStack machines", () => {
 			[cwA, a],
 			[removed, b],
 		]);
-		ids.set(cwB.name, await desk.run((rpc) => rpc["servers.add"]({ kind: "remote", url: cwB.url })));
+		const code = await cwB.pair();
+		ids.set(cwB.name, await desk.run((rpc) => rpc["servers.add"]({ kind: "remote", url: cwB.url, code })));
 		await rolled(cwB);
 		const again = await agrees([
 			[cwA, a],

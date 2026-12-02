@@ -6,7 +6,6 @@ import { Effect } from "effect";
 import type { CliError } from "effect/cli";
 import pkg from "../package.json" with { type: "json" };
 import { Cmd } from "./cli/cmd/cmd.ts";
-import type { CommandError } from "./cli/error.ts";
 import * as Runtime from "./framework/runtime.ts";
 
 const Handlers = Runtime.handlers(Cmd, {
@@ -24,7 +23,26 @@ const Handlers = Runtime.handlers(Cmd, {
 		logout: () => import("./cli/cmd/handlers/mcp/logout.ts"),
 		reconnect: () => import("./cli/cmd/handlers/mcp/reconnect.ts"),
 		disconnect: () => import("./cli/cmd/handlers/mcp/disconnect.ts"),
+		view: () => import("./cli/cmd/handlers/mcp/view.ts"),
+		off: () => import("./cli/cmd/handlers/mcp/off.ts"),
+		on: () => import("./cli/cmd/handlers/mcp/on.ts"),
+		attach: () => import("./cli/cmd/handlers/mcp/attach.ts"),
+		detach: () => import("./cli/cmd/handlers/mcp/detach.ts"),
+		account: () => import("./cli/cmd/handlers/mcp/account.ts"),
+		reset: () => import("./cli/cmd/handlers/mcp/reset.ts"),
 	},
+	connect: {
+		$: () => import("./cli/cmd/handlers/connect.ts"),
+		discover: () => import("./cli/cmd/handlers/connect/discover.ts"),
+		categories: () => import("./cli/cmd/handlers/connect/categories.ts"),
+		create: () => import("./cli/cmd/handlers/connect/create.ts"),
+		login: () => import("./cli/cmd/handlers/connect/login.ts"),
+		list: () => import("./cli/cmd/handlers/connect/list.ts"),
+		status: () => import("./cli/cmd/handlers/connect/status.ts"),
+		disconnect: () => import("./cli/cmd/handlers/connect/disconnect.ts"),
+		remove: () => import("./cli/cmd/handlers/connect/remove.ts"),
+	},
+	disconnect: () => import("./cli/cmd/handlers/disconnect.ts"),
 	run: () => import("./cli/cmd/handlers/run.ts"),
 	serve: () => import("./cli/cmd/handlers/serve.ts"),
 	service: {
@@ -32,6 +50,9 @@ const Handlers = Runtime.handlers(Cmd, {
 		restart: () => import("./cli/cmd/handlers/service/restart.ts"),
 		status: () => import("./cli/cmd/handlers/service/status.ts"),
 		stop: () => import("./cli/cmd/handlers/service/stop.ts"),
+		pair: () => import("./cli/cmd/handlers/service/pair.ts"),
+		devices: () => import("./cli/cmd/handlers/service/devices.ts"),
+		revoke: () => import("./cli/cmd/handlers/service/revoke.ts"),
 	},
 	session: {
 		link: () => import("./cli/cmd/handlers/session/link.ts"),
@@ -58,7 +79,7 @@ const Handlers = Runtime.handlers(Cmd, {
 	},
 });
 
-export const main: Effect.Effect<void, CommandError | CliError.CliError> = Runtime.run(Cmd, Handlers, {
+export const main: Effect.Effect<void, CliError.CliError> = Runtime.run(Cmd, Handlers, {
 	version: pkg.version,
 }).pipe(Effect.provide(NodeServices.layer));
 

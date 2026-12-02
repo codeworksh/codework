@@ -1,0 +1,30 @@
+{
+	"requests": 2,
+	"notModified": 1,
+	"categories": [
+		"ai",
+		"developer",
+		"productivity"
+	],
+	"providerIds": [
+		"com.anthropic",
+		"com.github.copilot",
+		"com.openai",
+		"com.openai.codex",
+		"ai.openrouter"
+	],
+	"mcpIds": [
+		"app.linear"
+	],
+	"sameGeneratedAt": true,
+	"createdByAlias": {
+		"uid": "app.linear/default",
+		"connectorId": "app.linear",
+		"kinds": [
+			"mcp"
+		],
+		"authType": "apikey",
+		"ownership": "shared",
+		"hasBareUuidId": true
+	}
+}

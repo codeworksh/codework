@@ -1,3 +1,5 @@
+export { Actor } from "@codeworksh/schema/actor";
+export * as Connector from "@codeworksh/plugin/connector";
 export * as Harness from "./effect/harness.ts";
 export * as Sandbox from "./effect/sandbox.ts";
 export * as Session from "./effect/session.ts";
@@ -26,9 +28,12 @@ export * as SkillsDaemon from "./daemon/skills.ts";
 export * as Location from "./location/location.ts";
 export * as Project from "./project/project.ts";
 export * as McpConfig from "./mcp/config.ts";
+export * as McpLayers from "./mcp/layers.ts";
+export * as McpStore from "./mcp/store.ts";
 export * as Mcp from "./mcp/mcp.ts";
 export * as McpError from "./mcp/error.ts";
 export * as McpOAuth from "./mcp/oauth.ts";
+export * as OAuthCimd from "./mcp/cimd.ts";
 export * as ModelCatalog from "./model/catalog.ts";
 export * as Tool from "./tool/tool.ts";
 

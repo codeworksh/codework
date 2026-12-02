@@ -1,0 +1,598 @@
+/* @effect-diagnostics nodeBuiltinImport:off -- tests start mock HTTP servers, spawn the CLI, and inspect files. */
+/* @effect-diagnostics asyncFunction:off -- vitest test bodies are async. */
+/* @effect-diagnostics preferSchemaOverJson:off -- test fixtures and snapshots serialize plain JSON. */
+/* @effect-diagnostics globalTimers:off -- mock HTTP token endpoint simulates network latency. */
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { OAuthCimd } from "@codeworksh/harness/effect";
+import { Actor } from "@codeworksh/schema/actor";
+import { DEFAULT_CONNECTOR_CATALOG, type ConnectorCatalog, type ConnectionSummary } from "@codeworksh/schema/connector";
+import { Effect, Redacted } from "effect";
+import { afterAll, describe, expect, it } from "vite-plus/test";
+import * as ConnectorService from "../src/connector/service.ts";
+import { ConnectionsDb, connectionsDbPath } from "../src/connector/db.ts";
+
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+const homes: Array<string> = [];
+const servers: Array<Server> = [];
+
+const makeHome = () => {
+	const dir = mkdtempSync(join(tmpdir(), "codework-connector-"));
+	homes.push(dir);
+	return dir;
+};
+
+const runCli = async (home: string, args: ReadonlyArray<string>, extraEnv: Record<string, string> = {}) => {
+	try {
+		const result = await exec(process.execPath, ["--conditions=development", cli, ...args], {
+			cwd: home,
+			env: { ...process.env, CODEWORK_HOME_DIR: home, ...extraEnv },
+			timeout: 15_000,
+		});
+		return { status: 0, stdout: result.stdout, stderr: result.stderr };
+	} catch (error) {
+		const failure = error as { readonly code?: number; readonly stdout?: string; readonly stderr?: string };
+		return {
+			status: failure.code ?? 1,
+			stdout: failure.stdout ?? "",
+			stderr: failure.stderr ?? "",
+		};
+	}
+};
+
+const listenServer = (handler: RequestListener) =>
+	new Promise<{ readonly server: Server; readonly url: string }>((resolve, reject) => {
+		const server = createServer(handler);
+		servers.push(server);
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => {
+			const addr = server.address();
+			if (addr === null || typeof addr !== "object") {
+				reject(new Error("Server did not bind"));
+				return;
+			}
+			resolve({ server, url: `http://127.0.0.1:${addr.port}` });
+		});
+	});
+
+afterAll(async () => {
+	for (const server of servers.splice(0)) {
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+	for (const home of homes.splice(0)) {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
+describe("connectors & connections", () => {
+	it("fetches and ETag-caches the cloud catalog, filters by kind, and resolves aliases", async () => {
+		const home = makeHome();
+		let requests = 0;
+		let notModified = 0;
+		const body = JSON.stringify(DEFAULT_CONNECTOR_CATALOG);
+		const etag = `"${createHash("md5").update(body).digest("hex")}"`;
+
+		const { url } = await listenServer((req, res) => {
+			requests++;
+			if (req.headers["if-none-match"] === etag) {
+				notModified++;
+				res.writeHead(304, { etag }).end();
+				return;
+			}
+			res.writeHead(200, { "content-type": "application/json", etag }).end(body);
+		});
+
+		const artifact = await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+			const first = yield* svc.catalog({ refresh: true });
+			const second = yield* svc.catalog({ refresh: true });
+			const providers = yield* svc.catalog({ kind: "provider" });
+			const mcps = yield* svc.catalog({ kind: "mcp" });
+			const createdByAlias = yield* svc.create({ connector: "linear", authType: "apikey" });
+
+			return {
+				requests,
+				notModified,
+				categories: first.categories.map((c) => c.id),
+				providerIds: providers.connectors.map((c) => c.id),
+				mcpIds: mcps.connectors.map((c) => c.id),
+				sameGeneratedAt: first.generatedAt === second.generatedAt,
+				createdByAlias: {
+					uid: createdByAlias.uid,
+					connectorId: createdByAlias.connectorId,
+					kinds: createdByAlias.kinds,
+					authType: createdByAlias.authType,
+					ownership: createdByAlias.ownership,
+					hasBareUuidId: !createdByAlias.id.startsWith("con_") && createdByAlias.id.length === 36,
+				},
+			};
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(ConnectorService.layer({ home, catalogUrl: `${url}/v1/connectors.json`, env: {} })),
+			Effect.runPromise,
+		);
+
+		expect(artifact.requests).toBe(2);
+		expect(artifact.notModified).toBe(1);
+		expect(artifact.createdByAlias.uid).toBe("app.linear/default");
+		expect(artifact.createdByAlias.ownership).toBe("shared");
+		expect(artifact.createdByAlias.hasBareUuidId).toBe(true);
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.catalog.json",
+		);
+	});
+
+	it("enforces workspace isolation, host-binding, stored-over-env precedence, and cascade delete on 0600 connections.db", async () => {
+		const home = makeHome();
+		const env = { ANTHROPIC_API_KEY: "sk-ant-from-env", LINEAR_API_KEY: "lin-from-env" };
+
+		const artifact = await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+
+			// 1. Ambient env projection before any explicit Connection exists
+			const envResolved = yield* svc.resolveProvider("anthropic");
+			const initialList = yield* svc.list({ kind: "provider" });
+
+			// 2. Explicit apikey Connection wins over ambient env
+			const created = yield* svc.create({ connector: "com.anthropic", authType: "apikey" });
+			yield* svc.setApiKey(created.uid, "sk-ant-stored-secret");
+			const storedResolved = yield* svc.resolveProvider("anthropic");
+
+			// 3. Host-binding allows api.anthropic.com and rejects evil.example.com
+			const allowedOk = yield* svc.resolve({
+				ref: created.uid,
+				targetHost: "https://api.anthropic.com/v1/messages",
+			});
+			const hostRejected = yield* svc
+				.resolve({ ref: created.uid, targetHost: "https://evil.example.com/steal" })
+				.pipe(Effect.flip);
+
+			// 4. Workspace isolation: another workspace can have its own com.anthropic/default
+			const otherActor = { id: "usr_prem", scope: "ws_acme" } as const;
+			const otherCreated = yield* svc
+				.create({ connector: "com.anthropic", authType: "apikey" })
+				.pipe(Effect.provideService(Actor.Current, otherActor));
+			yield* svc
+				.setApiKey(otherCreated.uid, "sk-ant-acme-secret")
+				.pipe(Effect.provideService(Actor.Current, otherActor));
+			const otherResolved = yield* svc
+				.resolveProvider("anthropic")
+				.pipe(Effect.provideService(Actor.Current, otherActor));
+
+			// 5. Disconnect clears credential; remove deletes connection + cascades
+			const disconnected = yield* svc.disconnect(created.uid);
+			const afterDisconnect = yield* svc.resolveProvider("anthropic").pipe(Effect.flip);
+			const removed = yield* svc.remove(created.uid);
+			// Once removed, ambient env fallback works again
+			const afterRemove = yield* svc.resolveProvider("anthropic");
+
+			return {
+				dbModeOctal: (statSync(connectionsDbPath(home)).mode & 0o777).toString(8),
+				initialEnvUids: initialList.map((c) => ({ uid: c.uid, authType: c.authType, readOnly: c.readOnly })),
+				envToken: envResolved ? Redacted.value(envResolved.token) : null,
+				storedToken: storedResolved ? Redacted.value(storedResolved.token) : null,
+				allowedHostToken: Redacted.value(allowedOk.token),
+				hostRejectedTag: hostRejected._tag,
+				differentIdsAcrossWorkspaces: created.id !== otherCreated.id,
+				otherWorkspaceToken: otherResolved ? Redacted.value(otherResolved.token) : null,
+				disconnectedStatus: disconnected.status,
+				// Pi rule: explicit disconnected Connection owns provider; never silently falls back to env
+				afterDisconnectTag: afterDisconnect._tag,
+				removed,
+				afterRemoveFallbackToken: afterRemove ? Redacted.value(afterRemove.token) : null,
+			};
+		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env })), Effect.runPromise);
+
+		expect(artifact.dbModeOctal).toBe("600");
+		expect(artifact.envToken).toBe("sk-ant-from-env");
+		expect(artifact.storedToken).toBe("sk-ant-stored-secret");
+		expect(artifact.hostRejectedTag).toBe("Connector.HostNotAllowedError");
+		expect(artifact.afterDisconnectTag).toBe("Connector.AuthRequiredError");
+		expect(artifact.afterRemoveFallbackToken).toBe("sk-ant-from-env");
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.precedence.json",
+		);
+	});
+
+	it("runs OAuth 2.1 + PKCE + RFC 9728/8414 discovery + DCR and deduplicates concurrent refresh rotations", async () => {
+		const home = makeHome();
+		let registerCalls = 0;
+		let tokenExchanges = 0;
+		let refreshCalls = 0;
+
+		const { url } = await listenServer((req, res) => {
+			const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+			if (reqUrl.pathname === "/.well-known/oauth-protected-resource/mcp") {
+				res.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						resource: `${url}/mcp`,
+						authorization_servers: [url],
+						scopes_supported: ["read", "write"],
+					}),
+				);
+				return;
+			}
+			if (reqUrl.pathname === "/.well-known/oauth-authorization-server") {
+				res.writeHead(200, { "content-type": "application/json" }).end(
+					JSON.stringify({
+						issuer: url,
+						authorization_endpoint: `${url}/authorize`,
+						token_endpoint: `${url}/token`,
+						registration_endpoint: `${url}/register`,
+					}),
+				);
+				return;
+			}
+			if (reqUrl.pathname === "/register" && req.method === "POST") {
+				registerCalls++;
+				res.writeHead(201, { "content-type": "application/json" }).end(
+					JSON.stringify({ client_id: "dcr-client-123" }),
+				);
+				return;
+			}
+			if (reqUrl.pathname === "/token" && req.method === "POST") {
+				const chunks: Array<Buffer> = [];
+				req.on("data", (chunk: Buffer) => chunks.push(chunk));
+				req.on("end", () => {
+					const params = new URLSearchParams(Buffer.concat(chunks).toString("utf-8"));
+					const grant = params.get("grant_type");
+					if (grant === "authorization_code") {
+						tokenExchanges++;
+						res.writeHead(200, { "content-type": "application/json" }).end(
+							JSON.stringify({
+								access_token: "oauth-access-v1",
+								refresh_token: "oauth-refresh-v1",
+								// Expires in 60 seconds -> immediately inside the 5-minute refresh window
+								expires_in: 60,
+								scope: "read write",
+							}),
+						);
+						return;
+					}
+					if (grant === "refresh_token") {
+						refreshCalls++;
+						const currentRefresh = params.get("refresh_token");
+						setTimeout(() => {
+							if (currentRefresh !== "oauth-refresh-v1") {
+								res.writeHead(400, { "content-type": "application/json" }).end(
+									JSON.stringify({ error: "invalid_grant" }),
+								);
+								return;
+							}
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "oauth-access-v2",
+									refresh_token: "oauth-refresh-v2",
+									expires_in: 3600,
+								}),
+							);
+						}, 40);
+						return;
+					}
+					res.writeHead(400).end();
+				});
+				return;
+			}
+			res.writeHead(404).end();
+		});
+
+		const mockCatalog: ConnectorCatalog = {
+			...DEFAULT_CONNECTOR_CATALOG,
+			connectors: {
+				...DEFAULT_CONNECTOR_CATALOG.connectors,
+				"app.linear": {
+					...DEFAULT_CONNECTOR_CATALOG.connectors["app.linear"]!,
+					allowedHosts: ["127.0.0.1"],
+					capabilities: {
+						mcp: { url: `${url}/mcp`, transport: "http", defaultExposure: "eager" },
+					},
+				},
+			},
+		};
+		const catalogDir = join(home, "cache");
+		mkdirSync(catalogDir, { recursive: true });
+		writeFileSync(join(catalogDir, "connectors.json"), JSON.stringify(mockCatalog));
+
+		const artifact = await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+			const conn = yield* svc.create({ connector: "app.linear", authType: "oauth" });
+			const started = yield* svc.oauthStart({
+				ref: conn.uid,
+				redirectUrl: "http://127.0.0.1:43210/oauth/callback",
+			});
+
+			// Wrong workspace/actor cannot redeem someone else's OAuth state
+			const hijacked = yield* svc
+				.oauthFinish({ state: started.state, code: "auth-code-xyz" })
+				.pipe(Effect.provideService(Actor.Current, { id: "attacker", scope: "ws_other" }), Effect.flip);
+
+			const finished = yield* svc.oauthFinish({ state: started.state, code: "auth-code-xyz" });
+
+			// Fire 5 concurrent resolves while token is within the 5-minute expiry skew -> exactly 1 refresh!
+			const concurrent = yield* Effect.all(
+				Array.from({ length: 5 }, () => svc.resolve({ ref: conn.uid, targetHost: "127.0.0.1" })),
+				{ concurrency: "unbounded" },
+			);
+
+			const mcpList = yield* svc.mcpConnections();
+
+			return {
+				registerCalls,
+				tokenExchanges,
+				refreshCalls,
+				authorizeHasPkce: new URL(started.authorizeUrl).searchParams.get("code_challenge_method") === "S256",
+				hijackedTag: hijacked._tag,
+				finishedStatus: finished.status,
+				ownership: finished.ownership,
+				resolvedTokens: concurrent.map((r) => Redacted.value(r.token)),
+				mcpConnections: mcpList.map((m) => ({ uid: m.uid, authType: m.authType, isDefault: m.isDefault })),
+			};
+		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+
+		expect(artifact.registerCalls).toBe(1);
+		expect(artifact.tokenExchanges).toBe(1);
+		expect(artifact.refreshCalls).toBe(1);
+		expect(artifact.hijackedTag).toBe("Connector.AuthError");
+		expect(artifact.resolvedTokens).toEqual(Array(5).fill("oauth-access-v2"));
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.oauth.json",
+		);
+	});
+
+	it("imports legacy aikit/auth.json logins non-destructively once and runs codework connect CLI end-to-end", async () => {
+		const home = makeHome();
+		mkdirSync(join(home, "aikit"), { recursive: true });
+		writeFileSync(
+			join(home, "aikit", "auth.json"),
+			JSON.stringify({
+				"github-copilot": {
+					access: "ghu_legacy_token",
+					refresh: "ghu_legacy_token",
+					expires: 0,
+					apiEndpoint: "https://api.individual.githubcopilot.com",
+					availableModelIds: ["claude-sonnet-4.5"],
+				},
+			}),
+		);
+
+		const discover = await runCli(home, ["connect", "discover", "--kind", "mcp", "--json"]);
+		expect(discover.status).toBe(0);
+		const discovered = JSON.parse(discover.stdout) as { connectors: Array<{ id: string }> };
+
+		const created = await runCli(home, [
+			"connect",
+			"create",
+			"anthropic",
+			"--name",
+			"work",
+			"--auth",
+			"apikey",
+			"--api-key",
+			"sk-ant-cli-test",
+			"--json",
+		]);
+		expect(created.status).toBe(0);
+		const createdSummary = JSON.parse(created.stdout) as ConnectionSummary;
+
+		const listed = await runCli(home, ["connect", "list", "--no-include-env", "--json"]);
+		expect(listed.status).toBe(0);
+		const items = JSON.parse(listed.stdout) as Array<ConnectionSummary>;
+
+		const removed = await runCli(home, ["connect", "remove", "com.anthropic/work", "--json"]);
+		expect(removed.status).toBe(0);
+
+		// Confirm credential row was cascade-deleted in connections.db
+		const db = new ConnectionsDb(connectionsDbPath(home));
+		const leftoverCred = db.getCredential(createdSummary.id, "app", "local");
+		db.close();
+
+		const artifact = {
+			discoveredMcpIds: discovered.connectors.map((c) => c.id),
+			createdUid: createdSummary.uid,
+			createdStatus: createdSummary.status,
+			listedUids: items.map((i) => ({ uid: i.uid, authType: i.authType, status: i.status })),
+			removedResult: JSON.parse(removed.stdout) as { ref: string; removed: boolean },
+			leftoverCredAfterRemove: leftoverCred ?? null,
+		};
+
+		expect(artifact.discoveredMcpIds).toEqual(["app.linear"]);
+		expect(artifact.listedUids.some((i) => i.uid === "com.github.copilot/default")).toBe(true);
+		expect(artifact.listedUids.some((i) => i.uid === "com.anthropic/work")).toBe(true);
+		expect(artifact.leftoverCredAfterRemove).toBeNull();
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.cli.json",
+		);
+	});
+
+	it("identifies Connectors via shared and per-server CIMD without DCR, validates iss/path, and handles localhost rewrites", async () => {
+		const runCimdConnector = async (issSupported: boolean) => {
+			const home = makeHome();
+			const tokenClientIds: string[] = [];
+			const tokenRedirectHosts: string[] = [];
+			const refreshClientIds: string[] = [];
+
+			const { url } = await listenServer((req, res) => {
+				if (req.url === "/.well-known/oauth-protected-resource/mcp") {
+					res.writeHead(200, { "content-type": "application/json" }).end(
+						JSON.stringify({ resource: `${url}/mcp`, authorization_servers: [url] }),
+					);
+					return;
+				}
+				if (req.url === "/.well-known/oauth-authorization-server") {
+					res.writeHead(200, { "content-type": "application/json" }).end(
+						JSON.stringify({
+							issuer: url,
+							authorization_endpoint: `${url}/oauth/authorize`,
+							token_endpoint: `${url}/oauth/token`,
+							// Intentionally no registration_endpoint (like Clerk)
+							client_id_metadata_document_supported: true,
+							token_endpoint_auth_methods_supported: ["none"],
+							...(issSupported ? { authorization_response_iss_parameter_supported: true } : {}),
+						}),
+					);
+					return;
+				}
+				if (req.url === "/oauth/token" && req.method === "POST") {
+					const chunks: Buffer[] = [];
+					req.on("data", (c: Buffer) => chunks.push(c));
+					req.on("end", () => {
+						const params = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+						const grant = params.get("grant_type");
+						const clientId = params.get("client_id") ?? "";
+						if (grant === "authorization_code") {
+							tokenClientIds.push(clientId);
+							const r = params.get("redirect_uri");
+							if (r) tokenRedirectHosts.push(new URL(r).hostname);
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "cimd-access-v1",
+									refresh_token: "cimd-refresh-v1",
+									expires_in: 60,
+								}),
+							);
+							return;
+						}
+						if (grant === "refresh_token") {
+							refreshClientIds.push(clientId);
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "cimd-access-v2",
+									refresh_token: "cimd-refresh-v2",
+									expires_in: 3600,
+								}),
+							);
+							return;
+						}
+						res.writeHead(400).end();
+					});
+					return;
+				}
+				res.writeHead(404).end();
+			});
+
+			const mcpUrl = `${url}/mcp`;
+			const expectedId = OAuthCimd.callbackId(mcpUrl);
+			const mockCatalog: ConnectorCatalog = {
+				...DEFAULT_CONNECTOR_CATALOG,
+				connectors: {
+					...DEFAULT_CONNECTOR_CATALOG.connectors,
+					"app.linear": {
+						...DEFAULT_CONNECTOR_CATALOG.connectors["app.linear"]!,
+						allowedHosts: ["127.0.0.1"],
+						capabilities: {
+							mcp: { url: mcpUrl, transport: "http", defaultExposure: "eager" },
+						},
+					},
+				},
+			};
+			const catalogDir = join(home, "cache");
+			mkdirSync(catalogDir, { recursive: true });
+			writeFileSync(join(catalogDir, "connectors.json"), JSON.stringify(mockCatalog));
+
+			return Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const conn = yield* svc.create({ connector: "app.linear", authType: "oauth" });
+				const started = yield* svc.oauthStart({
+					ref: conn.uid,
+					redirectUrl: "http://127.0.0.1:43210/oauth/callback",
+				});
+				const authUrl = new URL(started.authorizeUrl);
+
+				let rejectedBareCode = false;
+				let rejectedWrongIss = false;
+				let rejectedWrongPath = false;
+
+				if (issSupported) {
+					const bareErr = yield* svc.oauthFinish({ state: started.state, code: "bare-code" }).pipe(Effect.flip);
+					rejectedBareCode = bareErr._tag === "Connector.AuthError";
+					const wrongIssUrl = new URL(started.redirectUrl);
+					wrongIssUrl.searchParams.set("code", "code-1");
+					wrongIssUrl.searchParams.set("state", started.state);
+					wrongIssUrl.searchParams.set("iss", "https://evil.example");
+					const issErr = yield* svc
+						.oauthFinish({ state: started.state, code: wrongIssUrl.href })
+						.pipe(Effect.flip);
+					rejectedWrongIss = issErr._tag === "Connector.AuthError";
+				} else {
+					const wrongPathUrl = new URL("http://127.0.0.1:43210/oauth/callback");
+					wrongPathUrl.searchParams.set("code", "code-1");
+					wrongPathUrl.searchParams.set("state", started.state);
+					const pathErr = yield* svc
+						.oauthFinish({ state: started.state, code: wrongPathUrl.href })
+						.pipe(Effect.flip);
+					rejectedWrongPath = pathErr._tag === "Connector.AuthError";
+				}
+
+				// Complete using Clerk-style `127.0.0.1` -> `localhost` rewrite on the valid path
+				const callbackUrl = new URL(started.redirectUrl);
+				if (issSupported) callbackUrl.hostname = "localhost";
+				callbackUrl.searchParams.set("code", "code-ok");
+				callbackUrl.searchParams.set("state", started.state);
+				if (issSupported) callbackUrl.searchParams.set("iss", url);
+
+				const finished = yield* svc.oauthFinish({ state: started.state, code: callbackUrl.href });
+				const resolved = yield* svc.resolve({ ref: conn.uid, targetHost: "127.0.0.1" });
+
+				return {
+					expectedId,
+					authorizeClientId: authUrl.searchParams.get("client_id"),
+					redirectPath: new URL(started.redirectUrl).pathname,
+					rejectedBareCode,
+					rejectedWrongIss,
+					rejectedWrongPath,
+					finishedStatus: finished.status,
+					tokenClientId: tokenClientIds[0],
+					tokenRedirectHost: tokenRedirectHosts[0],
+					refreshClientId: refreshClientIds[0],
+					resolvedToken: Redacted.value(resolved.token),
+				};
+			}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+		};
+
+		const shared = await runCimdConnector(true);
+		expect(shared.authorizeClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(shared.redirectPath).toBe("/oauth/callback");
+		expect(shared.rejectedBareCode).toBe(true);
+		expect(shared.rejectedWrongIss).toBe(true);
+		expect(shared.tokenRedirectHost).toBe("localhost");
+		expect(shared.refreshClientId).toBe("https://codework.sh/oauth/client.json");
+		expect(shared.resolvedToken).toBe("cimd-access-v2");
+
+		const perServer = await runCimdConnector(false);
+		expect(perServer.authorizeClientId).toBe(`https://codework.sh/oauth/${perServer.expectedId}/client.json`);
+		expect(perServer.redirectPath).toBe(`/oauth/callback/${perServer.expectedId}`);
+		expect(perServer.rejectedWrongPath).toBe(true);
+		expect(perServer.refreshClientId).toBe(`https://codework.sh/oauth/${perServer.expectedId}/client.json`);
+		expect(perServer.resolvedToken).toBe("cimd-access-v2");
+
+		const artifact = {
+			shared: {
+				authorizeClientId: shared.authorizeClientId,
+				redirectPath: shared.redirectPath,
+				rejectedBareCode: shared.rejectedBareCode,
+				rejectedWrongIss: shared.rejectedWrongIss,
+				tokenRedirectHost: shared.tokenRedirectHost,
+				refreshClientId: shared.refreshClientId,
+				resolvedToken: shared.resolvedToken,
+			},
+			perServer: {
+				matchesExpectedClient:
+					perServer.authorizeClientId === `https://codework.sh/oauth/${perServer.expectedId}/client.json`,
+				matchesExpectedPath: perServer.redirectPath === `/oauth/callback/${perServer.expectedId}`,
+				rejectedWrongPath: perServer.rejectedWrongPath,
+				refreshMatchesClient: perServer.refreshClientId === perServer.authorizeClientId,
+				resolvedToken: perServer.resolvedToken,
+			},
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.cimd.json",
+		);
+	});
+});

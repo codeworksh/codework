@@ -1,3 +1,4 @@
+import { SessionID, ThreadID } from "@codeworksh/schema/ids";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import type { Codework as Wire } from "@codeworksh/widget/codework";
 import {
@@ -6,6 +7,7 @@ import {
 	Context,
 	Deferred,
 	Effect,
+	Exit,
 	FiberHandle,
 	FiberMap,
 	FileSystem,
@@ -55,13 +57,20 @@ export interface Interface {
 	readonly page: (
 		ref: SyncThread & { readonly limit: number },
 	) => Effect.Effect<{ readonly entries: number; readonly floor: number | null }, CodeworkUnavailable | SyncError>;
-	/** The connection to a machine's server, for commands to its sessions. */
-	readonly client: (machineId: string) => Effect.Effect<Connection, CodeworkUnavailable>;
-	/** The machine a synced session is on. */
-	readonly machineOf: (sessionId: string) => Effect.Effect<Option.Option<string>>;
 	/**
-	 * Done once the machine a session is on (the default one for a session not synced) has applied
-	 * its index up to the head its store has now; at once while that machine is away.
+	 * The connection to a machine's server, for commands to its sessions. One that waits behind another
+	 * row of the same server (added twice) is refused: what it ran would never be mirrored.
+	 */
+	readonly client: (machineId: string) => Effect.Effect<Connection, CodeworkUnavailable>;
+	/** The machine a session is on: as synced, else as claimed when it was just created. */
+	readonly machineOf: (sessionId: string) => Effect.Effect<Option.Option<string>>;
+	/** Whether a machine waits behind another row of the same server, added twice. */
+	readonly isDuplicate: (machineId: string) => boolean;
+	/** Records the machine a session was just created on (none: the default one), until its index brings the session. */
+	readonly claim: (sessionId: string, machineId: string | undefined) => Effect.Effect<void>;
+	/**
+	 * Done once the machine a session is on (claimed, else the default one, for a session not synced)
+	 * has applied its index up to the head its store has now; at once while that machine is away.
 	 */
 	readonly settle: (sessionId: string) => Effect.Effect<void>;
 }
@@ -76,9 +85,16 @@ export class Service extends Context.Service<Service, Interface>()("@codeworksh/
 const unavailable = (machineId: string) =>
 	new CodeworkUnavailable({ message: `The CodeWork server of machine ${machineId} is not connected.` });
 
+const duplicated = () =>
+	new CodeworkUnavailable({
+		message: "This machine is already added under another entry, which is the one synced. Use that one.",
+	});
+
 /** The route a connection is made from: a change reconnects the machine. */
 const routeOf = (row: Servers.Row) =>
-	row.kind === "remote" ? `remote ${row.url}` : `local ${row.home ?? ""} ${row.executable ?? ""}`;
+	row.kind === "remote"
+		? `remote ${row.url} ${row.device} ${row.machineKey?.x}`
+		: `local ${row.home ?? ""} ${row.executable ?? ""}`;
 
 /**
  * Runs `apply` on each batch up to its `Synced`, in order; `onItem` sees every other item as it
@@ -138,9 +154,19 @@ export const layer = Layer.effect(
 				),
 			);
 
+		// Sessions created on a machine whose index has not brought them yet; in memory, since a restart
+		// syncs them anyway.
+		const claimed = new Map<string, string>();
+		// Rows waiting behind another row of the same server.
+		const duplicates = new Set<string>();
 		const machineOf = (sessionId: string) =>
 			sql<{ machineId: string }>`SELECT machine_id FROM session WHERE id = ${sessionId}`.pipe(
-				Effect.map((rows) => Option.fromNullishOr(rows[0]?.machineId)),
+				Effect.map((rows) => {
+					const synced = rows[0]?.machineId;
+					if (synced === undefined) return Option.fromNullishOr(claimed.get(sessionId));
+					claimed.delete(sessionId);
+					return Option.some(synced);
+				}),
 				Effect.orDie,
 			);
 
@@ -192,8 +218,8 @@ export const layer = Layer.effect(
 				let first = row.cursor === null;
 				yield* batches<ThreadRow, ThreadSynced>(
 					live.client("thread.sync", {
-						sessionId,
-						threadId,
+						sessionId: SessionID.make(sessionId),
+						threadId: ThreadID.make(threadId),
 						...(row.cursor === null ? {} : { after: row.cursor }),
 					}),
 					(item) => item._tag === "Synced",
@@ -331,7 +357,8 @@ export const layer = Layer.effect(
 				yield* Effect.logWarning(
 					`Not syncing machine ${machineId}: its store is already synced as machine ${owner.id}`,
 				);
-				return yield* Effect.never;
+				duplicates.add(machineId);
+				return yield* Effect.never.pipe(Effect.ensuring(Effect.sync(() => void duplicates.delete(machineId))));
 			});
 
 		/**
@@ -340,10 +367,14 @@ export const layer = Layer.effect(
 		 * the store's line (by `boot`) comes back from zero with `reset`; a server older than boots is
 		 * read from zero only while its head is behind the cursor.
 		 */
-		const connected = (machineId: string, client: Connection) =>
+		const connected = (row: Servers.Row, client: Connection) =>
 			Effect.gen(function* () {
+				const machineId = row.id;
 				const info = yield* client("server.info", {});
-				yield* servers.setHost(machineId, info.host?.name ?? null);
+				// Only a remote machine is named by its label; one that fails to read its record still syncs, keeping the stored one.
+				const asked = row.kind === "remote" ? yield* Effect.exit(client("machine.info", {})) : undefined;
+				const own = asked !== undefined && Exit.isSuccess(asked) ? Servers.factsOf(asked.value) : {};
+				yield* servers.reached(machineId, { host: info.host?.name ?? null, version: info.version, ...own });
 				const [machine] = yield* sql<{
 					storeId: string | null;
 					cursor: number;
@@ -489,19 +520,29 @@ export const layer = Layer.effect(
 		/** A machine for as long as it is configured: connected, and reconnected after any drop. */
 		const follow = (row: Servers.Row) =>
 			Effect.gen(function* () {
+				// Nothing to connect with until it is paired again.
+				if (row.kind === "remote" && row.device === null) return yield* Effect.never;
 				const context = yield* Layer.build(Codework.machine(row)).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
 					Effect.provideService(Servers.Service, servers),
 				);
 				const client = Context.get(context, Client);
 				clients.set(row.id, client);
-				yield* Effect.addFinalizer(() => Effect.sync(() => clients.delete(row.id)));
+				yield* Effect.addFinalizer(() =>
+					Effect.sync(() => {
+						if (clients.get(row.id) === client) clients.delete(row.id);
+					}),
+				);
+				yield* Effect.addFinalizer(() => servers.lost(row.id));
 				yield* Effect.forkScoped(followUsage(row.id, client));
-				yield* connected(row.id, client).pipe(
+				yield* connected(row, client).pipe(
 					Effect.catchCause((cause) =>
-						Effect.logWarning("Machine sync stopped; reconnecting", cause).pipe(
-							Effect.annotateLogs({ machineId: row.id }),
-						),
+						servers
+							.lost(row.id)
+							.pipe(
+								Effect.andThen(Effect.logWarning("Machine sync stopped; reconnecting", cause)),
+								Effect.annotateLogs({ machineId: row.id }),
+							),
 					),
 					Effect.andThen(Effect.sleep("1 second")),
 					Effect.forever,
@@ -531,6 +572,14 @@ export const layer = Layer.effect(
 
 		return Service.of({
 			machineOf,
+			isDuplicate: (machineId) => duplicates.has(machineId),
+			// The default machine by its id now, so a later change of default does not move the session.
+			claim: Effect.fn("Sync.claim")(function* (sessionId, machineId) {
+				const id =
+					machineId ??
+					(yield* sql<{ id: string }>`SELECT id FROM machine WHERE is_default = 1`.pipe(Effect.orDie))[0]?.id;
+				if (id !== undefined) claimed.set(sessionId, id);
+			}),
 			settle: Effect.fn("Sync.settle")(function* (sessionId) {
 				const known = yield* machineOf(sessionId);
 				const machineId = Option.isSome(known)
@@ -556,6 +605,7 @@ export const layer = Layer.effect(
 			}),
 			client: (machineId) =>
 				Effect.suspend(() => {
+					if (duplicates.has(machineId)) return Effect.fail(duplicated());
 					const client = clients.get(machineId);
 					return client === undefined ? Effect.fail(unavailable(machineId)) : Effect.succeed(client);
 				}),
@@ -598,7 +648,13 @@ export const layer = Layer.effect(
 				if (live === undefined) return yield* unavailable(row.machineId);
 				const before = row.floor;
 				const { entries } = yield* Codework.call(
-					(client) => client("thread.page", { sessionId, threadId, before, limit }),
+					(client) =>
+						client("thread.page", {
+							sessionId: SessionID.make(sessionId),
+							threadId: ThreadID.make(threadId),
+							before,
+							limit,
+						}),
 					{ timeout: "30 seconds" },
 				).pipe(Effect.provideService(Client, live.client));
 				const floor = Math.min(before, ...entries.map((entry) => entry.seq));

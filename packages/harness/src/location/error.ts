@@ -1,1 +1,1 @@
-export { DirectoryNotFoundError, type Error, NotDirectoryError } from "@codeworksh/plugin/location";
+export { DirectoryNotFoundError, type Error, NotDirectoryError } from "@codeworksh/schema/location";

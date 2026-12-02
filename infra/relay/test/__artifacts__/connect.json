@@ -1,0 +1,54 @@
+{
+	"connect": {
+		"exitCode": 0,
+		"output": "Approve this machine in the CodeWork app with code <code>\nConnected to Personal Workspace\nIt shows online once its server runs: codework service start --home <home>\n",
+		"approveStatus": 200,
+		"approved": {
+			"id": "e2e-box",
+			"source": "flag"
+		},
+		"reusedCode": {
+			"status": 404,
+			"tag": "Relay.NotFound"
+		}
+	},
+	"machineFile": {
+		"id": "e2e-box",
+		"source": "flag",
+		"mode": "600",
+		"workspaces": [
+			"<workspace>"
+		],
+		"link": {
+			"name": "Personal Workspace",
+			"accountName": "Ada Lovelace",
+			"relay": "<relay>",
+			"keyKty": "OKP",
+			"keyCrv": "Ed25519"
+		}
+	},
+	"machinesBeforeServe": [
+		{
+			"id": "e2e-box",
+			"online": false,
+			"accountIsApprover": true,
+			"keyIsLinkKey": true
+		}
+	],
+	"online": {
+		"id": "e2e-box",
+		"online": true,
+		"version": true
+	},
+	"forgedHeartbeat": {
+		"status": 401,
+		"tag": "Relay.Unauthorized"
+	},
+	"disconnect": {
+		"exitCode": 0,
+		"output": "Disconnected from Personal Workspace\n",
+		"machineFileWorkspaces": [],
+		"machinesAfter": 0,
+		"revokedRows": 1
+	}
+}

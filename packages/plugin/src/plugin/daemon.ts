@@ -8,7 +8,7 @@
  */
 import type { Duration, Effect, Schema, Scope } from "effect";
 import { Schema as S } from "effect";
-import type { Data, Definition, Payload } from "../event.ts";
+import type { Data, Definition, Payload } from "@codeworksh/schema/event";
 import type { Interface as FileSystem } from "../sandbox/filesystem.ts";
 import type { ISandboxExe as Shell } from "../sandbox/shell.ts";
 import type { PluginOptions } from "./ref.ts";

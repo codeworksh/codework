@@ -20,17 +20,24 @@ export interface Settings {
 	readonly redirectHost: string;
 	readonly port?: number | undefined;
 	readonly path: string;
+	/** Additional paths accepted on this listener, such as a per-server CIMD callback path. */
+	readonly extraPaths?: ReadonlyArray<string> | undefined;
 }
 
 export interface Response {
 	readonly code: string;
 	readonly iss?: string | undefined;
+	/** Exact observed redirect URI (without query/hash), preserving `127.0.0.1` -> `localhost` rewrites. */
+	readonly redirectUrl: string;
 }
 
 export interface Callback {
 	readonly redirectUrl: string;
-	/** The authorization response carrying `state`. */
-	readonly wait: (state: string) => Effect.Effect<Response, CallbackError>;
+	/**
+	 * Arms and returns an Effect waiting for the authorization response carrying `state`.
+	 * When `expectedPath` is set, a callback arriving on another path fails immediately (RFC 9700 §4.4.2.2).
+	 */
+	readonly wait: (state: string, expectedPath?: string) => Effect.Effect<Response, CallbackError>;
 }
 
 const reply = (response: ServerResponse, status: number, html: string) =>
@@ -52,7 +59,11 @@ const bind = (settings: Settings, port: number) =>
 				);
 			});
 		}),
-		({ server }) => Effect.callback<void>((resume) => void server.close(() => resume(Effect.void))),
+		({ server }) =>
+			Effect.callback<void>((resume) => {
+				server.close(() => resume(Effect.void));
+				server.closeIdleConnections();
+			}),
 	);
 
 /**
@@ -64,42 +75,68 @@ export const listen = Effect.fn("McpCallback.listen")(function* (settings: Setti
 		Effect.catch((error) => (required || settings.port === undefined ? Effect.fail(error) : bind(settings, 0))),
 	);
 	const host = settings.redirectHost.includes(":") ? `[${settings.redirectHost}]` : settings.redirectHost;
-	const redirectUrl = `http://${host}:${bound.port}${settings.path}`;
-	const pending = new Map<string, Deferred.Deferred<Response, CallbackError>>();
+	const defaultHostHeader = `${host}:${bound.port}`;
+	const redirectUrl = `http://${defaultHostHeader}${settings.path}`;
+	const allowedPaths = new Set([settings.path, ...(settings.extraPaths ?? [])]);
+	const allowedHosts = new Set([
+		defaultHostHeader.toLowerCase(),
+		...(settings.redirectHost === "127.0.0.1" ? [`localhost:${bound.port}`] : []),
+	]);
+	const pending = new Map<
+		string,
+		{ readonly deferred: Deferred.Deferred<Response, CallbackError>; readonly expectedPath?: string | undefined }
+	>();
 
 	bound.server.on("request", (request, response) => {
-		const url = new URL(request.url ?? "/", redirectUrl);
-		if (url.pathname !== settings.path) return reply(response, 404, oauthErrorHtml("Not found."));
+		const rawHost = request.headers.host?.trim();
+		const effectiveHost =
+			rawHost !== undefined && allowedHosts.has(rawHost.toLowerCase()) ? rawHost.toLowerCase() : defaultHostHeader;
+		const url = new URL(request.url ?? "/", `http://${effectiveHost}`);
+		if (!allowedPaths.has(url.pathname)) return reply(response, 404, oauthErrorHtml("Not found."));
 		const state = url.searchParams.get("state");
 		const waiting = state === null ? undefined : pending.get(state);
 		if (state === null || waiting === undefined)
 			return reply(response, 400, oauthErrorHtml("Invalid or expired OAuth state."));
 		pending.delete(state);
+		if (waiting.expectedPath !== undefined && url.pathname !== waiting.expectedPath) {
+			Deferred.doneUnsafe(
+				waiting.deferred,
+				Effect.fail(new CallbackError({ message: "The authorization response arrived on another redirect URI" })),
+			);
+			return reply(response, 400, oauthErrorHtml("Unexpected redirect URI."));
+		}
 		const error = url.searchParams.get("error");
 		const code = url.searchParams.get("code");
 		if (error !== null) {
 			const description = url.searchParams.get("error_description") ?? error;
-			Deferred.doneUnsafe(waiting, Effect.fail(new CallbackError({ message: description })));
+			Deferred.doneUnsafe(waiting.deferred, Effect.fail(new CallbackError({ message: description })));
 			return reply(response, 200, oauthErrorHtml("Sign-in failed. You may close this window.", description));
 		}
 		if (code === null) {
 			Deferred.doneUnsafe(
-				waiting,
+				waiting.deferred,
 				Effect.fail(new CallbackError({ message: "The authorization response has no code" })),
 			);
 			return reply(response, 400, oauthErrorHtml("Missing authorization code."));
 		}
-		Deferred.doneUnsafe(waiting, Effect.succeed({ code, iss: url.searchParams.get("iss") ?? undefined }));
+		Deferred.doneUnsafe(
+			waiting.deferred,
+			Effect.succeed({
+				code,
+				iss: url.searchParams.get("iss") ?? undefined,
+				redirectUrl: `${url.origin}${url.pathname}`,
+			}),
+		);
 		reply(response, 200, oauthSuccessHtml("Signed in to the MCP server. You may close this window."));
 	});
 
 	return {
 		redirectUrl,
-		wait: (state) =>
-			Effect.suspend(() => {
-				const deferred = Deferred.makeUnsafe<Response, CallbackError>();
-				pending.set(state, deferred);
-				return Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => pending.delete(state))));
-			}),
+		wait: (state, expectedPath) => {
+			// Register synchronously so callers can arm before opening the browser.
+			const deferred = Deferred.makeUnsafe<Response, CallbackError>();
+			pending.set(state, { deferred, expectedPath });
+			return Deferred.await(deferred).pipe(Effect.ensuring(Effect.sync(() => pending.delete(state))));
+		},
 	} satisfies Callback;
 });

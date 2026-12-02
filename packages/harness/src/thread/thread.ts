@@ -20,19 +20,14 @@ import * as EventList from "../event/list.ts";
 import * as SessionSchema from "../session/schema.ts";
 import * as Usage from "../usage/usage.ts";
 import * as ThreadSchema from "./schema.ts";
+import { ForkError, ThreadNotFoundError } from "@codeworksh/schema/thread";
 
 /** A host interruption landed on a run the user had asked to stop; see `projectRun`. */
 export class RunStoppingError extends Schema.TaggedError<RunStoppingError>()("RunStoppingError", {
 	threadId: Schema.String,
 }) {}
 
-export class ThreadNotFoundError extends Schema.TaggedError<ThreadNotFoundError>()("ThreadNotFoundError", {
-	threadId: Schema.String,
-}) {
-	override get message(): string {
-		return `thread ${this.threadId} not found`;
-	}
-}
+export { ForkError, ThreadNotFoundError };
 
 export class EntryNotFoundError extends Schema.TaggedError<EntryNotFoundError>()("EntryNotFoundError", {
 	threadId: Schema.String,
@@ -45,26 +40,6 @@ export class InvalidEntryDataError extends Schema.TaggedError<InvalidEntryDataEr
 	type: Schema.String,
 	reason: Schema.String,
 }) {}
-
-/** A fork point the thread's line cannot be cut at. */
-export class ForkError extends Schema.TaggedError<ForkError>()("ForkError", {
-	threadId: Schema.String,
-	entryId: Schema.String,
-	reason: Schema.Literals([
-		// not in the thread's line
-		"entry_not_found",
-		// a draft is still changing, an aborted entry is not part of the context
-		"entry_not_committed",
-		// `before` refills the editor, so it needs a user entry
-		"not_a_user_entry",
-		// `before` the first entry of main: an empty start is a new session or a reset
-		"nothing_before_entry",
-	]),
-}) {
-	override get message(): string {
-		return `cannot fork ${this.threadId} at ${this.entryId}: ${this.reason.replaceAll("_", " ")}`;
-	}
-}
 
 export interface AppendPart {
 	readonly id?: string; // uuidv7; generated when omitted

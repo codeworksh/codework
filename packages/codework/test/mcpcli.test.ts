@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vite-plus/test";
+import { unreachableCatalog } from "./fixtures/catalog.ts";
 import { runCli } from "./fixtures/cli.ts";
 // @ts-expect-error -- a plain ESM fixture without types.
 import { start } from "./fixtures/mcp-oauth.mjs";
@@ -28,12 +29,13 @@ it("codework mcp add, remove and list edit both mcp.json files in place and repo
 		userFile,
 		'{\n\t// Servers for every project.\n\t"$schema": "https://example.com/mcp.json",\n\t"mcpServers": {\n\t\t"old": { "command": "old-server" }\n\t}\n}\n',
 	);
+	// The project's `echo` replaces the user's whole, hiding its one tool.
 	writeFileSync(
 		projectFile,
-		'{\n\t"mcpServers": {\n\t\t// Hide one tool of the user server here.\n\t\t"echo": { "toolExposure": { "echo": "hidden" } },\n\t\t"broken": { "url": 42 }\n\t}\n}\n',
+		`{\n\t"mcpServers": {\n\t\t// Hide one tool here.\n\t\t"echo": { "command": ${JSON.stringify(process.execPath)}, "args": [${JSON.stringify(echo)}], "toolExposure": { "echo": "hidden" } },\n\t\t"broken": { "url": 42 }\n\t}\n}\n`,
 	);
 
-	const env = { ...process.env, HOME: home };
+	const env = { ...process.env, HOME: home, CODEWORK_CONNECTORS_CATALOG_URL: unreachableCatalog };
 	// The project root is found by its real path, `/private/var/...` on macOS.
 	const real = realpathSync(home);
 	const normalise = (text: string) =>
@@ -69,18 +71,22 @@ it("codework mcp add, remove and list edit both mcp.json files in place and repo
 			"console.error('cannot start: missing config'); process.exit(3)",
 		),
 		replaced: await cli("mcp", "add", "old", "--exposure", "hidden", "--", "old-server", "--verbose"),
+		// No connection for it yet: listed as not connected.
+		connector: await cli("mcp", "add", "linear", "--connector", "app.linear", "--description", "Issues"),
 	};
 	const rejected = {
 		both: await cli("mcp", "add", "x", "--url", "https://example.com/mcp", "--", "x"),
 		neither: await cli("mcp", "add", "x"),
 		misplaced: await cli("mcp", "add", "x", "--url", "https://example.com/mcp", "--env", "A=1"),
+		connectorAndUrl: await cli("mcp", "add", "x", "--connector", "app.linear", "--url", "https://example.com/mcp"),
+		connectorHeader: await cli("mcp", "add", "x", "--connector", "app.linear", "--header", "A=1"),
 		invalid: await cli("mcp", "add", "x", "--url", "ftp://example.com"),
 	};
 	for (const result of Object.values(added)) expect(result.status, result.stderr).toBe(0);
 	for (const result of Object.values(rejected)) expect(result.status).toBe(1);
 	const edited = files();
 
-	// One server per state: connected, needing sign-in, failed, plus an invalid entry.
+	// One server per state: connected, needing sign-in, failed, without a connection, plus an invalid entry.
 	const failing = { text: await cli("mcp", "list"), json: await cli("mcp", "list", "--json") };
 	expect(failing.text.status).toBe(1);
 	expect(failing.json.status).toBe(1);
@@ -91,6 +97,7 @@ it("codework mcp add, remove and list edit both mcp.json files in place and repo
 		invalid: await cli("mcp", "remove", "-l", "broken"),
 		otherFile: await cli("mcp", "remove", "-l", "secure"),
 		missing: await cli("mcp", "remove", "nothing"),
+		connector: await cli("mcp", "remove", "linear"),
 		// It still needs sign-in; without it, every enabled server connects.
 		secure: await cli("mcp", "remove", "secure"),
 	};

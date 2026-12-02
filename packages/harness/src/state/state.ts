@@ -22,7 +22,9 @@ import { select, type Origin, type PluginRef, type Pool } from "../plugin/catalo
 import { makeEvents, type PromptResolver } from "../plugin/context.ts";
 import { run as setup } from "../plugin/host.ts";
 import type { Plugin } from "../plugin/plugin.ts";
+import * as McpLayers from "../mcp/layers.ts";
 import * as Mcp from "../mcp/mcp.ts";
+import * as McpStore from "../mcp/store.ts";
 import * as ModelCatalog from "../model/catalog.ts";
 import * as LLM from "../runner/llm.ts";
 import * as Runner from "../runner/run.ts";
@@ -267,6 +269,7 @@ export const layer = (
 			const events = makeEvents(eventService);
 			const global = yield* Global.Service;
 			const mcp = yield* Mcp.Service;
+			const mcpStore = yield* McpStore.Service;
 			const credentials = yield* ModelCatalog.Credentials;
 			/*
 			 * One load pass at a time, for the whole process.
@@ -498,6 +501,26 @@ export const layer = (
 						});
 					}
 
+					// The files, then Project Settings and This Session, on the accounts this run already uses.
+					const connections =
+						credentials.broker === undefined
+							? []
+							: yield* credentials.broker.mcpConnections().pipe(Effect.orElseSucceed(() => []));
+					const resolved = McpLayers.resolve(
+						{
+							servers: loadedSettings.mcp.servers,
+							project: yield* mcpStore.project(location.project.id),
+							session: yield* mcpStore.session(sessionId),
+							connections,
+						},
+						yield* mcpStore.pins(threadId),
+					);
+					yield* mcpStore.pin(threadId, resolved.accounts);
+					const effectiveSettings = {
+						...loadedSettings,
+						mcp: { ...loadedSettings.mcp, servers: resolved.servers },
+					};
+
 					const contributions = yield* setup(
 						chosen.selection,
 						{
@@ -506,7 +529,7 @@ export const layer = (
 							sandbox,
 							paths: global,
 							location,
-							settings: loadedSettings,
+							settings: effectiveSettings,
 							model: resolvedModel,
 							events,
 							config: {

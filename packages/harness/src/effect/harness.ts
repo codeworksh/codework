@@ -1,5 +1,6 @@
 import * as Daemons from "../daemon/builtin.ts";
 import * as DaemonHost from "../daemon/host.ts";
+import { Broker as ConnectorBroker, type BrokerInterface } from "@codeworksh/plugin/connector";
 import { type Duration, Effect, Layer, Option, Ref } from "effect";
 import * as Context from "../context/context.ts";
 import * as Control from "../control.ts";
@@ -16,6 +17,7 @@ import * as PluginSource from "../plugin/source.ts";
 import * as PluginStore from "../plugin/store.ts";
 import * as RunnerExecute from "../runner/execute.ts";
 import * as Mcp from "../mcp/mcp.ts";
+import * as McpStore from "../mcp/store.ts";
 import * as LLM from "../runner/llm.ts";
 import * as Hooks from "../runner/hooks.ts";
 import * as Loop from "../runner/loop.ts";
@@ -70,6 +72,8 @@ export interface Options {
 	readonly mcpIdleTimeout?: Duration.Input;
 	/** Space daemon timings: the handover after a space's last drain, and the idle stop. */
 	readonly daemons?: Pick<DaemonHost.Options, "handover" | "idleTimeout">;
+	/** Optional host connector broker for workspace/actor provider and MCP credential resolution. */
+	readonly broker?: BrokerInterface;
 }
 
 export const layer = (options: Options = {}) =>
@@ -256,7 +260,13 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(database),
 			);
 			const authFile = Global.authFile(options.home === undefined ? undefined : paths.home);
-			const open = options.llm ?? LLM.openWith(authFile === undefined ? {} : { authFile });
+			const broker = options.broker ?? Option.getOrUndefined(yield* Effect.serviceOption(ConnectorBroker));
+			const open =
+				options.llm ??
+				LLM.openWith({
+					...(authFile === undefined ? {} : { authFile }),
+					...(broker === undefined ? {} : { broker }),
+				});
 			const loop = Loop.layer({ request: LLM.make(open) }).pipe(Layer.provide(Hooks.layer));
 
 			return Control.layer.pipe(
@@ -264,9 +274,12 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(State.layer({}, pool, references, followStore, rebuild, viewOf)),
 				Layer.provideMerge(DaemonHost.layer({ ...options.daemons, daemons: Daemons.daemons })),
 				Layer.provideMerge(
-					Mcp.layer({ hostCwd, home: paths.home, authFile, idleTimeout: options.mcpIdleTimeout }).pipe(
-						Layer.provide(Process.host),
-					),
+					Mcp.layer({
+						hostCwd,
+						home: paths.home,
+						broker,
+						idleTimeout: options.mcpIdleTimeout,
+					}).pipe(Layer.provide(Process.host)),
 				),
 				Layer.provideMerge(Settings.layer(settingsOptions)),
 				Layer.provideMerge(SessionRuntime.layer),
@@ -275,10 +288,11 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(SessionLive.layer),
 				Layer.provideMerge(Event.layer),
 				Layer.provideMerge(EventRegistry.layer(definitions)),
+				Layer.provideMerge(McpStore.layer),
 				Layer.provideMerge(database),
 				Layer.provideMerge(global),
 				Layer.provideMerge(ModelCatalog.layer({ home: paths.home, watch: options.watchModels ?? false })),
-				Layer.provideMerge(Layer.succeed(ModelCatalog.Credentials, { authFile })),
+				Layer.provideMerge(Layer.succeed(ModelCatalog.Credentials, { authFile, broker })),
 			);
 		}),
 	);

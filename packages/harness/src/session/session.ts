@@ -31,6 +31,12 @@ import * as Usage from "../usage/usage.ts";
 import { posix } from "../util/posix.ts";
 import * as Slug from "../util/slug.ts";
 import * as SessionSchema from "./schema.ts";
+import {
+	RelinkError,
+	type RelinkReason,
+	SessionLinkedSpaceNotFoundError,
+	SessionNotFoundError,
+} from "@codeworksh/schema/session";
 
 export {
 	entryStates,
@@ -46,31 +52,7 @@ export {
 	type ToolStatus,
 };
 
-export class SessionNotFoundError extends Schema.TaggedError<SessionNotFoundError>()("SessionNotFoundError", {
-	sessionId: Schema.String,
-}) {}
-
-// The space a run is placed in is gone — unreachable for a session's own while the FK holds, but a
-// thread placement names its space in a document, which no FK guards. Typed so a UI can offer
-// `relink` (with `--thread` for a placement) as the repair.
-export class SessionLinkedSpaceNotFoundError extends Schema.TaggedError<SessionLinkedSpaceNotFoundError>()(
-	"SessionLinkedSpaceNotFoundError",
-	{ sessionId: Schema.String, threadId: Schema.optional(Schema.String) },
-) {}
-
-// Relink rejections: the target is not a live space, the session would cross
-// projects, or an explicit directory would break the containment invariant.
-export class RelinkError extends Schema.TaggedError<RelinkError>()("RelinkError", {
-	sessionId: Schema.String,
-	spaceId: Schema.String,
-	reason: Schema.Literals([
-		"space_not_found",
-		"space_is_archived",
-		"project_scope_mismatch",
-		"directory_outside_space",
-	]),
-}) {}
-export type RelinkReason = RelinkError["reason"];
+export { RelinkError, type RelinkReason, SessionLinkedSpaceNotFoundError, SessionNotFoundError };
 
 // A directory is its space's location or sits underneath it.
 const directoryWithin = (location: AbsolutePath, directory: AbsolutePath) =>

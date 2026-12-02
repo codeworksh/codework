@@ -1,0 +1,49 @@
+{
+	"missingToken": {
+		"status": 401,
+		"tag": "Relay.Unauthorized"
+	},
+	"forgedToken": {
+		"status": 401,
+		"tag": "Relay.Unauthorized"
+	},
+	"me": {
+		"account": {
+			"id": "<account>",
+			"email": "relay-e2e-<run>+clerk_test@example.com",
+			"name": "Ada Lovelace"
+		},
+		"workspaces": [
+			{
+				"id": "<workspace-0>",
+				"slug": "local",
+				"name": "Personal Workspace",
+				"role": "owner"
+			}
+		]
+	},
+	"resignup": {
+		"status": 200,
+		"differentAccount": true,
+		"sameEmail": true,
+		"personalWorkspace": {
+			"slug": "local",
+			"name": "Sanchit K"
+		}
+	},
+	"vendorDown": {
+		"token": {
+			"status": 503,
+			"tag": "Relay.Unavailable"
+		},
+		"forgedToken": {
+			"status": 401,
+			"tag": "Relay.Unauthorized"
+		}
+	},
+	"rows": {
+		"account": 2,
+		"workspace": 2,
+		"member": 2
+	}
+}

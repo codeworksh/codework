@@ -3,12 +3,12 @@
 /* @effect-diagnostics globalFetchInEffect:off -- the integration suite calls its local test server. */
 import type { Message } from "@codeworksh/aikit";
 import { Event, EventList, EventSchema, Harness, Sandbox, Session } from "@codeworksh/harness/effect";
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Context, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Schema, Stream } from "effect";
 import { NodeServices } from "@effect/platform-node";
 import { HttpServer } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ import { define as definePlugin } from "../../harness/src/plugin/plugin.ts";
 import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Client from "../src/server/client.ts";
 import * as Clones from "../src/server/clones.ts";
+import * as ConnectorService from "../src/connector/service.ts";
 import * as Contract from "../src/server/contract.ts";
 import * as Envelope from "../src/server/envelope.ts";
 import * as EventFeed from "../src/server/feed.ts";
@@ -25,18 +26,22 @@ import * as Handlers from "../src/server/handlers.ts";
 import * as Host from "../src/server/host.ts";
 import * as Identity from "../src/server/identity.ts";
 import * as OAuth from "../src/server/oauth.ts";
+import * as Pairing from "../src/server/pairing.ts";
 import * as Server from "../src/server/server.ts";
 import { linkedDirectory } from "../src/cli/cmd/handlers/plugin/session.ts";
+import { connect, door } from "./utils/client.ts";
 
 process.env.CODEWORK_MODELS_FILE ??= fileURLToPath(new URL("../../../models.gen.json", import.meta.url));
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 const mcpEcho = fileURLToPath(new URL("./fixtures/mcp-echo.mjs", import.meta.url));
 
-const execCli = async (args: ReadonlyArray<string>, cwd?: string) => {
+/** The CLI as a person runs it, in `home`: the home whose service.json gives it the server's token. */
+const execCli = async (args: ReadonlyArray<string>, cwd: string, home: string) => {
 	try {
 		const result = await exec(process.execPath, ["--conditions=development", cli, ...args], {
-			...(cwd === undefined ? {} : { cwd }),
+			cwd,
+			env: { ...process.env, CODEWORK_HOME_DIR: home },
 			timeout: 10_000,
 		});
 		return { status: 0, stdout: result.stdout, stderr: result.stderr };
@@ -54,13 +59,18 @@ const homes: string[] = [];
 const layer = (options: Harness.Options = {}) => {
 	const home = mkdtempSync(join(tmpdir(), "codework-server-"));
 	homes.push(home);
+	const connectors = ConnectorService.layer({ home });
 	return Handlers.layer.pipe(
 		Layer.provide(EventFeed.layer),
+		Layer.provide(Pairing.layer),
 		Layer.provide(OAuth.layer({ home })),
 		Layer.provide(Host.layer.pipe(Layer.provide(NodeServices.layer))),
 		Layer.provide(Clones.layer.pipe(Layer.provide(NodeServices.layer))),
 		Layer.provide(Identity.layer),
-		Layer.provideMerge(Harness.layer({ home, hostCwd: home, database: ":memory:", ...options })),
+		Layer.provideMerge(
+			Harness.layer({ home, hostCwd: home, database: ":memory:", ...options }).pipe(Layer.provideMerge(connectors)),
+		),
+		Layer.provideMerge(door),
 	);
 };
 
@@ -544,7 +554,10 @@ describe("server", () => {
 					result: { sameId: renamed.id === firstProject?.id, name: renamed.name },
 					first: yield* nameOf(first.session.id),
 					second: yield* nameOf(second.session.id),
-					missing: { _tag: missing._tag, projectId: missing.projectId },
+					missing: {
+						_tag: missing._tag,
+						projectId: missing._tag === "ProjectNotFoundError" ? missing.projectId : undefined,
+					},
 				},
 				invalid,
 				sessionsCreatedByInvalid: after - before,
@@ -573,6 +586,61 @@ describe("server", () => {
 				),
 			);
 	}, 60_000);
+
+	// Root reads a folder whatever its mode, so the unreadable case needs an ordinary user.
+	it.skipIf(process.getuid?.() === 0)("host.browse says what a path is: listed, unreadable, missing or a file", () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "codework-server-browse-")));
+		homes.push(root);
+		mkdirSync(join(root, "open", "b"), { recursive: true });
+		mkdirSync(join(root, "open", "a"));
+		writeFileSync(join(root, "open", "note.txt"), "");
+		mkdirSync(join(root, "locked", "hidden"), { recursive: true });
+		chmodSync(join(root, "locked"), 0o000);
+		writeFileSync(join(root, "file.txt"), "");
+
+		return Effect.gen(function* () {
+			const rpc = yield* RpcTest.makeClient(Contract.Api);
+			const relative = (value: string) => value.replace(root, "<root>");
+			const listed = (result: {
+				readonly path: string;
+				readonly entries: ReadonlyArray<Contract.Folder>;
+				readonly readable?: boolean | undefined;
+			}) => ({
+				path: relative(result.path),
+				readable: result.readable,
+				entries: result.entries.map((entry) => entry.name),
+			});
+			const refused = (error: { readonly _tag: string; readonly message: string }) => ({
+				_tag: error._tag,
+				message: relative(error.message),
+				reason: Schema.is(Contract.HostError)(error) ? (error.reason ?? null) : null,
+			});
+			return {
+				open: listed(yield* rpc["host.browse"]({ path: join(root, "open") })),
+				locked: listed(yield* rpc["host.browse"]({ path: join(root, "locked") })),
+				missing: refused(yield* rpc["host.browse"]({ path: join(root, "nowhere") }).pipe(Effect.flip)),
+				file: refused(yield* rpc["host.browse"]({ path: join(root, "file.txt") }).pipe(Effect.flip)),
+				addFile: refused(yield* rpc["host.add"]({ path: join(root, "file.txt") }).pipe(Effect.flip)),
+			};
+		})
+			.pipe(
+				Effect.scoped,
+				Effect.provide(layer()),
+				// Readable again, so the temp folder can be removed.
+				Effect.ensuring(Effect.sync(() => chmodSync(join(root, "locked"), 0o755))),
+				Effect.runPromise,
+			)
+			.then((artifact) => {
+				expect(artifact.open).toEqual({ path: "<root>/open", readable: true, entries: ["a", "b"] });
+				expect(artifact.locked).toEqual({ path: "<root>/locked", readable: false, entries: [] });
+				expect(artifact.missing.reason).toBe("missing");
+				expect(artifact.file.reason).toBe("file");
+				expect(artifact.addFile.reason).toBe("file");
+				return expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+					"./__artifacts__/server.host-browse.json",
+				);
+			});
+	});
 
 	it("model.list lists credentialed providers and the default model, per project", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "codework-server-models-")));
@@ -734,14 +802,23 @@ describe("server", () => {
 				version: broken.version,
 			});
 
-			// 7. mcp.json: a user server, turned off in the project by an override.
+			// 7. mcp.json: whole entries only. A project cannot patch a user server, only replace it, and a
+			// connector entry names the connector, never an account.
 			const userMcp = yield* rpc["settings.read"]({ file: "mcp" });
 			yield* rpc["settings.set"]({
 				file: "mcp",
 				at: ["mcpServers", "echo"],
 				value: { command: "node", args: ["echo.mjs"] },
 			});
-			yield* rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "echo", "enabled"], value: false });
+			const partial = yield* failure(
+				rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "echo", "enabled"], value: false }),
+			);
+			yield* rpc["settings.set"]({
+				projectId,
+				file: "mcp",
+				at: ["mcpServers", "linear"],
+				value: { connector: "app.linear" },
+			});
 			const projectMcp = yield* rpc["settings.read"]({ projectId, file: "mcp" });
 			const orphan = yield* failure(
 				rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "ghost", "enabled"], value: false }),
@@ -781,6 +858,7 @@ describe("server", () => {
 						error: projectMcp.error ?? null,
 						servers: projectMcp.servers,
 					},
+					partial,
 					orphan,
 					borrowed,
 				},
@@ -804,8 +882,12 @@ describe("server", () => {
 			expect(afterRefusals).toBe(afterRemove);
 			expect(broken.error).toContain("retry.maxRetries");
 			expect(projectMcp.error).toBeUndefined();
-			// The user server, as sessions merge it: defined by the user, off through the project override.
-			expect(projectMcp.servers).toEqual([{ name: "echo", from: "user", enabled: false }]);
+			// The user server as written, and the project's connector entry.
+			expect(projectMcp.servers).toEqual([
+				{ name: "echo", from: "user", enabled: true },
+				{ name: "linear", from: "project", enabled: true },
+			]);
+			expect(partial._tag).toBe("SettingsError");
 			expect(orphan._tag).toBe("SettingsError");
 			expect(borrowed._tag).toBe("SettingsError");
 			expect(missing._tag).toBe("ProjectNotFoundError");
@@ -816,6 +898,140 @@ describe("server", () => {
 			.then((artifact) =>
 				expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
 					"./__artifacts__/server.settings.json",
+				),
+			);
+	});
+
+	it("mcp.view and mcp.edit resolve Project Settings and This Session over mcp.json", () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "codework-server-mcp-")));
+		homes.push(root);
+		const app = join(root, "app");
+		mkdirSync(join(app, ".codework"), { recursive: true });
+		writeFileSync(
+			join(app, ".codework", "mcp.json"),
+			JSON.stringify({
+				mcpServers: {
+					docs: { command: "node", args: ["docs.mjs"] },
+					legacy: { url: "https://legacy.example.com/mcp", enabled: false },
+				},
+			}),
+		);
+
+		return Effect.gen(function* () {
+			const rpc = yield* RpcTest.makeClient(Contract.Api);
+			const failure = <A, E extends { readonly _tag: string; readonly message: string }, R>(
+				effect: Effect.Effect<A, E, R>,
+			) =>
+				effect.pipe(
+					Effect.flip,
+					Effect.map((error) => ({ _tag: error._tag, message: error.message })),
+				);
+			// Two Linear accounts: the first one made is the Default.
+			const work = yield* rpc["connections.create"]({ connector: "app.linear", slug: "work", authType: "apikey" });
+			yield* rpc["connections.setApiKey"]({ ref: work.uid, apiKey: "lin_api_work" });
+			const side = yield* rpc["connections.create"]({ connector: "app.linear", slug: "side", authType: "apikey" });
+			yield* rpc["connections.setApiKey"]({ ref: side.uid, apiKey: "lin_api_side" });
+			// Anchored at the project, as the app creates sessions: its runs read this project's mcp.json.
+			const created = yield* rpc["session.create"]({ directory: app, hostDir: Session.AbsolutePath.make(app) });
+			const projectId = created.session.project?.id ?? "";
+			const sessionId = created.session.id;
+
+			const initial = yield* rpc["mcp.view"]({ sessionId });
+
+			// Project Settings: Linear added on the side account, docs switched off.
+			const projectAdded = yield* rpc["mcp.edit"]({
+				projectId,
+				edit: { _tag: "add", connector: "app.linear", connection: side.uid },
+			});
+			yield* rpc["mcp.edit"]({ projectId, edit: { _tag: "switch", slot: "docs", on: false } });
+
+			// This Session cannot turn on what a layer below has off, nor add what is already there.
+			const refused = {
+				offInProject: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "switch", slot: "docs", on: true } }),
+				),
+				configuredByFile: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "switch", slot: "legacy", on: true } }),
+				),
+				alreadyAdded: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "add", connector: "app.linear" } }),
+				),
+				notAddedHere: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "remove", connector: "app.linear" } }),
+				),
+				unknownAccount: yield* failure(
+					rpc["mcp.edit"]({
+						sessionId,
+						edit: { _tag: "account", connector: "app.linear", connection: "app.linear/none" },
+					}),
+				),
+			};
+
+			// It can pick another account, and picking the one it inherits again is no pick.
+			const sessionPicked = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "account", connector: "app.linear", connection: work.uid },
+			});
+			const sessionInherits = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "account", connector: "app.linear", connection: side.uid },
+			});
+			// It can switch off what it inherits, and reset it.
+			const sessionOff = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "switch", slot: "app.linear", on: false },
+			});
+			yield* rpc["mcp.edit"]({ sessionId, edit: { _tag: "reset", slot: "app.linear" } });
+
+			// A turned-off connection does not exist: Linear shows it, and only the other account is offered.
+			yield* rpc["connections.update"]({ ref: side.uid, enabled: false });
+			const turnedOff = yield* rpc["mcp.view"]({ sessionId });
+			yield* rpc["connections.update"]({ ref: side.uid, enabled: true });
+
+			// Deleting the Default moves the Default to the oldest connection left.
+			yield* rpc["connections.remove"]({ ref: work.uid });
+			const promoted = (yield* rpc["connections.list"]({ connectorId: "app.linear" })).map((one) => ({
+				uid: one.uid,
+				isDefault: one.isDefault,
+			}));
+
+			const rowsOf = (view: typeof initial, layer: "project" | "session") =>
+				(view[layer]?.rows ?? []).map((row) => ({
+					slot: row.slot,
+					title: row.title,
+					from: row.from,
+					on: row.on,
+					...(row.locked === undefined ? {} : { locked: row.locked }),
+					changed: row.changed,
+					own: row.own,
+					...(row.connection === undefined ? {} : { connection: row.connection }),
+					...(row.state === undefined ? {} : { state: row.state }),
+					accounts: row.accounts.map((account) => `${account.uid}${account.isDefault ? " (Default)" : ""}`),
+				}));
+			const artifact = {
+				initial: {
+					project: rowsOf(initial, "project"),
+					session: rowsOf(initial, "session"),
+					addable: initial.project.addable,
+				},
+				projectAdded: { layer: projectAdded.project.layer, rows: rowsOf(projectAdded, "project") },
+				refused,
+				sessionPicked: { layer: sessionPicked.session?.layer, rows: rowsOf(sessionPicked, "session") },
+				sessionInherits: sessionInherits.session?.layer,
+				sessionOff: rowsOf(sessionOff, "session"),
+				turnedOff: rowsOf(turnedOff, "session"),
+				promoted,
+			};
+			expect(sessionInherits.session?.layer.account).toEqual({});
+			expect(refused.offInProject.message).toBe("docs is off in Project Settings");
+			expect(refused.configuredByFile.message).toBe("legacy is configured via mcp.json");
+			expect(promoted).toEqual([{ uid: side.uid, isDefault: true }]);
+			return artifact;
+		})
+			.pipe(Effect.scoped, Effect.provide(layer()), Effect.runPromise)
+			.then((artifact) =>
+				expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+					"./__artifacts__/server.mcp.layers.json",
 				),
 			);
 	});
@@ -832,6 +1048,9 @@ describe("server", () => {
 		}).pipe(Effect.scoped, Effect.provide(layer()), Effect.runPromise));
 });
 
+/** The home of the server {@link websocket} runs: its service.json holds the server's token. */
+class Served extends Context.Service<Served, string>()("@codeworksh/cli/test/server.test/Served") {}
+
 const websocket = (options: Harness.Options = {}, port = 0) => {
 	const home = mkdtempSync(join(tmpdir(), "codework-ws-"));
 	homes.push(home);
@@ -839,14 +1058,11 @@ const websocket = (options: Harness.Options = {}, port = 0) => {
 		host: "127.0.0.1",
 		port,
 		harness: { home, hostCwd: home, database: ":memory:", plugins: [], llm: immediateOpen(), ...options },
-	});
+	}).pipe(Layer.merge(Layer.succeed(Served, options.home ?? home)));
 };
 
 const connectedClient = Effect.gen(function* () {
-	const server = yield* HttpServer.HttpServer;
-	if (server.address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP listener");
-	const context = yield* Layer.build(Client.layer(`ws://127.0.0.1:${server.address.port}/rpc/v1`));
-	return yield* Client.make.pipe(Effect.provideContext(context));
+	return yield* connect(yield* Served);
 });
 
 /** Two checkouts of one project, each with `packages/x`: a session can move between them. */
@@ -1003,8 +1219,13 @@ describe("WebSocket client", () => {
 			const server = yield* HttpServer.HttpServer;
 			if (server.address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP listener");
 			const port = server.address.port;
+			const home = yield* Served;
 			const result = yield* Effect.promise(() =>
-				execCli(["auth", "status", "--openai-codex", "--server", `ws://127.0.0.1:${port}/rpc/v1`], process.cwd()),
+				execCli(
+					["auth", "status", "--openai-codex", "--server", `ws://127.0.0.1:${port}/rpc/v1`],
+					process.cwd(),
+					home,
+				),
 			);
 
 			expect(result.status).toBe(1);
@@ -1019,17 +1240,18 @@ describe("WebSocket client", () => {
 			if (server.address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP listener");
 			const url = `ws://127.0.0.1:${server.address.port}/rpc/v1`;
 			const rpc = yield* connectedClient;
+			const home = yield* Served;
 			const session = yield* rpc["session.create"]({});
 
 			const linked = yield* Effect.promise(() =>
-				execCli(["session", "link", session.session.id, project, "--server", url], project),
+				execCli(["session", "link", session.session.id, project, "--server", url], project, home),
 			);
 			expect(linked.status).toBe(0);
 			expect(linked.stdout).toContain(`Linked ${session.session.id} to ${project}`);
 			expect((yield* rpc["thread.info"]({ sessionId: session.session.id })).session.hostDir).toBe(project);
 
 			const unlinked = yield* Effect.promise(() =>
-				execCli(["session", "link", session.session.id, "--unlink", "--server", url], project),
+				execCli(["session", "link", session.session.id, "--unlink", "--server", url], project, home),
 			);
 			expect(unlinked.status).toBe(0);
 			expect(unlinked.stdout).toContain(`Unlinked ${session.session.id}`);
@@ -1047,13 +1269,14 @@ describe("WebSocket client", () => {
 			const server = yield* HttpServer.HttpServer;
 			if (server.address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP listener");
 			const url = `ws://127.0.0.1:${server.address.port}/rpc/v1`;
+			const home = yield* Served;
 
-			const succeeded = yield* Effect.promise(() => execCli(["plugin", "reload", "--server", url], root));
+			const succeeded = yield* Effect.promise(() => execCli(["plugin", "reload", "--server", url], root, home));
 			expect(succeeded.status).toBe(0);
 			expect(succeeded.stdout).toMatch(/^Reloaded \d+ plugins?\.\n$/);
 
 			yield* Effect.sync(() => writeFileSync(module, "export default { nope: true };\n"));
-			const failed = yield* Effect.promise(() => execCli(["plugin", "reload", "--server", url], root));
+			const failed = yield* Effect.promise(() => execCli(["plugin", "reload", "--server", url], root, home));
 			expect(failed.status).toBe(1);
 			expect(failed.stdout).toContain("Reload failed, keeping");
 			expect(failed.stdout).toContain("Missing key");
@@ -1072,7 +1295,8 @@ describe("WebSocket client", () => {
 			// A server already on the default port, such as a running service, is never talked to.
 			const built = yield* Effect.exit(Layer.build(websocket({}, 7433)));
 			if (Exit.isFailure(built)) return undefined;
-			return yield* Effect.promise(() => execCli(["plugin", "reload"], root));
+			const home = Context.get(built.value, Served);
+			return yield* Effect.promise(() => execCli(["plugin", "reload"], root, home));
 		}).pipe(Effect.scoped, Effect.timeout("20 seconds"), Effect.runPromise);
 		if (result === undefined) return context.skip("port 7433 is in use");
 		expect(result.status, result.stderr).toBe(0);
@@ -1416,7 +1640,8 @@ describe("WebSocket client", () => {
 			yield* Client.run(rpc, { sessionId, threadId: main.id, text: "hello" }, quiet);
 			const reply = (yield* rpc["thread.history"]({ sessionId })).entries.at(-1);
 			if (reply === undefined) return yield* Effect.die("main thread has no reply");
-			const cli = (...args: string[]) => Effect.promise(() => execCli([...args, "--server", url], root));
+			const home = yield* Served;
+			const cli = (...args: string[]) => Effect.promise(() => execCli([...args, "--server", url], root, home));
 
 			const at = yield* cli("thread", "fork", sessionId, "--at", reply.id);
 			const forkId = Session.ThreadSchema.ID.make(at.stdout.trim());
@@ -1526,7 +1751,7 @@ describe("WebSocket client", () => {
 						Effect.andThen(Effect.sync(() => (contexts.at(-1)?.tools ?? []).map((tool) => tool.name))),
 					);
 				const cli = (...args: string[]) =>
-					Effect.promise(() => execCli([...args, "--server", url], home)).pipe(
+					Effect.promise(() => execCli([...args, "--server", url], home, home)).pipe(
 						Effect.map((run) => ({
 							status: run.status,
 							stdout: scrub(run.stdout),
@@ -1597,6 +1822,7 @@ describe("WebSocket client", () => {
 			if (server.address._tag === "UnixPathAddress") return yield* Effect.die("Expected TCP listener");
 			const port = server.address.port;
 			const rpc = yield* connectedClient;
+			const home = yield* Served;
 			const sandbox = yield* rpc["sandbox.create"]({ driver: "memory" });
 			const result = yield* Effect.promise(() =>
 				exec(
@@ -1615,7 +1841,7 @@ describe("WebSocket client", () => {
 						"gpt-6-luna",
 						"hello",
 					],
-					{ timeout: 10000 },
+					{ timeout: 10000, env: { ...process.env, CODEWORK_HOME_DIR: home } },
 				).catch((error: { stdout: string; stderr: string }) => {
 					throw new Error(error.stdout + error.stderr);
 				}),
@@ -1747,7 +1973,7 @@ describe("WebSocket client", () => {
 			const server = () => Server.layer({ host: "127.0.0.1", port: 0, harness });
 
 			const id = yield* Effect.gen(function* () {
-				const rpc = yield* connectedClient;
+				const rpc = yield* connect(home);
 				const sandbox = yield* rpc["sandbox.create"]({ driver: "memory" });
 				expect(sandbox.status).toBe("online");
 				return sandbox.id;
@@ -1756,7 +1982,7 @@ describe("WebSocket client", () => {
 			// A second process over the same database sees what the first left behind:
 			// the instance it provisioned was stopped on the way out.
 			yield* Effect.gen(function* () {
-				const rpc = yield* connectedClient;
+				const rpc = yield* connect(home);
 				const listed = yield* rpc["sandbox.list"]({});
 				expect(listed.find((instance) => instance.id === id)?.status).toBe("offline");
 			}).pipe(Effect.scoped, Effect.provide(server()));

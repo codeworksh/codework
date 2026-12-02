@@ -5,5 +5,10 @@
 		"noEmit": false
 	},
 	// Only the packages that publish declarations; the CLI ships none (`dts: false`).
-	"include": ["packages/aikit/src/**/*.ts", "packages/harness/src/**/*.ts", "packages/plugin/src/**/*.ts"]
+	"include": [
+		"packages/aikit/src/**/*.ts",
+		"packages/harness/src/**/*.ts",
+		"packages/plugin/src/**/*.ts",
+		"packages/schema/src/**/*.ts"
+	]
 }

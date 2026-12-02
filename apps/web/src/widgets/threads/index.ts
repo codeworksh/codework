@@ -7,7 +7,7 @@ import { AllThreads } from "./threads";
 /** What opens Threads, from the command palette. */
 const threadsAddress = "codework://threads";
 
-/** Every thread of the organization as a Linear-like list; picking one opens it beside the list. */
+/** Every thread as a Linear-like list; picking one opens it beside the list. */
 export const threads = defineWidget({
 	kind: "codework:threads",
 	title: "Threads",

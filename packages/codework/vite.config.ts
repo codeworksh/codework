@@ -14,7 +14,7 @@ const ignoredPaths = [
 ];
 
 // Workspace packages resolve to source here so dev and tests see changes at once. `pack` still
-// leaves them external: the published CLI depends on @codeworksh/harness and aikit like any consumer.
+// leaves them external: the published CLI depends on @codeworksh/harness, aikit and schema like any consumer.
 const aliases = {
 	"@codeworksh/harness/sandbox": fileURLToPath(new URL("../harness/src/sandbox.ts", import.meta.url)),
 	"@codeworksh/harness/sandboxes/daytona": fileURLToPath(
@@ -42,6 +42,7 @@ const aliases = {
 const pluginAliases = [
 	{ find: /^@codeworksh\/plugin$/, replacement: fileURLToPath(new URL("../plugin/src/index.ts", import.meta.url)) },
 	{ find: /^@codeworksh\/plugin\/(.*)$/, replacement: fileURLToPath(new URL("../plugin/src/$1.ts", import.meta.url)) },
+	{ find: /^@codeworksh\/schema\/(.*)$/, replacement: fileURLToPath(new URL("../schema/src/$1.ts", import.meta.url)) },
 	...Object.entries(aliases).map(([find, replacement]) => ({ find, replacement })),
 ];
 
@@ -51,8 +52,12 @@ export default defineConfig({
 	},
 	run: {
 		tasks: {
-			// tsconfig resolves aikit through its generated declarations.
-			typecheck: { command: "tsc --noEmit", dependsOn: ["@codeworksh/aikit#build"], cache: false },
+			// tsconfig resolves aikit and schema through their generated declarations.
+			typecheck: {
+				command: "tsc --noEmit",
+				dependsOn: ["@codeworksh/aikit#build", "@codeworksh/schema#build"],
+				cache: false,
+			},
 		},
 	},
 	pack: {
@@ -66,6 +71,8 @@ export default defineConfig({
 	},
 	test: {
 		include: ["test/**/*.test.ts"],
+		// These tests spawn the real CLI and server, which start slowly when many run at once.
+		testTimeout: 30_000,
 	},
 	lint: {
 		...recommended,

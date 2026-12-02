@@ -1,1 +1,1 @@
-export * from "@codeworksh/plugin/sandbox/instance";
+export * from "@codeworksh/schema/sandbox/instance";

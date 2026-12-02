@@ -3,13 +3,7 @@ import { SqlClient } from "effect/sql";
 import type { Publish } from "@codeworksh/widget/event";
 import type { Codework } from "@codeworksh/widget/codework";
 import { Ordering } from "./ordering.ts";
-import {
-	PERSONAL_ORGANIZATION as ORGANIZATION,
-	syncTopics,
-	type SyncChanged,
-	type SyncStatus,
-	type ThreadStatus,
-} from "@codeworksh/contract";
+import { syncTopics, type SyncChanged, type SyncStatus, type ThreadStatus } from "@codeworksh/contract";
 
 /*
  * The writes that copy a machine's CodeWork rows into app.db. Each runs inside the caller's
@@ -59,10 +53,6 @@ const upsert = (table: string, keys: ReadonlyArray<string>, core: Record<string,
 			ON CONFLICT (${sql.literal(keys.join(", "))}) DO UPDATE SET ${sql.literal(set)}
 		`;
 	});
-
-/** The organization of the row `query` finds, else the one every project starts in. */
-const organizationOf = (query: Effect.Effect<ReadonlyArray<{ organizationId: string }>, unknown>) =>
-	query.pipe(Effect.map((rows) => rows[0]?.organizationId ?? ORGANIZATION));
 
 /**
  * Where a thread goes when its run moves, by the incoming row against the stored one: a run starting
@@ -130,17 +120,13 @@ const storeThread = (thread: Codework.ThreadSummary, now: number, append: Append
 			SELECT status, run_started_at, parked FROM thread WHERE id = ${thread.id}
 		`;
 		if (stored === undefined) {
-			const organizationId = yield* organizationOf(
-				sql`SELECT organization_id FROM session WHERE id = ${thread.sessionId}`,
-			);
 			yield* sql`INSERT INTO thread ${sql.insert({
 				id: thread.id,
 				...core,
-				organizationId,
 				status: firstSeen(thread),
 				statusAt: now,
 				priority: 0,
-				ordering: yield* Ordering.edge("thread", organizationId, "first"),
+				ordering: yield* Ordering.edge("thread", "first"),
 			})}`;
 			return;
 		}
@@ -166,70 +152,49 @@ export const index = (
 			switch (row._tag) {
 				case "Project": {
 					const { project } = row;
-					yield* upsert(
-						"project",
-						["machine_id", "id"],
-						{
-							machineId: machine.id,
-							id: project.id,
-							namespace: machine.namespace,
-							name: project.name,
-							status: project.status,
-							createdAt: project.createdAt,
-							updatedAt: project.updatedAt,
-						},
-						{ organizationId: ORGANIZATION },
-					);
+					yield* upsert("project", ["machine_id", "id"], {
+						machineId: machine.id,
+						id: project.id,
+						namespace: machine.namespace,
+						name: project.name,
+						status: project.status,
+						createdAt: project.createdAt,
+						updatedAt: project.updatedAt,
+					});
 					changes.project.add(project.id);
 					break;
 				}
 				case "Space": {
 					const { space } = row;
-					const organizationId = yield* organizationOf(
-						sql`SELECT organization_id FROM project WHERE machine_id = ${machine.id} AND id = ${space.projectId}`,
-					);
-					yield* upsert(
-						"space",
-						["machine_id", "id"],
-						{
-							machineId: machine.id,
-							id: space.id,
-							projectId: space.projectId,
-							location: space.location,
-							kind: space.kind,
-							env: space.env ?? null,
-							status: space.status,
-							createdAt: space.createdAt,
-							updatedAt: space.updatedAt,
-						},
-						{ organizationId },
-					);
+					yield* upsert("space", ["machine_id", "id"], {
+						machineId: machine.id,
+						id: space.id,
+						projectId: space.projectId,
+						location: space.location,
+						kind: space.kind,
+						env: space.env ?? null,
+						status: space.status,
+						createdAt: space.createdAt,
+						updatedAt: space.updatedAt,
+					});
 					changes.space.add(space.id);
 					break;
 				}
 				case "Session": {
 					const { session } = row;
-					const organizationId = yield* organizationOf(
-						sql`SELECT organization_id FROM space WHERE machine_id = ${machine.id} AND id = ${session.spaceId}`,
-					);
-					yield* upsert(
-						"session",
-						["id"],
-						{
-							id: session.id,
-							machineId: machine.id,
-							spaceId: session.spaceId,
-							slug: session.slug,
-							dir: session.directory,
-							hostdir: session.hostDir ?? null,
-							tag: session.tag ?? null,
-							metadata: session.metadata === undefined ? null : JSON.stringify(session.metadata),
-							createdAt: session.createdAt,
-							updatedAt: session.updatedAt,
-							deletedAt: null,
-						},
-						{ organizationId },
-					);
+					yield* upsert("session", ["id"], {
+						id: session.id,
+						machineId: machine.id,
+						spaceId: session.spaceId,
+						slug: session.slug,
+						dir: session.directory,
+						hostdir: session.hostDir ?? null,
+						tag: session.tag ?? null,
+						metadata: session.metadata === undefined ? null : JSON.stringify(session.metadata),
+						createdAt: session.createdAt,
+						updatedAt: session.updatedAt,
+						deletedAt: null,
+					});
 					changes.session.add(session.id);
 					break;
 				}

@@ -6,6 +6,7 @@
  * the `.npmrc` anchoring stay in `@codeworksh/harness`, which imports this same module — so a
  * plugin and its host agree on one set of types rather than two that happen to match.
  */
+export { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
 export type { Config, Events, Paths, PromptResolver, SharedPluginContext } from "./plugin/context.ts";
 export { define, domains, type Mount, type Plugin, type PluginKind, rank } from "./plugin/plugin.ts";
 export * as Daemon from "./plugin/daemon.ts";

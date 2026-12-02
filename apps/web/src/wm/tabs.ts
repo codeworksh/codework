@@ -18,7 +18,6 @@ export const tabsAtom = Server.query("tabs.list", undefined, { reactivityKeys: t
 
 const createTab = Server.mutation("tabs.create");
 export const updateTab = Server.mutation("tabs.update");
-export const reorderTabs = Server.mutation("tabs.reorder");
 // Kept alive so a delete started as the desktop unmounts (its last frame closed) still lands.
 export const deleteTab = Server.mutation("tabs.delete").pipe(Atom.keepAlive);
 

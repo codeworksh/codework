@@ -2,12 +2,13 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 
 import { serversAtom } from "./kernel/servers";
+import { settledAtom } from "./setup";
 
 // A status that is slow to come is shown when it comes; the app does not wait longer for it.
 const LONGEST = 2_000;
 
 /** Fades the splash in index.html away; it is gone once the fade ends. */
-function reveal() {
+export function reveal() {
 	const shell = document.getElementById("boot-shell");
 	if (shell === null || shell.classList.contains("done")) return;
 	shell.classList.add("done");
@@ -18,11 +19,13 @@ function reveal() {
 }
 
 /**
- * Keeps the splash up over the mounted app until the servers' status first arrives, so the first
- * frame shown already says whether the default server works. Reading the status starts it.
+ * Keeps the splash up over the mounted app until the servers' status first arrives and the setup check
+ * has opened the first page, so the first frame shown is the page that stays. Reading the status starts it.
  */
 export function Splash() {
-	const known = useAtomValue(serversAtom)._tag !== "Initial";
+	const status = useAtomValue(serversAtom);
+	const settled = useAtomValue(settledAtom);
+	const known = status._tag !== "Initial" && settled;
 	useEffect(() => {
 		if (known) return reveal();
 		const timer = setTimeout(reveal, LONGEST);

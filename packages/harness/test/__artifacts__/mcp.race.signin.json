@@ -2,7 +2,7 @@
 	"disconnected": "disconnected",
 	"after": "disconnected",
 	"calls": {
-		"held": "MCP server \"remote\" refused the credential of provider \"openai\". Sign in to it with \"codework auth login\", or set its API key."
+		"held": "MCP server \"remote\" requires sign-in for connection \"app.remote/default\". Sign in to it again in Connectors, or run \"codework connect login app.remote/default\"."
 	},
 	"events": {
 		"main": {

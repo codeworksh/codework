@@ -1,7 +1,9 @@
 import { EventList, type EventSchema, Harness, Sandbox, Session } from "@codeworksh/harness/effect";
-import { Effect, Exit, Fiber, Logger, Option, Queue, Ref, Schema, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Logger, Option, Queue, Ref, Schema, Stream } from "effect";
+import * as ConnectorService from "../../../connector/service.ts";
 import * as Runtime from "../../../framework/runtime.ts";
 import * as Client from "../../../server/client.ts";
+import * as Service from "../../service.ts";
 import { InvalidInputError, renderError } from "../../error.ts";
 import { harnessOptions } from "../../harness.ts";
 import {
@@ -14,7 +16,7 @@ import {
 	writeError,
 	writeOut,
 } from "../../output.ts";
-import { threadFlag } from "../../thread.ts";
+import { sessionId, threadFlag } from "../../ids.ts";
 import { Cmd } from "../cmd.ts";
 
 interface RenderState {
@@ -119,6 +121,7 @@ export default Runtime.handler(
 			return yield* new InvalidInputError({ message: "--thread continues a thread of --session" });
 		}
 		const threadId = yield* threadFlag(thread);
+		const id = Option.isSome(session) ? yield* sessionId(session.value) : undefined;
 		if (Option.isSome(provider) !== Option.isSome(model)) {
 			return yield* new InvalidInputError({ message: "--provider and --model must be provided together" });
 		}
@@ -127,9 +130,10 @@ export default Runtime.handler(
 				message: "--sandbox-provider-id requires a remote --sandbox-driver",
 			});
 		}
-		if (Option.isSome(server) && [shared.home, shared.database, shared.userConfigDir].some(Option.isSome)) {
+		// --home stays: it names the home whose token reaches the server.
+		if (Option.isSome(server) && [shared.database, shared.userConfigDir].some(Option.isSome)) {
 			return yield* new InvalidInputError({
-				message: "--home, --database, and --user-config-dir belong on codework serve when using --server",
+				message: "--database and --user-config-dir belong on codework serve when using --server",
 			});
 		}
 
@@ -159,18 +163,19 @@ export default Runtime.handler(
 		};
 		const remote = Effect.gen(function* () {
 			const rpc = yield* Client.make;
-			const info = Option.isSome(session)
-				? yield* rpc["thread.configure"]({
-						sessionId: Session.SessionSchema.ID.make(session.value),
-						...(threadId === undefined ? {} : { threadId }),
-						runtime,
-					})
-				: yield* rpc["session.create"]({
-						runtime,
-						...(Option.isNone(cwd) ? {} : { directory: cwd.value }),
-						hostDir,
-						sandbox: selection,
-					});
+			const info =
+				id !== undefined
+					? yield* rpc["thread.configure"]({
+							sessionId: id,
+							...(threadId === undefined ? {} : { threadId }),
+							runtime,
+						})
+					: yield* rpc["session.create"]({
+							runtime,
+							...(Option.isNone(cwd) ? {} : { directory: cwd.value }),
+							hostDir,
+							sandbox: selection,
+						});
 			const state = yield* Ref.make(initialRenderState);
 			const columns = terminalColumns();
 			yield* writeError(
@@ -194,9 +199,9 @@ export default Runtime.handler(
 		});
 		const program = Effect.gen(function* () {
 			let handle: Session.ThreadHandle;
-			if (Option.isSome(session)) {
+			if (id !== undefined) {
 				handle = yield* Session.attach({
-					sessionId: Session.SessionSchema.ID.make(session.value),
+					sessionId: id,
 					...(threadId === undefined ? {} : { threadId }),
 					...runtime,
 				});
@@ -244,12 +249,13 @@ export default Runtime.handler(
 		// Scope inside the provided layer, so the run's finalizers (stopping a created sandbox) close
 		// while the harness and its database are still open.
 		const execute = Effect.gen(function* () {
-			if (Option.isSome(server))
-				return yield* remote.pipe(Effect.scoped, Effect.provide(Client.layer(server.value)));
+			if (Option.isSome(server)) return yield* remote.pipe(Service.connect(server.value));
 			// Stdout carries only the response; harness logs go with the rest of the diagnostics.
+			const opts = harnessOptions(shared);
+			const connectorLayer = ConnectorService.layer(opts.home === undefined ? {} : { home: opts.home });
 			return yield* program.pipe(
 				Effect.scoped,
-				Effect.provide(Harness.layer(harnessOptions(shared))),
+				Effect.provide(Harness.layer(opts).pipe(Layer.provide(connectorLayer))),
 				Effect.provideService(Logger.LogToStderr, true),
 			);
 		});

@@ -1,6 +1,6 @@
 {
 	"name": "@codeworksh/plugin",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "SDK for building CodeWork plugins — the plugin, tool, and sandbox contracts shared with @codeworksh/harness.",
 	"keywords": [
 		"agent",
@@ -34,6 +34,12 @@
 			"types": "./dist/pack/index.d.mts",
 			"import": "./dist/pack/index.mjs",
 			"default": "./dist/pack/index.mjs"
+		},
+		"./connector": {
+			"development": "./src/connector.ts",
+			"types": "./dist/pack/connector.d.mts",
+			"import": "./dist/pack/connector.mjs",
+			"default": "./dist/pack/connector.mjs"
 		},
 		"./plugin": {
 			"development": "./src/plugin.ts",
@@ -95,12 +101,6 @@
 			"import": "./dist/pack/sandbox/errors.mjs",
 			"default": "./dist/pack/sandbox/errors.mjs"
 		},
-		"./sandbox/instance": {
-			"development": "./src/sandbox/instance.ts",
-			"types": "./dist/pack/sandbox/instance.d.mts",
-			"import": "./dist/pack/sandbox/instance.mjs",
-			"default": "./dist/pack/sandbox/instance.mjs"
-		},
 		"./sandbox/filesystem": {
 			"development": "./src/sandbox/filesystem.ts",
 			"types": "./dist/pack/sandbox/filesystem.d.mts",
@@ -143,35 +143,11 @@
 			"import": "./dist/pack/event.mjs",
 			"default": "./dist/pack/event.mjs"
 		},
-		"./ids": {
-			"development": "./src/ids.ts",
-			"types": "./dist/pack/ids.d.mts",
-			"import": "./dist/pack/ids.mjs",
-			"default": "./dist/pack/ids.mjs"
-		},
 		"./location": {
 			"development": "./src/location.ts",
 			"types": "./dist/pack/location.d.mts",
 			"import": "./dist/pack/location.mjs",
 			"default": "./dist/pack/location.mjs"
-		},
-		"./project": {
-			"development": "./src/project.ts",
-			"types": "./dist/pack/project.d.mts",
-			"import": "./dist/pack/project.mjs",
-			"default": "./dist/pack/project.mjs"
-		},
-		"./repo": {
-			"development": "./src/repo.ts",
-			"types": "./dist/pack/repo.d.mts",
-			"import": "./dist/pack/repo.mjs",
-			"default": "./dist/pack/repo.mjs"
-		},
-		"./space": {
-			"development": "./src/space.ts",
-			"types": "./dist/pack/space.d.mts",
-			"import": "./dist/pack/space.mjs",
-			"default": "./dist/pack/space.mjs"
 		},
 		"./settings": {
 			"development": "./src/settings.ts",
@@ -203,17 +179,18 @@
 		"lint": "vp lint"
 	},
 	"dependencies": {
-		"typebox": "^1.3.30",
-		"uuidv7": "^1.2.1"
+		"typebox": "^1.3.30"
 	},
 	"devDependencies": {
 		"@codeworksh/aikit": "workspace:*",
+		"@codeworksh/schema": "workspace:*",
 		"@types/node": "catalog:",
 		"bumpp": "^12.3.0",
 		"effect": "4.0.5"
 	},
 	"peerDependencies": {
 		"@codeworksh/aikit": "workspace:^",
+		"@codeworksh/schema": "workspace:^",
 		"effect": "4.0.5"
 	},
 	"engines": {

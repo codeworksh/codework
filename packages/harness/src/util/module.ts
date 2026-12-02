@@ -36,13 +36,14 @@ import { Script, constants } from "node:vm";
 /**
  * Packages a plugin must share with the harness instead of using the copy installed beside it.
  *
- * A plugin is installed into the store as its own npm tree, so `effect` and the plugin SDK land
- * there a second time. Two copies of the *same version* are still two module instances, and
- * Effect Schema's checks do not survive the crossing: a schema built by one copy and evaluated by
- * the other reports every check as failed, so a tool whose success type is `Schema.Finite` dies
- * on "Expected a finite number" for `22800`. Nothing about that is visible at registration --
- * `Schema.isSchema` passes, the JSON Schema is derived correctly, and the tool reaches the model
- * -- so it surfaces on the first call rather than at boot.
+ * A plugin is installed into the store as its own npm tree, so `effect`, the plugin SDK and the
+ * shared schemas land there a second time. Two copies of the *same version* are still two module
+ * instances, and Effect Schema's checks do not survive the crossing: a schema built by one copy and
+ * evaluated by the other reports every check as failed, so a tool whose success type is
+ * `Schema.Finite` dies on "Expected a finite number" for `22800`. Nothing about that is visible at
+ * registration -- `Schema.isSchema` passes, the JSON Schema is derived correctly, and the tool
+ * reaches the model -- so it surfaces on the first call rather than at boot. A class from the shared
+ * schemas (an error, `Location.Info`) would also fail `instanceof` against the harness's own copy.
  *
  * Resolution is the right place to fix it. A symlink into the store cannot be: a generation is
  * immutable and shared by every project on the machine, while the harness doing the loading is
@@ -54,6 +55,7 @@ import { Script, constants } from "node:vm";
 const sharedPackages: ReadonlyMap<string, string> = new Map([
 	["effect", "codework.v1.effect"],
 	["@codeworksh/plugin", "codework.v1.plugin"],
+	["@codeworksh/schema", "codework.v1.schema"],
 ]);
 
 /** One module of a shared package, as a bundled host publishes it. */

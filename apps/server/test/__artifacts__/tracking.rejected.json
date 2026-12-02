@@ -26,7 +26,7 @@
 		},
 		"missing group": {
 			"_tag": "Server.TrackingError",
-			"message": "No thread <thread> with a group missing in its organization."
+			"message": "No thread <thread> with a group missing."
 		}
 	},
 	"thread": {

@@ -1,6 +1,8 @@
 /* @effect-diagnostics preferSchemaOverJson:off -- `--json` prints the report as it is built. */
-import { Database, Event, type EventList, Mcp } from "@codeworksh/harness/effect";
-import { Effect, Layer, References } from "effect";
+import { Database, Event, type EventList, Mcp, McpConfig, McpLayers } from "@codeworksh/harness/effect";
+import { emptyLayer, type McpConnectionState } from "@codeworksh/schema/mcp";
+import { Effect, Layer, Option, References } from "effect";
+import * as ConnectorService from "../../../../connector/service.ts";
 import * as Runtime from "../../../../framework/runtime.ts";
 import { reportFailure } from "../../../error.ts";
 import { writeOut } from "../../../output.ts";
@@ -11,11 +13,12 @@ interface Report {
 	readonly name: string;
 	readonly level: "user" | "project";
 	readonly file: string;
-	/** The project `mcp.json` that overrides `enabled` or exposure of this user server. */
-	readonly override?: string;
 	readonly enabled: boolean;
 	readonly exposure: string;
 	readonly transport: string;
+	/** For a connector server: the stored connection it runs on, and whether that one is usable. */
+	readonly connection?: string;
+	readonly connectionState?: McpConnectionState;
 	readonly state: Mcp.State;
 	readonly tools: ReadonlyArray<string>;
 	/** Tools it listed that were left out because the MCP SDK rejects them. */
@@ -27,25 +30,63 @@ interface Report {
 	readonly error?: string;
 }
 
+/** Why a connector server does not start: the account the files and the vault leave it, or none. */
+const unusableConnection = (
+	connector: string,
+	connection: string | undefined,
+	state: McpConnectionState | undefined,
+) => {
+	switch (state) {
+		case "turned_off":
+			return `connection ${connection} is turned off; turn it on, or make another ${connector} connection the Default`;
+		case "no_default":
+			return `no Default ${connector} connection; make one the Default`;
+		default:
+			return `no ${connector} connection; create one with: codework connect create ${connector}`;
+	}
+};
+
 export default Runtime.handler(
 	Cmd.commands.mcp.commands.list,
 	Effect.fn("CLI.mcp.list")(function* ({ json }) {
 		const program = Effect.gen(function* () {
-			const { home, authFile, hostCwd, root, user, servers, errors } = yield* configured();
-			// Every connect problem is in the report; the service's own logs would only repeat it.
-			const statuses = yield* Mcp.check({
-				servers: servers.map((server) => [server.name, server.config] as const),
-				directory: hostCwd,
-				hostDir: root ?? hostCwd,
-			}).pipe(
-				// Status events need an event service; nothing reads them here, so it keeps them in memory.
-				Effect.provide(
-					Mcp.layer({ hostCwd, home, authFile }).pipe(
-						Layer.provide(Event.layer.pipe(Layer.provide(Database.layer(":memory:")))),
+			const { home, hostCwd, root, user, servers, errors } = yield* configured();
+			const shared = yield* Cmd.spec;
+			// Connector servers run on the home's connection vault, as a run's would; without one, no vault is opened.
+			const vault = servers.some((server) => McpConfig.connectorOf(server.config) !== undefined)
+				? Option.some(ConnectorService.layer(Option.isNone(shared.home) ? {} : { home: shared.home.value }))
+				: Option.none();
+			const check = Effect.gen(function* () {
+				const broker = yield* Effect.serviceOption(ConnectorService.Service);
+				const input: McpLayers.Input = {
+					servers,
+					project: emptyLayer,
+					session: undefined,
+					connections: Option.isNone(broker)
+						? []
+						: yield* broker.value.mcpConnections().pipe(Effect.orElseSucceed(() => [])),
+				};
+				const resolved = McpLayers.resolve(input).servers;
+				// Every connect problem is in the report; the service's own logs would only repeat it.
+				const statuses = yield* Mcp.check({
+					servers: resolved.map((server) => [server.name, server.config] as const),
+					directory: hostCwd,
+					hostDir: root ?? hostCwd,
+				}).pipe(
+					// Status events need an event service; nothing reads them here, so it keeps them in memory.
+					Effect.provide(
+						Mcp.layer({ hostCwd, home, broker: Option.getOrUndefined(broker) }).pipe(
+							Layer.provide(Event.layer.pipe(Layer.provide(Database.layer(":memory:")))),
+						),
 					),
-				),
-				Effect.provideService(References.MinimumLogLevel, "None"),
-			);
+					Effect.provideService(References.MinimumLogLevel, "None"),
+				);
+				return { input, statuses };
+			});
+			const { input, statuses } = yield* Option.match(vault, {
+				onNone: () => check,
+				onSome: (layer) => check.pipe(Effect.provide(layer)),
+			});
 			const reports = servers.map((server): Report => {
 				const { config } = server;
 				const status = statuses.find((one) => one.server === server.name);
@@ -53,14 +94,30 @@ export default Runtime.handler(
 				const tools = status?.tools ?? [];
 				const overrides = tools.filter((tool) => tool.exposure !== exposure);
 				const state = status?.state ?? "disabled";
+				const connector = McpConfig.connectorOf(config);
+				const connection = connector === undefined ? undefined : McpLayers.accountAt(input, "session", connector);
+				const connectionState =
+					connector === undefined ? undefined : McpLayers.stateOf(input, connector, connection);
+				const enabled = config.enabled !== false;
+				const unusable =
+					connector !== undefined && enabled && connectionState !== "connected" && connectionState !== "expired"
+						? unusableConnection(connector, connection, connectionState)
+						: undefined;
+				const error = unusable ?? (state !== "connected" ? status?.error : undefined);
 				return {
 					name: server.name,
-					level: server.file === user ? "user" : "project",
+					level: server.from,
 					file: server.file,
-					...(server.override === undefined ? {} : { override: server.override }),
-					enabled: config.enabled !== false,
+					enabled,
 					exposure,
-					transport: "url" in config ? config.url : [config.command, ...(config.args ?? [])].join(" "),
+					transport:
+						"connector" in config
+							? `connector ${config.connector}`
+							: "url" in config
+								? config.url
+								: [config.command, ...(config.args ?? [])].join(" "),
+					...(connection === undefined ? {} : { connection }),
+					...(connectionState === undefined ? {} : { connectionState }),
 					state,
 					tools: tools.map((tool) => tool.name),
 					...(status?.skipped === undefined ? {} : { skipped: status.skipped }),
@@ -68,7 +125,7 @@ export default Runtime.handler(
 						? {}
 						: { toolExposure: Object.fromEntries(overrides.map((tool) => [tool.name, tool.exposure])) }),
 					...(status?.resources ? { resources: true as const } : {}),
-					...(state !== "connected" && status?.error !== undefined ? { error: status.error } : {}),
+					...(error === undefined ? {} : { error }),
 				};
 			});
 			const failed = errors.length > 0 || reports.some((report) => report.enabled && report.state !== "connected");
@@ -88,7 +145,8 @@ export default Runtime.handler(
 				);
 				const detail = (line: string) => lines.push(`    ${line}`);
 				detail(report.transport);
-				if (report.override !== undefined) detail(`project override: ${report.override}`);
+				if (report.connectionState !== undefined)
+					detail(`connection: ${report.connection ?? "none"} (${report.connectionState.replace("_", " ")})`);
 				if (report.tools.length > 0)
 					detail(
 						`tools: ${report.tools

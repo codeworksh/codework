@@ -8,6 +8,7 @@ import * as DocumentSchema from "../document/schema.ts";
 import * as ThreadSchema from "../thread/schema.ts";
 import { AbsolutePath } from "../schema.ts";
 import { EventSchema } from "./schema.ts";
+import { McpSkipped, McpState } from "@codeworksh/schema/mcp";
 
 const sessionOptions = {
 	timestamp: DateTimeUtcFromMillis,
@@ -417,22 +418,7 @@ export const PluginUpdated = EventSchema.define({
 });
 export type PluginUpdated = typeof PluginUpdated.Type;
 
-/** Every state an MCP server can be in. */
-export const McpState = Schema.Literals([
-	"connecting",
-	"connected",
-	"failed",
-	"authenticate",
-	"disconnected",
-	"disabled",
-]);
-
-/**
- * The tools a server listed that were left out because the MCP SDK rejects them: their names, and how
- * many had no usable name.
- */
-export const McpSkipped = Schema.Struct({ names: Schema.Array(Schema.String), unnamed: NonNegativeInt });
-export type McpSkipped = typeof McpSkipped.Type;
+export { McpSkipped, McpState };
 
 /**
  * One MCP server's state as a thread runs it. `tools` names every tool the server offered, as the

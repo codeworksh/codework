@@ -5,18 +5,16 @@ import {
 	ChatsIcon,
 	FolderIcon,
 	FolderOpenIcon,
-	GearSixIcon,
 	MagnifyingGlassIcon,
-	NotePencilIcon,
 	PlusIcon,
 	SquaresFourIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import type { SidebarSession } from "@codeworksh/contract";
+import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
 import { type MouseEvent, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { DisplayMenu } from "@/components/display";
@@ -29,6 +27,7 @@ import {
 	SidebarInput,
 	SidebarRail,
 } from "@/components/ui/sidebar";
+import { ConnectionStatus } from "../shell/status";
 import { isMac, openMode } from "@codeworksh/widget/view";
 import { sessionAddress, threadRef } from "../widgets/session/address";
 import { projectsAtom } from "../widgets/session/projects";
@@ -37,12 +36,13 @@ import { deskAtom } from "../wm/instances";
 import { useTabs, tabTag } from "../wm/tabs";
 import { useOpenElsewhere } from "../wm/open";
 import { Ago } from "../widgets/time";
-import { OpenProviderSettings } from "@/components/offline";
+import { OpenMachineSettings } from "@/components/offline";
+import { WorkspaceSwitcher } from "../shell/workspace";
 import { ProviderIcon } from "@/components/provider";
-import { problemAtom } from "../kernel/servers";
+import { problemAtom, serversAtom } from "../kernel/servers";
 import { Empty, EmptyAction } from "./empty";
 import { useAddProject } from "../shell/palette";
-import { placeAtom } from "./place";
+import { machineAtom, placeAtom } from "./place";
 import { useRunDisplay } from "../widgets/session/display";
 import { RunMark } from "../widgets/session/run";
 import { PriorityIcon, StatusIcon } from "../widgets/threads/marks";
@@ -52,9 +52,9 @@ import { type Entry, GROUPS, type Group, groupLabel, groupsOf, ORDERS, useDispla
  * Recent sessions across every project, newest first, beside every page. With none yet it invites
  * adding a project: the folder the start page's composer then works in.
  */
-/** A sidebar action: New, Threads, Settings. Each sets its own colour: New, the primary action, is full ink. */
+/** A sidebar action: New, Threads. Each sets its own colour: New, the primary action, is full ink. */
 const NAV_ROW =
-	"flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-ui outline-none hover:bg-selection-subtle hover:text-ink active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+	"flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-ui font-medium outline-none hover:bg-selection-subtle hover:text-ink active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 const collapsedKey = "codework.sidebar.collapsed";
 const decodeCollapsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -75,28 +75,50 @@ export function SessionsSidebar() {
 	const search = useRef<HTMLInputElement>(null);
 	const openElsewhere = useOpenElsewhere();
 	const [place, setPlace] = useAtom(placeAtom);
+	const setMachine = useAtomSet(machineAtom);
+	const servers = useAtomValue(serversAtom);
+	const defaultId = AsyncResult.isSuccess(servers) ? servers.value.find((server) => server.isDefault)?.id : undefined;
+	// The start page on a project's machine and folder; the default machine is named by no id, as everywhere.
+	// A project only in sandboxes has no folder there to start in, so only its machine carries over.
+	const startOn = useCallback(
+		(project: Pick<SidebarProject, "path" | "name" | "onHost" | "machine">) => {
+			setMachine(project.machine.id === defaultId ? undefined : project.machine.id);
+			setPlace(
+				project.onHost
+					? { kind: "folder", path: project.path, name: project.name, machineId: project.machine.id }
+					: { kind: "none" },
+			);
+		},
+		[defaultId, setMachine, setPlace],
+	);
 	const addProject = useAddProject();
 	const navigate = useNavigate();
 	// The session in front on the tab on screen reads as current; the others it shows, as open.
 	const { tabId } = useParams({ strict: false });
-	const { instances } = useAtomValue(deskAtom);
+	const { instances, order } = useAtomValue(deskAtom);
 	const focusedOn = useAtomValue(focusedAtom);
 	const tab = useTabs().find((candidate) => candidate.id === tabId);
 	const focusedId = tab === undefined ? undefined : focusedOn.get(tab.id);
-	const current = threadRef(instances.find((instance) => instance.id === focusedId)?.address)?.sessionId;
-	const shown = new Set(
-		tab === undefined
-			? []
-			: instances.flatMap((instance) =>
-					(instance.tags & tabTag(tab)) === 0 ? [] : (threadRef(instance.address)?.sessionId ?? []),
-				),
-	);
+	// A frame in front that is not a session's (Git Changes, shared by a space's sessions) leaves the
+	// session last in front on the tab as current: the user is still working in it.
+	// The tab's session frames, by frame id, read once: the lookups below stay linear in the desk.
+	const sessionFrames = new Map<string, string>();
+	if (tab !== undefined)
+		for (const instance of instances) {
+			const sessionId = (instance.tags & tabTag(tab)) === 0 ? undefined : threadRef(instance.address)?.sessionId;
+			if (sessionId !== undefined) sessionFrames.set(instance.id, sessionId);
+		}
+	const current =
+		(focusedId === undefined ? undefined : sessionFrames.get(focusedId)) ??
+		sessionFrames.get(order.focusOrder.find((id) => sessionFrames.has(id)) ?? "");
+	const shown = new Set(sessionFrames.values());
 	// A new session starts on the start page, in the current session's project when one is in front.
 	const startNew = () => {
 		const project = AsyncResult.isSuccess(result)
 			? result.value.find((candidate) => candidate.sessions.some(({ id }) => id === current))
 			: undefined;
-		if (project !== undefined) setPlace({ kind: "folder", path: project.path });
+		// The folder is on the project's machine, so the start page moves to that machine too.
+		if (project !== undefined) startOn(project);
 		void navigate({ to: "/" });
 	};
 	// Primary and middle clicks open; a right click is left to the context menu. Shift, like a
@@ -128,11 +150,11 @@ export function SessionsSidebar() {
 		});
 	}, []);
 	const startIn = useCallback(
-		(path: string) => {
-			setPlace({ kind: "folder", path });
+		(project: Parameters<typeof startOn>[0]) => {
+			startOn(project);
 			void navigate({ to: "/" });
 		},
-		[navigate, setPlace],
+		[navigate, startOn],
 	);
 
 	const [display, changeDisplay] = useDisplay();
@@ -142,14 +164,15 @@ export function SessionsSidebar() {
 	return (
 		<Sidebar collapsible="offcanvas" className="shell-sidebar select-none">
 			<SidebarHeader className="gap-1 px-2 pt-2 pb-3">
+				<WorkspaceSwitcher />
 				<button type="button" onClick={startNew} className={`${NAV_ROW} text-ink`}>
-					<NotePencilIcon size={15} className="shrink-0" aria-hidden />
+					<PlusIcon size={15} className="shrink-0" aria-hidden />
 					<span>New</span>
 				</button>
 				<div className="relative">
 					<MagnifyingGlassIcon
 						size={15}
-						className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-ink-muted"
+						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
 						aria-hidden
 					/>
 					<SidebarInput
@@ -165,7 +188,7 @@ export function SessionsSidebar() {
 								setQuery("");
 							}
 						}}
-						className="h-7 rounded-md border-0 bg-transparent pr-7 pl-[30px] text-ui shadow-none dark:bg-transparent placeholder:text-ink-muted not-placeholder-shown:bg-selection-subtle hover:bg-selection-subtle focus-visible:bg-selection-subtle focus-visible:ring-1 focus-visible:ring-edge focus-visible:ring-inset [&::-webkit-search-cancel-button]:appearance-none"
+						className="h-7 rounded-lg border-0 bg-transparent pr-7 pl-9 text-ui font-medium shadow-none dark:bg-transparent placeholder:text-ink-muted not-placeholder-shown:bg-selection-subtle hover:bg-selection-subtle focus-visible:bg-selection-subtle focus-visible:ring-1 focus-visible:ring-edge focus-visible:ring-inset [&::-webkit-search-cancel-button]:appearance-none"
 					/>
 					{query !== "" && (
 						<button
@@ -192,7 +215,7 @@ export function SessionsSidebar() {
 			</SidebarHeader>
 			<SidebarContent className="gap-0 px-2 pb-2">
 				{problem !== undefined ? (
-					<OpenProviderSettings
+					<OpenMachineSettings
 						problem={problem}
 						className="w-full font-normal text-ink-muted hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5"
 					/>
@@ -249,7 +272,7 @@ export function SessionsSidebar() {
 								current={current}
 								shown={shown}
 								onToggle={() => toggle(group.key)}
-								onStartNew={group.kind === "project" ? () => startIn(group.project.path) : undefined}
+								onStartNew={group.kind === "project" ? () => startIn(group.project) : undefined}
 								onOpen={open}
 							/>
 						))}
@@ -257,15 +280,12 @@ export function SessionsSidebar() {
 				)}
 			</SidebarContent>
 			<SidebarFooter className="flex-row items-center gap-0.5 p-2">
-				<Link to="/settings/tabs" className={`${NAV_ROW} min-w-0 flex-1 text-ink-muted`}>
-					<GearSixIcon size={15} className="shrink-0 text-ink-muted" aria-hidden />
-					<span>Settings</span>
-				</Link>
+				<ConnectionStatus />
 				<Link
 					to="/metrics"
 					aria-label="Metrics"
 					title="Metrics"
-					className="active:scale-[0.97] grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-selection-current aria-[current=page]:text-ink"
+					className="active:scale-[0.97] ml-auto grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-selection-current aria-[current=page]:text-ink"
 				>
 					<ChartBarIcon size={15} aria-hidden />
 				</Link>

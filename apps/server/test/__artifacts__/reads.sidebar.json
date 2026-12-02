@@ -3,11 +3,12 @@
 		{
 			"machine": {
 				"id": "<id 1>",
-				"name": "Scripted"
+				"name": "Fixture"
 			},
 			"id": "<id 2>",
 			"name": "Alpha",
 			"path": "<home>",
+			"onHost": true,
 			"created": "<time>",
 			"sessions": [
 				{
@@ -43,11 +44,12 @@
 		{
 			"machine": {
 				"id": "<id 1>",
-				"name": "Scripted"
+				"name": "Fixture"
 			},
 			"id": "<id 2>",
 			"name": "Alpha",
 			"path": "<home>",
+			"onHost": true,
 			"created": "<time>",
 			"sessions": [
 				{

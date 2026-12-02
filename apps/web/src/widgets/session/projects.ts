@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-	PERSONAL_ORGANIZATION,
 	readTopics,
 	type SidebarProject,
 	type SidebarSession,
@@ -77,9 +76,7 @@ export const projectsAtom = Server.runtime
 						// `Synced` first, once subscribed: the first read can miss no change.
 						Stream.filter((item) => "_tag" in item || touches(item)),
 						Stream.debounce("50 millis"),
-						Stream.mapEffect(() =>
-							client("sidebar.list", { organizationId: PERSONAL_ORGANIZATION, machines: "all" }),
-						),
+						Stream.mapEffect(() => client("sidebar.list", { machines: "all" })),
 						Stream.mapAccum(
 							(): ReadonlyArray<SidebarProject> | undefined => undefined,
 							(previous, next) => {

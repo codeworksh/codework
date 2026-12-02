@@ -28,6 +28,7 @@
 	},
 	"peerDependencies": {
 		"@codeworksh/plugin": "workspace:*",
+		"@codeworksh/schema": "workspace:*",
 		"effect": "4.0.5"
 	},
 	"engines": {

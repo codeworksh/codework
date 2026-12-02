@@ -38,27 +38,28 @@ const model = (provider: string | null, id: string | null) =>
 
 /** The machine columns a read selects to name it by {@link Servers.nameOf}. */
 export const MACHINE =
-	"machine.kind AS machine_kind, machine.name AS machine_override, machine.host AS machine_host, machine.url AS machine_url";
+	"machine.kind AS machine_kind, machine.name AS machine_override, machine.label AS machine_label, machine.host AS machine_host, machine.url AS machine_url";
 export interface MachineColumns {
 	readonly machineKind: string;
 	readonly machineOverride: string | null;
+	readonly machineLabel: string | null;
 	readonly machineHost: string | null;
 	readonly machineUrl: string | null;
 }
 export const machineName = (row: MachineColumns) =>
-	Servers.nameOf({ kind: row.machineKind, override: row.machineOverride, host: row.machineHost, url: row.machineUrl });
+	Servers.nameOf({
+		kind: row.machineKind,
+		override: row.machineOverride,
+		label: row.machineLabel,
+		host: row.machineHost,
+		url: row.machineUrl,
+	});
 
 /** The machine filter of `sidebar.list`. */
 const onMachines = (sql: SqlClient.SqlClient, machines: "default" | "all") =>
 	machines === "all" ? sql.literal("") : sql`AND machine.is_default = 1`;
 
-export const sidebar = Effect.fn("Reads.sidebar")(function* ({
-	organizationId,
-	machines,
-}: {
-	readonly organizationId: string;
-	readonly machines: "default" | "all";
-}) {
+export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { readonly machines: "default" | "all" }) {
 	const sql = yield* SqlClient.SqlClient;
 	const projects = yield* sql<
 		MachineColumns & {
@@ -66,15 +67,18 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 			id: string;
 			name: string;
 			location: string | null;
+			hostLocation: string | null;
 			createdAt: number;
 			updatedAt: number;
 		}
 	>`
 		SELECT project.machine_id, ${sql.literal(MACHINE)}, project.id, project.name, project.created_at, project.updated_at,
 			(SELECT location FROM space WHERE space.machine_id = project.machine_id AND space.project_id = project.id
-				ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS location
+				ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS location,
+			(SELECT location FROM space WHERE space.machine_id = project.machine_id AND space.project_id = project.id
+				AND space.env IS NULL ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS host_location
 		FROM project JOIN machine ON machine.id = project.machine_id
-		WHERE project.organization_id = ${organizationId} AND project.status = 'active' ${onMachines(sql, machines)}
+		WHERE project.status = 'active' ${onMachines(sql, machines)}
 		ORDER BY project.updated_at DESC
 	`;
 	const sessions = yield* sql<{
@@ -85,6 +89,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 		color: string | null;
 		dir: string;
 		hostdir: string | null;
+		onHost: number;
 		threadId: string;
 		title: string | null;
 		modelProvider: string | null;
@@ -97,7 +102,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 	}>`
 		SELECT session.id, session.machine_id, space.project_id, space.kind AS space_kind,
 			COALESCE(thread.color, session.color) AS color,
-			session.dir, session.hostdir, thread.id AS thread_id, thread.title, thread.model_provider,
+			session.dir, session.hostdir, space.env IS NULL AS on_host, thread.id AS thread_id, thread.title, thread.model_provider,
 			thread.model_id, thread.run_state, thread.status, thread.priority, thread.created_at,
 			(SELECT MAX(activity.updated_at) FROM thread AS activity
 				WHERE activity.session_id = session.id AND activity.deleted_at IS NULL) AS updated_at
@@ -105,11 +110,16 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 		JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
 		JOIN thread ON thread.session_id = session.id AND thread.origin_kind = 'main' AND thread.deleted_at IS NULL
 		JOIN machine ON machine.id = session.machine_id
-		WHERE session.organization_id = ${organizationId} AND session.deleted_at IS NULL ${onMachines(sql, machines)}
+		WHERE session.deleted_at IS NULL ${onMachines(sql, machines)}
 		ORDER BY updated_at DESC
 	`;
 	const byProject = new Map<string, Array<SidebarSession>>();
+	// A session's folder on its machine, when its space is on the host. A sandbox session's host folder
+	// is only where it was started from, such as the CLI's working directory, not its project's folder.
+	const hostPaths = new Map<string, string>();
 	for (const row of sessions) {
+		const path = row.onHost ? (row.hostdir ?? row.dir) : row.dir;
+		if (row.onHost) hostPaths.set(row.id, path);
 		const key = `${row.machineId}/${row.projectId}`;
 		const list = byProject.get(key) ?? [];
 		list.push({
@@ -124,7 +134,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 			priority: row.priority,
 			created: row.createdAt,
 			updated: row.updatedAt,
-			path: row.hostdir ?? row.dir,
+			path,
 		});
 		byProject.set(key, list);
 	}
@@ -135,16 +145,19 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({
 		.toSorted((a, b) => activity(b) - activity(a))
 		.map((project): SidebarProject => {
 			const list = sessionsOf(project);
+			const primary = list.find((session) => session.spaceKind === "primary");
+			// A worktree session's folder is not the project's, so new threads start in the primary space.
+			// A folder on the machine wins over a sandbox's, which a new session can't start in by path.
+			const hostPath =
+				(primary === undefined ? undefined : hostPaths.get(primary.id)) ??
+				project.hostLocation ??
+				list.map((session) => hostPaths.get(session.id)).find((path) => path !== undefined);
 			return {
 				machine: { id: project.machineId, name: machineName(project) },
 				id: project.id,
 				name: project.name,
-				// A worktree session's folder is not the project's, so new threads start in the primary space.
-				path:
-					list.find((session) => session.spaceKind === "primary")?.path ??
-					project.location ??
-					list[0]?.path ??
-					project.name,
+				path: hostPath ?? primary?.path ?? project.location ?? list[0]?.path ?? project.name,
+				onHost: hostPath !== undefined,
 				created: project.createdAt,
 				sessions: list,
 			};
@@ -183,13 +196,7 @@ export const titles = <Row extends Titled>(rows: ReadonlyArray<Row>) => {
 	};
 };
 
-export const threads = Effect.fn("Reads.threads")(function* ({
-	organizationId,
-	by,
-}: {
-	readonly organizationId: string;
-	readonly by: ThreadsBy;
-}) {
+export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly by: ThreadsBy }) {
 	const sql = yield* SqlClient.SqlClient;
 	const rows = yield* sql<
 		MachineColumns & {
@@ -218,12 +225,11 @@ export const threads = Effect.fn("Reads.threads")(function* ({
 		JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
 		JOIN project ON project.machine_id = space.machine_id AND project.id = space.project_id
 		JOIN machine ON machine.id = session.machine_id
-		WHERE thread.organization_id = ${organizationId} AND thread.deleted_at IS NULL AND thread.origin_kind <> 'subagent'
+		WHERE thread.deleted_at IS NULL AND thread.origin_kind <> 'subagent'
 		ORDER BY ${sql.literal(SPLIT[by])}
 	`;
 	const groups = yield* sql<Grouping>`
-		SELECT id, organization_id, name, color, ordering FROM grouping
-		WHERE organization_id = ${organizationId} ORDER BY ordering
+		SELECT id, name, color, ordering FROM grouping ORDER BY ordering
 	`;
 	const titleOf = titles(rows);
 	const listed = rows.map((row): ListedThread => ({

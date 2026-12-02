@@ -23,6 +23,7 @@ const aliases = [
 		find: /^@codeworksh\/plugin\/(.*)$/,
 		replacement: fileURLToPath(new URL("../plugin/src/$1.ts", import.meta.url)),
 	},
+	{ find: /^@codeworksh\/schema\/(.*)$/, replacement: fileURLToPath(new URL("../schema/src/$1.ts", import.meta.url)) },
 	{ find: "@codeworksh/harness/sandbox", replacement: fileURLToPath(new URL("src/sandbox.ts", import.meta.url)) },
 	{
 		find: "@codeworksh/aikit/modelgen",
@@ -45,8 +46,12 @@ export default defineConfig({
 	},
 	run: {
 		tasks: {
-			// tsconfig resolves aikit through its generated declarations.
-			typecheck: { command: "tsc --noEmit", dependsOn: ["@codeworksh/aikit#build"], cache: false },
+			// tsconfig resolves aikit and schema through their generated declarations.
+			typecheck: {
+				command: "tsc --noEmit",
+				dependsOn: ["@codeworksh/aikit#build", "@codeworksh/schema#build"],
+				cache: false,
+			},
 		},
 	},
 	pack: {

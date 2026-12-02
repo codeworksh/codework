@@ -1,0 +1,23 @@
+{
+	"registerCalls": 1,
+	"tokenExchanges": 1,
+	"refreshCalls": 1,
+	"authorizeHasPkce": true,
+	"hijackedTag": "Connector.AuthError",
+	"finishedStatus": "active",
+	"ownership": "personal",
+	"resolvedTokens": [
+		"oauth-access-v2",
+		"oauth-access-v2",
+		"oauth-access-v2",
+		"oauth-access-v2",
+		"oauth-access-v2"
+	],
+	"mcpConnections": [
+		{
+			"uid": "app.linear/default",
+			"authType": "oauth",
+			"isDefault": true
+		}
+	]
+}

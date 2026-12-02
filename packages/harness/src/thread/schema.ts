@@ -1,11 +1,9 @@
 import { Schema } from "effect";
-import * as SessionFailure from "../session/failure.ts";
-import * as SessionSchema from "../session/schema.ts";
 
-// Thread identity lives in `@codeworksh/plugin`, next to the session's: it is on every plugin
+// Thread identity lives in `@codeworksh/schema`, next to the session's: it is on every plugin
 // context and every tool call.
-import type { ThreadID } from "@codeworksh/plugin/ids";
-export { ThreadID as ID } from "@codeworksh/plugin/ids";
+import type { ThreadID } from "@codeworksh/schema/ids";
+export { ThreadID as ID } from "@codeworksh/schema/ids";
 
 export const IDFromDb = Schema.String.pipe(Schema.brand("Thread.ID"));
 
@@ -24,30 +22,7 @@ export type Origin =
 	 */
 	| { readonly kind: "subagent"; readonly threadId: ThreadID; readonly callId: string; readonly entryId?: string };
 
-/**
- * Where the thread's run is, projected from its lifecycle events: `starting` from
- * `execution.started` until the first `llm.started`, `running` after it, `idle` once it ended.
- */
-export const RunState = Schema.Literals(["idle", "starting", "running"]);
-export type RunState = typeof RunState.Type;
-
-export const RunOutcome = Schema.Literals(["succeeded", "failed", "interrupted"]);
-export type RunOutcome = typeof RunOutcome.Type;
-
-/** Why a run ended without its answer and is not resumed; see `session.run.failed`. */
-export const RunFailedReason = Schema.Literals(["crashloop", "interrupted", "truncated"]);
-export type RunFailedReason = typeof RunFailedReason.Type;
-
-/**
- * Why the last run did not succeed; stored as `thread.run_error` JSON. On a run still open it holds the
- * user stop that run was asked for, until its terminal lands.
- */
-export const RunError = Schema.Union([
-	Schema.TaggedStruct("failed", { error: SessionFailure.Error }),
-	Schema.TaggedStruct("runFailed", { reason: RunFailedReason, message: Schema.String }),
-	Schema.TaggedStruct("interrupted", { reason: SessionSchema.InterruptReason }),
-]);
-export type RunError = typeof RunError.Type;
+export { RunError, RunFailedReason, RunOutcome, RunState } from "@codeworksh/schema/thread";
 
 /** `main` names a session's main thread wherever a thread id is accepted from a person. */
 export const MAIN = "main";
