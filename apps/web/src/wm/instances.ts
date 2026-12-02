@@ -114,9 +114,6 @@ export const remove = (desk: Desk, id: string): Desk => ({
 	order: detachWidget(desk.order, id),
 });
 
-/** Instances that appear only on the tab with this tag mask. */
-export const only = (desk: Desk, tag: number) => desk.instances.filter((instance) => instance.tags === tag);
-
 export const focus = (desk: Desk, id: string): Desk => ({ ...desk, order: focusWidget(desk.order, id) });
 
 /** Shows another address in an instance; the old address's params go with it. */

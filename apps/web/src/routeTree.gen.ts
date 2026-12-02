@@ -20,7 +20,6 @@ import { Route as ShellSettingsIndexRouteImport } from './routes/_shell.settings
 import { Route as ShellSettingsIntegrationsRouteImport } from './routes/_shell.settings.integrations'
 import { Route as ShellSettingsMcpRouteImport } from './routes/_shell.settings.mcp'
 import { Route as ShellSettingsProvidersRouteImport } from './routes/_shell.settings.providers'
-import { Route as ShellSettingsTabsRouteImport } from './routes/_shell.settings.tabs'
 import { Route as ShellSettingsThemesRouteImport } from './routes/_shell.settings.themes'
 import { Route as ShellTabsTabIdRouteImport } from './routes/_shell.tabs.$tabId'
 import { Route as SettingsMachinesSetupRouteImport } from './routes/settings.machines.setup'
@@ -85,11 +84,6 @@ const ShellSettingsProvidersRoute = ShellSettingsProvidersRouteImport.update({
   path: '/providers',
   getParentRoute: () => ShellSettingsRoute,
 } as any)
-const ShellSettingsTabsRoute = ShellSettingsTabsRouteImport.update({
-  id: '/tabs',
-  path: '/tabs',
-  getParentRoute: () => ShellSettingsRoute,
-} as any)
 const ShellSettingsThemesRoute = ShellSettingsThemesRouteImport.update({
   id: '/themes',
   path: '/themes',
@@ -145,7 +139,6 @@ export interface FileRoutesByFullPath {
   '/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/settings/mcp': typeof ShellSettingsMcpRoute
   '/settings/providers': typeof ShellSettingsProvidersRoute
-  '/settings/tabs': typeof ShellSettingsTabsRoute
   '/settings/themes': typeof ShellSettingsThemesRoute
   '/tabs/$tabId': typeof ShellTabsTabIdRoute
   '/settings/machines/setup': typeof SettingsMachinesSetupRoute
@@ -165,7 +158,6 @@ export interface FileRoutesByTo {
   '/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/settings/mcp': typeof ShellSettingsMcpRoute
   '/settings/providers': typeof ShellSettingsProvidersRoute
-  '/settings/tabs': typeof ShellSettingsTabsRoute
   '/settings/themes': typeof ShellSettingsThemesRoute
   '/tabs/$tabId': typeof ShellTabsTabIdRoute
   '/settings/machines/setup': typeof SettingsMachinesSetupRoute
@@ -188,7 +180,6 @@ export interface FileRoutesById {
   '/_shell/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/_shell/settings/mcp': typeof ShellSettingsMcpRoute
   '/_shell/settings/providers': typeof ShellSettingsProvidersRoute
-  '/_shell/settings/tabs': typeof ShellSettingsTabsRoute
   '/_shell/settings/themes': typeof ShellSettingsThemesRoute
   '/_shell/tabs/$tabId': typeof ShellTabsTabIdRoute
   '/settings/machines/setup': typeof SettingsMachinesSetupRoute
@@ -211,7 +202,6 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/mcp'
     | '/settings/providers'
-    | '/settings/tabs'
     | '/settings/themes'
     | '/tabs/$tabId'
     | '/settings/machines/setup'
@@ -231,7 +221,6 @@ export interface FileRouteTypes {
     | '/settings/integrations'
     | '/settings/mcp'
     | '/settings/providers'
-    | '/settings/tabs'
     | '/settings/themes'
     | '/tabs/$tabId'
     | '/settings/machines/setup'
@@ -253,7 +242,6 @@ export interface FileRouteTypes {
     | '/_shell/settings/integrations'
     | '/_shell/settings/mcp'
     | '/_shell/settings/providers'
-    | '/_shell/settings/tabs'
     | '/_shell/settings/themes'
     | '/_shell/tabs/$tabId'
     | '/settings/machines/setup'
@@ -351,13 +339,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellSettingsProvidersRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
-    '/_shell/settings/tabs': {
-      id: '/_shell/settings/tabs'
-      path: '/tabs'
-      fullPath: '/settings/tabs'
-      preLoaderRoute: typeof ShellSettingsTabsRouteImport
-      parentRoute: typeof ShellSettingsRoute
-    }
     '/_shell/settings/themes': {
       id: '/_shell/settings/themes'
       path: '/themes'
@@ -421,7 +402,6 @@ interface ShellSettingsRouteChildren {
   ShellSettingsIntegrationsRoute: typeof ShellSettingsIntegrationsRoute
   ShellSettingsMcpRoute: typeof ShellSettingsMcpRoute
   ShellSettingsProvidersRoute: typeof ShellSettingsProvidersRoute
-  ShellSettingsTabsRoute: typeof ShellSettingsTabsRoute
   ShellSettingsThemesRoute: typeof ShellSettingsThemesRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
   ShellSettingsMachinesIdRoute: typeof ShellSettingsMachinesIdRoute
@@ -433,7 +413,6 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsIntegrationsRoute: ShellSettingsIntegrationsRoute,
   ShellSettingsMcpRoute: ShellSettingsMcpRoute,
   ShellSettingsProvidersRoute: ShellSettingsProvidersRoute,
-  ShellSettingsTabsRoute: ShellSettingsTabsRoute,
   ShellSettingsThemesRoute: ShellSettingsThemesRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,
   ShellSettingsMachinesIdRoute: ShellSettingsMachinesIdRoute,

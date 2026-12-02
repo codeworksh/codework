@@ -1,11 +1,11 @@
 import type { ConnectorCategory, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
-import { ArrowLeftIcon, CaretRightIcon, MagnifyingGlassIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
-import { useMemo, useRef, useState } from "react";
+import { CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Monogram } from "@/components/monogram";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { quietField } from "../blocks";
+import { BACK_CLASS, Page, quietField } from "../blocks";
 import { EmptyState } from "../controls";
 import { CollapsiblePanel, InlineConnectPanel } from "./inline";
 
@@ -200,6 +200,42 @@ function TwoColShelfGrid({
 }
 
 /**
+ * A drill-in page under the Connectors list. Mirrors Machines' Sub layout: the way back sits in the
+ * panel's top-left corner, outside the content column, so the title stays where the list's title is.
+ */
+function DrillPage({
+	backLabel,
+	onBack,
+	title,
+	count,
+	description,
+	children,
+}: {
+	readonly backLabel: string;
+	readonly onBack: () => void;
+	readonly title: string;
+	readonly count?: number | undefined;
+	readonly description?: ReactNode;
+	readonly children: ReactNode;
+}) {
+	const back = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		back.current?.focus({ preventScroll: true });
+	}, []);
+	return (
+		<div className="relative">
+			<button ref={back} type="button" onClick={onBack} className={BACK_CLASS}>
+				<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
+				{backLabel}
+			</button>
+			<Page title={title} count={count} description={description}>
+				{children}
+			</Page>
+		</div>
+	);
+}
+
+/**
  * Category Drill-In overview shelves + sub-pages for catalogs that scale to N categories and hundreds of connectors.
  */
 export function ConnectorsDirectory({
@@ -372,7 +408,7 @@ export function ConnectorsDirectory({
 		);
 	};
 
-	// Drill-in sub-page mode (replaces the overview cleanly within the 44rem settings column)
+	// Drill-in sub-page mode (matches Machines > detail page: corner back button + standard Page column)
 	if (drill !== null) {
 		if (drill.kind === "categories") {
 			const needle = subQuery.trim().toLowerCase();
@@ -380,48 +416,38 @@ export function ConnectorsDirectory({
 				(c) => needle === "" || c.name.toLowerCase().includes(needle) || c.id.toLowerCase().includes(needle),
 			);
 			return (
-				<div
-					ref={rootRef}
-					className="@container mx-auto flex w-full max-w-settings flex-col gap-8 px-5 pt-10 pb-16 text-ui sm:px-8"
-				>
-					<header className="flex flex-col gap-3">
-						<button
-							type="button"
-							onClick={closeDrill}
-							className="-ml-1.5 flex w-fit items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
-						>
-							<ArrowLeftIcon size={13} aria-hidden />
-							<span>{pageTitle}</span>
-						</button>
-						<div className="flex flex-col gap-1">
-							<h1 className="flex items-baseline gap-2.5 text-2xl/8 font-medium text-balance">
-								<span>All Categories</span>
-								<span className="text-base font-normal text-ink-muted tabular-nums">{cats.length}</span>
-							</h1>
-							<p className="font-book text-pretty text-ink-muted">Choose a category to browse its {noun}.</p>
+				<div ref={rootRef}>
+					<DrillPage
+						key="categories"
+						backLabel={pageTitle}
+						onBack={closeDrill}
+						title="All Categories"
+						count={cats.length}
+						description={`Choose a category to browse its ${noun}.`}
+					>
+						<div className="flex flex-col gap-4">
+							<div className="relative">
+								<MagnifyingGlassIcon
+									size={14}
+									className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+									aria-hidden
+								/>
+								<Input
+									type="search"
+									value={subQuery}
+									onChange={(e) => setSubQuery(e.target.value)}
+									placeholder="Filter categories…"
+									className={`h-8 bg-frame-top pl-8 ${quietField}`}
+								/>
+							</div>
+
+							{cats.length === 0 ? (
+								<EmptyState title="No Matching Categories" description={`No categories match “${subQuery}”.`} />
+							) : (
+								renderCategoryGrid(cats)
+							)}
 						</div>
-					</header>
-
-					<div className="relative">
-						<MagnifyingGlassIcon
-							size={14}
-							className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
-							aria-hidden
-						/>
-						<Input
-							type="search"
-							value={subQuery}
-							onChange={(e) => setSubQuery(e.target.value)}
-							placeholder="Filter categories…"
-							className={`h-8 bg-frame-top pl-8 ${quietField}`}
-						/>
-					</div>
-
-					{cats.length === 0 ? (
-						<EmptyState title="No Matching Categories" description={`No categories match “${subQuery}”.`} />
-					) : (
-						renderCategoryGrid(cats)
-					)}
+					</DrillPage>
 				</div>
 			);
 		}
@@ -450,66 +476,51 @@ export function ConnectorsDirectory({
 		);
 		const visible = filtered.slice(0, limit);
 		const remaining = Math.max(0, filtered.length - visible.length);
+		const drillKey = drill.kind === "category" ? `category:${drill.categoryId}` : drill.kind;
 
 		return (
-			<div
-				ref={rootRef}
-				className="@container mx-auto flex w-full max-w-settings flex-col gap-8 px-5 pt-10 pb-16 text-ui sm:px-8"
-			>
-				<header className="flex flex-col gap-3">
-					<button
-						type="button"
-						onClick={closeDrill}
-						className="-ml-1.5 flex w-fit items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
-					>
-						<ArrowLeftIcon size={13} aria-hidden />
-						<span>{pageTitle}</span>
-					</button>
-					<h1 className="flex items-baseline gap-2.5 text-2xl/8 font-medium text-balance">
-						<span>{title}</span>
-						<span className="text-base font-normal text-ink-muted tabular-nums">{filtered.length}</span>
-					</h1>
-				</header>
+			<div ref={rootRef}>
+				<DrillPage key={drillKey} backLabel={pageTitle} onBack={closeDrill} title={title} count={filtered.length}>
+					<div className="flex flex-col gap-4">
+						<div className="relative">
+							<MagnifyingGlassIcon
+								size={14}
+								className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+								aria-hidden
+							/>
+							<Input
+								type="search"
+								value={subQuery}
+								onChange={(e) => {
+									setSubQuery(e.target.value);
+									setLimit(PAGE_SIZE);
+								}}
+								placeholder={`Search ${title.toLowerCase()}…`}
+								className={`h-8 bg-frame-top pl-8 ${quietField}`}
+							/>
+						</div>
 
-				<div className="flex flex-col gap-4">
-					<div className="relative">
-						<MagnifyingGlassIcon
-							size={14}
-							className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
-							aria-hidden
-						/>
-						<Input
-							type="search"
-							value={subQuery}
-							onChange={(e) => {
-								setSubQuery(e.target.value);
-								setLimit(PAGE_SIZE);
-							}}
-							placeholder={`Search ${title.toLowerCase()}…`}
-							className={`h-8 bg-frame-top pl-8 ${quietField}`}
-						/>
+						{visible.length === 0 ? (
+							<EmptyState title="No Matching Connectors" description={`No ${noun} match “${subQuery}”.`} />
+						) : (
+							<>
+								{renderFullRows(`drill-${drill.kind}`, visible)}
+								{remaining > 0 && (
+									<div className="flex justify-center pt-1">
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => setLimit((n) => n + PAGE_SIZE)}
+										>
+											Show More (<span className="tabular-nums">{remaining}</span> Remaining)
+										</Button>
+									</div>
+								)}
+							</>
+						)}
 					</div>
-
-					{visible.length === 0 ? (
-						<EmptyState title="No Matching Connectors" description={`No ${noun} match “${subQuery}”.`} />
-					) : (
-						<>
-							{renderFullRows(`drill-${drill.kind}`, visible)}
-							{remaining > 0 && (
-								<div className="flex justify-center pt-1">
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={() => setLimit((n) => n + PAGE_SIZE)}
-									>
-										Show More (<span className="tabular-nums">{remaining}</span> Remaining)
-									</Button>
-								</div>
-							)}
-						</>
-					)}
-				</div>
+				</DrillPage>
 			</div>
 		);
 	}

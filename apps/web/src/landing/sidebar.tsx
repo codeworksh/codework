@@ -6,7 +6,6 @@ import {
 	FolderIcon,
 	FolderOpenIcon,
 	MagnifyingGlassIcon,
-	NotePencilIcon,
 	PlusIcon,
 	SquaresFourIcon,
 	XIcon,
@@ -167,7 +166,7 @@ export function SessionsSidebar() {
 			<SidebarHeader className="gap-1 px-2 pt-2 pb-3">
 				<WorkspaceSwitcher />
 				<button type="button" onClick={startNew} className={`${NAV_ROW} text-ink`}>
-					<NotePencilIcon size={15} className="shrink-0" aria-hidden />
+					<PlusIcon size={15} className="shrink-0" aria-hidden />
 					<span>New</span>
 				</button>
 				<div className="relative">

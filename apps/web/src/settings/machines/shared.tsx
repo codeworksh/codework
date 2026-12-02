@@ -10,7 +10,7 @@ import { type ReactNode, useCallback, useContext, useEffect, useRef } from "reac
 import { CopyButton } from "@/components/copyable";
 import { machinesAtom, relayFailure, workspaceAtom } from "../../kernel/relay";
 import { serversAtom } from "../../kernel/servers";
-import { Page } from "../blocks";
+import { BACK_CLASS, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
 
 const isPaired = (server: ServerStatus): server is RemoteServerStatus => server.kind === "remote";
@@ -240,11 +240,7 @@ export function Back({ focus = false }: { readonly focus?: boolean }) {
 		if (focus) back.current?.focus({ preventScroll: true });
 	}, [focus]);
 	return (
-		<Link
-			ref={back}
-			to="/settings/machines"
-			className="absolute top-2.5 left-2 flex h-7 items-center gap-1 rounded-full pr-2.5 pl-1.5 text-ui font-medium text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
-		>
+		<Link ref={back} to="/settings/machines" className={BACK_CLASS}>
 			<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
 			Machines
 		</Link>

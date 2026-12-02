@@ -7,11 +7,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function Page({
 	title,
+	count,
 	description,
 	actions,
 	children,
 }: {
 	title: string;
+	/** Optional total beside the title, for list drill-ins. */
+	count?: number | undefined;
 	description?: ReactNode;
 	actions?: ReactNode;
 	children: ReactNode;
@@ -21,7 +24,12 @@ export function Page({
 		<div className="@container mx-auto flex w-full max-w-settings flex-col gap-12 px-5 pt-16 pb-16 text-ui sm:px-8">
 			<header className="-mb-4 flex flex-col gap-1.5">
 				<div className="flex items-center gap-4">
-					<h1 className="min-w-0 flex-1 text-2xl/8 font-medium text-balance wrap-break-word">{title}</h1>
+					<h1 className="min-w-0 flex-1 text-2xl/8 font-medium text-balance wrap-break-word">
+						{title}
+						{count !== undefined && (
+							<span className="ml-2.5 text-base font-normal text-ink-muted tabular-nums">{count}</span>
+						)}
+					</h1>
 					{actions}
 				</div>
 				{description !== undefined && <p className="font-book text-ink-muted">{description}</p>}
@@ -30,6 +38,10 @@ export function Page({
 		</div>
 	);
 }
+
+/** The way back to a settings list, in the panel's top-left corner, outside the content column. */
+export const BACK_CLASS =
+	"absolute top-2.5 left-2 flex h-7 items-center gap-1 rounded-full pr-2.5 pl-1.5 text-ui font-medium text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
 
 export function Section({
 	title,

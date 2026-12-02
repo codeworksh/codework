@@ -5,7 +5,6 @@ import {
 	PaletteIcon,
 	PlugsConnectedIcon,
 	PuzzlePieceIcon,
-	StackIcon,
 	UserIcon,
 } from "@phosphor-icons/react";
 
@@ -19,7 +18,6 @@ export interface SettingsSection {
 		| "/settings/providers"
 		| "/settings/mcp"
 		| "/settings/integrations"
-		| "/settings/tabs"
 		| "/settings/themes"
 		| "/settings/machines";
 	readonly label: string;
@@ -69,13 +67,6 @@ const sections: readonly SettingsSection[] = [
 		icon: PuzzlePieceIcon,
 		group: "Connectors",
 		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
-	},
-	{
-		to: "/settings/tabs",
-		label: "Tabs",
-		icon: StackIcon,
-		group: "Application",
-		keywords: ["tabs", "shortcuts", "reorder", "rename", "delete"],
 	},
 	{
 		to: "/settings/themes",

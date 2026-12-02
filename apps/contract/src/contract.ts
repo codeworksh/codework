@@ -359,12 +359,10 @@ export const TabCreate = Schema.Struct({
 });
 export const TabUpdate = Schema.Struct({
 	id: Schema.String,
-	name: Schema.optional(Schema.String),
 	layout: Schema.optional(Layout),
 	mfact: Schema.optional(Schema.Number),
 	label: Schema.optional(Schema.String),
 });
-export const TabOrder = Schema.Struct({ ids: Schema.Array(Schema.String) });
 export const TabId = Schema.Struct({ id: Schema.String });
 
 export class TabError extends Schema.TaggedError<TabError>()("Server.TabError", {
@@ -1097,12 +1095,6 @@ export const Api = RpcGroup.make(
 	}),
 	Rpc.make("tabs.update", {
 		payload: TabUpdate,
-		success: Schema.Void,
-		error: TabError,
-	}),
-	/** Puts the tabs in this order; `ids` must name every tab once. */
-	Rpc.make("tabs.reorder", {
-		payload: TabOrder,
 		success: Schema.Void,
 		error: TabError,
 	}),
