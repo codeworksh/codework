@@ -1,26 +1,26 @@
 {
 	"User Only (This Session adds it)": {
-		"whoami": true,
+		"listed": true,
 		"wrongAccount": false,
 		"off": false
 	},
 	"Project Only (Project Settings adds it)": {
-		"whoami": true,
+		"listed": true,
 		"wrongAccount": false,
 		"off": false
 	},
 	"File User (~/.codework/mcp.json)": {
-		"whoami": true,
+		"listed": true,
 		"wrongAccount": false,
 		"off": false
 	},
 	"File Project (.codework/mcp.json)": {
-		"whoami": true,
+		"listed": true,
 		"wrongAccount": false,
 		"off": false
 	},
 	"User + Project (both files)": {
-		"whoami": true,
+		"listed": true,
 		"wrongAccount": false,
 		"off": false
 	}

@@ -2,7 +2,7 @@
 /* @effect-diagnostics preferSchemaOverJson:off -- the artifact is plain JSON. */
 import "./utils/env.ts";
 import { Effect } from "effect";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -14,14 +14,16 @@ import { models, serveCli } from "./fixtures/cli.ts";
  * `CODEWORK_LIVE_LINEAR_HOME` names a home whose vault holds a working Linear connection as the
  * Default. The suite serves that home with an in-memory database, so its sessions never land in the
  * home's own store, and adds one Linear connection with a wrong key, removed at the end. The model
- * only ever calls Linear's read-only `whoami`.
+ * only reads: it asks for the last 10 issues with Linear's `list_issues`. With `CODEWORK_LIVE_LINEAR_REPLIES`
+ * naming a file, the replies are written there, never into the artifact: they are the account's own issues.
  */
 
 const linearHome = process.env.CODEWORK_LIVE_LINEAR_HOME;
+const replies = process.env.CODEWORK_LIVE_LINEAR_REPLIES;
 
 const MODELS = [
 	{ name: "anthropic", provider: "anthropic", id: "claude-haiku-5-5", env: "ANTHROPIC_API_KEY" },
-	{ name: "openai-codex", provider: "openai-codex", id: "gpt-6-luna", env: "OPENAI_CODEX_API_KEY" },
+	{ name: "openai", provider: "openai", id: "gpt-6-luna", env: "OPENAI_API_KEY" },
 ] as const;
 
 /** Where Linear comes from: a soft layer with no file, a file, or both files. */
@@ -34,14 +36,16 @@ const PLACEMENTS = [
 ] as const;
 
 const WRONG = "app.linear/livecheck";
-const ASK = "Call the tool mcp__linear__whoami now, with no arguments. Reply with only the name it returns.";
+const ASK =
+	"Use the Linear tool mcp__linear__list_issues to list my last 10 Linear issues, newest first. Reply with one line per issue: its identifier and title.";
+const TOOL = "mcp__linear__list_issues";
 
 const enabled = linearHome !== undefined && MODELS.some((model) => Boolean(process.env[model.env]?.trim()));
 
 describe.skipIf(!enabled)("the Linear MCP server live, from every place a connector comes from", () => {
 	for (const model of MODELS)
 		it.skipIf(!process.env[model.env]?.trim())(
-			`${model.name}: whoami on the Default, refused on a wrong account, gone once off, from each of five places`,
+			`${model.name}: the last 10 issues on the Default, refused on a wrong account, gone once off, from each of five places`,
 			async () => {
 				const root = realpathSync(mkdtempSync(join(tmpdir(), "codework-live-linear-")));
 				onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -62,6 +66,8 @@ describe.skipIf(!enabled)("the Linear MCP server live, from every place a connec
 					);
 				await call((rpc) =>
 					Effect.gen(function* () {
+						// A run cut off before its cleanup leaves this connection behind.
+						yield* rpc["connections.remove"]({ ref: WRONG }).pipe(Effect.ignore);
 						const made = yield* rpc["connections.create"]({
 							connector: "app.linear",
 							slug: "livecheck",
@@ -77,7 +83,7 @@ describe.skipIf(!enabled)("the Linear MCP server live, from every place a connec
 
 				const results: Record<
 					string,
-					{ readonly whoami: boolean; readonly wrongAccount: boolean; readonly off: boolean }
+					{ readonly listed: boolean; readonly wrongAccount: boolean; readonly off: boolean }
 				> = {};
 				for (const placement of PLACEMENTS) {
 					const project = join(root, `project-${PLACEMENTS.indexOf(placement)}`);
@@ -103,29 +109,35 @@ describe.skipIf(!enabled)("the Linear MCP server live, from every place a connec
 							if (placement.add === "session")
 								yield* rpc["mcp.edit"]({ sessionId, edit: { _tag: "add", connector: "app.linear" } });
 
-							/** Whether the turn this prompt starts calls `whoami` and gets an answer. */
-							const asked = Effect.gen(function* () {
-								const before = (yield* rpc["thread.history"]({ sessionId })).entries.length;
-								yield* rpc["thread.prompt"]({ sessionId, text: ASK });
-								yield* rpc["thread.wait"]({ sessionId });
-								const after = (yield* rpc["thread.history"]({ sessionId })).entries.slice(before);
-								return after.some((one) =>
-									one.parts.some(
-										(part) =>
-											part.type === "toolCall" &&
-											part.name === "mcp__linear__whoami" &&
-											part.status === "completed",
-									),
-								);
-							});
+							/** Whether the turn this prompt starts lists issues through Linear; its reply, kept for the replies file. */
+							const ask = (check: string) =>
+								Effect.gen(function* () {
+									const before = (yield* rpc["thread.history"]({ sessionId })).entries.length;
+									yield* rpc["thread.prompt"]({ sessionId, text: ASK });
+									yield* rpc["thread.wait"]({ sessionId });
+									const after = (yield* rpc["thread.history"]({ sessionId })).entries.slice(before);
+									if (replies !== undefined) {
+										const reply = after
+											.flatMap((one) => (one.role === "assistant" ? one.parts : []))
+											.flatMap((part) => (part.type === "text" ? [part.text] : []))
+											.join("\n");
+										appendFileSync(replies, `## ${model.name} · ${placement.name} · ${check}\n${reply}\n\n`);
+									}
+									return after.some((one) =>
+										one.parts.some(
+											(part) =>
+												part.type === "toolCall" && part.name === TOOL && part.status === "completed",
+										),
+									);
+								});
 
-							const whoami = yield* asked;
+							const listed = yield* ask("Default account");
 							// The session runs Linear on the wrong key: the next run's account, refused by Linear.
 							yield* rpc["mcp.edit"]({
 								sessionId,
 								edit: { _tag: "account", connector: "app.linear", connection: WRONG },
 							});
-							const wrongAccount = yield* asked;
+							const wrongAccount = yield* ask("wrong account");
 							yield* rpc["mcp.edit"]({ sessionId, edit: { _tag: "reset", slot: "app.linear" } });
 							// Off: what this session added it removes; what it inherits it switches off.
 							yield* rpc["mcp.edit"]({
@@ -135,13 +147,13 @@ describe.skipIf(!enabled)("the Linear MCP server live, from every place a connec
 										? { _tag: "remove", connector: "app.linear" }
 										: { _tag: "switch", slot: "app.linear", on: false },
 							});
-							const off = yield* asked;
-							return { whoami, wrongAccount, off };
+							const off = yield* ask("off");
+							return { listed, wrongAccount, off };
 						}),
 					);
 				}
 				const expected = Object.fromEntries(
-					PLACEMENTS.map((placement) => [placement.name, { whoami: true, wrongAccount: false, off: false }]),
+					PLACEMENTS.map((placement) => [placement.name, { listed: true, wrongAccount: false, off: false }]),
 				);
 				expect(results).toEqual(expected);
 				await expect(`${JSON.stringify(results, null, "\t")}\n`).toMatchFileSnapshot(

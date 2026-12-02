@@ -1,0 +1,27 @@
+{
+	"User Only (This Session adds it)": {
+		"listed": true,
+		"wrongAccount": false,
+		"off": false
+	},
+	"Project Only (Project Settings adds it)": {
+		"listed": true,
+		"wrongAccount": false,
+		"off": false
+	},
+	"File User (~/.codework/mcp.json)": {
+		"listed": true,
+		"wrongAccount": false,
+		"off": false
+	},
+	"File Project (.codework/mcp.json)": {
+		"listed": true,
+		"wrongAccount": false,
+		"off": false
+	},
+	"User + Project (both files)": {
+		"listed": true,
+		"wrongAccount": false,
+		"off": false
+	}
+}
