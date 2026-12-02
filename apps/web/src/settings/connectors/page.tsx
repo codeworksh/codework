@@ -5,34 +5,40 @@ import {
 	ArrowClockwiseIcon,
 	ArrowsClockwiseIcon,
 	DotsThreeIcon,
-	MagnifyingGlassIcon,
 	PlugIcon,
 	PlugsConnectedIcon,
-	PlusIcon,
 	StarIcon,
 	TrashIcon,
-	XIcon,
 } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { MachinePicker, useSelectedMachine } from "@/components/machine";
+import { MENU_ROW } from "@/components/menu";
 import { Monogram } from "@/components/monogram";
 import { ProviderIcon } from "@/components/provider";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Group, Page, Placeholder, quietField, Section } from "../blocks";
-import { EmptyState, StatusDot, type StatusTone } from "../controls";
-import { useWorkspace } from "../machines/shared";
+import { Group, Page, Placeholder, Section } from "../blocks";
+import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
+import { Failure, useWorkspace } from "../machines/shared";
 import {
 	catalogAtom,
 	connectionsAtom,
@@ -43,8 +49,10 @@ import {
 	slugOf,
 	updateConnectionAtom,
 } from "./atoms";
-import { ConnectorsDirectory, type DirectoryDrill } from "./directory";
-import { CollapsiblePanel, InlineConnectPanel } from "./inline";
+import { ConnectorsDirectory, type DirectoryDrill, noMatchTitle } from "./directory";
+import { authSummary, CollapsiblePanel, ConnectToggle, InlineConnectPanel } from "./inline";
+
+const MENU_DENSE = `${MENU_ROW} min-h-7 py-0.5`;
 
 const statusTone = (status: ConnectionSummary["status"]): StatusTone => {
 	switch (status) {
@@ -83,12 +91,6 @@ const statusLabel = (conn: ConnectionSummary, isPersonal: boolean): string => {
 	}
 };
 
-const authPills = (spec: ConnectorSpec): ReadonlyArray<string> => [
-	...(spec.auth.oauth !== undefined ? ["OAuth"] : []),
-	...(spec.auth.apikey !== undefined ? ["API Key"] : []),
-	...(spec.auth.env !== undefined ? ["Env"] : []),
-];
-
 const emptyConnectedTitle = (kind: ConnectorKind) => {
 	switch (kind) {
 		case "provider":
@@ -108,6 +110,17 @@ const nounFor = (kind: ConnectorKind) => {
 			return "MCP connectors";
 		case "integration":
 			return "integrations";
+	}
+};
+
+const oneOf = (kind: ConnectorKind) => {
+	switch (kind) {
+		case "provider":
+			return "provider";
+		case "mcp":
+			return "MCP connector";
+		case "integration":
+			return "integration";
 	}
 };
 
@@ -205,6 +218,15 @@ export function ConnectorsPage({
 	const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState<ExpandedTarget>(null);
 	const [drill, setDrill] = useState<DirectoryDrill | null>(null);
+	const [removing, setRemoving] = useState<ConnectionSummary | null>(null);
+	const [removeBusy, setRemoveBusy] = useState(false);
+	const [removeError, setRemoveError] = useState<string | null>(null);
+	// Kept while the dialog closes, so its text doesn't blank out mid-exit.
+	const [removeShown, setRemoveShown] = useState(removing);
+	if (removing !== null && removing !== removeShown) {
+		setRemoveShown(removing);
+		setRemoveError(null);
+	}
 
 	const catalog = AsyncResult.isSuccess(catalogResult) ? catalogResult.value : undefined;
 	const connections = AsyncResult.isSuccess(connectionsResult) ? connectionsResult.value : undefined;
@@ -277,15 +299,20 @@ export function ConnectorsPage({
 	};
 
 	const handleRemove = async (conn: ConnectionSummary) => {
+		setRemoveBusy(true);
+		setRemoveError(null);
 		try {
+			await removeConnection({ payload: { ...machineField, ref: conn.id } });
 			if (expanded?.kind === "connection" && expanded.connectionId === conn.id) {
 				setExpanded(null);
 			}
-			await removeConnection({ payload: { ...machineField, ref: conn.id } });
+			setRemoving(null);
 			refreshConnections();
 			toast.success(`Removed ${conn.uid}`);
 		} catch (cause) {
-			toast.error(errorMessage(cause));
+			setRemoveError(errorMessage(cause));
+		} finally {
+			setRemoveBusy(false);
 		}
 	};
 
@@ -295,6 +322,11 @@ export function ConnectorsPage({
 			? errorMessage(catalogResult.cause)
 			: null;
 
+	const refreshing = catalogResult.waiting || connectionsResult.waiting;
+	const removeName =
+		removeShown === null
+			? ""
+			: (removeShown.label ?? catalogById.get(removeShown.connectorId)?.name ?? removeShown.connectorId);
 	const useDirectory = kind !== "provider";
 
 	if (useDirectory && drill !== null && catalog !== undefined) {
@@ -336,18 +368,25 @@ export function ConnectorsPage({
 							}}
 						/>
 					)}
-					<Button type="button" variant="outline" size="sm" className="pr-2.5 pl-2" onClick={refreshAll}>
-						<ArrowClockwiseIcon size={14} aria-hidden />
+					<Button
+						type="button"
+						variant="ghost"
+						size="sm"
+						className="pr-2.5 pl-2 text-ink-muted hover:bg-selection hover:text-ink"
+						disabled={refreshing}
+						onClick={refreshAll}
+					>
+						<ArrowClockwiseIcon
+							size={14}
+							className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined}
+							aria-hidden
+						/>
 						<span>Refresh</span>
 					</Button>
 				</div>
 			}
 		>
-			{loadError && (
-				<div className="rounded-[10px] border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
-					{loadError}
-				</div>
-			)}
+			{loadError && <Failure>{loadError}</Failure>}
 
 			<Section
 				title="Connected"
@@ -364,7 +403,7 @@ export function ConnectorsPage({
 					<EmptyState
 						icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
 						title={emptyConnectedTitle(kind)}
-						description="Choose a connector below to sign in, paste an API key, or use a host environment variable."
+						description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
 					/>
 				) : (
 					<Group>
@@ -372,9 +411,12 @@ export function ConnectorsPage({
 							const spec = catalogById.get(conn.connectorId);
 							const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
 							const displayName = conn.label ?? spec?.name ?? conn.connectorId;
-							const hasPrimaryActions = spec !== undefined || !conn.isDefault;
+							const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
+							const status = [statusLabel(conn, isPersonal), conn.accountLabel]
+								.filter((part) => part !== undefined && part.length > 0)
+								.join(" · ");
 							return (
-								<div key={conn.id}>
+								<div key={conn.id} data-connector>
 									<ConnectorRow
 										mark={
 											<ConnectorMark spec={spec} fallbackId={conn.connectorId} fallbackName={displayName} />
@@ -383,7 +425,7 @@ export function ConnectorsPage({
 											<span className="flex min-w-0 flex-wrap items-center gap-2">
 												<span className="truncate">{displayName}</span>
 												<code
-													className="max-w-full truncate rounded bg-selection-subtle px-1.5 py-0.5 font-mono text-2xs font-normal text-ink-muted"
+													className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted"
 													title={conn.uid}
 												>
 													{conn.uid}
@@ -391,12 +433,9 @@ export function ConnectorsPage({
 											</span>
 										}
 										description={
-											<span className="inline-flex flex-wrap items-center gap-2">
-												<StatusDot tone={statusTone(conn.status)}>
-													{statusLabel(conn, isPersonal)}
-												</StatusDot>
-												{conn.accountLabel && <span>· {conn.accountLabel}</span>}
-												{conn.isDefault && (
+											<span className="flex min-w-0 items-center gap-2">
+												<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
+												{conn.isDefault && siblings > 1 && (
 													<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-muted">
 														Default
 													</span>
@@ -412,17 +451,15 @@ export function ConnectorsPage({
 													onCheckedChange={(checked) => void handleToggleEnabled(conn, checked)}
 												/>
 											)}
-											{!conn.readOnly && conn.status !== "active" && spec !== undefined && (
-												<Button
-													type="button"
-													size="sm"
-													variant={isOpen ? "ghost" : "default"}
+											{!conn.readOnly && (conn.status !== "active" || isOpen) && spec !== undefined && (
+												<ConnectToggle
+													open={isOpen}
+													name={displayName}
+													action="sign-in"
 													onClick={() =>
 														setExpanded(isOpen ? null : { kind: "connection", connectionId: conn.id })
 													}
-												>
-													{isOpen ? "Close" : "Sign In"}
-												</Button>
+												/>
 											)}
 											{!conn.readOnly && (
 												<DropdownMenu>
@@ -432,14 +469,15 @@ export function ConnectorsPage({
 															variant="ghost"
 															size="icon-sm"
 															aria-label={`Actions for ${conn.uid}`}
-															className="relative before:absolute before:-inset-1.5 before:content-['']"
+															className="relative before:absolute before:-inset-2 before:content-['']"
 														>
 															<DotsThreeIcon weight="bold" aria-hidden />
 														</Button>
 													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end" className="w-48">
+													<DropdownMenuContent align="end">
 														{spec !== undefined && (
 															<DropdownMenuItem
+																className={MENU_DENSE}
 																onSelect={() =>
 																	setExpanded({ kind: "connection", connectionId: conn.id })
 																}
@@ -449,21 +487,27 @@ export function ConnectorsPage({
 															</DropdownMenuItem>
 														)}
 														{!conn.isDefault && (
-															<DropdownMenuItem onSelect={() => void handleMakeDefault(conn)}>
+															<DropdownMenuItem
+																className={MENU_DENSE}
+																onSelect={() => void handleMakeDefault(conn)}
+															>
 																<StarIcon aria-hidden />
 																<span>Set as Default</span>
 															</DropdownMenuItem>
 														)}
-														{hasPrimaryActions && <DropdownMenuSeparator />}
 														{conn.status === "active" && (
-															<DropdownMenuItem onSelect={() => void handleDisconnect(conn)}>
+															<DropdownMenuItem
+																className={MENU_DENSE}
+																onSelect={() => void handleDisconnect(conn)}
+															>
 																<PlugIcon aria-hidden />
 																<span>Disconnect</span>
 															</DropdownMenuItem>
 														)}
 														<DropdownMenuItem
+															className={MENU_DENSE}
 															variant="destructive"
-															onSelect={() => void handleRemove(conn)}
+															onSelect={() => setRemoving(conn)}
 														>
 															<TrashIcon aria-hidden />
 															<span>Remove</span>
@@ -540,18 +584,12 @@ export function ConnectorsPage({
 					) : (
 						<div className="flex flex-col gap-3">
 							<div className="flex flex-wrap items-center gap-2">
-								<div className="relative min-w-[200px] flex-1">
-									<MagnifyingGlassIcon
-										size={14}
-										className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
-										aria-hidden
-									/>
-									<Input
-										type="search"
+								<div className="min-w-[200px] flex-1">
+									<SearchField
 										value={query}
-										onChange={(e) => setQuery(e.target.value)}
+										onChange={setQuery}
+										label={`Search ${nounFor(kind)}`}
 										placeholder={`Search ${nounFor(kind)}…`}
-										className={`h-8 pl-8 ${quietField}`}
 									/>
 								</div>
 								{visibleCategories.length > 1 && (
@@ -581,7 +619,7 @@ export function ConnectorsPage({
 
 							{filteredConnectors.length === 0 ? (
 								<EmptyState
-									title="No Matching Connectors"
+									title={noMatchTitle(nounFor(kind))}
 									description={`No ${nounFor(kind)} match “${query}”.`}
 								/>
 							) : (
@@ -589,7 +627,7 @@ export function ConnectorsPage({
 									{filteredConnectors.map((spec) => {
 										const isOpen = expanded?.kind === "catalog" && expanded.connectorId === spec.id;
 										return (
-											<div key={spec.id}>
+											<div key={spec.id} data-connector>
 												<ConnectorRow
 													mark={
 														<ConnectorMark spec={spec} fallbackId={spec.id} fallbackName={spec.name} />
@@ -606,32 +644,18 @@ export function ConnectorsPage({
 														<span className="flex flex-col gap-1">
 															<span className="text-pretty">{spec.description}</span>
 															<span className="text-2xs text-ink-muted/80">
-																{authPills(spec).join(" · ")}
+																{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 															</span>
 														</span>
 													}
 												>
-													<Button
-														type="button"
-														variant={isOpen ? "ghost" : "outline"}
-														size="sm"
-														className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
+													<ConnectToggle
+														open={isOpen}
+														name={spec.name}
 														onClick={() =>
 															setExpanded(isOpen ? null : { kind: "catalog", connectorId: spec.id })
 														}
-													>
-														{isOpen ? (
-															<>
-																<XIcon size={13} aria-hidden />
-																<span>Close</span>
-															</>
-														) : (
-															<>
-																<PlusIcon size={13} aria-hidden />
-																<span>Connect</span>
-															</>
-														)}
-													</Button>
+													/>
 												</ConnectorRow>
 
 												<CollapsiblePanel open={isOpen}>
@@ -660,6 +684,33 @@ export function ConnectorsPage({
 				</Section>
 			)}
 			{advanced?.(machineId)}
+
+			<AlertDialog open={removing !== null} onOpenChange={(next) => !next && !removeBusy && setRemoving(null)}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle className="wrap-break-word">Remove {removeName}?</AlertDialogTitle>
+						<AlertDialogDescription>
+							<code className="font-mono text-xs">{removeShown?.uid}</code> and its stored credentials are
+							deleted from {machine?.name ?? "this machine"}.
+						</AlertDialogDescription>
+						{removeError !== null && <Failure>{removeError}</Failure>}
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={removeBusy}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={removeBusy}
+							onClick={(event) => {
+								// Held open until the call returns, so a failure shows here.
+								event.preventDefault();
+								if (removing !== null) void handleRemove(removing);
+							}}
+						>
+							{removeBusy ? "Removing…" : "Remove"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</Page>
 	);
 }
