@@ -13,9 +13,14 @@ export const catalogAtom = (kind: ConnectorKind, machineId?: string) =>
 	});
 
 export const connectionsAtom = (kind: ConnectorKind, machineId?: string) =>
-	Server.query("connections.list", machineId === undefined ? { kind } : { kind, machineId }, {
-		reactivityKeys: ["connections", kind, machineId ?? "default"],
-	});
+	// MCP uses stored connections only, so an environment variable is never listed as one.
+	Server.query(
+		"connections.list",
+		{ kind, ...(kind === "mcp" ? { includeEnv: false } : {}), ...(machineId === undefined ? {} : { machineId }) },
+		{
+			reactivityKeys: ["connections", kind, machineId ?? "default"],
+		},
+	);
 
 export const createConnectionAtom = Server.mutation("connections.create");
 export const updateConnectionAtom = Server.mutation("connections.update");

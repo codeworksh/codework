@@ -173,12 +173,15 @@ export function ConnectorsPage({
 	description,
 	emptyTitle,
 	emptyDescription,
+	advanced,
 }: {
 	readonly kind: ConnectorKind;
 	readonly title: string;
 	readonly description: string;
 	readonly emptyTitle: string;
 	readonly emptyDescription: string;
+	/** The last section, for the selected machine: files edited as text. */
+	readonly advanced?: (machineId: string | undefined) => ReactNode;
 }) {
 	const { workspace } = useWorkspace();
 	const isPersonal = workspace === undefined || isPersonalWorkspace(workspace);
@@ -369,7 +372,7 @@ export function ConnectorsPage({
 							const spec = catalogById.get(conn.connectorId);
 							const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
 							const displayName = conn.label ?? spec?.name ?? conn.connectorId;
-							const hasPrimaryActions = spec !== undefined || (kind === "provider" && !conn.isDefault);
+							const hasPrimaryActions = spec !== undefined || !conn.isDefault;
 							return (
 								<div key={conn.id}>
 									<ConnectorRow
@@ -385,11 +388,6 @@ export function ConnectorsPage({
 												>
 													{conn.uid}
 												</code>
-												{conn.isDefault && kind === "provider" && (
-													<span className="shrink-0 rounded-full bg-selection-current px-2 py-0.5 text-2xs font-medium text-ink">
-														Default
-													</span>
-												)}
 											</span>
 										}
 										description={
@@ -398,6 +396,11 @@ export function ConnectorsPage({
 													{statusLabel(conn, isPersonal)}
 												</StatusDot>
 												{conn.accountLabel && <span>· {conn.accountLabel}</span>}
+												{conn.isDefault && (
+													<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-muted">
+														Default
+													</span>
+												)}
 											</span>
 										}
 									>
@@ -445,7 +448,7 @@ export function ConnectorsPage({
 																<span>Reconnect</span>
 															</DropdownMenuItem>
 														)}
-														{kind === "provider" && !conn.isDefault && (
+														{!conn.isDefault && (
 															<DropdownMenuItem onSelect={() => void handleMakeDefault(conn)}>
 																<StarIcon aria-hidden />
 																<span>Set as Default</span>
@@ -656,6 +659,7 @@ export function ConnectorsPage({
 					)}
 				</Section>
 			)}
+			{advanced?.(machineId)}
 		</Page>
 	);
 }

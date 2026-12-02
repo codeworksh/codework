@@ -12,6 +12,7 @@ import {
 	StoredAuthType,
 } from "@codeworksh/schema/connector";
 import { Machine } from "@codeworksh/schema/machine";
+import { McpEdit, McpView } from "@codeworksh/schema/mcp";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -282,6 +283,13 @@ export class SettingsError extends Schema.TaggedError<SettingsError>()("Server.S
 	path: Schema.String,
 	message: Schema.String,
 }) {}
+
+/** An MCP layer change the server refused, saying why: a server a file locks, an unknown account. */
+export class McpRefused extends Schema.TaggedError<McpRefused>()("Server.McpRefused", {
+	message: Schema.String,
+}) {}
+
+export { McpEdit, McpView };
 
 /** A settings file changed since it was read; nothing was written. */
 export class SettingsConflict extends Schema.TaggedError<SettingsConflict>()("Server.SettingsConflict", {
@@ -996,6 +1004,30 @@ export const Api = RpcGroup.make(
 		},
 		success: Schema.Struct({ version: Schema.String }),
 		error: Schema.Union(SettingsErrors),
+	}),
+	/**
+	 * A project's MCP servers as Project Settings shows them, and with `sessionId` as This Session shows
+	 * them over it, read from the machine the project or session is on.
+	 */
+	Rpc.make("mcp.view", {
+		payload: {
+			...OnMachine,
+			projectId: Schema.optionalKey(Schema.String),
+			sessionId: Schema.optionalKey(Schema.String),
+		},
+		success: McpView,
+		error: Schema.Union([...SettingsErrors, McpRefused]),
+	}),
+	/** One change to Project Settings (`projectId`) or This Session (`sessionId`); never writes mcp.json. */
+	Rpc.make("mcp.edit", {
+		payload: {
+			...OnMachine,
+			projectId: Schema.optionalKey(Schema.String),
+			sessionId: Schema.optionalKey(Schema.String),
+			edit: McpEdit,
+		},
+		success: McpView,
+		error: Schema.Union([...SettingsErrors, McpRefused]),
 	}),
 	/** Renames a project on the CodeWork server; the sidebar follows once the change syncs back. */
 	Rpc.make("projects.rename", {

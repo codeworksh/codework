@@ -1,0 +1,100 @@
+{
+	"cw-a": {
+		"project": {
+			"layer": {
+				"off": [],
+				"added": [],
+				"account": {
+					"app.linear": "app.linear/side"
+				}
+			},
+			"linear": {
+				"on": true,
+				"connection": "app.linear/side",
+				"state": "connected",
+				"accounts": [
+					"app.linear/work",
+					"app.linear/side"
+				]
+			}
+		},
+		"session": {
+			"layer": {
+				"off": [
+					"app.linear"
+				],
+				"added": [],
+				"account": {}
+			},
+			"linear": {
+				"on": false,
+				"connection": "app.linear/side",
+				"state": "connected",
+				"accounts": [
+					"app.linear/work",
+					"app.linear/side"
+				]
+			}
+		}
+	},
+	"cw-b": {
+		"project": {
+			"layer": {
+				"off": [],
+				"added": [],
+				"account": {}
+			},
+			"linear": {
+				"on": true,
+				"connection": "app.linear/solo",
+				"state": "connected",
+				"accounts": [
+					"app.linear/solo"
+				]
+			}
+		},
+		"session": {
+			"layer": {
+				"off": [],
+				"added": [],
+				"account": {}
+			},
+			"linear": {
+				"on": true,
+				"connection": "app.linear/solo",
+				"state": "connected",
+				"accounts": [
+					"app.linear/solo"
+				]
+			}
+		}
+	},
+	"cw-c": {
+		"project": {
+			"layer": {
+				"off": [],
+				"added": [],
+				"account": {}
+			},
+			"linear": {
+				"on": true,
+				"connection": null,
+				"state": "not_connected",
+				"accounts": []
+			}
+		},
+		"session": {
+			"layer": {
+				"off": [],
+				"added": [],
+				"account": {}
+			},
+			"linear": {
+				"on": true,
+				"connection": null,
+				"state": "not_connected",
+				"accounts": []
+			}
+		}
+	}
+}
