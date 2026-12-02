@@ -6,11 +6,9 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
-## [Unreleased]
+## [@codeworksh/desktop@0.6.0] - 2026-12-02
 
-### @codeworksh/desktop
-
-#### Added
+### Added
 
 - Accounts and workspaces through Clerk and Relay: the app requires sign-in (staying usable locally if Clerk cannot be reached), creates a personal workspace named after your account, lets you switch or create workspaces, and adds Profile under Personal settings.
 - Machine pairing and workspace linking: one Machines page for This Machine, Paired Machines, Waiting to Connect (approve or decline pending codes) and Workspace Machines, plus a dedicated This Machine page for installing, starting, stopping and restarting the local server and editing its executable, home directory, arguments and environment variables.
@@ -20,52 +18,53 @@ This file is the canonical source for unreleased changes and published release n
 - MCP Connectors in Project Settings and This Session: see user `mcp.json`, project `mcp.json` and layer-added connectors, switch servers off or on, attach or detach catalog connectors without editing `mcp.json`, and pick which stored account each connector runs on.
 - Fault pages (`Page Not Found` and `Page Crashed`) with error details, copy, Try Again and Go Home actions so a broken route does not take down the window.
 
-#### Changed
+### Changed
 
 - The old Servers and Providers settings pages are replaced by Machines (with its own This Machine page) and the Connectors pages (`Providers`, `MCP Connectors`, `Integrations`). Settings opens on Providers by default.
+- Connectors drill-in pages place the back button in the panel's top-left corner to match Machines detail pages, and the sidebar's New button uses a plus icon.
 - `app.db` drops the local `organization` table and stores the app's pairing key (`device`) along with remote machine metadata (`label`, `version`, `seen_at`, `identity`, `workspaces`, `device`, `machine_key`).
 
-#### Removed
+### Removed
 
 - Removed the Settings › Tabs page and the `tabs.reorder` RPC; tab shortcuts (`⌘1`–`9` / `Ctrl+1`–`9`) stay unchanged.
 
-#### Fixed
+### Fixed
 
 - In the Git Changes widget, the Retry button stays hidden when a space has no git daemon (`unavailable`) or is detached (`detached`), showing only for a git failure or unreachable server.
 - Polished Machines settings layouts, status checks, notices and reconnect states.
 
-#### Breaking Changes
+### Breaking Changes
 
 - An `app.db` from 0.5.0 is not upgraded; delete it before starting the new build.
 - Builds require `CLERK_PUBLISHABLE_KEY` at build time.
 
-### @codeworksh/cli
+## [@codeworksh/cli@0.10.0] - 2026-12-02
 
-#### Added
+### Added
 
-- Machine identity and Relay workspace linking: `codework serve` creates `<home>/machine.json` with a per-home identity key at startup and sends heartbeats to linked workspaces. `codework connect [--workspace <id>] [--machine-id <id>]` links a machine through an approval code, and `codework disconnect [--workspace <id>]` revokes a link (retrying on heartbeats if Relay is unreachable).
+- Machine identity and Relay workspace linking: `codework serve` creates `<home>/machine.json` with a per-home identity key at startup and sends heartbeats to linked workspaces (`infra/relay` handles accounts, personal and team workspaces, machine pairing, approval, decline, heartbeats, role-based removal and revocation). `codework connect [--workspace <id>] [--machine-id <id>]` links a machine through an approval code, and `codework disconnect [--workspace <id>]` revokes a link (retrying on heartbeats if Relay is unreachable).
 - Authenticated RPC server door and SSH-style device pairing: local callers authenticate from loopback only using a fresh per-start token written to `<home>/service.json` (mode `0600`), and browser requests carrying an `Origin` header are refused. Remote computers pair via `codework service pair` (10-minute one-time code), `codework service devices` and `codework service revoke <id>`, exchanging signed proofs for single-use WebSocket tickets.
 - `--trusted-proxy` on `codework serve` (alongside `CODEWORK_TRUSTED_PROXY` and the `server.trustedProxy` user setting) to trust `X-Forwarded-Proto` from specific IPs or CIDR ranges.
 - Connectors and local connection vault (`<home>/connections.db`): `codework connect discover`, `categories`, `create`, `login`, `list`, `status`, `disconnect` and `remove` manage provider, MCP and integration connections (OAuth, device code, API key and auto-detected host env) against the connector catalog at `catalog.codework.sh` (cached locally with ETag).
 - MCP connector scoping commands: `codework mcp add --connector <id>`, `codework mcp view`, `off`, `on`, `attach`, `detach`, `account` and `reset` (targeting Project Settings by default, or This Session with `--session`).
 - Host RPC endpoints: `machine.info`, `machine.rename`, `machine.connect`, `machine.disconnect`, `device.pair`, `device.list`, `device.revoke`, `device.leave`, `connectors.catalog`, `connections.*` (`list`, `get`, `create`, `update`, `remove`, `setApiKey`, `disconnect`, `oauth.start`, `oauth.finish`, `oauth.deviceStart`, `oauth.devicePoll`), `mcp.view` and `mcp.edit`.
 
-#### Changed
+### Changed
 
 - Commands that talk to a running server (`mcp reconnect`, `mcp disconnect`, `plugin reload`, etc.) default `--server` to this home's server from `service.json` instead of hardcoding `ws://127.0.0.1:7433/rpc/v1`.
 - Plain CLI errors for invalid ids, flag errors and refused server connections.
 - `<home>/token` files left by earlier builds are deleted when `codework serve` starts.
 - The host RPC contract moves to `@codeworksh/schema/host`; the CLI server and desktop app import the same declaration.
-- OAuth sign-in identifies CodeWork with its Client ID Metadata Document (`https://codework.sh/oauth/client.json` or a per-resource document) and shared `/oauth/callback` loopback path when the authorization server supports it, falling back to Dynamic Client Registration.
+- OAuth sign-in identifies CodeWork with its hosted Client ID Metadata Document (`https://codework.sh/oauth/client.json` or a per-resource document `https://codework.sh/oauth/<id>/client.json`) and shared `/oauth/callback` loopback path when the authorization server supports it, falling back to Dynamic Client Registration.
 
-#### Breaking Changes
+### Breaking Changes
 
 - The RPC WebSocket listener requires authentication (loopback token for local callers, paired-device ticket for remote callers); unauthenticated connections and non-loopback token connections are refused.
 - `codework mcp add` no longer accepts `auth` options in `mcp.json`; use `--connector <id>` instead.
 
-### @codeworksh/harness
+## [@codeworksh/harness@0.10.0] - 2026-12-02
 
-#### Added
+### Added
 
 - Connector broker integration (`@codeworksh/plugin/connector`): `ModelCatalog` and the LLM runner resolve provider credentials and available models through the host-supplied `Connector.Broker` when provided, alongside existing credentials.
 - MCP soft layers (`Project Settings` and `This Session`) stored in `codework.db` (`project_mcp`, `session_mcp` and `mcp_account` tables): each layer can switch off servers enabled below it, attach or detach catalog connectors not named in `mcp.json`, and pick which stored account a connector runs on. Accounts are pinned per run so mid-run default changes take effect on the next run, and turning a connection off mid-turn fails further calls as disabled rather than asking to sign in.
@@ -76,54 +75,47 @@ This file is the canonical source for unreleased changes and published release n
 - User-only `server.trustedProxy` setting (`Settings.proxyNetwork`), ignored in project settings files.
 - `@codeworksh/harness/effect` exports `Actor`, `Connector`, `McpLayers`, `McpStore`, `OAuthCimd` and `Settings.proxyNetwork`.
 
-#### Changed
+### Changed
 
 - `mcp.json` entries are whole and no longer merge partial project overrides into user entries: a project entry replaces the user entry with the same name or connector.
 - Shared domain schemas and error classes (`PromptConflictError`, `SettingsError`, `Session.Failure`, ids, projects, spaces, locations, events, sandbox instances) live in `@codeworksh/schema` and are re-exported from the harness where exposed.
 
-#### Removed
+### Removed
 
 - `auth: { provider }` on HTTP entries in `mcp.json`, replaced by `{ "connector": "<id>" }`.
 
-#### Breaking Changes
+### Breaking Changes
 
 - `mcp.json` entries using `auth: { provider }` or partial project overrides (entries without `command`, `url` or `connector`) are rejected during validation.
 
-### @codeworksh/plugin
+## [@codeworksh/plugin@0.6.0] - 2026-12-02
 
-#### Added
+### Added
 
 - `@codeworksh/plugin/connector`: `Connector.Broker` service contract, `ResolvedCredential`, `McpConnection`, `ProviderConnectionState`, and `AuthRequiredError`, `ConnectorAuthError`, `HostNotAllowedError`.
 - `ConnectorServer` in `@codeworksh/plugin/plugin/mcp`, added to `ServerConfig`.
 - `Settings.Server`, `Settings.TrustedProxy` and `Settings.proxyNetwork` in `@codeworksh/plugin/settings`; `Settings.McpServer` gains `from: "user" | "project"` and `Settings.Info` gains `server.trustedProxy`.
 
-#### Removed
+### Removed
 
 - `HttpServer.auth` from `@codeworksh/plugin/plugin/mcp`.
 - `Settings.McpServer.override` from `@codeworksh/plugin/settings`.
 
-#### Breaking Changes
+### Breaking Changes
 
 - Shared schemas moved to `@codeworksh/schema`, which is now a peer dependency of `@codeworksh/plugin`. Removed the `./ids`, `./project`, `./repo`, `./space` and `./sandbox/instance` subpath exports from `@codeworksh/plugin`; import those from `@codeworksh/schema/*` instead.
 
-### @codeworksh/schema
+## [@codeworksh/schema@0.1.0] - 2026-12-02
 
-#### Added
+### Added
 
 - New published, browser-safe contract package holding schemas shared across the harness, plugin SDK, CLI server, desktop app, widgets and Relay, one module per subpath: `./actor`, `./common`, `./connector`, `./daemon`, `./door`, `./event`, `./forwarded`, `./host` (with `./host/envelope`, `./host/part`, `./host/principal`, `./host/records`), `./ids`, `./jws`, `./location`, `./machine`, `./mcp`, `./model`, `./pairing`, `./project`, `./records`, `./relay`, `./repo`, `./sandbox/driver`, `./sandbox/errors`, `./sandbox/instance`, `./session`, `./settings`, `./shell`, `./space`, `./thread` and `./usage`.
 
-### @codeworksh/aikit
+## [@codeworksh/aikit@0.14.2] - 2026-12-02
 
-#### Changed
+### Changed
 
 - Refreshed the OAuth callback HTML pages (`oauthSuccessHtml`, `oauthErrorHtml`): "Connected to CodeWork" title and heading, light/dark color scheme support and status icons.
-
-### Relay & Site
-
-#### Added
-
-- `infra/relay`: Effect `HttpApi` service over Postgres with Clerk authentication for accounts, personal and team workspaces, machine pairing, approval and decline, signed heartbeats, role-based removal and revocation.
-- `sites/www`: hosts CodeWork's OAuth Client ID Metadata Documents at `https://codework.sh/oauth/client.json` and `https://codework.sh/oauth/<id>/client.json`.
 
 ## [@codeworksh/desktop@0.5.0] - 2026-11-15
 
