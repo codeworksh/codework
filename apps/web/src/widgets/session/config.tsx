@@ -1,16 +1,10 @@
 import type { SettingsFile } from "@codeworksh/contract";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Popover as PopoverPrimitive } from "radix-ui";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { ModelPicker, ThinkingPicker } from "@/components/model";
-import { Command, CommandEmpty, CommandInput, CommandList } from "@/components/ui/command";
-import { menuSurface } from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
-import { PlusIcon } from "@phosphor-icons/react";
 import { Server } from "../../kernel/rpc";
 import { codeworkKey } from "../../kernel/servers";
 import { tilde } from "../../shell/paths";
@@ -67,24 +61,37 @@ const record = (value: unknown): Readonly<Record<string, unknown>> =>
 	Predicate.isObject(value) && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 
 /** A section heading as Linear sets one, a step quieter: medium weight, in line with its rows' text. */
-function Heading({ children }: { readonly children: string }) {
-	return <h2 className="px-4 text-[14px]/5 font-medium text-ink">{children}</h2>;
-}
-
 export function Section(props: {
 	readonly title: string;
+	/** How many things the section lists, after its title; nothing when none. */
+	readonly count?: number;
+	/** One quiet line under the title. */
+	readonly description?: ReactNode;
 	/** A quiet link at the heading's end, to where the section's things are made. */
 	readonly action?: ReactNode;
 	readonly children: ReactNode;
 }) {
 	const { title, children } = props;
+	const heading = (
+		<div className="flex min-w-0 flex-col gap-0.5">
+			<h2 className="flex min-w-0 items-center px-4 text-[14px]/5 font-medium text-ink">
+				<span className="truncate">{title}</span>
+				{props.count !== undefined && props.count > 0 && (
+					<span className="shrink-0 whitespace-pre text-ink-muted tabular-nums"> · {props.count}</span>
+				)}
+			</h2>
+			{props.description !== undefined && (
+				<p className="px-4 text-xs text-pretty text-ink-muted">{props.description}</p>
+			)}
+		</div>
+	);
 	return (
 		<section className="flex flex-col gap-2.5">
 			{props.action === undefined ? (
-				<Heading>{title}</Heading>
+				heading
 			) : (
 				<div className="flex items-center justify-between gap-4 pr-2">
-					<Heading>{title}</Heading>
+					{heading}
 					{props.action}
 				</div>
 			)}
@@ -258,171 +265,6 @@ function Count(props: {
 	);
 }
 
-interface McpRow {
-	readonly name: string;
-	readonly from: "project" | "user";
-	readonly detail: Detail;
-	readonly enabled: boolean;
-}
-
-/** A server's line: its own description as prose, else its URL or command as code. */
-interface Detail {
-	readonly text: string;
-	readonly code: boolean;
-}
-
-const detailOf = (config: Readonly<Record<string, unknown>>): Detail => {
-	if (typeof config.description === "string") return { text: config.description, code: false };
-	if (typeof config.url === "string") return { text: config.url, code: true };
-	const args = Array.isArray(config.args) ? config.args.filter(Predicate.isString) : [];
-	return { text: typeof config.command === "string" ? [config.command, ...args].join(" ") : "", code: true };
-};
-
-/**
- * The MCP servers sessions in this project connect to: the project's own, and the user's it can turn off.
- * Which servers there are and whether each is on come from the server, merged as sessions merge them.
- */
-export function Mcp({ projectId }: { readonly projectId: string }) {
-	const project = useFile(projectId, "mcp");
-	const user = useFile(undefined, "mcp");
-	const set = useSet(projectId, "mcp");
-	if (project === undefined || user === undefined) return null;
-	const own = record(record(project.value).mcpServers);
-	const theirs = record(record(user.value).mcpServers);
-	const servers: Array<McpRow> = (project.servers ?? []).map((server) => ({
-		...server,
-		detail: detailOf(record((server.from === "project" ? own : theirs)[server.name])),
-	}));
-	servers.sort((a, b) => a.name.localeCompare(b.name));
-	const toggle = (server: McpRow, enabled: boolean) => {
-		// Back at the user's own value, an override that only held `enabled` is dropped rather than repeated.
-		const keys = Object.keys(record(own[server.name]));
-		const theirsEnabled = record(theirs[server.name]).enabled !== false;
-		if (server.from === "user" && enabled === theirsEnabled && keys.every((key) => key === "enabled"))
-			return void set(["mcpServers", server.name]).catch(() => undefined);
-		void set(["mcpServers", server.name, "enabled"], enabled).catch(() => undefined);
-	};
-	const yours = servers.filter((server) => server.from === "user");
-	const local = servers.filter((server) => server.from === "project");
-	const row = (server: McpRow) => (
-		<Row
-			key={server.name}
-			// A server that is off reads quieter, so the list shows at a glance what this project uses.
-			title={
-				<span
-					className={`truncate transition-colors duration-150 ease-out ${server.enabled ? "" : "text-ink-muted"}`}
-				>
-					{server.name}
-				</span>
-			}
-			description={
-				server.detail.code ? (
-					<span className="font-mono text-[11px]">{server.detail.text}</span>
-				) : (
-					server.detail.text
-				)
-			}
-		>
-			<Switch
-				aria-label={`Use ${server.name}`}
-				checked={server.enabled}
-				onCheckedChange={(checked) => toggle(server, checked)}
-			/>
-		</Row>
-	);
-	return (
-		<Section title="MCP Connectors">
-			{/* Only that it is broken: the Advanced section below shows what is wrong. */}
-			{project.error !== undefined && <Row title={<span className="text-destructive">mcp.json has errors</span>} />}
-			{yours.length > 0 && (
-				<Group label="User" count={yours.length}>
-					{yours.map(row)}
-				</Group>
-			)}
-			{/* Connectors are added to the project; signing in to one belongs to your user settings. */}
-			<Group label="Project" count={local.length}>
-				{local.map(row)}
-				<AddConnector />
-			</Group>
-		</Section>
-	);
-}
-
-/** Opens the connector directory as a searchable menu. The directory is not listed yet. */
-function AddConnector() {
-	const [open, setOpen] = useState(false);
-	const [search, setSearch] = useState("");
-	return (
-		// The button's own padding stands in for the row's on its side, so its text lines up with the switches.
-		<div className="flex min-h-15 items-center justify-between gap-4 py-3 pr-2 pl-4">
-			<span className="min-w-0 truncate text-ink-muted">Add a Connector to this Project</span>
-			<PopoverPrimitive.Root
-				open={open}
-				onOpenChange={(next) => {
-					setOpen(next);
-					if (!next) setSearch("");
-				}}
-			>
-				<PopoverPrimitive.Trigger asChild>
-					<button
-						type="button"
-						className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/6"
-					>
-						<PlusIcon className="size-3.5" aria-hidden />
-						Add Connector
-					</button>
-				</PopoverPrimitive.Trigger>
-				<PopoverPrimitive.Portal>
-					<PopoverPrimitive.Content
-						align="start"
-						sideOffset={4}
-						collisionPadding={8}
-						className={cn("z-50 w-60 overflow-hidden outline-hidden", menuSurface)}
-					>
-						{/* Dense, as the other menus: a plain 32px search row and a short empty line. */}
-						<Command
-							loop
-							className="**:data-[slot=command-input-wrapper]:h-8 **:data-[slot=command-input-wrapper]:px-2.5"
-						>
-							<CommandInput
-								start={false}
-								value={search}
-								onValueChange={setSearch}
-								placeholder="Search"
-								aria-label="Search connectors"
-								className="h-8 py-0 text-[13px]"
-							/>
-							<CommandList>
-								<CommandEmpty className="flex flex-col">
-									<span className="px-2.5 py-2 text-[13px] text-ink-muted">No Connectors Found</span>
-								</CommandEmpty>
-							</CommandList>
-						</Command>
-					</PopoverPrimitive.Content>
-				</PopoverPrimitive.Portal>
-			</PopoverPrimitive.Root>
-		</div>
-	);
-}
-
-/**
- * Rows from one source inside a section, under a quiet label: where they come from is said once for the
- * group instead of on every row.
- */
-function Group(props: { readonly label: string; readonly count: number; readonly children: ReactNode }) {
-	const id = useId();
-	return (
-		<div role="group" aria-labelledby={id} className="flex flex-col divide-y divide-edge/60">
-			<div className="flex h-8 items-center justify-between bg-ink/2 px-4 text-xs text-ink-muted">
-				<span id={id}>{props.label}</span>
-				{props.count > 0 && <span className="tabular-nums">{props.count}</span>}
-			</div>
-			{props.children}
-		</div>
-	);
-}
-
-/** The project's files, each opened in place to edit as text: for whatever the rows above do not cover. */
 export function Files({ projectId, hostDir }: { readonly projectId: string; readonly hostDir: string }) {
 	return (
 		<Section title="Advanced">
@@ -432,19 +274,29 @@ export function Files({ projectId, hostDir }: { readonly projectId: string; read
 	);
 }
 
+/** Your own mcp.json, which every project's sessions read under theirs, on `machineId`. */
+export function UserMcpFile({ machineId }: { readonly machineId: string | undefined }) {
+	return (
+		<SettingsMachine.Provider value={machineId}>
+			<FileRow file="mcp" />
+		</SettingsMachine.Provider>
+	);
+}
+
 const nameOf = (path: string) => path.split("/").at(-1) ?? path;
 
 /** What each file holds, as its row says it. */
 const purposes: Record<File, string> = { settings: "Default model, plugins and retries", mcp: "MCP servers" };
 
-function FileRow(props: { readonly projectId: string; readonly hostDir: string; readonly file: File }) {
+/** A settings file: a project's with `projectId` (under `hostDir`), else the user's. */
+function FileRow(props: { readonly projectId?: string; readonly hostDir?: string; readonly file: File }) {
 	const { projectId, file } = props;
 	const current = useFile(projectId, file);
 	const shorten = useTilde();
 	const [open, setOpen] = useState(false);
 	if (current === undefined) return null;
 	// A file above the host directory belongs to an outer project, and that is worth seeing before editing.
-	const outside = !current.path.startsWith(`${props.hostDir}/`);
+	const outside = props.hostDir !== undefined && !current.path.startsWith(`${props.hostDir}/`);
 	return (
 		<div className="flex flex-col">
 			<Row
@@ -477,7 +329,7 @@ function FileRow(props: { readonly projectId: string; readonly hostDir: string; 
 
 /** The file as text. Saved only if nobody changed it meanwhile; a refusal keeps what was typed. */
 function Editor(props: {
-	readonly projectId: string;
+	readonly projectId: string | undefined;
 	readonly file: File;
 	readonly current: SettingsFile;
 	readonly onClose: () => void;
@@ -503,7 +355,7 @@ function Editor(props: {
 		const exit = await write({
 			payload: {
 				...on(machineId),
-				projectId: props.projectId,
+				...(props.projectId === undefined ? {} : { projectId: props.projectId }),
 				file: props.file,
 				source: draft,
 				version: base.version,

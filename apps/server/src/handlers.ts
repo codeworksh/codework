@@ -5,12 +5,14 @@ import { Effect, Predicate, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { Changes } from "./changes.ts";
 import { Cli } from "./cli.ts";
+import { SessionID } from "@codeworksh/schema/ids";
 import { Codework } from "./codework.ts";
 import {
 	type CliAction,
 	CodeworkUnavailable,
 	Contract,
 	DesktopConnectorError,
+	McpRefused,
 	ModelsError,
 	type OAuthRunEvent,
 	ProjectError,
@@ -48,6 +50,12 @@ const refusals: ReadonlyArray<string> = [
 ];
 const isRefusal = (error: unknown): error is SettingsRefusal =>
 	Predicate.hasProperty(error, "_tag") && refusals.includes(error._tag as string);
+
+/** Project Settings by `projectId`, or This Session by `sessionId`. */
+const mcpTarget = (projectId: string | undefined, sessionId: string | undefined) => ({
+	...(projectId === undefined ? {} : { projectId }),
+	...(sessionId === undefined ? {} : { sessionId: SessionID.make(sessionId) }),
+});
 
 const refusal = (error: SettingsRefusal) => {
 	switch (error._tag) {
@@ -161,6 +169,17 @@ export const layer = Contract.Api.toLayer(
 				),
 			).pipe(
 				Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))),
+			);
+		// An MCP layer change is refused with the harness's own reason; a session gone is the project's error.
+		const mcpCall = <A, E>(use: Parameters<typeof Codework.call<A, E>>[0]) =>
+			settingsCall(use).pipe(
+				Effect.mapError((error) =>
+					Predicate.isTagged(error, "Mcp.EditError")
+						? new McpRefused({ message: String((error as { readonly message?: unknown }).message) })
+						: Predicate.isTagged(error, "SessionNotFoundError")
+							? new ProjectError({ message: "This session is no longer on its server." })
+							: error,
+				),
 			);
 		const connectorErrorTags: ReadonlyArray<string> = [
 			"Connector.NotFoundError",
@@ -320,6 +339,10 @@ export const layer = Contract.Api.toLayer(
 				onMachine(machineId)(settingsCall((client) => client("settings.write", input))),
 			"settings.set": ({ machineId, ...input }) =>
 				onMachine(machineId)(settingsCall((client) => client("settings.set", input))),
+			"mcp.view": ({ machineId, projectId, sessionId }) =>
+				onMachine(machineId)(mcpCall((client) => client("mcp.view", mcpTarget(projectId, sessionId)))),
+			"mcp.edit": ({ machineId, projectId, sessionId, edit }) =>
+				onMachine(machineId)(mcpCall((client) => client("mcp.edit", { ...mcpTarget(projectId, sessionId), edit }))),
 			"projects.rename": Effect.fn("projects.rename")(function* ({ machineId, projectId, name }) {
 				return yield* onMachine(machineId)(projectCall((client) => client("project.rename", { projectId, name })));
 			}),
