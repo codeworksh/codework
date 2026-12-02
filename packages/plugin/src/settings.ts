@@ -233,11 +233,14 @@ export interface McpServer {
 	readonly name: string;
 	readonly config: ServerConfig;
 	readonly file: string;
-	/** The project `mcp.json` whose entry overrides this user server's `enabled` or exposure. */
-	readonly override?: string;
+	/** Which `mcp.json` defined it: the user's, or the project's. */
+	readonly from: "user" | "project";
 }
 
-/** The `mcp.json` layers: the user file, then the project's, whose entries replace same-named ones. */
+/**
+ * The `mcp.json` layers: the user file, then the project's, whose entries replace the user's of the
+ * same name or connector.
+ */
 export interface McpSettings {
 	readonly servers: ReadonlyArray<McpServer>;
 	/** Files and entries that could not be used. Each is skipped; everything else still loads. */

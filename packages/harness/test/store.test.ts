@@ -25,6 +25,7 @@ import { SandboxInstance } from "../src/sandbox/instance.ts";
 import * as SandboxDriverRegistry from "../src/sandbox/registry.ts";
 import * as Process from "../src/sandbox/utils/process.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
+import * as McpStore from "../src/mcp/store.ts";
 import * as PromptSchema from "../src/session/prompt/schema.ts";
 import * as SessionProjector from "../src/session/projector.ts";
 import * as SessionRuntime from "../src/session/runtime.ts";
@@ -107,6 +108,7 @@ const layer = () => {
 		Layer.provideMerge(State.layer({}, seeded.ref, seeded.references, seeded.follow, seeded.rebuild)),
 		Layer.provideMerge(credentials),
 		Layer.provideMerge(Mcp.layer({ hostCwd: "/", home: "/unused/home" }).pipe(Layer.provide(Process.host))),
+		Layer.provideMerge(McpStore.layer),
 		Layer.provideMerge(SessionRuntime.layer),
 		Layer.provideMerge(
 			Layer.succeed(Settings.Service, {

@@ -32,6 +32,7 @@ import { builtins } from "../../src/plugin/builtin.ts";
 import * as State from "../../src/state/state.ts";
 import { pooled } from "./pool.ts";
 import * as Mcp from "../../src/mcp/mcp.ts";
+import * as McpStore from "../../src/mcp/store.ts";
 import * as Process from "../../src/sandbox/utils/process.ts";
 import { credentials } from "./model.ts";
 
@@ -49,6 +50,7 @@ const runtime = (root: string, custom: string) =>
 		),
 		Layer.provideMerge(credentials),
 		Layer.provideMerge(Mcp.layer({ hostCwd: "/", home: "/unused/home" }).pipe(Layer.provide(Process.host))),
+		Layer.provideMerge(McpStore.layer),
 		Layer.provideMerge(SessionRuntime.layer),
 		Layer.provideMerge(
 			Settings.layer({ userConfigDir: custom }).pipe(

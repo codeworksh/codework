@@ -60,6 +60,28 @@ const McpControlParams = {
 	server: RunningServer,
 };
 
+/**
+ * The soft layer an MCP command acts on, on this home's server: This Session with --session, else
+ * Project Settings of --project or of the project this directory is in.
+ */
+const McpLayerTarget = {
+	session: Flag.String("session").pipe(
+		Flag.withAlias("s"),
+		Flag.withDescription("Act on This Session of this session instead of Project Settings"),
+		Flag.optional,
+	),
+	project: Flag.String("project").pipe(
+		Flag.withDescription("Project ID (default: the project of this directory)"),
+		Flag.optional,
+	),
+	server: RunningServer,
+};
+
+const McpSlot = Argument.String("slot").pipe(
+	Argument.withDescription("A connector id for a connector server, else the server name"),
+);
+const McpConnector = Argument.String("connector").pipe(Argument.withDescription("Connector id, e.g. app.linear"));
+
 const JsonFlag = Flag.Boolean("json").pipe(
 	Flag.withDescription("Print machine-readable output"),
 	Flag.withDefault(false),
@@ -149,6 +171,12 @@ export const Cmd = Spec.make("codework", {
 							Flag.withDescription("Streamable HTTP server URL (instead of a command)"),
 							Flag.optional,
 						),
+						connector: Flag.String("connector").pipe(
+							Flag.withDescription(
+								"Catalog connector id, run on your stored connection (instead of a url or command)",
+							),
+							Flag.optional,
+						),
 						env: Flag.KeyValuePair("env").pipe(
 							Flag.withDescription("Environment variable of a stdio server, as KEY=VALUE"),
 							Flag.optional,
@@ -208,6 +236,10 @@ export const Cmd = Spec.make("codework", {
 						{
 							command: "codework mcp add tools -l --url http://127.0.0.1:8080/mcp",
 							description: "Add a server to this project only",
+						},
+						{
+							command: "codework mcp add linear --connector app.linear",
+							description: "Add a catalog connector; it runs on your app.linear connection",
 						},
 					],
 				}),
@@ -282,6 +314,77 @@ export const Cmd = Spec.make("codework", {
 							description: "Close the linear server the main thread uses",
 						},
 					],
+				}),
+				Spec.make("view", {
+					description: "Show Project Settings, and with --session This Session, as the server resolves them",
+					params: { ...McpLayerTarget, json: JsonFlag },
+					examples: [
+						{ command: "codework mcp view", description: "Project Settings of this directory's project" },
+						{ command: "codework mcp view --session ses_01h9", description: "This Session over its project's" },
+					],
+				}),
+				Spec.make("off", {
+					description: "Switch a server off in Project Settings, or in This Session with --session",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [
+						{
+							command: "codework mcp off app.linear",
+							description: "Switch the Linear connector off for this project",
+						},
+						{
+							command: "codework mcp off fs --session ses_01h9",
+							description: "Switch the fs server off in one session",
+						},
+					],
+				}),
+				Spec.make("on", {
+					description: "Switch back on a server this layer switched off",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [{ command: "codework mcp on app.linear", description: "Undo this project's off" }],
+				}),
+				Spec.make("attach", {
+					description: "Add a connector no mcp.json names to Project Settings, or This Session with --session",
+					params: {
+						connector: McpConnector,
+						account: Flag.String("account").pipe(
+							Flag.withDescription("Connection uid to run it on (default: the layer's account)"),
+							Flag.optional,
+						),
+						...McpLayerTarget,
+					},
+					examples: [
+						{ command: "codework mcp attach app.linear", description: "Add Linear to this project" },
+						{
+							command: "codework mcp attach app.linear --account app.linear/side --session ses_01h9",
+							description: "Add it to one session on another account",
+						},
+					],
+				}),
+				Spec.make("detach", {
+					description: "Remove a connector this layer attached",
+					params: { connector: McpConnector, ...McpLayerTarget },
+					examples: [
+						{ command: "codework mcp detach app.linear", description: "Remove Linear from this project" },
+					],
+				}),
+				Spec.make("account", {
+					description: "Pick the connection a connector runs on in this layer",
+					params: {
+						connector: McpConnector,
+						uid: Argument.String("uid").pipe(Argument.withDescription("Connection uid, e.g. app.linear/side")),
+						...McpLayerTarget,
+					},
+					examples: [
+						{
+							command: "codework mcp account app.linear app.linear/side",
+							description: "Run Linear on the side account for this project",
+						},
+					],
+				}),
+				Spec.make("reset", {
+					description: "Drop this layer's off and account pick for a server",
+					params: { slot: McpSlot, ...McpLayerTarget },
+					examples: [{ command: "codework mcp reset app.linear", description: "Follow the layer below again" }],
 				}),
 			],
 		}),

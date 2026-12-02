@@ -36,6 +36,7 @@ import * as Thread from "../src/thread/thread.ts";
 import * as Tool from "../src/tool/tool.ts";
 import * as Usage from "../src/usage/usage.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
+import * as McpStore from "../src/mcp/store.ts";
 import * as Process from "../src/sandbox/utils/process.ts";
 import { assistant } from "./fixtures/llm.ts";
 import { credentials, named } from "./fixtures/model.ts";
@@ -137,6 +138,7 @@ const layer = () => {
 		Layer.provideMerge(State.layer({}, seeded.ref, seeded.references, seeded.follow, seeded.rebuild)),
 		Layer.provideMerge(credentials),
 		Layer.provideMerge(Mcp.layer({ hostCwd: "/", home: "/unused/home" }).pipe(Layer.provide(Process.host))),
+		Layer.provideMerge(McpStore.layer),
 		Layer.provideMerge(SessionRuntime.layer),
 		Layer.provideMerge(
 			Layer.succeed(Settings.Service, {

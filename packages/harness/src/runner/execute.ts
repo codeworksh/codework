@@ -20,6 +20,7 @@ import * as SessionFailure from "../session/failure.ts";
 import * as SessionSchema from "../session/schema.ts";
 import * as Session from "../session/session.ts";
 import * as Mcp from "../mcp/mcp.ts";
+import * as McpStore from "../mcp/store.ts";
 import * as ThreadSchema from "../thread/schema.ts";
 import * as Thread from "../thread/thread.ts";
 
@@ -30,6 +31,7 @@ export const layer = Layer.effect(
 	Effect.gen(function* () {
 		const sessions = yield* Session.Service;
 		const threads = yield* Thread.Service;
+		const mcpStore = yield* McpStore.Service;
 		const sandbox = yield* SandboxController.Controller;
 		const sql = yield* SqlClient.SqlClient;
 		const store = yield* Store.Service;
@@ -167,6 +169,8 @@ export const layer = Layer.effect(
 				),
 			);
 			if (!started) return;
+			// A fresh run picks its MCP accounts again; a resumed one keeps the ones it started with.
+			if (!recovered) yield* mcpStore.unpin(threadId);
 			// Every terminal a run that returned gets is published here, joined to its last step: a stop or a
 			// shutdown lands on the open run or after its end, never between the two.
 			const close = (outcome: Runner.Outcome) =>

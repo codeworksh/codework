@@ -47,23 +47,32 @@
 		},
 		"project": {
 			"path": "<root>/app/.codework/mcp.json",
-			"source": "{\n\t\"mcpServers\": {\n\t\t\"echo\": {\n\t\t\t\"enabled\": false\n\t\t}\n\t}\n}\n",
+			"source": "{\n\t\"mcpServers\": {\n\t\t\"linear\": {\n\t\t\t\"connector\": \"app.linear\"\n\t\t}\n\t}\n}\n",
 			"error": null,
 			"servers": [
 				{
 					"name": "echo",
 					"from": "user",
-					"enabled": false
+					"enabled": true
+				},
+				{
+					"name": "linear",
+					"from": "project",
+					"enabled": true
 				}
 			]
 		},
+		"partial": {
+			"_tag": "SettingsError",
+			"message": "<root>/app/.codework/mcp.json: decode: server \"echo\" needs \"connector\", \"command\" (stdio) or \"url\" (streamable HTTP)"
+		},
 		"orphan": {
 			"_tag": "SettingsError",
-			"message": "<root>/app/.codework/mcp.json: decode: server \"ghost\" needs \"command\" or \"url\", or a user server to override"
+			"message": "<root>/app/.codework/mcp.json: decode: server \"ghost\" needs \"connector\", \"command\" (stdio) or \"url\" (streamable HTTP)"
 		},
 		"borrowed": {
 			"_tag": "SettingsError",
-			"message": "<root>/app/.codework/mcp.json: decode: server \"remote\": auth is only allowed in the user mcp.json"
+			"message": "<root>/app/.codework/mcp.json: decode: server \"remote\": \"auth\" is not supported; name a connector instead: { \"connector\": \"<id>\" }"
 		}
 	},
 	"user": {

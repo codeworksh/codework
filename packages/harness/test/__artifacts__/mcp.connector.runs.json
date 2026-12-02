@@ -1,0 +1,19 @@
+{
+	"declaredFirst": [
+		"mcp__linear__echo"
+	],
+	"calls": [
+		"app.linear/work",
+		"app.linear/side",
+		"app.linear/side",
+		"app.linear/work"
+	],
+	"results": {
+		"one": "called",
+		"two": "called",
+		"three": "called",
+		"four": "called",
+		"five": "MCP server \"linear\" is disabled."
+	},
+	"declaredOff": []
+}

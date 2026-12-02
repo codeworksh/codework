@@ -425,9 +425,24 @@ export class ConnectionsDb {
 		});
 	}
 
+	/**
+	 * Deleting the Default makes the oldest remaining connection of its connector the Default, an
+	 * enabled one first: the person deleting it sees the badge move, and a connector with connections
+	 * never has none.
+	 */
 	deleteConnection(id: string): boolean {
-		const info = this.db.prepare("DELETE FROM connection WHERE id = ?").run(id);
-		return info.changes > 0;
+		return this.withImmediateTx(() => {
+			const existing = this.findConnectionById(id);
+			const info = this.db.prepare("DELETE FROM connection WHERE id = ?").run(id);
+			if (info.changes === 0 || existing === undefined || !existing.isDefault) return info.changes > 0;
+			const next = this.db
+				.prepare(
+					"SELECT id FROM connection WHERE workspace_id = ? AND connector_id = ? ORDER BY enabled DESC, created_at ASC LIMIT 1",
+				)
+				.get(existing.workspaceId, existing.connectorId) as { id: string } | undefined;
+			if (next !== undefined) this.db.prepare("UPDATE connection SET is_default = 1 WHERE id = ?").run(next.id);
+			return true;
+		});
 	}
 
 	getCredential(connectionId: string, subjectType: SubjectType, subjectId: string): CredentialRow | undefined {

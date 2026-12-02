@@ -10,6 +10,7 @@ import * as EventList from "../src/event/list.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
 import { defaultPromptPlugin } from "../src/plugin/builtin/prompt/default.ts";
 import { define } from "../src/plugin/plugin.ts";
+import { connection, vault } from "./fixtures/mcp/broker.ts";
 import { type Answer, listen, raw } from "./fixtures/mcp/http.ts";
 import { results, scripted, statusEvents, stdio, waitFor, write } from "./fixtures/mcp/turns.ts";
 import { tmpdir } from "./fixtures/tempdir.ts";
@@ -18,7 +19,7 @@ import { pendingCall } from "./tools.fixture.ts";
 const model = { provider: "openai", id: "gpt-5.6-luna" } as const;
 
 /** A harness whose threads run the MCP servers the test sets for each of them between turns. */
-const harness = async (dir: string) => {
+const harness = async (dir: string, connections = vault([])) => {
 	const home = join(dir, "home");
 	const work = join(dir, "work");
 	await fs.mkdir(work, { recursive: true });
@@ -39,8 +40,9 @@ const harness = async (dir: string) => {
 		database: ":memory:",
 		plugins: [plugin, defaultPromptPlugin],
 		llm: model.open,
+		broker: connections.broker,
 	});
-	return { work, servers, model, layer };
+	return { work, servers, model, layer, connections };
 };
 
 /**
@@ -148,7 +150,7 @@ it("mcp: an instance its last thread left closes at once, so a thread joining it
 
 it("mcp: a call that fails needing sign-in after a disconnect leaves the server disconnected", async () => {
 	await using dir = await tmpdir();
-	const { work, servers, model: llm, layer } = await harness(dir.path);
+	const { work, servers, model: llm, layer, connections } = await harness(dir.path);
 	let answer: (value: Answer | undefined) => void = () => undefined;
 	const answered = new Promise<Answer | undefined>((resolve) => (answer = resolve));
 	let arrived = () => {};
@@ -167,8 +169,9 @@ it("mcp: a call that fails needing sign-in after a disconnect leaves the server 
 		const main = session.main;
 		const mcp = yield* Mcp.Service;
 		const seen = yield* statusEvents((threadId) => (threadId === main.id ? "main" : threadId));
-		// A credential the harness supplies: a 401 means it needs sign-in.
-		servers.set(main.id, { remote: { url: url.href, auth: { provider: "openai" } } });
+		// A connection's credential: a 401 means it needs sign-in again.
+		connections.connections.push(connection("app.remote/default", url.href, { isDefault: true }));
+		servers.set(main.id, { remote: { connector: "app.remote", connection: "app.remote/default" } });
 		llm.turn(main.id, [pendingCall("mcp__remote__echo", {}, "held")]);
 		const turn = yield* main.run("one").pipe(Effect.forkChild);
 		yield* Effect.promise(() => arrival);

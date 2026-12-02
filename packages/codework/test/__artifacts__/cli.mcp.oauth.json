@@ -12,38 +12,38 @@
 	"again": "Already signed in to MCP server \"secure\" (1 tool).\n",
 	"named": {
 		"declared": [
-			"mcp__secure__whoami",
-			"mcp__keyed__whoami"
+			"mcp__keyed__whoami",
+			"mcp__secure__whoami"
 		],
 		"answer": "Tool said: called with access-1"
 	},
 	"processes": [
 		{
 			"declared": [
-				"mcp__secure__whoami",
-				"mcp__keyed__whoami"
+				"mcp__keyed__whoami",
+				"mcp__secure__whoami"
 			],
 			"answer": "Tool said: called with access-2"
 		},
 		{
 			"declared": [
-				"mcp__secure__whoami",
-				"mcp__keyed__whoami"
+				"mcp__keyed__whoami",
+				"mcp__secure__whoami"
 			],
 			"answer": "Tool said: called with access-2"
 		}
 	],
 	"refreshed": {
 		"declared": [
-			"mcp__secure__whoami",
-			"mcp__keyed__whoami"
+			"mcp__keyed__whoami",
+			"mcp__secure__whoami"
 		],
 		"answer": "Tool said: called with access-3 | called with access-3"
 	},
 	"revoked": {
 		"declared": [
-			"mcp__secure__whoami",
-			"mcp__keyed__whoami"
+			"mcp__keyed__whoami",
+			"mcp__secure__whoami"
 		],
 		"answer": "Tool said: MCP server \"secure\" requires sign-in. Run \"codework mcp login secure\"."
 	},

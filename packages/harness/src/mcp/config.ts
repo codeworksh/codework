@@ -1,12 +1,11 @@
 /**
  * MCP server configuration: `mcp.json` in the user config directory and in the project's
  * `.codework/`, in the `mcpServers` shape other MCP clients use, so an existing entry can be copied
- * over. A project entry replaces a user entry with the same name.
+ * over.
  *
- * A project entry without `command`, `url` or `type` overrides only `enabled`, `exposure` and
- * `toolExposure` of the user server with the same name, for example to turn it off in one project:
- * `{ "mcpServers": { "internal-tools": { "enabled": false } } }`. The rest of the user entry is kept,
- * including credentials the project could not set itself.
+ * Each entry is whole: a `connector`, a `url` or a `command`. The two files resolve like `.env`
+ * files: a project entry replaces the user entry with the same name or the same connector, and
+ * nothing is ever merged from both, since a merged entry is one no file shows.
  *
  * Unlike `settings.jsonc`, a broken file or entry does not fail the read: it is reported and
  * skipped, so one bad server never keeps the others from connecting.
@@ -25,7 +24,8 @@ const EXPOSURES: ReadonlyArray<string> = ["codemode", "deferred", "direct", "hid
 const EXPOSURE_ALIASES: Readonly<Record<string, string>> = { "codemode-deferred": "codemode" };
 const alias = (value: unknown) => (Predicate.isString(value) ? (EXPOSURE_ALIASES[value] ?? value) : value);
 const SCOPES: ReadonlyArray<string> = ["session", "space", "app"];
-const OVERRIDE_KEYS: ReadonlyArray<string> = ["enabled", "exposure", "toolExposure"];
+/** What says where a server runs; a connector entry takes none of it, the catalog does. */
+const LOCATION_KEYS: ReadonlyArray<string> = ["type", "url", "headers", "oauth", "command", "args", "env", "cwd"];
 
 /** Names that differ only in `-` and `_` would give their tools the same names. */
 export const namespace = (server: string) => `mcp__${server.replace(/-/g, "_")}`;
@@ -74,9 +74,8 @@ const validateOAuth = (value: unknown): string | undefined => {
 	return undefined;
 };
 
-/** Whether a project entry overrides a user server instead of defining one. */
-const isOverride = (value: Record<string, unknown>) =>
-	value.command === undefined && value.url === undefined && value.type === undefined;
+/** The connector an entry names, when it is a connector entry. */
+export const connectorOf = (config: ServerConfig) => ("connector" in config ? config.connector : undefined);
 
 /** One `mcpServers` entry, checked. Returns the config, or what is wrong with it. */
 export const validate = (name: string, raw: unknown): ServerConfig | string => {
@@ -107,6 +106,19 @@ export const validate = (name: string, raw: unknown): ServerConfig | string => {
 	if (timeout !== undefined && !(Predicate.isNumber(timeout) && timeout > 0))
 		return `server "${name}": timeout must be a positive number of seconds`;
 	if (type === "sse") return `server "${name}": legacy SSE transport is not supported; use the streamable HTTP URL`;
+	if (value.auth !== undefined)
+		return `server "${name}": "auth" is not supported; name a connector instead: { "connector": "<id>" }`;
+	if (value.connection !== undefined && !Predicate.isString(value.connection))
+		return `server "${name}": connection must be a connection uid`;
+
+	if (value.connector !== undefined) {
+		if (!Predicate.isString(value.connector) || value.connector.trim() === "")
+			return `server "${name}": connector must be a connector id, for example "app.linear"`;
+		const extra = LOCATION_KEYS.filter((key) => value[key] !== undefined);
+		if (extra.length > 0)
+			return `server "${name}": a connector entry takes no ${extra.map((key) => `"${key}"`).join(", ")}; the catalog says where it runs`;
+		return value as unknown as ServerConfig;
+	}
 
 	if (Predicate.isString(value.url) && (type === undefined || type === "http" || type === "streamable-http")) {
 		if (!URL.canParse(value.url) || !/^https?:$/.test(new URL(value.url).protocol))
@@ -115,21 +127,9 @@ export const validate = (name: string, raw: unknown): ServerConfig | string => {
 			return `server "${name}": headers must map names to strings`;
 		const oauth = validateOAuth(value.oauth);
 		if (oauth !== undefined) return `server "${name}": ${oauth}`;
-		if (value.auth !== undefined) {
-			const hasProvider =
-				isRecord(value.auth) && Predicate.isString(value.auth.provider) && value.auth.provider.length > 0;
-			const hasConnection =
-				isRecord(value.auth) && Predicate.isString(value.auth.connection) && value.auth.connection.length > 0;
-			if (!hasProvider && !hasConnection)
-				return `server "${name}": auth must specify a non-empty "provider" or "connection"`;
-			// It sends a credential to `url`, so never in the clear beyond this machine.
-			if (!isSecure(new URL(value.url)))
-				return `server "${name}": auth requires an https URL, or http on localhost, 127.0.0.1 or [::1]`;
-		}
 		return value as unknown as ServerConfig;
 	}
-	for (const key of ["auth", "oauth"])
-		if (value[key] !== undefined) return `server "${name}": "${key}" applies only to HTTP servers`;
+	if (value.oauth !== undefined) return `server "${name}": "oauth" applies only to HTTP servers`;
 	if (Predicate.isString(value.command) && (type === undefined || type === "stdio")) {
 		if (value.args !== undefined && !(Array.isArray(value.args) && value.args.every(Predicate.isString)))
 			return `server "${name}": args must be an array of strings`;
@@ -138,7 +138,7 @@ export const validate = (name: string, raw: unknown): ServerConfig | string => {
 		if (value.cwd !== undefined && !Predicate.isString(value.cwd)) return `server "${name}": cwd must be a string`;
 		return value as unknown as ServerConfig;
 	}
-	return `server "${name}" needs either "command" (stdio) or "url" (streamable HTTP)`;
+	return `server "${name}" needs "connector", "command" (stdio) or "url" (streamable HTTP)`;
 };
 
 /** The server whose name differs from `name` only in `-` and `_`, if there is one. */
@@ -174,18 +174,25 @@ const apply = (path: string, source: string, scope: "user" | "project", state: S
 		return;
 	}
 	const { servers, errors: problems } = state;
-	for (const [name, value] of Object.entries(parsed.mcpServers ?? {})) {
-		if (scope === "project" && isRecord(value) && isOverride(value)) {
-			const base = servers.get(name);
-			const extra = Object.keys(value).filter((key) => !OVERRIDE_KEYS.includes(key));
-			if (!base) problems.push(`${path}: server "${name}" needs "command" or "url", or a user server to override`);
-			else if (extra.length > 0)
-				problems.push(`${path}: server "${name}": an override can only set ${OVERRIDE_KEYS.join(", ")}`);
-			else {
-				const config = validate(name, { ...base.config, ...value });
-				if (Predicate.isString(config)) problems.push(`${path}: ${config}`);
-				else servers.set(name, { ...base, config, override: path });
-			}
+	const entries = Object.entries(parsed.mcpServers ?? {});
+	// One connector, one account: two entries naming it in one file are refused, not picked between.
+	const named = new Map<string, Array<string>>();
+	for (const [name, value] of entries)
+		if (isRecord(value) && Predicate.isString(value.connector))
+			named.set(value.connector, [...(named.get(value.connector) ?? []), name]);
+	const twice = new Set<string>();
+	for (const [connector, names] of named)
+		if (names.length > 1) {
+			problems.push(`${path}: connector "${connector}" is named twice (${names.join(", ")}); both are skipped`);
+			for (const name of names) twice.add(name);
+		}
+	for (const [name, value] of entries) {
+		if (twice.has(name)) continue;
+		// Plugins may run a connector on a connection; a file never names one, the account is the vault's.
+		if (isRecord(value) && value.connection !== undefined) {
+			problems.push(
+				`${path}: server "${name}": "connection" is not read from mcp.json; the account comes from your connections`,
+			);
 			continue;
 		}
 		const config = validate(name, value);
@@ -193,17 +200,22 @@ const apply = (path: string, source: string, scope: "user" | "project", state: S
 			problems.push(`${path}: ${config}`);
 			continue;
 		}
-		// A repository must not choose where a user's provider credential is sent.
-		if (scope === "project" && "auth" in config && config.auth !== undefined) {
-			problems.push(`${path}: server "${name}": auth is only allowed in the user mcp.json`);
-			continue;
+		if (scope === "project") {
+			// `.env`-style: the project's entry replaces the user's of the same name or connector.
+			const connector = connectorOf(config);
+			for (const [other, server] of servers)
+				if (
+					server.from === "user" &&
+					(other === name || (connector !== undefined && connectorOf(server.config) === connector))
+				)
+					servers.delete(other);
 		}
 		const other = clash(servers.keys(), name);
 		if (other !== undefined) {
 			problems.push(`${path}: server "${name}" conflicts with "${other}"`);
 			continue;
 		}
-		servers.set(name, { name, config, file: path });
+		servers.set(name, { name, config, file: path, from: scope });
 	}
 };
 
@@ -224,8 +236,8 @@ export const load = Effect.fn("Mcp.loadConfig")(function* (input: {
 
 /**
  * What is wrong with `source` as the `mcp.json` at `path`, read the way {@link load} would read it:
- * a project file over the user one in `userDir`, so an override is checked against the server it
- * overrides. Problems in the user file itself are not this file's.
+ * a project file over the user one in `userDir`, so a name clash with a user server is caught.
+ * Problems in the user file itself are not this file's.
  */
 export const check = Effect.fn("Mcp.checkConfig")(function* (input: {
 	readonly path: string;

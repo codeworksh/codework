@@ -51,7 +51,7 @@ Settings entries extend the built-ins. An embedder that passes `plugins` to the 
 
 `mcp.json` sits beside each settings file: in the user directory (the home, or `--user-config-dir`) and in the project's `.codework/`. See [config.ts](../../packages/harness/src/mcp/config.ts).
 
-A project entry replaces the user entry with the same name. A project entry with no `command`, `url` or `type` overrides only `enabled`, `exposure` and `toolExposure`, and keeps the rest of the user entry, including credentials the project could not set itself. Only the `.json` spelling is read. Unlike settings, a broken file or entry is reported and skipped, so one bad server never stops the others.
+A project entry replaces the user entry with the same name or connector, whole: entries are never merged. Only the `.json` spelling is read. Unlike settings, a broken file or entry is reported and skipped, so one bad server never stops the others.
 
 ## Writing Settings
 

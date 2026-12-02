@@ -21,7 +21,6 @@ export const configured = Effect.fn("CLI.mcp.configured")(function* () {
 	const loaded = yield* McpConfig.load({ userDir, root });
 	return {
 		home: paths.home,
-		authFile: Global.authFile(Option.isNone(shared.home) ? undefined : paths.home),
 		hostCwd,
 		root,
 		user: path.join(userDir, "mcp.json"),
@@ -61,8 +60,8 @@ export const readServers = Effect.fn("CLI.mcp.readServers")(function* (path: str
 
 /**
  * The OAuth server `name` names in the `mcp.json` this directory reads, the user file and the
- * project's, and the credential store of the home. A server that sends a credential of its own
- * never signs in.
+ * project's, and the credential store of the home. A server that sends a credential of its own, or
+ * runs on a connection, never signs in here.
  */
 export const oauthServer = Effect.fn("CLI.mcp.oauthServer")(function* (name: string) {
 	const { home, servers, errors } = yield* configured();
@@ -72,16 +71,13 @@ export const oauthServer = Effect.fn("CLI.mcp.oauthServer")(function* (name: str
 		return yield* new InvalidInputError({ message: `no MCP server named "${name}" in mcp.json${problems}` });
 	}
 	const config = entry.config;
+	if ("connector" in config)
+		return yield* new InvalidInputError({
+			message: `MCP server "${name}" signs in through its ${config.connector} connection; use codework connect login <connection> (codework connect list --connector ${config.connector} lists them)`,
+		});
 	if (!("url" in config))
 		return yield* new InvalidInputError({
 			message: `MCP server "${name}" runs over stdio; only HTTP servers sign in`,
-		});
-	if (config.auth !== undefined)
-		return yield* new InvalidInputError({
-			message:
-				"connection" in config.auth
-					? `MCP server "${name}" uses connector connection "${config.auth.connection}"; sign in with codework connect login ${config.auth.connection}`
-					: `MCP server "${name}" sends the credential of provider "${config.auth.provider}"; sign in to the provider with codework auth login`,
 		});
 	if (Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization"))
 		return yield* new InvalidInputError({

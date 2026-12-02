@@ -83,13 +83,14 @@ it("mcp: config layers, plugin bucket, direct tools, a crash mid-turn and the ne
 			later: stdio({ exposure: "codemode-deferred" }),
 		},
 	});
-	// The project turns a user server off without restating it, and cannot add an override with no base.
+	// The project replaces a user server whole, as a `.env` file does: it never patches one. An entry
+	// that only says `enabled`, or names an account or a credential, is refused.
 	await write(join(project, ".codework", "mcp.json"), {
 		mcpServers: {
-			off: { enabled: false },
+			off: stdio({ enabled: false }),
 			ghost: { enabled: false },
-			// A repository cannot choose where a user's provider credential goes.
 			keyed: { url: "https://example.com/mcp", auth: { provider: "openai" } },
+			pinned: { connector: "app.linear", connection: "app.linear/work" },
 		},
 	});
 

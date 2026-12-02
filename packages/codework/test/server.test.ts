@@ -802,14 +802,23 @@ describe("server", () => {
 				version: broken.version,
 			});
 
-			// 7. mcp.json: a user server, turned off in the project by an override.
+			// 7. mcp.json: whole entries only. A project cannot patch a user server, only replace it, and a
+			// connector entry names the connector, never an account.
 			const userMcp = yield* rpc["settings.read"]({ file: "mcp" });
 			yield* rpc["settings.set"]({
 				file: "mcp",
 				at: ["mcpServers", "echo"],
 				value: { command: "node", args: ["echo.mjs"] },
 			});
-			yield* rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "echo", "enabled"], value: false });
+			const partial = yield* failure(
+				rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "echo", "enabled"], value: false }),
+			);
+			yield* rpc["settings.set"]({
+				projectId,
+				file: "mcp",
+				at: ["mcpServers", "linear"],
+				value: { connector: "app.linear" },
+			});
 			const projectMcp = yield* rpc["settings.read"]({ projectId, file: "mcp" });
 			const orphan = yield* failure(
 				rpc["settings.set"]({ projectId, file: "mcp", at: ["mcpServers", "ghost", "enabled"], value: false }),
@@ -849,6 +858,7 @@ describe("server", () => {
 						error: projectMcp.error ?? null,
 						servers: projectMcp.servers,
 					},
+					partial,
 					orphan,
 					borrowed,
 				},
@@ -872,8 +882,12 @@ describe("server", () => {
 			expect(afterRefusals).toBe(afterRemove);
 			expect(broken.error).toContain("retry.maxRetries");
 			expect(projectMcp.error).toBeUndefined();
-			// The user server, as sessions merge it: defined by the user, off through the project override.
-			expect(projectMcp.servers).toEqual([{ name: "echo", from: "user", enabled: false }]);
+			// The user server as written, and the project's connector entry.
+			expect(projectMcp.servers).toEqual([
+				{ name: "echo", from: "user", enabled: true },
+				{ name: "linear", from: "project", enabled: true },
+			]);
+			expect(partial._tag).toBe("SettingsError");
 			expect(orphan._tag).toBe("SettingsError");
 			expect(borrowed._tag).toBe("SettingsError");
 			expect(missing._tag).toBe("ProjectNotFoundError");
@@ -884,6 +898,140 @@ describe("server", () => {
 			.then((artifact) =>
 				expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
 					"./__artifacts__/server.settings.json",
+				),
+			);
+	});
+
+	it("mcp.view and mcp.edit resolve Project Settings and This Session over mcp.json", () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "codework-server-mcp-")));
+		homes.push(root);
+		const app = join(root, "app");
+		mkdirSync(join(app, ".codework"), { recursive: true });
+		writeFileSync(
+			join(app, ".codework", "mcp.json"),
+			JSON.stringify({
+				mcpServers: {
+					docs: { command: "node", args: ["docs.mjs"] },
+					legacy: { url: "https://legacy.example.com/mcp", enabled: false },
+				},
+			}),
+		);
+
+		return Effect.gen(function* () {
+			const rpc = yield* RpcTest.makeClient(Contract.Api);
+			const failure = <A, E extends { readonly _tag: string; readonly message: string }, R>(
+				effect: Effect.Effect<A, E, R>,
+			) =>
+				effect.pipe(
+					Effect.flip,
+					Effect.map((error) => ({ _tag: error._tag, message: error.message })),
+				);
+			// Two Linear accounts: the first one made is the Default.
+			const work = yield* rpc["connections.create"]({ connector: "app.linear", slug: "work", authType: "apikey" });
+			yield* rpc["connections.setApiKey"]({ ref: work.uid, apiKey: "lin_api_work" });
+			const side = yield* rpc["connections.create"]({ connector: "app.linear", slug: "side", authType: "apikey" });
+			yield* rpc["connections.setApiKey"]({ ref: side.uid, apiKey: "lin_api_side" });
+			// Anchored at the project, as the app creates sessions: its runs read this project's mcp.json.
+			const created = yield* rpc["session.create"]({ directory: app, hostDir: Session.AbsolutePath.make(app) });
+			const projectId = created.session.project?.id ?? "";
+			const sessionId = created.session.id;
+
+			const initial = yield* rpc["mcp.view"]({ sessionId });
+
+			// Project Settings: Linear added on the side account, docs switched off.
+			const projectAdded = yield* rpc["mcp.edit"]({
+				projectId,
+				edit: { _tag: "add", connector: "app.linear", connection: side.uid },
+			});
+			yield* rpc["mcp.edit"]({ projectId, edit: { _tag: "switch", slot: "docs", on: false } });
+
+			// This Session cannot turn on what a layer below has off, nor add what is already there.
+			const refused = {
+				offInProject: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "switch", slot: "docs", on: true } }),
+				),
+				configuredByFile: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "switch", slot: "legacy", on: true } }),
+				),
+				alreadyAdded: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "add", connector: "app.linear" } }),
+				),
+				notAddedHere: yield* failure(
+					rpc["mcp.edit"]({ sessionId, edit: { _tag: "remove", connector: "app.linear" } }),
+				),
+				unknownAccount: yield* failure(
+					rpc["mcp.edit"]({
+						sessionId,
+						edit: { _tag: "account", connector: "app.linear", connection: "app.linear/none" },
+					}),
+				),
+			};
+
+			// It can pick another account, and picking the one it inherits again is no pick.
+			const sessionPicked = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "account", connector: "app.linear", connection: work.uid },
+			});
+			const sessionInherits = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "account", connector: "app.linear", connection: side.uid },
+			});
+			// It can switch off what it inherits, and reset it.
+			const sessionOff = yield* rpc["mcp.edit"]({
+				sessionId,
+				edit: { _tag: "switch", slot: "app.linear", on: false },
+			});
+			yield* rpc["mcp.edit"]({ sessionId, edit: { _tag: "reset", slot: "app.linear" } });
+
+			// A turned-off connection does not exist: Linear shows it, and only the other account is offered.
+			yield* rpc["connections.update"]({ ref: side.uid, enabled: false });
+			const turnedOff = yield* rpc["mcp.view"]({ sessionId });
+			yield* rpc["connections.update"]({ ref: side.uid, enabled: true });
+
+			// Deleting the Default moves the Default to the oldest connection left.
+			yield* rpc["connections.remove"]({ ref: work.uid });
+			const promoted = (yield* rpc["connections.list"]({ connectorId: "app.linear" })).map((one) => ({
+				uid: one.uid,
+				isDefault: one.isDefault,
+			}));
+
+			const rowsOf = (view: typeof initial, layer: "project" | "session") =>
+				(view[layer]?.rows ?? []).map((row) => ({
+					slot: row.slot,
+					title: row.title,
+					from: row.from,
+					on: row.on,
+					...(row.locked === undefined ? {} : { locked: row.locked }),
+					changed: row.changed,
+					own: row.own,
+					...(row.connection === undefined ? {} : { connection: row.connection }),
+					...(row.state === undefined ? {} : { state: row.state }),
+					accounts: row.accounts.map((account) => `${account.uid}${account.isDefault ? " (Default)" : ""}`),
+				}));
+			const artifact = {
+				initial: {
+					project: rowsOf(initial, "project"),
+					session: rowsOf(initial, "session"),
+					addable: initial.project.addable,
+				},
+				projectAdded: { layer: projectAdded.project.layer, rows: rowsOf(projectAdded, "project") },
+				refused,
+				sessionPicked: { layer: sessionPicked.session?.layer, rows: rowsOf(sessionPicked, "session") },
+				sessionInherits: sessionInherits.session?.layer,
+				sessionOff: rowsOf(sessionOff, "session"),
+				turnedOff: rowsOf(turnedOff, "session"),
+				promoted,
+			};
+			expect(sessionInherits.session?.layer.account).toEqual({});
+			expect(refused.offInProject.message).toBe("docs is off in Project Settings");
+			expect(refused.configuredByFile.message).toBe("legacy is configured via mcp.json");
+			expect(promoted).toEqual([{ uid: side.uid, isDefault: true }]);
+			return artifact;
+		})
+			.pipe(Effect.scoped, Effect.provide(layer()), Effect.runPromise)
+			.then((artifact) =>
+				expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+					"./__artifacts__/server.mcp.layers.json",
 				),
 			);
 	});

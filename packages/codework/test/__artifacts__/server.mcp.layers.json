@@ -1,0 +1,259 @@
+{
+	"initial": {
+		"project": [
+			{
+				"slot": "docs",
+				"title": "docs",
+				"from": "project",
+				"on": true,
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "legacy",
+				"title": "legacy",
+				"from": "project",
+				"on": false,
+				"locked": "file",
+				"changed": false,
+				"own": false,
+				"accounts": []
+			}
+		],
+		"session": [
+			{
+				"slot": "docs",
+				"title": "docs",
+				"from": "project",
+				"on": true,
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "legacy",
+				"title": "legacy",
+				"from": "project",
+				"on": false,
+				"locked": "file",
+				"changed": false,
+				"own": false,
+				"accounts": []
+			}
+		],
+		"addable": [
+			{
+				"connector": "app.linear",
+				"title": "Linear",
+				"accounts": [
+					{
+						"uid": "app.linear/work",
+						"isDefault": true,
+						"expired": false
+					},
+					{
+						"uid": "app.linear/side",
+						"isDefault": false,
+						"expired": false
+					}
+				]
+			}
+		]
+	},
+	"projectAdded": {
+		"layer": {
+			"off": [],
+			"added": [
+				"app.linear"
+			],
+			"account": {
+				"app.linear": "app.linear/side"
+			}
+		},
+		"rows": [
+			{
+				"slot": "docs",
+				"title": "docs",
+				"from": "project",
+				"on": true,
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "legacy",
+				"title": "legacy",
+				"from": "project",
+				"on": false,
+				"locked": "file",
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "app.linear",
+				"title": "Linear",
+				"from": "added",
+				"on": true,
+				"changed": false,
+				"own": true,
+				"connection": "app.linear/side",
+				"state": "connected",
+				"accounts": [
+					"app.linear/work (Default)",
+					"app.linear/side"
+				]
+			}
+		]
+	},
+	"refused": {
+		"offInProject": {
+			"_tag": "Mcp.EditError",
+			"message": "docs is off in Project Settings"
+		},
+		"configuredByFile": {
+			"_tag": "Mcp.EditError",
+			"message": "legacy is configured via mcp.json"
+		},
+		"alreadyAdded": {
+			"_tag": "Mcp.EditError",
+			"message": "Linear is already added"
+		},
+		"notAddedHere": {
+			"_tag": "Mcp.EditError",
+			"message": "Linear was not added here"
+		},
+		"unknownAccount": {
+			"_tag": "Mcp.EditError",
+			"message": "No connection app.linear/none for Linear"
+		}
+	},
+	"sessionPicked": {
+		"layer": {
+			"off": [],
+			"added": [],
+			"account": {
+				"app.linear": "app.linear/work"
+			}
+		},
+		"rows": [
+			{
+				"slot": "docs",
+				"title": "docs",
+				"from": "project",
+				"on": false,
+				"locked": "project",
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "legacy",
+				"title": "legacy",
+				"from": "project",
+				"on": false,
+				"locked": "file",
+				"changed": false,
+				"own": false,
+				"accounts": []
+			},
+			{
+				"slot": "app.linear",
+				"title": "Linear",
+				"from": "added",
+				"on": true,
+				"changed": true,
+				"own": false,
+				"connection": "app.linear/work",
+				"state": "connected",
+				"accounts": [
+					"app.linear/work (Default)",
+					"app.linear/side"
+				]
+			}
+		]
+	},
+	"sessionInherits": {
+		"off": [],
+		"added": [],
+		"account": {}
+	},
+	"sessionOff": [
+		{
+			"slot": "docs",
+			"title": "docs",
+			"from": "project",
+			"on": false,
+			"locked": "project",
+			"changed": false,
+			"own": false,
+			"accounts": []
+		},
+		{
+			"slot": "legacy",
+			"title": "legacy",
+			"from": "project",
+			"on": false,
+			"locked": "file",
+			"changed": false,
+			"own": false,
+			"accounts": []
+		},
+		{
+			"slot": "app.linear",
+			"title": "Linear",
+			"from": "added",
+			"on": false,
+			"changed": true,
+			"own": false,
+			"connection": "app.linear/side",
+			"state": "connected",
+			"accounts": [
+				"app.linear/work (Default)",
+				"app.linear/side"
+			]
+		}
+	],
+	"turnedOff": [
+		{
+			"slot": "docs",
+			"title": "docs",
+			"from": "project",
+			"on": false,
+			"locked": "project",
+			"changed": false,
+			"own": false,
+			"accounts": []
+		},
+		{
+			"slot": "legacy",
+			"title": "legacy",
+			"from": "project",
+			"on": false,
+			"locked": "file",
+			"changed": false,
+			"own": false,
+			"accounts": []
+		},
+		{
+			"slot": "app.linear",
+			"title": "Linear",
+			"from": "added",
+			"on": true,
+			"changed": false,
+			"own": false,
+			"connection": "app.linear/side",
+			"state": "turned_off",
+			"accounts": [
+				"app.linear/work (Default)"
+			]
+		}
+	],
+	"promoted": [
+		{
+			"uid": "app.linear/side",
+			"isDefault": true
+		}
+	]
+}

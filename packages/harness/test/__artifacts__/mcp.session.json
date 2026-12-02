@@ -39,10 +39,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -53,6 +49,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -61,10 +61,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -75,6 +71,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -83,10 +83,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -97,6 +93,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -105,10 +105,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -119,6 +115,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -127,10 +127,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -141,6 +137,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -149,10 +149,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -163,6 +159,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -171,10 +171,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -185,6 +181,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			],
 			[
@@ -193,10 +193,6 @@
 					true
 				],
 				[
-					"off",
-					false
-				],
-				[
 					"my-srv",
 					false
 				],
@@ -207,6 +203,10 @@
 				[
 					"later",
 					true
+				],
+				[
+					"off",
+					false
 				]
 			]
 		],
@@ -423,12 +423,6 @@
 			"resources": true
 		},
 		{
-			"server": "off",
-			"state": "disabled",
-			"tools": [],
-			"resources": false
-		},
-		{
 			"server": "my-srv",
 			"state": "disabled",
 			"tools": [],
@@ -491,13 +485,20 @@
 				}
 			],
 			"resources": true
+		},
+		{
+			"server": "off",
+			"state": "disabled",
+			"tools": [],
+			"resources": false
 		}
 	],
 	"configErrors": [
 		"<tmp>/home/mcp.json: server \"my_srv\" conflicts with \"my-srv\"",
 		"<tmp>/home/mcp.json: server \"broken\": url must be an http or https URL",
 		"<tmp>/home/mcp.json: server \"signin\": oauth.callbackUrl must be an http URI on localhost, 127.0.0.1 or [::1] without query or fragment",
-		"<tmp>/project/.codework/mcp.json: server \"ghost\" needs \"command\" or \"url\", or a user server to override",
-		"<tmp>/project/.codework/mcp.json: server \"keyed\": auth is only allowed in the user mcp.json"
+		"<tmp>/project/.codework/mcp.json: server \"ghost\" needs \"connector\", \"command\" (stdio) or \"url\" (streamable HTTP)",
+		"<tmp>/project/.codework/mcp.json: server \"keyed\": \"auth\" is not supported; name a connector instead: { \"connector\": \"<id>\" }",
+		"<tmp>/project/.codework/mcp.json: server \"pinned\": \"connection\" is not read from mcp.json; the account comes from your connections"
 	]
 }

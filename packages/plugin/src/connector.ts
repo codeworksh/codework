@@ -24,18 +24,28 @@ export interface ResolvedCredential {
 	readonly expiresAt?: number;
 }
 
-/** An active MCP connection projected for harness session auto-registration. */
-export interface ActiveMcpConnection {
-	readonly id: string;
+/**
+ * A stored MCP connection, enabled or not, as the harness resolves `{ "connector": ... }` entries
+ * against it. Ambient env credentials are never listed: MCP uses stored connections only.
+ */
+export interface McpConnection {
 	readonly uid: string;
 	readonly connectorId: string;
+	/** The connector's catalog name. */
 	readonly name: string;
+	/** The account it signs in as, when the provider reported one. */
+	readonly account?: string;
+	readonly isDefault: boolean;
+	readonly enabled: boolean;
+	readonly status: CredentialStatus;
 	readonly url: string;
 	readonly transport: "http" | "sse";
 	readonly exposure: McpExposure;
 	readonly authType: AuthType;
 	readonly inject?: HeaderInjection;
 	readonly allowedHosts: ReadonlyArray<string>;
+	/** Creation order: the oldest first, as the vault lists them. */
+	readonly createdAt: number;
 }
 
 /** Side-effect-free availability summary for a configured provider connection. */
@@ -72,8 +82,8 @@ export interface BrokerInterface {
 	 */
 	readonly resolveProvider: (providerId: string) => Effect.Effect<ResolvedCredential | undefined, ConnectorError>;
 
-	/** List enabled MCP connections for `Actor.Current` so sessions can auto-register them. */
-	readonly listMcpConnections: () => Effect.Effect<ReadonlyArray<ActiveMcpConnection>, ConnectorError>;
+	/** Every stored MCP connection of `Actor.Current`, enabled or not, oldest first. */
+	readonly mcpConnections: () => Effect.Effect<ReadonlyArray<McpConnection>, ConnectorError>;
 
 	/** Side-effect-free summary of provider connections for `ModelCatalog.available()`. */
 	readonly listProviderStates: () => Effect.Effect<ReadonlyArray<ProviderConnectionState>, ConnectorError>;

@@ -13,10 +13,11 @@
 		"oauth-access-v2",
 		"oauth-access-v2"
 	],
-	"autoRegisteredMcp": [
+	"mcpConnections": [
 		{
 			"uid": "app.linear/default",
-			"authType": "oauth"
+			"authType": "oauth",
+			"isDefault": true
 		}
 	]
 }
