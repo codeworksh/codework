@@ -18,7 +18,7 @@ import { defaultServerAtom } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { Done, EmptyState, SeenStatus, StatusDot } from "../controls";
-import { stateOf } from "./service";
+import { stateOf, versionOf } from "./service";
 import { CheckAgain, HealthInterval } from "./health";
 import { isPlain, PairDialog } from "./pair";
 import {
@@ -96,7 +96,7 @@ function ThisMachine({ workspace }: { readonly workspace: Relay.Workspace | unde
 			</Section>
 		);
 	}
-	const { cli } = status;
+	const version = versionOf(status).shown;
 	const { tone, text } = stateOf(status);
 	return (
 		<Section title="This Machine" description="The computer this app runs on">
@@ -107,7 +107,7 @@ function ThisMachine({ workspace }: { readonly workspace: Relay.Workspace | unde
 						// As a paired row reads: its link first, so the list shows a machine still to link.
 						description={[
 							workspace === undefined ? undefined : linkText(membership, workspace),
-							cli !== null && "version" in cli ? `v${cli.version}` : undefined,
+							version === undefined ? undefined : `v${version}`,
 						]
 							.filter(Boolean)
 							.join(" · ")}

@@ -51,17 +51,58 @@ export function useServerAction() {
 	return { running, error, act };
 }
 
+const parseSemver = (version: string) => {
+	const match = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(version.trim());
+	if (match === null) return undefined;
+	return {
+		core: [Number(match[1]), Number(match[2]), Number(match[3])] as const,
+		pre: match[4],
+	};
+};
+
+/** Whether `candidate` is strictly newer than `current` (semver core + prerelease). */
+function isNewerVersion(candidate: string, current: string): boolean {
+	const a = parseSemver(candidate);
+	const b = parseSemver(current);
+	if (a === undefined || b === undefined) return false;
+	for (let i = 0; i < 3; i++) {
+		if (a.core[i]! !== b.core[i]!) return a.core[i]! > b.core[i]!;
+	}
+	if (a.pre === b.pre) return false;
+	if (a.pre === undefined) return true;
+	if (b.pre === undefined) return false;
+	return a.pre.localeCompare(b.pre, "en", { numeric: true }) > 0;
+}
+
+/** The running server's version when one answers, else the installed CLI's, plus any available update. */
+export function versionOf({ cli, latestCliVersion, server }: LocalServerStatus): {
+	readonly running: string | undefined;
+	readonly installed: string | undefined;
+	readonly shown: string | undefined;
+	readonly update: string | undefined;
+} {
+	const running = "version" in server ? server.version : undefined;
+	const installed = cli !== null && "version" in cli ? cli.version : undefined;
+	const update =
+		installed !== undefined &&
+		cli !== null &&
+		!cli.custom &&
+		latestCliVersion !== null &&
+		isNewerVersion(latestCliVersion, installed)
+			? latestCliVersion
+			: undefined;
+	return { running, installed, shown: running ?? installed, update };
+}
+
 /** A server's state in a few words, as its row in the list reads it. */
 export function stateOf({ cli, server }: LocalServerStatus): { tone: Tone; text: string } {
+	if (server._tag === "Running") return { tone: "success", text: "Running" };
+	if (server._tag === "Incompatible") return { tone: "danger", text: "Incompatible Version" };
 	if (cli === null) return { tone: "warning", text: "Not Installed" };
 	if ("failure" in cli) return { tone: "danger", text: "Won’t Start" };
 	switch (server._tag) {
-		case "Running":
-			return { tone: "success", text: "Running" };
 		case "Unreachable":
 			return { tone: "warning", text: "Not Answering" };
-		case "Incompatible":
-			return { tone: "danger", text: "Incompatible Version" };
 		case "Stopped":
 			return { tone: "muted", text: "Stopped" };
 	}
@@ -142,8 +183,18 @@ export function SettingInput({
 	);
 }
 
-/** Runs the install command for the user, then starts this server; the status shows the result. */
-export function Install({ id }: { id: string }) {
+/** Runs the install command for the user, then starts or restarts this server; the status shows the result. */
+export function Install({
+	id,
+	idle = "Install CodeWork",
+	working = "Installing…",
+	variant,
+}: {
+	readonly id: string;
+	readonly idle?: string;
+	readonly working?: string;
+	readonly variant?: "default" | "secondary";
+}) {
 	const install = useAtomSet(installAtom, { mode: "promise" });
 	const [installing, setInstalling] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -151,6 +202,7 @@ export function Install({ id }: { id: string }) {
 		<span className="flex flex-col items-start gap-1">
 			<Button
 				size="sm"
+				variant={variant}
 				disabled={installing}
 				onClick={() => {
 					setInstalling(true);
@@ -160,7 +212,7 @@ export function Install({ id }: { id: string }) {
 						.finally(() => setInstalling(false));
 				}}
 			>
-				{installing ? "Installing…" : "Install CodeWork"}
+				{installing ? working : idle}
 			</Button>
 			{error !== null && <span className="text-sm text-destructive">{error}</span>}
 		</span>

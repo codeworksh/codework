@@ -465,6 +465,8 @@ export const LocalServerStatus = Schema.Struct({
 	home: Schema.Struct({ path: Schema.String, custom: Schema.Boolean, fallback: Schema.NullOr(Schema.String) }),
 	/** None when no `codework` was found. */
 	cli: Schema.NullOr(CliInstall),
+	/** Newest published CLI version for this app's channel when known, null otherwise. */
+	latestCliVersion: Schema.NullOr(Schema.String),
 	server: CliServer,
 	/** Extra arguments for `codework service start` and `restart`, as typed. */
 	args: Schema.String,
