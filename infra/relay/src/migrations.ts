@@ -40,50 +40,84 @@ export const migrations = {
 		`;
 		yield* sql`CREATE INDEX member_account ON member (account_id)`;
 
-		// A machine's link to one workspace. Each link has its own key, so one home connected to N
-		// workspaces is N rows, and the key's thumbprint (key_id) finds exactly one of them. The home's
-		// identity key vouched for that key at pairing: rows sharing identity_key_id are one machine.
+		// One row per registered machine, keyed by its UUID. Its identity key proves who speaks for it
+		// and also serves as its Iroh endpoint id. Deregistering sets revoked_at and deletes its links,
+		// while keeping the row so the machine id keeps its owner and can be reclaimed with --machine-id.
 		yield* sql`
 			CREATE TABLE machine (
-				workspace_id    uuid NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
-				id              text NOT NULL,
+				id              uuid PRIMARY KEY,
 				source          text NOT NULL CHECK (source IN ('generated', 'flag')),
 				local_host_name text NOT NULL,
 				given_name      text,
 				os              text NOT NULL,
 				arch            text NOT NULL,
 				version         text NOT NULL,
+				iroh_relay_url  text,
 				account_id      uuid NOT NULL REFERENCES account(id),
 				key             jsonb NOT NULL,
 				key_id          text NOT NULL UNIQUE,
-				identity_key_id text NOT NULL,
+				endpoint_id     text NOT NULL UNIQUE,
 				last_seen_at    timestamptz,
 				created_at      timestamptz NOT NULL DEFAULT now(),
-				revoked_at      timestamptz,
-				PRIMARY KEY (workspace_id, id)
+				revoked_at      timestamptz
 			)
 		`;
-		// A connect in flight. The machine's key is registered with the code and signs every poll, so only
-		// the process that holds it can see the outcome. Approval marks the row; the machine's next signed
-		// poll activates the link, so a key nobody holds anymore never replaces a working one. seen_at is
-		// the poll's lease: a connect that stopped polling drops out of Waiting to Join and can't be approved.
+		yield* sql`CREATE INDEX machine_account ON machine (account_id)`;
+
+		// Shared workspace links to registered machines. Personal ('local') workspaces never hold links.
+		yield* sql`
+			CREATE TABLE link (
+				workspace_id uuid NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+				machine_id   uuid NOT NULL REFERENCES machine(id) ON DELETE CASCADE,
+				linked_by    uuid NOT NULL REFERENCES account(id),
+				created_at   timestamptz NOT NULL DEFAULT now(),
+				PRIMARY KEY (workspace_id, machine_id)
+			)
+		`;
+		yield* sql`CREATE INDEX link_machine ON link (machine_id)`;
+
+		// A registration in flight, signed with the machine's identity key. Approval marks the row;
+		// the machine's next signed poll activates the registration so a key nobody holds never replaces
+		// a live machine. seen_at is the poll's lease.
 		yield* sql`
 			CREATE TABLE pairing (
-				id           uuid PRIMARY KEY DEFAULT uuidv7(),
-				user_code    text NOT NULL UNIQUE,
-				workspace_id uuid REFERENCES workspace(id) ON DELETE CASCADE,
-				machine      jsonb NOT NULL,
-				key          jsonb NOT NULL,
-				key_id       text NOT NULL UNIQUE,
-				identity_key_id text NOT NULL,
-				status       text NOT NULL CHECK (status IN ('pending', 'approved', 'active', 'declined', 'superseded')),
-				approved_by  uuid REFERENCES account(id),
-				connected    jsonb,
-				seen_at      timestamptz NOT NULL DEFAULT now(),
-				expires_at   timestamptz NOT NULL,
-				created_at   timestamptz NOT NULL DEFAULT now()
+				id          uuid PRIMARY KEY DEFAULT uuidv7(),
+				user_code   text NOT NULL UNIQUE,
+				machine     jsonb NOT NULL,
+				key         jsonb NOT NULL,
+				key_id      text NOT NULL,
+				endpoint_id text NOT NULL,
+				status      text NOT NULL CHECK (status IN ('pending', 'approved', 'active', 'superseded')),
+				approved_by uuid REFERENCES account(id),
+				connected   jsonb,
+				seen_at     timestamptz NOT NULL DEFAULT now(),
+				expires_at  timestamptz NOT NULL,
+				created_at  timestamptz NOT NULL DEFAULT now()
 			)
 		`;
+		yield* sql`CREATE INDEX pairing_key_id ON pairing (key_id)`;
+
+		// Proven desktop device keys bound to an account via signed JWS (sub === caller.accountId).
+		yield* sql`
+			CREATE TABLE device_key (
+				endpoint_id text PRIMARY KEY,
+				account_id  uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				expires_at  timestamptz NOT NULL
+			)
+		`;
+		yield* sql`CREATE INDEX device_key_account ON device_key (account_id)`;
+
+		// Per-account relay allowlist for unlinked machines. Admitted to iroh-relay only; acts for nobody.
+		yield* sql`
+			CREATE TABLE vouch (
+				account_id  uuid NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				endpoint_id text NOT NULL,
+				expires_at  timestamptz NOT NULL,
+				PRIMARY KEY (account_id, endpoint_id)
+			)
+		`;
+		yield* sql`CREATE INDEX vouch_endpoint ON vouch (endpoint_id)`;
+
 		// Signed requests that change state carry a jti accepted once, across every relay instance.
 		yield* sql`
 			CREATE TABLE assertion (

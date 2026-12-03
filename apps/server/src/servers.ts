@@ -95,8 +95,8 @@ export interface RemoteRow {
 	readonly online: boolean;
 	/** The machine's own id, as it last reported it. */
 	readonly machineId: string | null;
-	/** The workspaces it is linked to, as it last reported them. */
-	readonly workspaces: RemoteServerStatus["workspaces"];
+	/** The Relay registration it last reported, or null when unregistered. */
+	readonly relay: RemoteServerStatus["relay"];
 	readonly url: string;
 	/** The id the machine gave this app's key; none once the machine refused it, or on a row from before keys. */
 	readonly device: string | null;
@@ -115,23 +115,19 @@ export interface Facts {
 	readonly label?: string | null;
 	readonly version?: string;
 	readonly machineId?: string | null;
-	readonly workspaces?: RemoteServerStatus["workspaces"];
+	readonly relay?: RemoteServerStatus["relay"];
 }
 
-/** What a remote machine's own record says about it: its label, its id and its links. */
+/** What a remote machine's own record says about it: its label, its id and its Relay registration. */
 export const factsOf = (status: Machine.Status): Facts => ({
 	label: status.givenName,
 	machineId: status.id,
-	workspaces: status.workspaces.map(({ id, keyId, leaving }) => ({
-		id,
-		keyId,
-		...(leaving === undefined ? {} : { leaving }),
-	})),
+	relay: status.relay,
 });
 
-const Workspaces = Schema.fromJsonString(RemoteServerStatus.fields.workspaces);
-const decodeWorkspaces = Schema.decodeUnknownOption(Workspaces);
-const encodeWorkspaces = Schema.encodeSync(Workspaces);
+const RelayState = Schema.fromJsonString(RemoteServerStatus.fields.relay);
+const decodeRelay = Schema.decodeUnknownOption(RelayState);
+const encodeRelay = Schema.encodeSync(RelayState);
 
 const decodeEnv = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredEnv));
 
@@ -317,7 +313,7 @@ export const layer = Layer.effect(
 									seenAt,
 									online: online.has(row.id),
 									machineId: identity,
-									workspaces: Option.getOrElse(decodeWorkspaces(workspaces), () => []),
+									relay: Option.getOrElse(decodeRelay(workspaces), () => null),
 									url,
 									device,
 									machineKey: Option.getOrNull(decodeMachineKey(machineKey)),
@@ -418,12 +414,12 @@ export const layer = Layer.effect(
 			defaultHome,
 			homeChanges: SubscriptionRef.changes(current).pipe(Stream.drop(1)),
 			watch: SubscriptionRef.changes(machines),
-			reached: Effect.fn("Servers.reached")(function* (id, { machineId, workspaces, ...facts }) {
+			reached: Effect.fn("Servers.reached")(function* (id, { machineId, relay, ...facts }) {
 				const seenAt = yield* Clock.currentTimeMillis;
 				const fields = {
 					...facts,
 					...(machineId === undefined ? {} : { identity: machineId }),
-					...(workspaces === undefined ? {} : { workspaces: encodeWorkspaces(workspaces) }),
+					...(relay === undefined ? {} : { workspaces: encodeRelay(relay) }),
 					seenAt,
 				};
 				yield* sql`UPDATE machine SET ${sql.update(fields)} WHERE id = ${id}`.pipe(Effect.orDie);

@@ -1,5 +1,5 @@
+import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
-import type { Relay } from "@codeworksh/schema/relay";
 import { useState } from "react";
 
 import {
@@ -12,20 +12,20 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { relayFailure, removeMachineAtom } from "../../kernel/relay";
+import { relayFailure, removeMachineAtom, unlinkMachineAtom } from "../../kernel/relay";
 
 import { disconnectAtom, useMachineAtom } from "../../shell/connect";
 import { Failure } from "./shared";
 
-/** A machine's link to a workspace, and who ends it. */
+/** A machine's link to a workspace (or personal registration), and who ends it. */
 export interface Target {
 	readonly name: string;
 	readonly workspace: Relay.Workspace;
 	readonly machineId: string;
 	readonly keyId: string;
 	/**
-	 * This machine, or one paired with this computer, ends its own link; any other is removed from the
-	 * relay by its owner or a workspace owner or admin. A paired one that can't be asked names its server.
+	 * For a shared workspace, unlinking always goes directly to Relay. For the personal workspace,
+	 * this machine or a paired one deregisters itself, else Relay removes it.
 	 */
 	readonly via:
 		| { readonly kind: "local" }
@@ -61,6 +61,7 @@ export function UnlinkDialog({
 }) {
 	const disconnect = useAtomSet(disconnectAtom, { mode: "promise" });
 	const remove = useAtomSet(removeMachineAtom, { mode: "promise" });
+	const unlink = useAtomSet(unlinkMachineAtom, { mode: "promise" });
 
 	const refreshLocal = useAtomRefresh(useMachineAtom());
 	const [busy, setBusy] = useState(false);
@@ -72,22 +73,17 @@ export function UnlinkDialog({
 		setError(null);
 	}
 	const confirm = (target: Target) => {
-		const { workspace, machineId, keyId, via } = target;
-		const removeAsPerson = (afterDisconnect: boolean) =>
-			remove({ workspaceId: workspace.id, machineId, keyId, afterDisconnect });
-		const left =
-			via.kind === "relay"
-				? // A paired machine's link may be gone from the relay already.
+		const { workspace, machineId, via } = target;
+		const removeAsPerson = (afterDisconnect: boolean) => remove({ machineId, afterDisconnect });
+		const left = !Relay.isPersonalWorkspace(workspace)
+			? unlink({ workspaceId: workspace.id, machineId })
+			: via.kind === "relay"
+				? // A paired machine's registration may be gone from the relay already.
 					removeAsPerson(via.serverId !== undefined)
 				: disconnect({
-						payload: {
-							workspaceId: workspace.id,
-							keyId,
-							...(via.kind === "paired" ? { serverId: via.serverId } : {}),
-						},
+						payload: via.kind === "paired" ? { serverId: via.serverId } : {},
 					})
-						// The machine couldn't reach the relay: remove it as the signed-in person instead. If that
-						// fails too, the machine keeps the link as leaving and revokes it once it reaches the relay.
+						// The machine couldn't reach the relay: remove it as the signed-in person instead.
 						.then(({ revoked }) => (revoked ? undefined : removeAsPerson(true).catch(() => undefined)))
 						.finally(() => {
 							if (via.kind === "local") refreshLocal();

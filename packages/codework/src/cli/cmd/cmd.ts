@@ -454,22 +454,18 @@ export const Cmd = Spec.make("codework", {
 			],
 		}),
 		Spec.make("connect", {
-			description: "Connect this machine to a workspace, or manage external Connectors & Connections",
+			description: "Register this machine with Relay, or manage external Connectors & Connections",
 			params: {
-				workspace: Flag.String("workspace").pipe(
-					Flag.withDescription("Workspace to connect to; otherwise the approver picks it"),
-					Flag.optional,
-				),
 				machineId: Flag.String("machine-id").pipe(
-					Flag.withDescription("Set this home's machine id instead of generating one, e.g. build-box-1"),
+					Flag.withDescription("Reclaim an existing machine UUID instead of generating one"),
 					Flag.optional,
 				),
 			},
 			examples: [
 				{ command: "codework connect", description: "Show a code to approve in the CodeWork app" },
 				{
-					command: "codework connect --machine-id build-box-1",
-					description: "Connect with a fixed id, replacing a rebuilt machine's old link",
+					command: "codework connect --machine-id 0196f3a0-0000-7000-8000-000000000001",
+					description: "Register a rebuilt machine under its previous UUID",
 				},
 				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
 				{
@@ -667,14 +663,9 @@ export const Cmd = Spec.make("codework", {
 			],
 		}),
 		Spec.make("disconnect", {
-			description: "Disconnect this machine from a workspace",
-			params: {
-				workspace: Flag.String("workspace").pipe(
-					Flag.withDescription("Workspace to leave; optional when only one is connected"),
-					Flag.optional,
-				),
-			},
-			examples: [{ command: "codework disconnect", description: "Leave the only connected workspace" }],
+			description: "Deregister this machine from Relay",
+			params: {},
+			examples: [{ command: "codework disconnect", description: "Deregister this machine from Relay" }],
 		}),
 		Spec.make("serve", {
 			description: "Start the CodeWork RPC server",

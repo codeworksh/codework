@@ -269,10 +269,10 @@ export const layer = Contract.Api.toLayer(
 			"machine.rename": Effect.fn("machine.rename")(function* ({ givenName }) {
 				return yield* call((client) => client("machine.rename", { givenName }));
 			}),
-			// The CLI's own failure (not connected to that workspace) keeps its message.
-			"machine.disconnect": Effect.fn("machine.disconnect")(function* ({ serverId, ...input }) {
+			// The CLI's own failure (not connected to Relay) keeps its message.
+			"machine.disconnect": Effect.fn("machine.disconnect")(function* ({ serverId }) {
 				const disconnect = (client: typeof Client.Service) =>
-					client("machine.disconnect", input).pipe(
+					client("machine.disconnect", {}).pipe(
 						Effect.map((disconnected) => ({ disconnected })),
 						Effect.catchTag("Machine.ConnectError", (failed) => Effect.succeed({ failed })),
 					);
@@ -292,9 +292,9 @@ export const layer = Contract.Api.toLayer(
 			}),
 			// The CLI's own connect failure (the relay unreachable, the code expired) keeps its message; only
 			// a dropped server reads as unavailable, and a paired machine as not answering.
-			"machine.connect": ({ workspaceId, serverId }) => {
+			"machine.connect": ({ serverId }) => {
 				const connect = (client: typeof Client.Service) =>
-					client("machine.connect", { workspaceId }).pipe(
+					client("machine.connect", {}).pipe(
 						Stream.map((event) => ({ event })),
 						Stream.catchTag("Machine.ConnectError", (failed) => Stream.succeed({ failed })),
 					);

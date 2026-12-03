@@ -1,5 +1,6 @@
+import { Door } from "@codeworksh/schema/door";
 import { Relay } from "@codeworksh/schema/relay";
-import { Effect, Layer, Redacted } from "effect";
+import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Accounts } from "./accounts.ts";
@@ -19,16 +20,58 @@ const PersonAuthLayer = Layer.effect(
 	}),
 );
 
+const IrohAuthLayer = Layer.effect(
+	Relay.IrohAuth,
+	Effect.gen(function* () {
+		const token = yield* Config.String("IROH_AUTH_TOKEN").pipe(Config.option);
+		return Relay.IrohAuth.of({
+			bearer: Effect.fn("IrohAuth.bearer")(function* (httpEffect, { credential }) {
+				if (Option.isNone(token) || token.value === "" || !Door.matches(Redacted.value(credential), token.value)) {
+					return yield* new Relay.Unauthorized({ message: "Unauthorized iroh-relay callout" });
+				}
+				return yield* httpEffect;
+			}),
+		});
+	}),
+);
+
 const MeHandlers = HttpApiBuilder.group(
 	Relay.Api,
 	"me",
 	Effect.fn(function* (handlers) {
 		const accounts = yield* Accounts;
-		return handlers.handle("get", ({ query }) =>
-			Effect.gen(function* () {
-				return yield* accounts.ensure((yield* Relay.Person).authId, query.personalWorkspaceName);
-			}),
-		);
+		const machines = yield* Machines;
+		return handlers
+			.handle("get", ({ query }) =>
+				Effect.gen(function* () {
+					return yield* accounts.ensure((yield* Relay.Person).authId, query.personalWorkspaceName);
+				}),
+			)
+			.handle("machines", () =>
+				Effect.gen(function* () {
+					return yield* machines.listOwned((yield* Relay.Person).authId);
+				}),
+			)
+			.handle("approve", ({ payload }) =>
+				Effect.gen(function* () {
+					return yield* machines.approve((yield* Relay.Person).authId, payload.userCode);
+				}),
+			)
+			.handle("remove", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* machines.removeOwned((yield* Relay.Person).authId, params.machineId);
+				}),
+			)
+			.handle("endpoints", ({ payload }) =>
+				Effect.gen(function* () {
+					return yield* machines.endpoints((yield* Relay.Person).authId, payload);
+				}),
+			)
+			.handle("unbind", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* machines.unbind((yield* Relay.Person).authId, params.endpointId);
+				}),
+			);
 	}),
 ).pipe(Layer.provide(PersonAuthLayer));
 
@@ -44,34 +87,19 @@ const WorkspaceHandlers = HttpApiBuilder.group(
 					return yield* accounts.createWorkspace((yield* Relay.Person).authId, payload.name);
 				}),
 			)
-			.handle("approve", ({ params, payload }) =>
-				Effect.gen(function* () {
-					return yield* machines.approve((yield* Relay.Person).authId, payload.userCode, params.workspaceId);
-				}),
-			)
 			.handle("machines", ({ params }) =>
 				Effect.gen(function* () {
-					return yield* machines.list((yield* Relay.Person).authId, params.workspaceId);
+					return yield* machines.listWorkspace((yield* Relay.Person).authId, params.workspaceId);
 				}),
 			)
-			.handle("pairings", ({ params }) =>
+			.handle("link", ({ params, payload }) =>
 				Effect.gen(function* () {
-					return yield* machines.pairings((yield* Relay.Person).authId, params.workspaceId);
+					return yield* machines.link((yield* Relay.Person).authId, params.workspaceId, payload.machineId);
 				}),
 			)
-			.handle("decline", ({ params, payload }) =>
+			.handle("unlink", ({ params }) =>
 				Effect.gen(function* () {
-					return yield* machines.decline((yield* Relay.Person).authId, payload.userCode, params.workspaceId);
-				}),
-			)
-			.handle("remove", ({ params, payload }) =>
-				Effect.gen(function* () {
-					return yield* machines.remove(
-						(yield* Relay.Person).authId,
-						params.workspaceId,
-						params.machineId,
-						payload.keyId,
-					);
+					return yield* machines.unlink((yield* Relay.Person).authId, params.workspaceId, params.machineId);
 				}),
 			);
 	}),
@@ -83,12 +111,22 @@ const MachineHandlers = HttpApiBuilder.group(
 	Effect.fn(function* (handlers) {
 		const machines = yield* Machines;
 		return handlers
-			.handle("pair", ({ payload }) => machines.pair(payload.jws))
+			.handle("register", ({ payload }) => machines.register(payload.jws))
 			.handle("poll", ({ payload }) => machines.poll(payload.jws))
 			.handle("heartbeat", ({ payload }) => machines.heartbeat(payload.jws))
-			.handle("revoke", ({ payload }) => machines.revoke(payload.jws));
+			.handle("revoke", ({ payload }) => machines.revoke(payload.jws))
+			.handle("check", ({ payload }) => machines.check(payload.jws));
 	}),
 );
+
+const IrohHandlers = HttpApiBuilder.group(
+	Relay.Api,
+	"iroh",
+	Effect.fn(function* (handlers) {
+		const machines = yield* Machines;
+		return handlers.handle("auth", ({ headers }) => machines.irohAuth(headers["x-iroh-endpoint-id"]));
+	}),
+).pipe(Layer.provide(IrohAuthLayer));
 
 /** The desktop app's renderer origins: packaged, and an unpackaged run. */
 const desktopOrigins = ["codework://app", "codeworkdev://app"];
@@ -96,14 +134,14 @@ const desktopOrigins = ["codework://app", "codeworkdev://app"];
 /** The relay's routes, independent of the runtime that serves them. Requires `SqlClient`. */
 export const routes = Layer.mergeAll(
 	HttpApiBuilder.layer(Relay.Api).pipe(
-		Layer.provide([MeHandlers, WorkspaceHandlers, MachineHandlers]),
+		Layer.provide([MeHandlers, WorkspaceHandlers, MachineHandlers, IrohHandlers]),
 		Layer.provide(Machines.layer),
 		Layer.provideMerge(Accounts.layer),
 		Layer.provide(Clerk.layer),
 	),
 	HttpRouter.cors({
 		allowedOrigins: desktopOrigins,
-		allowedMethods: ["GET", "POST"],
+		allowedMethods: ["GET", "POST", "DELETE"],
 		// Effect's HTTP client also sends trace context with every request.
 		allowedHeaders: ["authorization", "content-type", "b3", "traceparent", "tracestate"],
 	}),

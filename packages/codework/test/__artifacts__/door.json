@@ -28,7 +28,7 @@
 	"sessions made by the refused call": 0,
 	"machineId": {
 		"before": "<generated>",
-		"after": "door-machine"
+		"after": "0196f3a0-0000-7000-8000-000000000001"
 	},
 	"cli": {
 		"start": "<other server>\n",

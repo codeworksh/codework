@@ -213,63 +213,61 @@ export const createWorkspaceAtom = runtime.fn((name: string, get) =>
 	}),
 );
 
-/** Approves a machine's connect code for a workspace the account belongs to. */
-export const approveAtom = runtime.fn((input: { readonly userCode: string; readonly workspaceId: string }) =>
+/** The cache key for `machinesAtom`: `"local"` for the personal workspace, else the shared workspace id. */
+export const machinesKey = (workspace: Relay.Workspace) =>
+	Relay.isPersonalWorkspace(workspace) ? Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG : workspace.id;
+
+/** Approves a machine's registration code for the signed-in account. */
+export const approveAtom = runtime.fn((input: { readonly userCode: string }) =>
 	Effect.gen(function* () {
 		const client = yield* Client;
-		return yield* client.workspace.approve({
-			params: { workspaceId: input.workspaceId },
-			payload: { userCode: input.userCode },
-		});
+		return yield* client.me.approve({ payload: { userCode: input.userCode } });
 	}),
 );
 
-/** The machines connected to a workspace, as the relay last heard from them. */
-export const machinesAtom = Atom.family((workspaceId: string) =>
+/**
+ * The machines for a workspace key: `"local"` reads the account's owned machines from `GET /v1/machines`;
+ * a shared workspace id reads its linked machines from `GET /v1/workspaces/:wid/machines`.
+ */
+export const machinesAtom = Atom.family((key: string) =>
 	runtime.atom(
 		Effect.gen(function* () {
 			const client = yield* Client;
-			return yield* client.workspace.machines({ params: { workspaceId } });
+			return key === Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG
+				? yield* client.me.machines()
+				: yield* client.workspace.machines({ params: { workspaceId: key } });
 		}),
 	),
 );
 
-/** A workspace's pending connects: machines that ran `codework connect --workspace` and wait for approval. */
-export const pairingsAtom = Atom.family((workspaceId: string) =>
-	runtime.atom(
-		Effect.gen(function* () {
-			const client = yield* Client;
-			return yield* client.workspace.pairings({ params: { workspaceId } });
-		}),
-	),
-);
-
-/** Turns a pending connect away. */
-export const declineAtom = runtime.fn((input: { readonly userCode: string; readonly workspaceId: string }) =>
+/** Links an owned machine to a shared workspace. */
+export const linkMachineAtom = runtime.fn((input: { readonly workspaceId: string; readonly machineId: string }) =>
 	Effect.gen(function* () {
 		const client = yield* Client;
-		return yield* client.workspace.decline({
+		return yield* client.workspace.link({
 			params: { workspaceId: input.workspaceId },
-			payload: { userCode: input.userCode },
+			payload: { machineId: input.machineId },
 		});
 	}),
 );
 
-/** Disconnects another machine from a workspace, as its owner or a workspace owner or admin. */
+/** Unlinks a machine from a shared workspace, as its owner or a workspace owner or admin. */
+export const unlinkMachineAtom = runtime.fn((input: { readonly workspaceId: string; readonly machineId: string }) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.workspace.unlink({
+			params: { workspaceId: input.workspaceId, machineId: input.machineId },
+		});
+	}),
+);
+
+/** Deregisters a machine owned by this account on Relay, removing its links across all workspaces. */
 export const removeMachineAtom = runtime.fn(
-	(input: {
-		readonly workspaceId: string;
-		readonly machineId: string;
-		readonly keyId: string;
-		readonly afterDisconnect: boolean;
-	}) =>
+	(input: { readonly machineId: string; readonly afterDisconnect: boolean }) =>
 		Effect.gen(function* () {
 			const client = yield* Client;
-			const remove = client.workspace.remove({
-				params: { workspaceId: input.workspaceId, machineId: input.machineId },
-				payload: { keyId: input.keyId },
-			});
-			// The machine may already have revoked this key before its acknowledgement was lost.
+			const remove = client.me.remove({ params: { machineId: input.machineId } });
+			// The machine may already have revoked itself before its acknowledgement was lost.
 			return yield* input.afterDisconnect
 				? remove.pipe(Effect.catchTag("Relay.NotFound", () => Effect.void))
 				: remove;

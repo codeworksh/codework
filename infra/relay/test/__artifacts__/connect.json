@@ -1,11 +1,16 @@
 {
+	"badId": {
+		"exitCode": 1,
+		"error": "error: --machine-id must be a UUID"
+	},
 	"connect": {
 		"exitCode": 0,
-		"output": "Approve this machine in the CodeWork app with code <code>\nConnected to Personal Workspace\nIt shows online once its server runs: codework service start --home <home>\n",
+		"output": "Approve this machine in the CodeWork app with code <code>\nConnected machine <machine>\nIt shows online once its server runs: codework service start --home <home>\n",
 		"approveStatus": 200,
 		"approved": {
-			"id": "e2e-box",
-			"source": "flag"
+			"idIsChosen": true,
+			"source": "flag",
+			"replaces": false
 		},
 		"reusedCode": {
 			"status": 404,
@@ -13,30 +18,25 @@
 		}
 	},
 	"machineFile": {
-		"id": "e2e-box",
+		"idIsChosen": true,
 		"source": "flag",
 		"mode": "600",
-		"workspaces": [
-			"<workspace>"
-		],
-		"link": {
-			"name": "Personal Workspace",
-			"accountName": "Ada Lovelace",
-			"relay": "<relay>",
-			"keyKty": "OKP",
-			"keyCrv": "Ed25519"
-		}
+		"hasWorkspacesField": false,
+		"relayUrlMatches": true,
+		"identityKty": "OKP",
+		"identityCrv": "Ed25519"
 	},
-	"machinesBeforeServe": [
+	"ownedBeforeServe": [
 		{
-			"id": "e2e-box",
+			"idIsChosen": true,
 			"online": false,
-			"accountIsApprover": true,
-			"keyIsLinkKey": true
+			"accountIsOwner": true,
+			"keyIsIdentityKey": true,
+			"endpointMatches": true
 		}
 	],
 	"online": {
-		"id": "e2e-box",
+		"idIsChosen": true,
 		"online": true,
 		"version": true
 	},
@@ -44,11 +44,14 @@
 		"status": 401,
 		"tag": "Relay.Unauthorized"
 	},
+	"linkedCount": 1,
 	"disconnect": {
 		"exitCode": 0,
-		"output": "Disconnected from Personal Workspace\n",
-		"machineFileWorkspaces": [],
-		"machinesAfter": 0,
-		"revokedRows": 1
+		"output": "Disconnected from Relay\n",
+		"machineFileHasRelay": false,
+		"ownedAfter": 0,
+		"linkedAfter": 0,
+		"revokedRows": 1,
+		"linkRows": 0
 	}
 }

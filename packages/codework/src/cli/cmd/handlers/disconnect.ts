@@ -9,26 +9,20 @@ import { Cmd } from "../cmd.ts";
 
 export default Runtime.handler(
 	Cmd.commands.disconnect,
-	Effect.fn("CLI.disconnect")(function* ({ workspace }) {
+	Effect.fn("CLI.disconnect")(function* () {
 		const paths = yield* Service.home(yield* Cmd.spec);
-		const connected = Option.match(yield* File.read(paths.home), {
-			onNone: () => [],
-			onSome: (machine) => Object.keys(machine.workspaces),
+		const registered = Option.match(yield* File.read(paths.home), {
+			onNone: () => false,
+			onSome: (machine) => machine.relay !== undefined,
 		});
-		const workspaceId = Option.getOrUndefined(workspace) ?? (connected.length === 1 ? connected[0] : undefined);
-		if (workspaceId === undefined) {
-			return yield* new InvalidInputError({
-				message:
-					connected.length === 0
-						? "This machine is not connected to any workspace"
-						: `Connected to ${connected.length} workspaces; name one with --workspace (${connected.join(", ")})`,
-			});
+		if (!registered) {
+			return yield* new InvalidInputError({ message: "This machine is not connected to Relay" });
 		}
-		const result = yield* Relay.disconnect(paths.home, workspaceId);
+		const result = yield* Relay.disconnect(paths.home);
 		yield* writeOut(
 			result.revoked
-				? `Disconnected from ${result.workspace}\n`
-				: `Leaving ${result.workspace}: Relay didn’t confirm, so this machine keeps the link until it does. The server retries while it runs.\n`,
+				? "Disconnected from Relay\n"
+				: "Leaving Relay: Relay didn’t confirm, so this machine will retry while its server runs.\n",
 		);
 	}, Effect.catch(reportFailure)),
 );

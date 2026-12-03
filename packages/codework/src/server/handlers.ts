@@ -743,8 +743,8 @@ export const layer = Contract.Api.toLayer(
 					Effect.provide(NodeServices.layer),
 					Effect.orDie,
 				),
-			"machine.disconnect": ({ workspaceId, keyId }) =>
-				MachineRelay.disconnect(global.home, workspaceId, keyId).pipe(
+			"machine.disconnect": () =>
+				MachineRelay.disconnect(global.home).pipe(
 					Effect.flatMap(({ revoked }) =>
 						MachineRelay.status(global.home).pipe(Effect.map((status) => ({ status, revoked }))),
 					),
@@ -755,14 +755,13 @@ export const layer = Contract.Api.toLayer(
 							Effect.fail(new Machine.ConnectError({ message: `Could not disconnect: ${String(error)}` })),
 					),
 				),
-			"machine.connect": ({ workspaceId }) =>
+			"machine.connect": () =>
 				Stream.callback<Machine.ConnectEvent, Machine.ConnectError>((queue) =>
 					MachineRelay.connect({
 						home: global.home,
-						workspaceId,
 						onCode: (userCode) => Queue.offer(queue, { _tag: "Code", userCode }).pipe(Effect.asVoid),
 					}).pipe(
-						// The workspace sees it online now rather than on the next beat; a miss is retried then.
+						// Relay sees it online now rather than on the next beat; a miss is retried then.
 						Effect.tap(() =>
 							MachineRelay.heartbeat(global.home).pipe(
 								Effect.provide(NodeServices.layer),

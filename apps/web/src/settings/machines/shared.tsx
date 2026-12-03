@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
+import type { Machine } from "@codeworksh/schema/machine";
 import type { Relay } from "@codeworksh/schema/relay";
 import { CaretLeftIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
@@ -8,7 +9,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
 
 import { CopyButton } from "@/components/copyable";
-import { machinesAtom, relayFailure, workspaceAtom } from "../../kernel/relay";
+import { machinesAtom, machinesKey, relayFailure, workspaceAtom } from "../../kernel/relay";
 import { serversAtom } from "../../kernel/servers";
 import { BACK_CLASS, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
@@ -33,7 +34,7 @@ export function useWorkspace(): { readonly ready: boolean; readonly workspace: R
 /** The address of this machine’s page, where a paired machine’s id would be. */
 export const THIS_MACHINE = "localhost";
 
-export const shortId = (id: string) => (id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id);
+const shortId = (id: string) => (id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id);
 
 /** Whether a paired machine answers as itself, so what it says about its links holds. */
 export const isReachable = (server: RemoteServerStatus) => server.paired && server.mismatch === null && server.online;
@@ -45,17 +46,9 @@ const noMachines = Atom.make<Machines>(AsyncResult.initial());
 /** How often a page showing links asks the relay again, so a change made elsewhere shows. */
 export const RELAY_REFRESH_MS = 15_000;
 
-/** A machine's own record of a link, as it reports it. */
-interface Own {
-	readonly id: string;
-	readonly keyId: string;
-	readonly leaving?: boolean;
-}
-
 /**
- * Whether a machine is in a workspace. The relay alone decides; while it can't be reached, its last
- * answer stands, marked stale. The machine's own record only says whether it holds the listed key, and
- * whether it is leaving.
+ * Whether a machine is listed for the workspace (owned in personal `local`, or linked in a shared workspace).
+ * Relay alone decides; while it can't be reached, its last answer stands, marked stale.
  */
 export type Membership =
 	| { readonly state: "loading" }
@@ -69,41 +62,34 @@ export type Membership =
 			readonly stale: boolean;
 	  };
 
-function membershipOf(
-	machines: Machines,
-	machineId: string | null,
-	links: ReadonlyArray<Own>,
-	workspaceId: string,
-): Membership {
+function membershipOf(machines: Machines, machineId: string | null, relay: Machine.RelayStatus | null): Membership {
 	if (AsyncResult.isInitial(machines)) return { state: "loading" };
 	const last = AsyncResult.isFailure(machines) ? Option.getOrUndefined(machines.previousSuccess) : undefined;
 	if (AsyncResult.isFailure(machines) && last === undefined)
 		return { state: "unknown", reason: relayFailure(machines.cause) };
 	const list = AsyncResult.isSuccess(machines) ? machines.value : (last?.value ?? []);
 	const stale = !AsyncResult.isSuccess(machines);
-	// The relay holds one link per machine and workspace; linking again replaces its key.
 	const listed = list.find((machine) => machine.id === machineId);
 	if (listed === undefined) return { state: "unlinked", stale };
-	const own = links.find((link) => link.id === workspaceId);
-	const held = listed.keyId === own?.keyId;
-	return { state: "linked", keyId: listed.keyId, held, leaving: held && own?.leaving === true, stale };
+	const held = relay !== null;
+	return { state: "linked", keyId: listed.keyId, held, leaving: relay?.leaving === true, stale };
 }
 
 /** A machine's membership in the workspace the app works in; none without a workspace. */
 export function useMembership(
 	machineId: string | null,
-	links: ReadonlyArray<Own>,
+	relay: Machine.RelayStatus | null,
 	workspace: Relay.Workspace | undefined,
 ): Membership | undefined {
-	const machines = useAtomValue(workspace === undefined ? noMachines : machinesAtom(workspace.id));
-	return workspace === undefined ? undefined : membershipOf(machines, machineId, links, workspace.id);
+	const machines = useAtomValue(workspace === undefined ? noMachines : machinesAtom(machinesKey(workspace)));
+	return workspace === undefined ? undefined : membershipOf(machines, machineId, relay);
 }
 
 /** Asks the relay for the workspace's machines again. */
 export function useRefreshMachines(workspace: Relay.Workspace | undefined) {
 	const registry = useContext(RegistryContext);
 	return useCallback(() => {
-		if (workspace !== undefined) registry.refresh(machinesAtom(workspace.id));
+		if (workspace !== undefined) registry.refresh(machinesAtom(machinesKey(workspace)));
 	}, [registry, workspace]);
 }
 

@@ -1,0 +1,110 @@
+{
+	"personalWorkspace": {
+		"link": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		},
+		"list": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		},
+		"unlink": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		}
+	},
+	"nonOwnerLink": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"endpoints": {
+		"subMismatch": {
+			"status": 401,
+			"tag": "Relay.Unauthorized"
+		},
+		"staleBind": {
+			"status": 401,
+			"tag": "Relay.Unauthorized"
+		}
+	},
+	"irohAuth": {
+		"noAuth": 401,
+		"wrongAuth": 401,
+		"registeredMachine": {
+			"status": 200,
+			"body": "true"
+		},
+		"deviceKey": {
+			"status": 200,
+			"body": "true"
+		},
+		"vouch": {
+			"status": 200,
+			"body": "true"
+		},
+		"unknown": {
+			"status": 200,
+			"body": "false"
+		},
+		"revokedMachine": {
+			"status": 200,
+			"body": "false"
+		}
+	},
+	"checks": {
+		"validMember": {
+			"allowed": true,
+			"name": "Ada Lovelace"
+		},
+		"unboundAttacker": {
+			"allowed": false,
+			"name": null
+		},
+		"vouchedAsActor": {
+			"allowed": false,
+			"name": null
+		},
+		"crossAccountKey": {
+			"allowed": false,
+			"name": null
+		},
+		"personalScope": {
+			"allowed": false,
+			"name": null
+		},
+		"rootClaim": {
+			"allowed": false,
+			"name": null
+		},
+		"nonMember": {
+			"allowed": false,
+			"name": null
+		},
+		"unlinkedMachine": {
+			"allowed": false,
+			"name": null
+		},
+		"afterMemberRemoved": {
+			"allowed": false,
+			"name": null
+		},
+		"afterUnbind": {
+			"allowed": false,
+			"name": null
+		},
+		"nonAdminUnlink": {
+			"status": 403,
+			"tag": "Relay.Forbidden"
+		},
+		"ownerUnlinkStatus": 204,
+		"afterUnlink": {
+			"allowed": false,
+			"name": null
+		},
+		"afterRevoke": {
+			"status": 401,
+			"tag": "Relay.MachineRevoked"
+		},
+		"remainingLinksForRevokedMachine": 0
+	}
+}

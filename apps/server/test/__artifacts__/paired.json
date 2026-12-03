@@ -14,7 +14,7 @@
 		"seenAt": "<time>",
 		"version": "<version>",
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"round trip": {
 		"while online": "number",
@@ -37,7 +37,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"machine.info givenName": "Build Box"
 	},
@@ -58,7 +58,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"machine.info givenName": null
 	},
@@ -78,7 +78,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"servers.label": {
 			"_tag": "Server.ServersError",
@@ -100,7 +100,7 @@
 		"seenAt": "<time>",
 		"version": "<version>",
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"servers.update with a name": {
 		"_tag": "Server.ServersError",
@@ -126,7 +126,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"servers.label": {
 			"_tag": "Server.ServersError",

@@ -66,7 +66,7 @@ export function SetupGate() {
 	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
 	const membership = useMembership(
 		AsyncResult.isSuccess(machine) ? machine.value.id : null,
-		AsyncResult.isSuccess(machine) ? machine.value.workspaces : [],
+		AsyncResult.isSuccess(machine) ? machine.value.relay : null,
 		workspace,
 	);
 	const running = status?.server._tag === "Running";
@@ -128,7 +128,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 		status !== undefined && "home" in status && status.home.custom ? ` --home ${shellQuoted(status.home.path)}` : "";
 	const membership = useMembership(
 		AsyncResult.isSuccess(machine) ? machine.value.id : null,
-		AsyncResult.isSuccess(machine) ? machine.value.workspaces : [],
+		AsyncResult.isSuccess(machine) ? machine.value.relay : null,
 		workspace,
 	);
 	const connected = membership !== undefined && isLinked(membership);
@@ -267,13 +267,13 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 									: `${name} shows up in ${workspaceName} for everyone in it.`
 							}
 							problem={null}
-							command={`codework connect${workspaceId === undefined ? "" : ` --workspace ${workspaceId}`}${home}`}
+							command={`codework connect${home}`}
 							error={null}
 						>
-							{connecting && workspaceId !== undefined ? (
-								<Connecting workspaceId={workspaceId} onCancel={() => setConnecting(false)} />
+							{connecting && workspace !== undefined ? (
+								<Connecting workspace={workspace} onCancel={() => setConnecting(false)} />
 							) : (
-								<Button disabled={workspaceId === undefined} onClick={() => setConnecting(true)}>
+								<Button disabled={workspace === undefined} onClick={() => setConnecting(true)}>
 									Link
 								</Button>
 							)}
@@ -306,8 +306,8 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 type Action = "install" | "start" | "restart";
 
 /** A running connect: its code to check, then Approve. The row keeps its shape through every phase. */
-function Connecting({ workspaceId, onCancel }: { readonly workspaceId: string; readonly onCancel: () => void }) {
-	const connect = useConnect(workspaceId);
+function Connecting({ workspace, onCancel }: { readonly workspace: Relay.Workspace; readonly onCancel: () => void }) {
+	const connect = useConnect(workspace);
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-3">

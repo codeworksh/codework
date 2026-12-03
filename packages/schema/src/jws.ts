@@ -38,8 +38,39 @@ const bytes = (part: string) =>
 		onSuccess: (decoded) => Effect.succeed(Uint8Array.from(decoded)),
 	});
 
+const toHex = (data: Uint8Array) => Array.from(data, (byte) => byte.toString(16).padStart(2, "0")).join("");
+const fromHex = (hex: string) => {
+	const out = new Uint8Array(hex.length / 2);
+	for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+	return out;
+};
+
+/** An Iroh endpoint id: the 32-byte Ed25519 public key in lowercase hex. */
+export const EndpointId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+export type EndpointId = typeof EndpointId.Type;
+
 /** The public half of a private key. */
 export const publicOf = (key: PrivateKey): PublicKey => ({ kty: key.kty, crv: key.crv, x: key.x });
+
+/** The 32-byte Ed25519 private seed of `key` (`key.d`). */
+export const seedOf = Effect.fn("Jws.seedOf")(function* (key: PrivateKey) {
+	const seed = yield* bytes(key.d);
+	if (seed.length !== 32) return yield* new JwsError({ reason: "malformed" });
+	return seed;
+});
+
+/** The Iroh endpoint id of `key`: lowercase hex of the 32 bytes of `key.x`. */
+export const irohEndpointId = Effect.fn("Jws.irohEndpointId")(function* (key: PublicKey) {
+	const raw = yield* bytes(key.x);
+	if (raw.length !== 32) return yield* new JwsError({ reason: "malformed" });
+	return toHex(raw);
+});
+
+/** The Ed25519 public JWK represented by an Iroh endpoint id. */
+export const publicOfEndpoint = Effect.fn("Jws.publicOfEndpoint")(function* (id: string) {
+	if (!/^[0-9a-f]{64}$/.test(id)) return yield* new JwsError({ reason: "malformed" });
+	return { kty: "OKP", crv: "Ed25519", x: Base64Url.encode(fromHex(id)) } satisfies PublicKey;
+});
 
 /** A fresh Ed25519 keypair as a private JWK; its public half is {@link publicOf}. */
 export const generate = Effect.fn("Jws.generate")(function* () {

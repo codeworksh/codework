@@ -1,4 +1,4 @@
-import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
+import type { ServerStatus } from "@codeworksh/contract";
 import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -19,7 +19,7 @@ import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useNowMinute } from "@/hooks/now";
-import { machinesAtom } from "../kernel/relay";
+import { machinesAtom, machinesKey } from "../kernel/relay";
 import { serversAtom } from "../kernel/servers";
 import { useWorkspace } from "../settings/machines/shared";
 import { machineAtom } from "../landing/place";
@@ -86,29 +86,21 @@ export function useRowId(machineId: string | undefined) {
 	return AsyncResult.isSuccess(servers) ? servers.value.find((status) => status.isDefault)?.id : undefined;
 }
 
-const holds = (status: RemoteServerStatus, workspaceId: string) =>
-	status.workspaces.some((link) => link.id === workspaceId && link.leaving !== true);
-
-/**
- * Every machine the app knows, in the picker's sections: this computer's servers, the machines
- * sessions started on lately, the workspace's, and the paired ones. A workspace machine this
- * computer is paired with is listed as paired; one it is not paired with can only be paired.
- */
 function useMachines() {
 	const servers = useAtomValue(serversAtom);
 	const projects = useAtomValue(projectsAtom);
 	const { workspace } = useWorkspace();
-	const linked = useAtomValue(workspace === undefined ? noLinked : machinesAtom(workspace.id));
+	const linked = useAtomValue(workspace === undefined ? noLinked : machinesAtom(machinesKey(workspace)));
 	const local = useAtomValue(useMachineAtom());
 	const statuses = AsyncResult.isSuccess(servers) ? servers.value : [];
-	// Relay's list is the membership; the link a host keeps is only its last word, until Relay answers.
+	// Relay's list is the membership.
 	const members = AsyncResult.isSuccess(linked) ? new Set(linked.value.map((machine) => machine.id)) : undefined;
 	const inWorkspace = (status: ServerStatus) =>
 		workspace !== undefined &&
 		status.kind === "remote" &&
-		(members === undefined
-			? holds(status, workspace.id)
-			: status.machineId !== null && members.has(status.machineId));
+		members !== undefined &&
+		status.machineId !== null &&
+		members.has(status.machineId);
 
 	const entries: Array<MachineEntry> = statuses.map((status) => ({
 		id: status.id,
