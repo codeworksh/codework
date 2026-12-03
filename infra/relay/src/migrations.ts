@@ -22,9 +22,11 @@ export const migrations = {
 		yield* sql`
 			CREATE TABLE workspace (
 				id         uuid PRIMARY KEY DEFAULT uuidv7(),
+				slug       text NOT NULL,
 				name       text NOT NULL,
 				account_id uuid NOT NULL REFERENCES account(id),
-				created_at timestamptz NOT NULL DEFAULT now()
+				created_at timestamptz NOT NULL DEFAULT now(),
+				CONSTRAINT workspace_account_slug UNIQUE (account_id, slug)
 			)
 		`;
 		yield* sql`
@@ -89,35 +91,5 @@ export const migrations = {
 				expires_at timestamptz NOT NULL
 			)
 		`;
-	}),
-	"2026113001_workspace_slug": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-		yield* sql`ALTER TABLE workspace ADD COLUMN slug text`;
-		// Earliest workspace per account becomes its personal workspace (`local`);
-		// any additional workspaces get a unique derived slug that cannot collide with `local`.
-		yield* sql`
-			WITH ranked AS (
-				SELECT
-					id,
-					row_number() OVER (PARTITION BY account_id ORDER BY created_at, id) AS rn,
-					trim(both '-' FROM regexp_replace(lower(name), '[^a-z0-9]+', '-', 'g')) AS raw_slug
-				FROM workspace
-			)
-			UPDATE workspace w
-			SET
-				slug = CASE
-					WHEN r.rn = 1 THEN 'local'
-					WHEN r.raw_slug = '' OR r.raw_slug = 'local' THEN 'workspace-' || r.rn::text
-					ELSE left(r.raw_slug, 55) || '-' || r.rn::text
-				END,
-				name = CASE
-					WHEN r.rn = 1 AND btrim(w.name) = '' THEN 'Personal Workspace'
-					ELSE w.name
-				END
-			FROM ranked r
-			WHERE w.id = r.id
-		`;
-		yield* sql`ALTER TABLE workspace ALTER COLUMN slug SET NOT NULL`;
-		yield* sql`ALTER TABLE workspace ADD CONSTRAINT workspace_account_slug UNIQUE (account_id, slug)`;
 	}),
 };

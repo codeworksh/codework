@@ -2,7 +2,7 @@ import { shellQuoted } from "@codeworksh/schema/shell";
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Relay } from "@codeworksh/schema/relay";
 import type { LocalServerStatus } from "@codeworksh/contract";
-import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, CheckIcon, WarningIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -16,7 +16,7 @@ import { Frame } from "./frame";
 import { workspaceAtom } from "./kernel/relay";
 import { defaultServerAtom, INSTALL, installAtom, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
-import { LaunchCommand, SettingInput, tilde, useConfigure } from "./settings/machines/service";
+import { LaunchCommand, SettingInput, tilde, useConfigure, versionOf } from "./settings/machines/service";
 import { Variables } from "./settings/machines/variables";
 import { approveLabel, canAct, CodeSlot, useMachineAtom, useConnect } from "./shell/connect";
 
@@ -117,9 +117,12 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 	const workspaceId = workspace?.id;
 	const workspaceName = workspace?.name ?? "Your Workspace";
 	const cli = status?.cli ?? null;
-	const version = cli !== null && "version" in cli ? cli.version : undefined;
-	const running = status?.server._tag === "Running";
 	const local = status?.kind === "local" ? status : undefined;
+	const versions = local === undefined ? undefined : versionOf(local);
+	const installedVersion = versions?.installed;
+	const runningVersion = versions?.running;
+	const updateAvailable = versions?.update;
+	const running = status?.server._tag === "Running";
 	// The terminal commands reach this server's home: a home chosen in Settings isn't the CLI's default.
 	const home =
 		status !== undefined && "home" in status && status.home.custom ? ` --home ${shellQuoted(status.home.path)}` : "";
@@ -132,7 +135,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 	const name = AsyncResult.isSuccess(machine)
 		? (machine.value.givenName ?? machine.value.localHostName)
 		: (status?.name ?? "This Machine");
-	const current = version === undefined ? 0 : !running ? 1 : !connected ? 2 : 3;
+	const current = installedVersion === undefined && !running ? 0 : !running ? 1 : !connected ? 2 : 3;
 
 	// A call's step stays busy until the server's status moves past it, a moment after the call returns,
 	// so its button never flips back to ready in between. A restart passes through stopped and back, so
@@ -149,6 +152,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 
 	const run = (action: Action) => {
 		if (status === undefined) return;
+		const stays = action === "restart" || (action === "install" && current > 0);
 		setBusy(action);
 		setError(null);
 		const done =
@@ -157,7 +161,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 				: service({ payload: { id: status.id, action } });
 		done.then(
 			() => {
-				if (action === "restart") setBusy(null);
+				if (stays) setBusy(null);
 			},
 			(cause: unknown) => {
 				setError({ action, message: messageOf(cause) });
@@ -181,8 +185,22 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							index={0}
 							current={current}
 							title="Install the CodeWork CLI"
-							summary={version === undefined ? "" : `v${version} installed`}
-							line="It runs your sessions on this Machine."
+							notice={updateAvailable === undefined ? undefined : `Update available: v${updateAvailable}`}
+							summary={
+								installedVersion !== undefined
+									? `v${installedVersion} installed`
+									: running
+										? "Using running server"
+										: ""
+							}
+							line={
+								updateAvailable !== undefined && cli !== null && "version" in cli
+									? `v${updateAvailable} is available (installed at ${tilde(cli.path)}).${running ? " Updating restarts the server." : ""}`
+									: cli !== null && "version" in cli
+										? `${cli.custom ? "Using" : "Installed at"} ${tilde(cli.path)}.`
+										: "It runs your sessions on this Machine."
+							}
+							reopenable
 							problem={
 								cli !== null && "failure" in cli ? `codework at ${cli.path} fails to run: ${cli.failure}` : null
 							}
@@ -190,17 +208,31 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							error={error?.action === "install" ? error.message : null}
 						>
 							<Button disabled={busy !== null || status === undefined} onClick={() => run("install")}>
-								<BusyLabel busy={busy === "install"} idle="Install CLI" working="Installing…" />
+								<BusyLabel
+									busy={busy === "install"}
+									idle={
+										updateAvailable !== undefined
+											? "Update Now"
+											: installedVersion !== undefined && !cli?.custom
+												? "Reinstall CLI"
+												: "Install CLI"
+									}
+									working={updateAvailable !== undefined ? "Updating…" : "Installing…"}
+								/>
 							</Button>
 						</Step>
 						<Step
 							index={1}
 							current={current}
 							title="Start the Server"
-							summary="Running"
+							summary={runningVersion === undefined ? "Running" : `Running · v${runningVersion}`}
 							line={
 								restarts
-									? "Changes apply after a restart."
+									? runningVersion !== undefined &&
+										installedVersion !== undefined &&
+										runningVersion !== installedVersion
+										? `Running v${runningVersion}; restarting launches v${installedVersion}.`
+										: "Changes apply after a restart."
 									: "It keeps running in the background, also after the app quits."
 							}
 							// Its settings stay in reach once it runs.
@@ -296,6 +328,7 @@ function Step({
 	index,
 	current,
 	title,
+	notice,
 	summary,
 	line,
 	problem,
@@ -309,6 +342,8 @@ function Step({
 	readonly index: number;
 	readonly current: number;
 	readonly title: string;
+	/** Attention mark next to the title, e.g. when a newer CLI release is available. */
+	readonly notice?: string | undefined;
 	readonly summary: string;
 	readonly line: string;
 	/** Done, it can be opened again from its summary. */
@@ -331,8 +366,15 @@ function Step({
 	const [terminal, setTerminal] = useState(false);
 	const heading = (
 		<>
-			<span className={`font-medium transition-colors duration-200 ${open || done ? "text-ink" : "text-ink-muted"}`}>
-				{title}
+			<span
+				className={`flex items-center gap-1.5 font-medium transition-colors duration-200 ${open || done ? "text-ink" : "text-ink-muted"}`}
+			>
+				<span>{title}</span>
+				{notice !== undefined && (
+					<span title={notice} aria-label={notice} className="inline-flex items-center text-ink-muted">
+						<WarningIcon className="size-3.5 shrink-0" weight="bold" aria-hidden />
+					</span>
+				)}
 			</span>
 			{done && (
 				<span className="flex animate-in items-center gap-1 text-xs font-book text-ink-muted duration-200 fade-in-0 motion-reduce:animate-none">

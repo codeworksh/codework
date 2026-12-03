@@ -16,7 +16,17 @@ import { defaultServerAtom, INSTALL } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
 import { StatusDot } from "../controls";
-import { Badge, Install, LaunchCommand, SettingInput, stateOf, tilde, useConfigure, useServerAction } from "./service";
+import {
+	Badge,
+	Install,
+	LaunchCommand,
+	SettingInput,
+	stateOf,
+	tilde,
+	useConfigure,
+	useServerAction,
+	versionOf,
+} from "./service";
 import { Variables } from "./variables";
 import {
 	linkText,
@@ -130,6 +140,7 @@ function Identity({
 	const [error, setError] = useState<string | null>(null);
 	const hostname = identity?.localHostName ?? status.host;
 	const { cli } = status;
+	const { running, installed, shown, update } = versionOf(status);
 	// The last identity stays on show once the server stops, but only a running one can take a new label.
 	const editable = identity !== undefined && status.server._tag === "Running";
 	return (
@@ -192,9 +203,26 @@ function Identity({
 					<Badge tone="muted">{identity === undefined ? "Unknown" : "Not Assigned"}</Badge>
 				)}
 			</Row>
-			<Row title="Version">
-				{cli !== null && "version" in cli ? (
-					<span className="font-mono text-xs text-ink-muted tabular-nums">v{cli.version}</span>
+			<Row
+				title="Version"
+				description={
+					[
+						running !== undefined && installed !== undefined && running !== installed
+							? `CLI v${installed} installed · restarting launches v${installed}`
+							: undefined,
+						update !== undefined ? `v${update} available` : undefined,
+					]
+						.filter(Boolean)
+						.join(" · ") || undefined
+				}
+			>
+				{shown !== undefined ? (
+					<span className="flex items-center gap-2">
+						<span className="font-mono text-xs text-ink-muted tabular-nums">v{shown}</span>
+						{update !== undefined && (
+							<Install id={status.id} idle="Update Now" working="Updating…" variant="secondary" />
+						)}
+					</span>
 				) : (
 					<Badge tone="muted">{cli === null ? "Not Installed" : "Unknown"}</Badge>
 				)}
@@ -279,16 +307,15 @@ function WorkspaceLink({
 
 /** Where the server is, or why it isn't there, in a line. */
 function whereOf({ cli, server }: LocalServerStatus) {
+	const host = server._tag === "Stopped" ? "" : new URL(server.url).host;
+	if (server._tag === "Running") return `${host} · pid ${server.pid}`;
+	if (server._tag === "Incompatible")
+		return `Another build answers at ${host}. Update the CLI, or run a server built with this app`;
 	if (cli === null) return "No codework found on your login shell’s PATH. Install it, or enter its path below";
 	if ("failure" in cli) return cli.failure;
-	const host = server._tag === "Stopped" ? "" : new URL(server.url).host;
 	switch (server._tag) {
-		case "Running":
-			return `${host} · pid ${server.pid}`;
 		case "Unreachable":
 			return `Registered at ${host} (pid ${server.pid}) but not answering`;
-		case "Incompatible":
-			return `Another build answers at ${host}. Update the CLI, or run a server built with this app`;
 		case "Stopped":
 			return "Once started, it keeps running after the app quits";
 	}

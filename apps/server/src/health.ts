@@ -11,6 +11,9 @@ import { Sync } from "./sync.ts";
 const EVERY = Duration.seconds(5);
 // A round trip slower than this is no answer.
 const TIMED_OUT = Duration.seconds(2);
+// Latest published CLI version is cached in memory so checks never hammer GitHub.
+const RELEASE_TTL_MS = Duration.toMillis(Duration.hours(1));
+const RELEASE_RETRY_MS = Duration.toMillis(Duration.minutes(5));
 
 const decodeHealth = Schema.decodeUnknownOption(ServerHealth);
 const store = { package: "@codeworksh/server", key: "health" };
@@ -60,34 +63,58 @@ export const layer = Layer.effect(
 			);
 		// In memory only: a round trip is as old as the check that took it.
 		const trips = new Map<string, number | null>();
+		let latestCliVersion: string | null = null;
+		let latestCheckedAt = 0;
 		// A machine not answering now has no round trip, whatever the last timing said.
 		const answering = (status: ServerStatus) =>
 			status.kind === "remote" ? status.online : status.server._tag === "Running";
-		const withTrips = (statuses: ReadonlyArray<ServerStatus>) =>
-			statuses.map((status) => ({ ...status, rtt: answering(status) ? (trips.get(status.id) ?? null) : null }));
+		const withMeasured = (statuses: ReadonlyArray<ServerStatus>) =>
+			statuses.map((status) =>
+				status.kind === "local"
+					? { ...status, rtt: answering(status) ? (trips.get(status.id) ?? null) : null, latestCliVersion }
+					: { ...status, rtt: answering(status) ? (trips.get(status.id) ?? null) : null },
+			);
 		const timings = yield* Queue.sliding<void>(1);
 
-		// A check never waits on a round trip: one to a machine that just stopped takes the whole timeout.
-		// The statuses go out with the last ones known, and again once timed if any moved.
+		// A check never waits on a round trip or GitHub release lookup: a slow or offline host must not
+		// delay statuses. They go out with the last values known, and again once measured if any moved.
 		const check = lock.withPermits(1)(
 			Cli.statuses.pipe(
 				Effect.provideContext(context),
-				Effect.flatMap((statuses) => SubscriptionRef.set(current, withTrips(statuses))),
+				Effect.flatMap((statuses) => SubscriptionRef.set(current, withMeasured(statuses))),
 				Effect.andThen(Queue.offer(timings, undefined)),
 			),
 		);
 
+		const refreshLatest = Effect.gen(function* () {
+			const ttl = latestCliVersion === null ? RELEASE_RETRY_MS : RELEASE_TTL_MS;
+			if (latestCheckedAt !== 0 && Date.now() - latestCheckedAt < ttl) return false;
+			latestCheckedAt = Date.now();
+			const next = yield* Cli.latestVersion;
+			if (next === null || next === latestCliVersion) return false;
+			latestCliVersion = next;
+			return true;
+		});
+
 		const time = Effect.gen(function* () {
 			const statuses = yield* SubscriptionRef.get(current);
 			if (statuses === undefined) return;
-			const timed = yield* Effect.forEach(
-				statuses,
-				(status) => Effect.map(roundTrip(status.id), (rtt) => [status.id, rtt] as const),
+			const [timed, releaseMoved] = yield* Effect.all(
+				[
+					Effect.forEach(
+						statuses,
+						(status) => Effect.map(roundTrip(status.id), (rtt) => [status.id, rtt] as const),
+						{
+							concurrency: "unbounded",
+						},
+					),
+					refreshLatest,
+				],
 				{ concurrency: "unbounded" },
 			);
-			const moved = timed.some(([id, rtt]) => (trips.get(id) ?? null) !== rtt);
+			const moved = releaseMoved || timed.some(([id, rtt]) => (trips.get(id) ?? null) !== rtt);
 			for (const [id, rtt] of timed) trips.set(id, rtt);
-			if (moved) yield* SubscriptionRef.update(current, (now) => (now === undefined ? now : withTrips(now)));
+			if (moved) yield* SubscriptionRef.update(current, (now) => (now === undefined ? now : withMeasured(now)));
 		});
 
 		// The default server alone is cheap to ask; only a change is worth a full check. Unless `asked`,

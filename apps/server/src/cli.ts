@@ -186,6 +186,7 @@ export const statuses = Effect.gen(function* () {
 					isDefault: row.isDefault,
 					home,
 					cli,
+					latestCliVersion: null,
 					server,
 					args: row.args,
 					env: row.env.map(({ name, sensitive, value }) =>
@@ -244,14 +245,51 @@ const installScript = Config.String("CODEWORK_INSTALL_SCRIPT").pipe(
 	Effect.orDie,
 );
 
+const channel = Config.String("CODEWORK_CHANNEL").pipe(Config.withDefault("latest"), Effect.orDie);
+
+// Overridable for tests; set to empty string to skip the network check.
+const releaseUrl = Config.String("CODEWORK_RELEASE_URL").pipe(Config.option, Effect.orDie);
+
+const parseReleaseVersion = (text: string | null) => /cli@v(\d+\.\d+\.\d+\S*)/.exec(text ?? "")?.[1] ?? null;
+
+/** Newest published CLI version for this app's channel, or null when offline or unreachable. */
+export const latestVersion = Effect.gen(function* () {
+	const override = yield* releaseUrl;
+	if (Option.isSome(override) && override.value === "") return null;
+	const currentChannel = yield* channel;
+	const isDev = currentChannel === "dev" || currentChannel === "canary";
+	const url = Option.getOrElse(override, () =>
+		isDev
+			? "https://api.github.com/repos/codeworksh/codework/releases/tags/devel"
+			: "https://github.com/codeworksh/codework/releases/latest",
+	);
+	return yield* Effect.tryPromise(async () => {
+		if (isDev) {
+			const response = await fetch(url, {
+				headers: { accept: "application/vnd.github+json", "user-agent": "codework" },
+				signal: AbortSignal.timeout(5_000),
+			});
+			if (!response.ok) return null;
+			const body = (await response.json()) as { readonly name?: unknown };
+			return typeof body.name === "string" ? parseReleaseVersion(body.name) : null;
+		}
+		const response = await fetch(url, {
+			method: "HEAD",
+			redirect: "manual",
+			signal: AbortSignal.timeout(5_000),
+		});
+		return parseReleaseVersion(response.headers.get("location"));
+	}).pipe(Effect.orElseSucceed(() => null));
+});
+
 /**
  * Installs codework the way the install command does, into the install script's folder, then starts
- * `row`. The shell's startup file is left alone: the app finds the binary in that folder by itself.
- * A development or canary build of the app installs the newest development build.
+ * or restarts `row`. The shell's startup file is left alone: the app finds the binary in that folder
+ * by itself. A development or canary build of the app installs the newest development build.
  */
 export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow) {
 	const url = yield* installScript;
-	const channel = yield* Config.String("CODEWORK_CHANNEL").pipe(Config.withDefault("latest"), Effect.orDie);
+	const currentChannel = yield* channel;
 	const script = yield* Effect.tryPromise({
 		try: () =>
 			fetch(url).then((response) => {
@@ -267,12 +305,13 @@ export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow
 						: `Couldn't download the installer: ${error instanceof Error ? error.message : String(error)}`,
 			}),
 	});
-	const flags = ["--no-modify-path", ...(channel === "dev" || channel === "canary" ? ["--dev"] : [])];
+	const flags = ["--no-modify-path", ...(currentChannel === "dev" || currentChannel === "canary" ? ["--dev"] : [])];
 	const { output, code } = yield* run("sh", ["-c", script, "install", ...flags], "300 seconds", {
 		CODEWORK_INSTALL_DIR: yield* installDir,
 	}).pipe(Effect.mapError((error) => new ServersError({ message: `Couldn't install codework: ${error.message}` })));
 	if (code !== 0) return yield* new ServersError({ message: `Couldn't install codework: ${reason(output, code)}` });
-	yield* service(row, "start");
+	const home = (yield* Servers.Service).homeOf(row).path;
+	yield* service(row, Option.isSome(yield* liveAt(home)) ? "restart" : "start");
 });
 
 export * as Cli from "./cli.ts";
