@@ -1,15 +1,15 @@
 {
 	"once paired": {
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"machine.connect": {
 		"_tag": "Machine.ConnectError",
-		"message": "Could not connect: HttpClientError: Transport error (POST <relay>/v1/pairings)"
+		"message": "Could not connect: HttpClientError: Transport error (POST <relay>/v1/machines)"
 	},
-	"machine.disconnect of a workspace it is not linked to": {
+	"machine.disconnect while unregistered": {
 		"_tag": "Machine.ConnectError",
-		"message": "This machine is not connected to workspace acme"
+		"message": "This machine is not connected to Relay"
 	},
 	"machine.connect on the local server by id": {
 		"_tag": "Server.ServersError",
@@ -28,7 +28,7 @@
 	},
 	"back after a restart": {
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"after device.revoke": {
 		"connect": {

@@ -156,14 +156,13 @@ it("a paired machine is linked and unlinked over its own connection, its failure
 	const connect = (serverId: string) =>
 		desk.run((rpc) =>
 			reply(
-				rpc["machine.connect"]({ workspaceId: "acme", serverId }).pipe(
+				rpc["machine.connect"]({ serverId }).pipe(
 					Stream.runCollect,
 					Effect.map((events) => [...events]),
 				),
 			),
 		);
-	const disconnect = (serverId: string) =>
-		desk.run((rpc) => reply(rpc["machine.disconnect"]({ workspaceId: "acme", keyId: "key", serverId })));
+	const disconnect = (serverId: string) => desk.run((rpc) => reply(rpc["machine.disconnect"]({ serverId })));
 
 	const before = await status("the machine online", (each) => each.online);
 	const connected = await connect(id);
@@ -190,13 +189,13 @@ it("a paired machine is linked and unlinked over its own connection, its failure
 	const unpaired = { connect: await connect(id), disconnect: await disconnect(id) };
 
 	const text = JSON.stringify({
-		"once paired": { machineId: before.machineId, workspaces: before.workspaces },
+		"once paired": { machineId: before.machineId, relay: before.relay },
 		"machine.connect": connected,
-		"machine.disconnect of a workspace it is not linked to": disconnected,
+		"machine.disconnect while unregistered": disconnected,
 		"machine.connect on the local server by id": local,
 		"machine.disconnect while it is stopped": unanswered,
 		"machine.connect while it is silent": { reply: silent, "within the bound": bounded },
-		"back after a restart": { machineId: back.machineId, workspaces: back.workspaces },
+		"back after a restart": { machineId: back.machineId, relay: back.relay },
 		"after device.revoke": unpaired,
 	})
 		.replaceAll(relay, "<relay>")

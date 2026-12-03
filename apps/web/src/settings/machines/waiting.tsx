@@ -1,139 +1,34 @@
-import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretRightIcon } from "@phosphor-icons/react";
 import type { Relay } from "@codeworksh/schema/relay";
-import { AsyncResult } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
+import { CaretRightIcon } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { Collapse } from "@/components/collapse";
 import { CopyCommand } from "@/components/copyable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { approveAtom, declineAtom, machinesAtom, pairingsAtom, relayFailure } from "../../kernel/relay";
-import { Group, Row, Section } from "../blocks";
+import { approveAtom, machinesAtom, machinesKey, relayFailure } from "../../kernel/relay";
+import { Group, Section } from "../blocks";
 import { Done } from "../controls";
-import { shortId } from "./shared";
 
-/** How often pending connects are asked for: a person is usually waiting at the other machine. */
-const PENDING_MS = 5_000;
-
-/** Machines that ran `codework connect --workspace` for this workspace, each with the code to check. */
+/** Register a remote machine with Relay by running `codework connect` on it and entering its code. */
 export function Waiting({ workspace }: { readonly workspace: Relay.Workspace }) {
-	const pairings = useAtomValue(pairingsAtom(workspace.id));
-	const refreshPairings = useAtomRefresh(pairingsAtom(workspace.id));
-	const refreshMachines = useAtomRefresh(machinesAtom(workspace.id));
-	const approve = useAtomSet(approveAtom, { mode: "promise" });
-	const decline = useAtomSet(declineAtom, { mode: "promise" });
-	const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-	const [error, setError] = useState<string | null>(null);
-	useEffect(() => {
-		const timer = setInterval(refreshPairings, PENDING_MS);
-		return () => clearInterval(timer);
-	}, [refreshPairings]);
-
-	const list = AsyncResult.isSuccess(pairings) ? pairings.value : [];
-	// A connect leaves the list once its machine takes the link (or gives up): the machines list moves.
-	const codes = list.map((pairing) => pairing.userCode).join(" ");
-	const previous = useRef(codes);
-	useEffect(() => {
-		const now = new Set(codes.split(" "));
-		if (previous.current.split(" ").some((code) => code !== "" && !now.has(code))) refreshMachines();
-		previous.current = codes;
-	}, [codes, refreshMachines]);
-	const act = (pairing: Relay.PendingPairing, how: "approve" | "decline") => {
-		setBusy((codes) => new Set(codes).add(pairing.userCode));
-		setError(null);
-		const input = { userCode: pairing.userCode, workspaceId: workspace.id };
-		(how === "approve" ? approve(input) : decline(input))
-			.then(() => {
-				refreshPairings();
-				refreshMachines();
-			})
-			.catch((cause: unknown) => setError(relayFailure(cause)))
-			.finally(() =>
-				setBusy((codes) => {
-					const next = new Set(codes);
-					next.delete(pairing.userCode);
-					return next;
-				}),
-			);
-	};
-	const command = `codework connect --workspace ${workspace.id}`;
+	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	return (
-		<Section
-			title={`Waiting to Join ${workspace.name}`}
-			count={list.length}
-			description="Machines that asked to join and are waiting for approval"
-		>
+		<Section title="Register a Machine" description="Run this on a machine, then approve its code here">
 			<Group>
-				{list.map((pairing) => {
-					const approved = pairing.status === "approved";
-					const working = busy.has(pairing.userCode) || approved;
-					return (
-						<div
-							key={pairing.userCode}
-							className="animate-in duration-300 ease-(--ease-out) fade-in-0 slide-in-from-top-1 motion-reduce:animate-none"
-						>
-							<Row
-								title={
-									<span
-										className="block truncate"
-										title={pairing.machine.givenName ?? pairing.machine.localHostName}
-									>
-										{pairing.machine.givenName ?? pairing.machine.localHostName}
-									</span>
-								}
-								description={
-									<>
-										{pairing.machine.os} {pairing.machine.arch} ·{" "}
-										<span className="tabular-nums" title={pairing.machine.id}>
-											{shortId(pairing.machine.id)}
-										</span>{" "}
-										· Code <code className="font-mono tracking-wider text-ink">{pairing.userCode}</code>
-										{pairing.replaces && <> · Replaces the connected machine</>}
-									</>
-								}
-							>
-								<div className="flex shrink-0 items-center gap-1">
-									<Button size="sm" variant="ghost" disabled={working} onClick={() => act(pairing, "decline")}>
-										Decline
-									</Button>
-									<Button
-										size="sm"
-										// Wide enough for its longest label, Connecting…, so it never grows mid-approval.
-										className="min-w-32"
-										disabled={working}
-										onClick={() => act(pairing, "approve")}
-									>
-										<BusyLabel
-											busy={working}
-											idle="Approve"
-											working={approved ? "Connecting…" : "Approving…"}
-										/>
-									</Button>
-								</div>
-							</Row>
-						</div>
-					);
-				})}
 				<div className="flex flex-col gap-2 px-4 py-3.5">
-					<span className="text-xs font-book text-ink-muted">
-						Run this on a machine, then approve its code here
-					</span>
-					<CopyCommand command={command} />
-					{error !== null && <p className="text-xs text-destructive">{error}</p>}
-					<ManualCode workspace={workspace} onAdded={refreshMachines} />
+					<CopyCommand command="codework connect" />
+					<ManualCode onAdded={refreshMachines} />
 				</div>
 			</Group>
 		</Section>
 	);
 }
 
-/**
- * The way in for a machine that isn't listed (its connect didn't name this workspace): type the code it
- * shows. Enter adds it; the field clears and keeps focus for the next.
- */
-function ManualCode({ workspace, onAdded }: { readonly workspace: Relay.Workspace; readonly onAdded: () => void }) {
+/** Enter the code printed by `codework connect` to approve and register that machine under this account. */
+function ManualCode({ onAdded }: { readonly onAdded: () => void }) {
 	const input = useRef<HTMLInputElement>(null);
 	const approve = useAtomSet(approveAtom, { mode: "promise" });
 	const [open, setOpen] = useState(false);
@@ -149,7 +44,7 @@ function ManualCode({ workspace, onAdded }: { readonly workspace: Relay.Workspac
 		}
 		setBusy(true);
 		setError(null);
-		approve({ userCode: code.trim().toUpperCase(), workspaceId: workspace.id })
+		approve({ userCode: code.trim().toUpperCase() })
 			.then(({ machine }) => {
 				setAdded(machine.givenName ?? machine.localHostName);
 				setCode("");
@@ -175,7 +70,7 @@ function ManualCode({ workspace, onAdded }: { readonly workspace: Relay.Workspac
 					className={`transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
 					aria-hidden
 				/>
-				Enter a Code Instead
+				Enter a Code
 			</button>
 			<Collapse open={open} onOpened={() => input.current?.focus({ preventScroll: true })}>
 				<form
@@ -205,7 +100,7 @@ function ManualCode({ workspace, onAdded }: { readonly workspace: Relay.Workspac
 						{added !== null && error === null && <Done key={added}>Approved {added}</Done>}
 					</div>
 					<Button type="submit" size="sm" className="min-w-20" disabled={busy}>
-						<BusyLabel busy={busy} idle="Add" working="Adding…" />
+						<BusyLabel busy={busy} idle="Approve" working="Approving…" />
 					</Button>
 				</form>
 			</Collapse>

@@ -1,6 +1,5 @@
 {
-	"linkedBefore": 1,
 	"heartbeatReachedItsRelay": true,
-	"linkedAfter": 1,
+	"machineStillRegistered": true,
 	"machinesOnOtherRelay": 0
 }

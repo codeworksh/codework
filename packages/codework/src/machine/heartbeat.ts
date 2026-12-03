@@ -3,9 +3,10 @@ import { Effect, Layer, Schedule } from "effect";
 import * as Relay from "./relay.ts";
 
 /**
- * While the server runs, each connected workspace hears from this machine every 30 seconds; the relay
- * shows it online for 90. `machine.json` is read on every beat, so a `codework connect` made while the
- * server runs is picked up without a restart. Nothing here is fatal: local work never waits on the relay.
+ * While the server runs, a registered machine sends one heartbeat to its Relay every 30 seconds;
+ * Relay shows it online for 90. `machine.json` is read on every beat, so a `codework connect` or
+ * offline `codework disconnect` made while the server runs is picked up without a restart.
+ * Nothing here is fatal: local work never waits on Relay.
  */
 export const layer = Layer.effectDiscard(
 	Effect.gen(function* () {

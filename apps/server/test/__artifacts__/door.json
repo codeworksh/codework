@@ -34,7 +34,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		}
 	},
 	"a wrong code": {
@@ -61,7 +61,7 @@
 			"seenAt": null,
 			"version": null,
 			"machineId": null,
-			"workspaces": []
+			"relay": null
 		}
 	},
 	"after the machine restarts": {
@@ -84,7 +84,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		}
 	},
 	"devices": [
@@ -109,7 +109,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"a new device": true
 	}

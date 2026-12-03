@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
-import { machinesAtom } from "../../kernel/relay";
+import { machinesAtom, machinesKey } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { removeAtom, updateAtom } from "../../kernel/servers";
 import { useConnect } from "../../shell/connect";
@@ -109,7 +109,7 @@ function Detail({
 	const [labelError, setLabelError] = useState<string | null>(null);
 	const [addressError, setAddressError] = useState<string | null>(null);
 	const address = addressOf(server.url);
-	const membership = useMembership(server.machineId, server.workspaces, workspace);
+	const membership = useMembership(server.machineId, server.relay, workspace);
 	const readdress = (typed: string) => {
 		setAddressError(null);
 		const url = urlOf(typed);
@@ -249,7 +249,7 @@ function Membership({
 	const [error, setError] = useState<string | null>(null);
 	const action = useRef<HTMLDivElement>(null);
 	// The relay decides the link: read it again after each change, and every so often for changes elsewhere.
-	const refreshMachines = useAtomRefresh(machinesAtom(workspace.id));
+	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	useEffect(() => {
 		const timer = setInterval(refreshMachines, RELAY_REFRESH_MS);
 		return () => clearInterval(timer);
@@ -336,7 +336,7 @@ function Membership({
 			</Row>
 			{linking && (
 				<Linking
-					workspaceId={workspace.id}
+					workspace={workspace}
 					serverId={server.id}
 					onEnd={(failure) => {
 						setLinking(false);
@@ -360,15 +360,15 @@ function Membership({
  * member, and ends once the link arrives, or with the failure. Unmounting cancels the connect.
  */
 function Linking({
-	workspaceId,
+	workspace,
 	serverId,
 	onEnd,
 }: {
-	readonly workspaceId: string;
+	readonly workspace: Relay.Workspace;
 	readonly serverId: string;
 	readonly onEnd: (failure: string | null) => void;
 }) {
-	const { phase, error, act } = useConnect(workspaceId, serverId);
+	const { phase, error, act } = useConnect(workspace, serverId);
 	const ended = error !== null ? error : phase === "connected" ? null : undefined;
 	useEffect(() => {
 		if (ended !== undefined) onEnd(ended);

@@ -1,0 +1,348 @@
+/* @effect-diagnostics nodeBuiltinImport:off -- the suite runs against a real Relay and Postgres. */
+import { Jws } from "@codeworksh/schema/jws";
+import { Relay } from "@codeworksh/schema/relay";
+import { Effect, Schema } from "effect";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { clerkUser, newRun, secretKey, startRelay } from "./utils.ts";
+
+const run = newRun();
+const irohToken = "iroh-test-secret-token";
+const decodeMe = Schema.decodeUnknownSync(Relay.Me);
+const decodeWorkspace = Schema.decodeUnknownSync(Relay.Workspace);
+const decodeCheck = Schema.decodeUnknownSync(Relay.CheckResult);
+const decodeError = Schema.decodeUnknownSync(Schema.Struct({ _tag: Schema.String, message: Schema.String }));
+const decodeEndpoints = Schema.decodeUnknownSync(Relay.EndpointsResult);
+
+let relay: Awaited<ReturnType<typeof startRelay>>;
+let owner: Awaited<ReturnType<typeof clerkUser>>;
+let member: Awaited<ReturnType<typeof clerkUser>>;
+let outsider: Awaited<ReturnType<typeof clerkUser>>;
+
+const asPerson = async (who: Awaited<ReturnType<typeof clerkUser>>, path: string, init: RequestInit = {}) =>
+	fetch(`${relay.base}${path}`, {
+		...init,
+		headers: { authorization: `Bearer ${await who.token()}`, "content-type": "application/json" },
+	});
+
+const irohCallout = (endpointId: string, token?: string) =>
+	fetch(`${relay.base}/v1/iroh/auth`, {
+		method: "POST",
+		headers: {
+			"x-iroh-endpoint-id": endpointId,
+			...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+		},
+	});
+
+const registerMachine = async (who: Awaited<ReturnType<typeof clerkUser>>, name: string) => {
+	const id = randomUUID();
+	const key = await Effect.runPromise(Jws.generate());
+	const keyId = await Effect.runPromise(Jws.thumbprint(Jws.publicOf(key)));
+	const endpointId = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(key)));
+	const claims: Relay.RegisterClaims = {
+		op: "machine.register",
+		iat: Date.now(),
+		machine: {
+			id,
+			source: "generated",
+			localHostName: name,
+			givenName: null,
+			os: "linux",
+			arch: "arm64",
+			version: "0.0.0",
+			irohRelayUrl: "http://127.0.0.1:3340",
+		},
+	};
+	const regRes = await fetch(`${relay.base}/v1/machines`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ jws: await Effect.runPromise(Jws.sign(claims, key, { embed: true })) }),
+	});
+	expect(regRes.status).toBe(200);
+	const { userCode } = Schema.decodeUnknownSync(Relay.PairingCreated)(await regRes.json());
+	const appRes = await asPerson(who, "/v1/machines/approve", {
+		method: "POST",
+		body: JSON.stringify({ userCode }),
+	});
+	expect(appRes.status).toBe(200);
+	const pollRes = await fetch(`${relay.base}/v1/machines/poll`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({
+			jws: await Effect.runPromise(
+				Jws.sign({ op: "machine.poll", iat: Date.now(), userCode } satisfies Relay.PollClaims, key, { kid: keyId }),
+			),
+		}),
+	});
+	expect(pollRes.status).toBe(200);
+	const polled = Schema.decodeUnknownSync(Relay.PairingStatus)(await pollRes.json());
+	expect(polled.status).toBe("approved");
+	return { id, key, keyId, endpointId };
+};
+
+const checkAccess = async (
+	machine: { readonly key: Jws.PrivateKey; readonly keyId: string },
+	endpoint: string,
+	actor: { readonly id: string; readonly scope: string },
+) => {
+	const claims: Relay.CheckClaims = {
+		op: "machine.check",
+		iat: Date.now(),
+		endpoint,
+		actor,
+		action: "view",
+	};
+	return fetch(`${relay.base}/v1/machines/check`, {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ jws: await Effect.runPromise(Jws.sign(claims, machine.key, { kid: machine.keyId })) }),
+	});
+};
+
+const bindKey = async (
+	who: Awaited<ReturnType<typeof clerkUser>>,
+	key: Jws.PrivateKey,
+	sub: string,
+	options: { readonly iat?: number; readonly vouch?: ReadonlyArray<string> } = {},
+) => {
+	const claims: Relay.EndpointBindClaims = {
+		op: "endpoint.bind",
+		sub,
+		iat: options.iat ?? Date.now(),
+	};
+	const jws = await Effect.runPromise(Jws.sign(claims, key, { embed: true }));
+	return asPerson(who, "/v1/endpoints", {
+		method: "POST",
+		body: JSON.stringify({ jws, ...(options.vouch === undefined ? {} : { vouch: options.vouch }) }),
+	});
+};
+
+describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and iroh auth", () => {
+	beforeAll(async () => {
+		relay = await startRelay(run, { IROH_AUTH_TOKEN: irohToken });
+		owner = await clerkUser(`${run}-owner`);
+		member = await clerkUser(`${run}-member`);
+		outsider = await clerkUser(`${run}-outsider`);
+	});
+
+	afterAll(async () => {
+		await owner?.remove();
+		await member?.remove();
+		await outsider?.remove();
+		relay?.stop();
+	});
+
+	it("round-trips Ed25519 JWK seed and Iroh endpoint id helpers", async () => {
+		const key = await Effect.runPromise(Jws.generate());
+		const seed = await Effect.runPromise(Jws.seedOf(key));
+		const endpointId = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(key)));
+		const restored = await Effect.runPromise(Jws.publicOfEndpoint(endpointId));
+		expect(seed.length).toBe(32);
+		expect(endpointId).toMatch(/^[0-9a-f]{64}$/);
+		expect(restored).toEqual(Jws.publicOf(key));
+		const invalid = await Effect.runPromise(Effect.exit(Jws.publicOfEndpoint("not-hex")));
+		expect(invalid._tag).toBe("Failure");
+	});
+
+	it("enforces every IrohP2P.tla Relay authorization rule, personal workspace refusal, endpoint binding, and iroh auth", async () => {
+		const ownerMe = decodeMe(await (await asPerson(owner, "/v1/me")).json());
+		const memberMe = decodeMe(await (await asPerson(member, "/v1/me")).json());
+		const outsiderMe = decodeMe(await (await asPerson(outsider, "/v1/me")).json());
+		const personalWs = ownerMe.workspaces.find(Relay.isPersonalWorkspace)!;
+
+		const teamWs = decodeWorkspace(
+			await (
+				await asPerson(owner, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "Core Team" }) })
+			).json(),
+		);
+		// Add member to teamWs.
+		relay.psql(
+			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${memberMe.account.id}', 'member')`,
+		);
+
+		const machineLinked = await registerMachine(owner, "linked-box");
+		const machineUnlinked = await registerMachine(owner, "unlinked-box");
+
+		// Personal ('local') workspace refuses link, list, and unlink.
+		const personalLink = await asPerson(owner, `/v1/workspaces/${personalWs.id}/machines`, {
+			method: "POST",
+			body: JSON.stringify({ machineId: machineLinked.id }),
+		});
+		const personalList = await asPerson(owner, `/v1/workspaces/${personalWs.id}/machines`);
+		const personalUnlink = await asPerson(owner, `/v1/workspaces/${personalWs.id}/machines/${machineLinked.id}`, {
+			method: "DELETE",
+		});
+
+		// Non-owner member cannot link owner's machine; owner can.
+		const nonOwnerLink = await asPerson(member, `/v1/workspaces/${teamWs.id}/machines`, {
+			method: "POST",
+			body: JSON.stringify({ machineId: machineLinked.id }),
+		});
+		const ownerLink = await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines`, {
+			method: "POST",
+			body: JSON.stringify({ machineId: machineLinked.id }),
+		});
+		expect(ownerLink.status).toBe(200);
+
+		// Desktop keys: member, owner, outsider, attacker (never bound), vouched (unlinked machine).
+		const memberKey = await Effect.runPromise(Jws.generate());
+		const ownerKey = await Effect.runPromise(Jws.generate());
+		const outsiderKey = await Effect.runPromise(Jws.generate());
+		const attackerKey = await Effect.runPromise(Jws.generate());
+		const vouchedKey = await Effect.runPromise(Jws.generate());
+
+		const memberEp = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(memberKey)));
+		const ownerEp = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(ownerKey)));
+		const outsiderEp = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(outsiderKey)));
+		const attackerEp = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(attackerKey)));
+		const vouchedEp = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(vouchedKey)));
+
+		// Endpoint binding checks: sub !== caller.accountId replay and stale iat are refused.
+		const subMismatch = await bindKey(member, memberKey, ownerMe.account.id);
+		const staleBind = await bindKey(member, memberKey, memberMe.account.id, { iat: Date.now() - 120_000 });
+		const memberBind = await bindKey(member, memberKey, memberMe.account.id, { vouch: [vouchedEp] });
+		const ownerBind = await bindKey(owner, ownerKey, ownerMe.account.id);
+		const outsiderBind = await bindKey(outsider, outsiderKey, outsiderMe.account.id);
+		expect(decodeEndpoints(await memberBind.json()).endpointId).toBe(memberEp);
+		expect(ownerBind.status).toBe(200);
+		expect(outsiderBind.status).toBe(200);
+
+		// iroh-relay admission callout (/v1/iroh/auth): requires bearer token, admits registered machine,
+		// live device_key, and live vouch; denies unknown endpoint.
+		const irohNoAuth = await irohCallout(machineLinked.endpointId);
+		const irohWrongAuth = await irohCallout(machineLinked.endpointId, "wrong");
+		const irohMachine = await irohCallout(machineLinked.endpointId, irohToken);
+		const irohDeviceKey = await irohCallout(memberEp, irohToken);
+		const irohVouch = await irohCallout(vouchedEp, irohToken);
+		const irohUnknown = await irohCallout(attackerEp, irohToken);
+
+		// Check matrix against linked machine and unlinked machine:
+		const validMember = decodeCheck(
+			await (await checkAccess(machineLinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+		const unboundAttacker = decodeCheck(
+			await (await checkAccess(machineLinked, attackerEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+		const vouchedAsActor = decodeCheck(
+			await (await checkAccess(machineLinked, vouchedEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+		const crossAccountKey = decodeCheck(
+			await (await checkAccess(machineLinked, ownerEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+		const personalScope = decodeCheck(
+			await (await checkAccess(machineLinked, ownerEp, { id: ownerMe.account.id, scope: personalWs.id })).json(),
+		);
+		const rootClaim = decodeCheck(
+			await (await checkAccess(machineLinked, ownerEp, { id: "local", scope: "local" })).json(),
+		);
+		const nonMember = decodeCheck(
+			await (await checkAccess(machineLinked, outsiderEp, { id: outsiderMe.account.id, scope: teamWs.id })).json(),
+		);
+		const unlinkedMachine = decodeCheck(
+			await (await checkAccess(machineUnlinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+
+		// Member removed from workspace -> denied immediately.
+		relay.psql(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${memberMe.account.id}'`);
+		const afterMemberRemoved = decodeCheck(
+			await (await checkAccess(machineLinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+
+		// Re-add member, then unbind key (sign-out) -> denied immediately.
+		relay.psql(
+			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${memberMe.account.id}', 'member')`,
+		);
+		expect((await asPerson(member, `/v1/endpoints/${memberEp}`, { method: "DELETE" })).status).toBe(204);
+		const afterUnbind = decodeCheck(
+			await (await checkAccess(machineLinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+
+		// Re-bind member key, test non-admin unlink refusal vs owner unlink.
+		expect((await bindKey(member, memberKey, memberMe.account.id)).status).toBe(200);
+		const nonAdminUnlink = await asPerson(member, `/v1/workspaces/${teamWs.id}/machines/${machineLinked.id}`, {
+			method: "DELETE",
+		});
+		const ownerUnlink = await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines/${machineLinked.id}`, {
+			method: "DELETE",
+		});
+		const afterUnlink = decodeCheck(
+			await (await checkAccess(machineLinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
+		);
+
+		// Re-link, then deregister machine -> links deleted, check returns MachineRevoked, iroh auth returns false.
+		expect(
+			(
+				await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines`, {
+					method: "POST",
+					body: JSON.stringify({ machineId: machineLinked.id }),
+				})
+			).status,
+		).toBe(200);
+		const revokeRes = await fetch(`${relay.base}/v1/machines/revoke`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				jws: await Effect.runPromise(
+					Jws.sign(
+						{
+							op: "machine.revoke",
+							iat: Date.now(),
+							jti: randomUUID(),
+							machineId: machineLinked.id,
+						} satisfies Relay.RevokeClaims,
+						machineLinked.key,
+						{ kid: machineLinked.keyId },
+					),
+				),
+			}),
+		});
+		expect(revokeRes.status).toBe(204);
+		const afterRevokeCheck = await checkAccess(machineLinked, memberEp, {
+			id: memberMe.account.id,
+			scope: teamWs.id,
+		});
+		const irohAfterRevoke = await irohCallout(machineLinked.endpointId, irohToken);
+
+		const artifact = {
+			personalWorkspace: {
+				link: { status: personalLink.status, tag: decodeError(await personalLink.json())._tag },
+				list: { status: personalList.status, tag: decodeError(await personalList.json())._tag },
+				unlink: { status: personalUnlink.status, tag: decodeError(await personalUnlink.json())._tag },
+			},
+			nonOwnerLink: { status: nonOwnerLink.status, tag: decodeError(await nonOwnerLink.json())._tag },
+			endpoints: {
+				subMismatch: { status: subMismatch.status, tag: decodeError(await subMismatch.json())._tag },
+				staleBind: { status: staleBind.status, tag: decodeError(await staleBind.json())._tag },
+			},
+			irohAuth: {
+				noAuth: irohNoAuth.status,
+				wrongAuth: irohWrongAuth.status,
+				registeredMachine: { status: irohMachine.status, body: await irohMachine.text() },
+				deviceKey: { status: irohDeviceKey.status, body: await irohDeviceKey.text() },
+				vouch: { status: irohVouch.status, body: await irohVouch.text() },
+				unknown: { status: irohUnknown.status, body: await irohUnknown.text() },
+				revokedMachine: { status: irohAfterRevoke.status, body: await irohAfterRevoke.text() },
+			},
+			checks: {
+				validMember,
+				unboundAttacker,
+				vouchedAsActor,
+				crossAccountKey,
+				personalScope,
+				rootClaim,
+				nonMember,
+				unlinkedMachine,
+				afterMemberRemoved,
+				afterUnbind,
+				nonAdminUnlink: { status: nonAdminUnlink.status, tag: decodeError(await nonAdminUnlink.json())._tag },
+				ownerUnlinkStatus: ownerUnlink.status,
+				afterUnlink,
+				afterRevoke: { status: afterRevokeCheck.status, tag: decodeError(await afterRevokeCheck.json())._tag },
+				remainingLinksForRevokedMachine: Number(
+					relay.psql(`SELECT count(*) FROM link WHERE machine_id = '${machineLinked.id}'`),
+				),
+			},
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/authz.json");
+	}, 60_000);
+});

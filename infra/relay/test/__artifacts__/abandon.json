@@ -8,11 +8,7 @@
 	"afterRace": {
 		"online": true,
 		"relayKeyIsLocalKey": true,
-		"machineFileWorkspaces": 1
-	},
-	"stale": {
-		"status": 404,
-		"error": "Relay.NotFound"
+		"machineHasRelay": true
 	},
 	"competing": [
 		{

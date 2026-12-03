@@ -520,12 +520,10 @@ export const RemoteServerStatus = Schema.Struct({
 	seenAt: Schema.NullOr(Schema.Number),
 	/** The build it last reported; none before it was ever reached. */
 	version: Schema.NullOr(Schema.String),
-	/** The machine's own id, as it last reported it; none before it was reached or before its first connect. */
+	/** The machine's own id, as it last reported it; none before it was reached or before its first run. */
 	machineId: Schema.NullOr(Schema.String),
-	/** The workspaces it is linked to, each with the thumbprint of its key, as it last reported them. */
-	workspaces: Schema.Array(
-		Schema.Struct({ id: Schema.String, keyId: Schema.String, leaving: Schema.optionalKey(Schema.Boolean) }),
-	),
+	/** The Relay registration it last reported, or null when unregistered. */
+	relay: Schema.NullOr(Machine.RelayStatus),
 });
 export type RemoteServerStatus = typeof RemoteServerStatus.Type;
 
@@ -935,7 +933,7 @@ export const Api = RpcGroup.make(
 		success: ModelList,
 		error: Schema.Union([CodeworkUnavailable, ModelsError]),
 	}),
-	/** The default machine and the workspaces it is connected to. */
+	/** The default machine and its Relay registration. */
 	Rpc.make("machine.info", {
 		success: Machine.Status,
 		error: CodeworkUnavailable,
@@ -946,15 +944,15 @@ export const Api = RpcGroup.make(
 		success: Machine.Status,
 		error: CodeworkUnavailable,
 	}),
-	/** Disconnects the default machine, or the paired machine `serverId`, from a workspace. */
+	/** Deregisters the default machine, or the paired machine `serverId`, from Relay. */
 	Rpc.make("machine.disconnect", {
-		payload: { ...Machine.Disconnect.fields, serverId: Schema.optionalKey(Schema.String) },
+		payload: { serverId: Schema.optionalKey(Schema.String) },
 		success: Machine.Disconnected,
 		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
 	}),
-	/** Connects the default machine, or the paired machine `serverId`, to a workspace: the code to approve, then the link. */
+	/** Registers the default machine, or the paired machine `serverId`, with Relay: the code to approve, then the registration. */
 	Rpc.make("machine.connect", {
-		payload: { workspaceId: Schema.String, serverId: Schema.optionalKey(Schema.String) },
+		payload: { serverId: Schema.optionalKey(Schema.String) },
 		success: Machine.ConnectEvent,
 		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
 		stream: true,

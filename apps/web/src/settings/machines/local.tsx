@@ -55,7 +55,7 @@ export function ThisMachine() {
 	const refresh = useAtomRefresh(machineAtom);
 	const { ready, workspace } = useWorkspace();
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
-	const membership = useMembership(identity?.id ?? null, identity?.workspaces ?? [], workspace);
+	const membership = useMembership(identity?.id ?? null, identity?.relay ?? null, workspace);
 	if (status === undefined || AsyncResult.isInitial(machine))
 		return (
 			// The sections the page brings, each the size of its rows, so nothing moves when it lands. A

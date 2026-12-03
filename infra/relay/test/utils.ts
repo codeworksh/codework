@@ -11,8 +11,21 @@ const envPath = fileURLToPath(new URL("../../../.env.local", import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
 export const secretKey = process.env.CLERK_SECRET_KEY;
 
-const compose = (args: ReadonlyArray<string>) =>
-	execFileSync("docker", ["compose", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const compose = (args: ReadonlyArray<string>) => {
+	try {
+		return execFileSync("docker", ["compose", ...args], {
+			cwd: root,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+	} catch {
+		return execFileSync("docker-compose", [...args], {
+			cwd: root,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+	}
+};
 
 /** Resolves with the first stdout line `match` accepts; rejects if the process exits first. */
 export const waitForLine = (child: ChildProcess, match: (line: string) => string | undefined) =>

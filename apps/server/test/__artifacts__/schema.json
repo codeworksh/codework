@@ -274,7 +274,7 @@
 				"seenAt": "<time>",
 				"version": "<version>",
 				"machineId": "<machine id>",
-				"workspaces": []
+				"relay": null
 			}
 		],
 		"updated": [
@@ -299,7 +299,7 @@
 				"seenAt": "<time>",
 				"version": "<version>",
 				"machineId": "<machine id>",
-				"workspaces": []
+				"relay": null
 			}
 		],
 		"refused": {
@@ -333,7 +333,7 @@
 			"version": "<version>",
 			"seen_at": "<time>",
 			"identity": "<machine id>",
-			"workspaces": "[]",
+			"workspaces": "null",
 			"device": "<device>",
 			"machine_key": "<machine key>"
 		},

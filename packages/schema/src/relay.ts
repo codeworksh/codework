@@ -1,13 +1,16 @@
 import { Context, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
 import {
+	CheckResult,
+	EndpointId,
+	EndpointsPayload,
+	EndpointsResult,
 	Machine,
 	MachineId,
 	MachineInfo,
 	Me,
 	PairingCreated,
 	PairingStatus,
-	PendingPairing,
 	SignedRequest,
 	Workspace,
 	WorkspaceId,
@@ -15,7 +18,7 @@ import {
 } from "./records.ts";
 
 // The relay's HTTP API (relay.codework.sh): people call it with an auth-vendor session token, machines
-// with requests signed by their own key (see ./jws.ts). The relay implements it; codework is a client.
+// with requests signed by their identity key (see ./jws.ts), and iroh-relay with its bearer token.
 
 export class BadRequest extends Schema.TaggedError<BadRequest>()(
 	"Relay.BadRequest",
@@ -36,7 +39,7 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()(
 	{ httpApiStatus: 503 },
 ) {}
 
-/** The machine's link to the workspace is gone: revoked, replaced, or its owner left. Reconnect to restore it. */
+/** The machine's registration is gone: deregistered or its key was replaced. Reconnect to restore it. */
 export class MachineRevoked extends Schema.TaggedError<MachineRevoked>()(
 	"Relay.MachineRevoked",
 	{ message: Schema.String },
@@ -67,6 +70,15 @@ export class PersonAuth extends HttpApiMiddleware.Service<PersonAuth, { provides
 	},
 ) {}
 
+/** Verifies the managed iroh-relay's bearer token for the admission callout. */
+export class IrohAuth extends HttpApiMiddleware.Service<IrohAuth, { provides: never; requires: never }>()(
+	"relay/IrohAuth",
+	{
+		security: { bearer: HttpApiSecurity.bearer },
+		error: [Unauthorized],
+	},
+) {}
+
 export class MeGroup extends HttpApiGroup.make("me")
 	.add(
 		HttpApiEndpoint.get("get", "/v1/me", {
@@ -75,10 +87,35 @@ export class MeGroup extends HttpApiGroup.make("me")
 			},
 			success: Me,
 		}),
+		/** Every registered machine this account owns (personal `local` inventory). */
+		HttpApiEndpoint.get("machines", "/v1/machines", {
+			success: Schema.Array(Machine),
+		}),
+		/** Approves a registration code; for a known machine id, only its owner may approve. */
+		HttpApiEndpoint.post("approve", "/v1/machines/approve", {
+			payload: Schema.Struct({ userCode: Schema.String }),
+			success: Schema.Struct({ machine: MachineInfo, replaces: Schema.Boolean }),
+			error: [NotFound, Forbidden],
+		}),
+		/** Removes a machine owned by this account, revoking it and deleting its workspace links. */
+		HttpApiEndpoint.delete("remove", "/v1/machines/:machineId", {
+			params: { machineId: MachineId },
+			error: [NotFound, Forbidden],
+		}),
+		/** Binds a desktop device key (proving possession with `sub === caller.accountId`) and upserts vouches. */
+		HttpApiEndpoint.post("endpoints", "/v1/endpoints", {
+			payload: EndpointsPayload,
+			success: EndpointsResult,
+			error: [BadRequest, Unauthorized],
+		}),
+		/** Unbinds a desktop device key owned by this account (e.g. on sign-out). */
+		HttpApiEndpoint.delete("unbind", "/v1/endpoints/:endpointId", {
+			params: { endpointId: EndpointId },
+		}),
 	)
 	.middleware(PersonAuth) {}
 
-/** People create workspaces, and manage pairings and machines in a workspace they belong to. */
+/** People create workspaces and link/unlink owned machines in shared workspaces. */
 export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/workspaces", {
@@ -86,47 +123,35 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 			success: Workspace,
 			error: BadRequest,
 		}),
-		/** Approves a code; the machine's next poll links it, so it answers with what the machine said. */
-		HttpApiEndpoint.post("approve", "/v1/workspaces/:workspaceId/pairings/approve", {
-			params: { workspaceId: WorkspaceId },
-			payload: Schema.Struct({ userCode: Schema.String }),
-			success: Schema.Struct({ machine: MachineInfo }),
-			error: [NotFound, Forbidden],
-		}),
+		/** Lists the shared workspace's linked machines. Refuses personal (`local`) workspaces. */
 		HttpApiEndpoint.get("machines", "/v1/workspaces/:workspaceId/machines", {
 			params: { workspaceId: WorkspaceId },
 			success: Schema.Array(Machine),
-			error: Forbidden,
+			error: [BadRequest, Forbidden],
 		}),
-		/** The workspace's pending connects, each with the code its machine shows. */
-		HttpApiEndpoint.get("pairings", "/v1/workspaces/:workspaceId/pairings", {
+		/** Links an owned machine to a shared workspace. Refuses personal (`local`) workspaces. */
+		HttpApiEndpoint.post("link", "/v1/workspaces/:workspaceId/machines", {
 			params: { workspaceId: WorkspaceId },
-			success: Schema.Array(PendingPairing),
-			error: Forbidden,
+			payload: Schema.Struct({ machineId: MachineId }),
+			success: Machine,
+			error: [BadRequest, NotFound, Forbidden],
 		}),
-		/** Turns a pending connect away; the waiting machine hears it was declined. */
-		HttpApiEndpoint.post("decline", "/v1/workspaces/:workspaceId/pairings/decline", {
-			params: { workspaceId: WorkspaceId },
-			payload: Schema.Struct({ userCode: Schema.String }),
-			error: [NotFound, Forbidden],
-		}),
-		/** Disconnects a machine from the workspace: its owner, or a workspace owner or admin, may. */
-		HttpApiEndpoint.post("remove", "/v1/workspaces/:workspaceId/machines/:machineId/remove", {
+		/** Unlinks a machine from a shared workspace: its owner or a workspace owner/admin may. */
+		HttpApiEndpoint.delete("unlink", "/v1/workspaces/:workspaceId/machines/:machineId", {
 			params: { workspaceId: WorkspaceId, machineId: MachineId },
-			payload: Schema.Struct({ keyId: Schema.String }),
-			error: [NotFound, Forbidden],
+			error: [BadRequest, NotFound, Forbidden],
 		}),
 	)
 	.middleware(PersonAuth) {}
 
-/** Machines authenticate each request with a signature, not a session. */
+/** Machines authenticate each request with a signature from their identity key, not a session. */
 export class MachineGroup extends HttpApiGroup.make("machine").add(
-	HttpApiEndpoint.post("pair", "/v1/pairings", {
+	HttpApiEndpoint.post("register", "/v1/machines", {
 		payload: SignedRequest,
 		success: PairingCreated,
-		error: [Unauthorized, NotFound],
+		error: [Unauthorized],
 	}),
-	HttpApiEndpoint.post("poll", "/v1/pairings/poll", {
+	HttpApiEndpoint.post("poll", "/v1/machines/poll", {
 		payload: SignedRequest,
 		success: PairingStatus,
 		error: [Unauthorized, NotFound],
@@ -139,9 +164,26 @@ export class MachineGroup extends HttpApiGroup.make("machine").add(
 		payload: SignedRequest,
 		error: [Unauthorized, MachineRevoked],
 	}),
+	HttpApiEndpoint.post("check", "/v1/machines/check", {
+		payload: SignedRequest,
+		success: CheckResult,
+		error: [Unauthorized, MachineRevoked],
+	}),
 ) {}
 
-export class Api extends HttpApi.make("relay").add(MeGroup).add(WorkspaceGroup).add(MachineGroup) {}
+/** Admission callout from managed iroh-relay (`access.http`). */
+export class IrohGroup extends HttpApiGroup.make("iroh")
+	.add(
+		HttpApiEndpoint.post("auth", "/v1/iroh/auth", {
+			headers: {
+				"x-iroh-endpoint-id": Schema.String,
+			},
+			success: Schema.Boolean,
+		}),
+	)
+	.middleware(IrohAuth) {}
+
+export class Api extends HttpApi.make("relay").add(MeGroup).add(WorkspaceGroup).add(MachineGroup).add(IrohGroup) {}
 
 export * from "./records.ts";
 export * as Relay from "./relay.ts";

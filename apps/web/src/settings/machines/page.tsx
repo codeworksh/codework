@@ -13,7 +13,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { machinesAtom, meAtom, reachAtom, relayFailure } from "../../kernel/relay";
+import { machinesAtom, machinesKey, meAtom, reachAtom, relayFailure } from "../../kernel/relay";
 import { defaultServerAtom } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Page, Placeholder, Section } from "../blocks";
@@ -88,7 +88,7 @@ function ThisMachine({ workspace }: { readonly workspace: Relay.Workspace | unde
 	const status = useAtomValue(defaultServerAtom);
 	const machine = useAtomValue(useMachineAtom());
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
-	const membership = useMembership(identity?.id ?? null, identity?.workspaces ?? [], workspace);
+	const membership = useMembership(identity?.id ?? null, identity?.relay ?? null, workspace);
 	if (status === undefined || AsyncResult.isInitial(machine)) {
 		return (
 			<Section title="This Machine" description="The computer this app runs on">
@@ -231,7 +231,7 @@ function PairedRow({
 	readonly workspace: Relay.Workspace | undefined;
 	readonly fresh: boolean;
 }) {
-	const membership = useMembership(server.machineId, server.workspaces, workspace);
+	const membership = useMembership(server.machineId, server.relay, workspace);
 	const link = workspace === undefined ? undefined : linkText(membership, workspace);
 	// Its page shows the address; the row keeps only whether the route is plain.
 	const insecure = isPlain(server.url) ? "Insecure" : undefined;
@@ -274,8 +274,8 @@ function Linked({
 	/** The paired machines; unknown until the app server answers, and the list waits for them. */
 	readonly paired: ReadonlyArray<RemoteServerStatus> | undefined;
 }) {
-	const machines = useAtomValue(machinesAtom(workspace.id));
-	const refresh = useAtomRefresh(machinesAtom(workspace.id));
+	const machines = useAtomValue(machinesAtom(machinesKey(workspace)));
+	const refresh = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	const machineAtom = useMachineAtom();
 	const local = useAtomValue(machineAtom);
 	const refreshLocal = useAtomRefresh(machineAtom);
@@ -333,15 +333,13 @@ function Linked({
 	const byMachine = new Map(
 		paired.flatMap((server) => (server.machineId === null ? [] : [[server.machineId, server] as const])),
 	);
-	const own = AsyncResult.isSuccess(local) ? local.value.workspaces : [];
-	const holds = (links: ReadonlyArray<{ readonly id: string; readonly keyId: string }>, machine: Relay.Machine) =>
-		links.some((link) => link.id === workspace.id && link.keyId === machine.keyId);
-	// This machine, or a paired one that answers and holds the key, ends its own link; Relay removes any other.
+	const localRelay = AsyncResult.isSuccess(local) ? local.value.relay : null;
+	// This machine, or a paired one that answers and holds a registration, ends its own registration; Relay removes any other.
 	const unlinkOf = (machine: Relay.Machine): { relation: string; via: Target["via"]; allowed: boolean } => {
 		if (machine.id === localId)
 			return {
 				relation: "This Machine",
-				via: holds(own, machine) ? { kind: "local" } : { kind: "relay" },
+				via: localRelay !== null ? { kind: "local" } : { kind: "relay" },
 				allowed: true,
 			};
 		const server = byMachine.get(machine.id);
@@ -349,7 +347,7 @@ function Linked({
 			return {
 				relation: "Paired",
 				via:
-					isReachable(server) && holds(server.workspaces, machine)
+					isReachable(server) && server.relay !== null
 						? { kind: "paired", serverId: server.id }
 						: { kind: "relay", serverId: server.id },
 				allowed: true,

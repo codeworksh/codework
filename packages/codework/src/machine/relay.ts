@@ -14,8 +14,8 @@ import * as File from "./file.ts";
 const at = (url: string) => HttpApiClient.make(Relay.Api, { baseUrl: url }).pipe(Effect.provide(FetchHttpClient.layer));
 
 /**
- * The relay new connects go to: `CODEWORK_RELAY_URL`, default https://relay.codework.sh. A link keeps
- * talking to the relay it was made with, whatever this says later.
+ * The relay new connects go to: `CODEWORK_RELAY_URL`, default https://relay.codework.sh. A registered
+ * machine keeps talking to the relay it registered with, whatever this says later.
  */
 export class Client extends Context.Service<
 	Client,
@@ -31,7 +31,7 @@ export class Client extends Context.Service<
 }
 
 /** What this machine says about itself to the relay. */
-const describe = Effect.fn("Machine.describe")(function* (machine: File.Machine) {
+const describe = Effect.fn("Machine.describe")(function* (machine: File.Machine, irohRelayUrl: string | null = null) {
 	const localHostName = yield* hostName.pipe(Effect.provide(NodeServices.layer));
 	return {
 		id: machine.id,
@@ -41,26 +41,26 @@ const describe = Effect.fn("Machine.describe")(function* (machine: File.Machine)
 		os: process.platform,
 		arch: process.arch,
 		version: pkg.version,
+		irohRelayUrl,
 	} satisfies Relay.MachineInfo;
 });
 
-/** This machine and its workspaces, as the desktop app shows them. */
+/** This machine and its Relay registration, as the desktop app shows them. */
 export const status = Effect.fn("Machine.status")(function* (home: string) {
 	const stored = yield* File.read(home);
 	const localHostName = yield* hostName.pipe(Effect.provide(NodeServices.layer));
-	if (stored._tag === "None")
-		return { id: null, localHostName, givenName: null, workspaces: [] } satisfies Machine.Status;
+	if (stored._tag === "None") {
+		return { id: null, localHostName, givenName: null, relay: null } satisfies Machine.Status;
+	}
 	const machine = stored.value;
 	return {
 		id: machine.id,
 		localHostName,
 		givenName: machine.givenName ?? null,
-		workspaces: Object.entries(machine.workspaces).map(([id, link]) => ({
-			id,
-			name: link.name,
-			keyId: link.keyId,
-			leaving: link.leaving === true,
-		})),
+		relay:
+			machine.relay === undefined
+				? null
+				: { url: machine.relay.url, ...(machine.relay.leaving === true ? { leaving: true } : {}) },
 	} satisfies Machine.Status;
 });
 
@@ -77,182 +77,150 @@ export const rename = Effect.fn("Machine.rename")(function* (home: string, given
 });
 
 /**
- * Pairs this home with a workspace: registers a fresh key with the relay, shows the code a member
- * approves, and polls with that key until the relay links it, then saves the link. Each workspace gets
- * its own key, and only this process can take the link: a connect that stops is never linked.
+ * Registers this machine with Relay using its identity key, shows the code a person approves, and
+ * polls with that key until Relay activates the registration, then saves `relay.url`.
  */
 export const connect = Effect.fn("Machine.connect")(function* (options: {
 	readonly home: string;
-	readonly workspaceId?: string | undefined;
 	readonly machineId?: string | undefined;
 	readonly onCode: (userCode: string) => Effect.Effect<void>;
 }) {
 	const client = yield* Client;
 	yield* File.checkId(options.machineId);
 	const machine = yield* File.update(options.home, { machineId: options.machineId }, Effect.succeed);
-	const key = yield* Jws.generate();
-	const keyId = yield* Jws.thumbprint(Jws.publicOf(key));
 	const iat = yield* Clock.currentTimeMillis;
-	const binding: Relay.IdentityClaims = { op: "identity.bind", iat, keyId };
-	const claims: Relay.PairingClaims = {
-		op: "pairing.create",
+	const claims: Relay.RegisterClaims = {
+		op: "machine.register",
 		iat,
 		machine: yield* describe(machine),
-		workspaceId: options.workspaceId ?? null,
-		identity: yield* Jws.sign(binding, machine.identity.key, { embed: true }),
 	};
-	const pairing = yield* client.api.machine
-		.pair({ payload: { jws: yield* Jws.sign(claims, key, { embed: true }) } })
-		.pipe(
-			Effect.catchTag("Relay.NotFound", () =>
-				Effect.fail(new Machine.ConnectError({ message: "No such workspace" })),
-			),
-		);
+	const pairing = yield* client.api.machine.register({
+		payload: { jws: yield* Jws.sign(claims, machine.identity.key, { embed: true }) },
+	});
 	yield* options.onCode(pairing.userCode);
 
 	const poll = Effect.gen(function* () {
-		const claims: Relay.PollClaims = { op: "pairing.poll", iat: yield* Clock.currentTimeMillis };
-		return yield* client.api.machine.poll({ payload: { jws: yield* Jws.sign(claims, key, { kid: keyId }) } });
+		const claims: Relay.PollClaims = {
+			op: "machine.poll",
+			iat: yield* Clock.currentTimeMillis,
+			userCode: pairing.userCode,
+		};
+		return yield* client.api.machine.poll({
+			payload: { jws: yield* Jws.sign(claims, machine.identity.key, { kid: machine.identity.keyId }) },
+		});
 	}).pipe(
 		// A dropped request or a relay restart doesn't end the connect; the next poll asks again.
 		Effect.catchTag("HttpClientError", (error) =>
-			Effect.logDebug("Pairing poll failed", error).pipe(Effect.as(undefined)),
+			Effect.logDebug("Registration poll failed", error).pipe(Effect.as(undefined)),
 		),
 	);
-	let previous = machine;
+
 	const deadline = (yield* Clock.currentTimeMillis) + pairing.expiresIn * 1000;
 	while ((yield* Clock.currentTimeMillis) < deadline) {
 		yield* Effect.sleep(Duration.seconds(pairing.interval));
-		const status = yield* poll;
-		if (status === undefined) continue;
-		if (status.status !== "approved") {
-			if (status.status === "pending") continue;
-			if (status.status === "expired") break;
+		const state = yield* poll;
+		if (state === undefined) continue;
+		if (state.status !== "approved") {
+			if (state.status === "pending") continue;
+			if (state.status === "expired") break;
 			return yield* new Machine.ConnectError({
-				message:
-					status.status === "declined"
-						? "The connect was declined; run connect again for a new code"
-						: "Another connect for this machine finished first",
+				message: "Another connect for this machine finished first",
 			});
 		}
-		const { connected } = status;
-		// A poll response can arrive after another connect saved a different key.
-		// Observe that change under the lock, then poll again before replacing it.
-		const id = connected.workspace.id;
-		const stored = yield* File.update(options.home, {}, (current) =>
-			Effect.succeed(
-				current.workspaces[id]?.keyId !== previous.workspaces[id]?.keyId
-					? current
-					: {
-							...current,
-							workspaces: {
-								...current.workspaces,
-								[connected.workspace.id]: {
-									name: connected.workspace.name,
-									account: connected.account,
-									relay: client.url,
-									key,
-									keyId,
-								},
-							},
-						},
-			),
-		);
-		if (stored.workspaces[id]?.keyId === keyId) return connected;
-		previous = stored;
+		yield* File.update(options.home, {}, (current) => Effect.succeed({ ...current, relay: { url: client.url } }));
+		return state.connected;
 	}
 	return yield* new Machine.ConnectError({ message: "The code expired before it was approved; run connect again" });
 });
 
 /**
- * Asks the link's relay to revoke it, signed with its own key: true once the relay confirms, or says it
- * was revoked already; false when it can't be reached in time.
+ * Asks the registered Relay to revoke this machine, signed with its identity key: true once Relay
+ * confirms or says it was already revoked; false when Relay can't be reached in time.
  */
-const revoke = (machineId: string, workspaceId: string, link: File.Machine["workspaces"][string]) =>
+const revoke = (
+	machine: File.Machine & { readonly identity: NonNullable<File.Machine["identity"]> },
+	relayUrl: string,
+) =>
 	Effect.gen(function* () {
 		const claims: Relay.RevokeClaims = {
 			op: "machine.revoke",
 			iat: yield* Clock.currentTimeMillis,
 			jti: uuidv7(),
-			workspaceId,
-			machineId,
+			machineId: machine.id,
 		};
-		const api = yield* at(link.relay);
-		yield* api.machine.revoke({ payload: { jws: yield* Jws.sign(claims, link.key, { kid: link.keyId }) } });
+		const api = yield* at(relayUrl);
+		yield* api.machine.revoke({
+			payload: { jws: yield* Jws.sign(claims, machine.identity.key, { kid: machine.identity.keyId }) },
+		});
 	}).pipe(
 		// Leave time for the local update before the desktop RPC expires.
 		Effect.timeout("3 seconds"),
 		Effect.as(true),
 		Effect.catchTag("Relay.MachineRevoked", () => Effect.succeed(true)),
-		Effect.catch((error) => Effect.logDebug(`Revoke at ${link.name} failed`, error).pipe(Effect.as(false))),
+		Effect.catch((error) => Effect.logDebug(`Revoke at ${relayUrl} failed`, error).pipe(Effect.as(false))),
 	);
 
 /**
- * One heartbeat per connected workspace, each to the relay its link was made with, all at once. A link
- * the relay refuses as revoked is removed, but only while it still holds the refused key. A leaving link
- * asks for its revoke again instead, and is removed once the relay confirms.
+ * Single heartbeat per registered machine, to the Relay it registered with. If Relay refuses with
+ * `MachineRevoked`, clears local `relay` state. If the machine is `leaving`, retries revoke until
+ * Relay confirms and then clears local `relay` state.
  */
 export const heartbeat = Effect.fn("Machine.heartbeat")(function* (home: string) {
 	const stored = yield* File.read(home);
 	if (stored._tag === "None") return;
 	const machine = stored.value;
+	if (machine.relay === undefined || machine.identity === undefined) return;
+	const identified = { ...machine, identity: machine.identity };
+	const relayUrl = machine.relay.url;
+
+	if (machine.relay.leaving === true) {
+		const revoked = yield* revoke(identified, relayUrl);
+		if (revoked) {
+			yield* File.clearRelay(home, relayUrl).pipe(
+				Effect.catch((error) => Effect.logDebug("Clearing leaving relay state failed", error)),
+			);
+		}
+		return;
+	}
+
 	const info = yield* describe(machine);
-	yield* Effect.forEach(
-		Object.entries(machine.workspaces),
-		([workspaceId, link]) =>
-			link.leaving === true
-				? revoke(machine.id, workspaceId, link).pipe(
-						Effect.flatMap((revoked) =>
-							revoked ? File.removeLink(home, workspaceId, link.keyId).pipe(Effect.asVoid) : Effect.void,
-						),
-						Effect.catch((error) => Effect.logDebug(`Leaving ${link.name} failed`, error)),
-					)
-				: Effect.gen(function* () {
-						const api = yield* at(link.relay);
-						const claims: Relay.HeartbeatClaims = {
-							op: "machine.heartbeat",
-							iat: yield* Clock.currentTimeMillis,
-							workspaceId,
-							machine: info,
-						};
-						yield* api.machine.heartbeat({
-							payload: { jws: yield* Jws.sign(claims, link.key, { kid: link.keyId }) },
-						});
-					}).pipe(
-						Effect.timeout("10 seconds"),
-						Effect.catchTags({
-							"Relay.MachineRevoked": (revoked) =>
-								Effect.logWarning(`Disconnected from ${link.name}: ${revoked.message}`).pipe(
-									Effect.andThen(File.removeLink(home, workspaceId, link.keyId)),
-								),
-							// Refused but not revoked, most often a clock more than a minute off: worth seeing in the log.
-							"Relay.Unauthorized": (refused) =>
-								Effect.logWarning(`Heartbeat to ${link.name} refused: ${refused.message}`),
-						}),
-						Effect.catch((error) => Effect.logDebug(`Heartbeat to ${link.name} failed`, error)),
-					),
-		{ concurrency: "unbounded", discard: true },
+	yield* Effect.gen(function* () {
+		const api = yield* at(relayUrl);
+		const claims: Relay.HeartbeatClaims = {
+			op: "machine.heartbeat",
+			iat: yield* Clock.currentTimeMillis,
+			machine: info,
+		};
+		yield* api.machine.heartbeat({
+			payload: { jws: yield* Jws.sign(claims, identified.identity.key, { kid: identified.identity.keyId }) },
+		});
+	}).pipe(
+		Effect.timeout("10 seconds"),
+		Effect.catchTags({
+			"Relay.MachineRevoked": (revoked) =>
+				Effect.logWarning(`Deregistered from ${relayUrl}: ${revoked.message}`).pipe(
+					Effect.andThen(File.clearRelay(home, relayUrl)),
+				),
+			// Refused but not revoked, most often a clock more than a minute off: worth seeing in the log.
+			"Relay.Unauthorized": (refused) => Effect.logWarning(`Heartbeat to ${relayUrl} refused: ${refused.message}`),
+		}),
+		Effect.catch((error) => Effect.logDebug(`Heartbeat to ${relayUrl} failed`, error)),
 	);
 });
 
 /**
- * Leaves a workspace: asks the link's relay to revoke it, then forgets it locally. When the relay can't
- * confirm, the link is kept as leaving, with its key, and each heartbeat asks again until it does; the
- * relay still lists it until then. `revoked` says whether it confirmed now.
+ * Deregisters this machine from Relay: asks Relay to revoke it, then clears local `relay` state.
+ * When Relay can't confirm, sets `leaving: true` so the machine immediately stops acting as enrolled
+ * and retries revoke on every heartbeat until Relay confirms.
  */
-export const disconnect = Effect.fn("Machine.disconnect")(function* (
-	home: string,
-	workspaceId: string,
-	expectedKeyId?: string,
-) {
+export const disconnect = Effect.fn("Machine.disconnect")(function* (home: string) {
 	const stored = yield* File.read(home);
-	const link = stored._tag === "Some" ? stored.value.workspaces[workspaceId] : undefined;
-	if (stored._tag === "None" || link === undefined) {
-		return yield* new Machine.ConnectError({ message: `This machine is not connected to workspace ${workspaceId}` });
+	if (stored._tag === "None" || stored.value.relay === undefined || stored.value.identity === undefined) {
+		return yield* new Machine.ConnectError({ message: "This machine is not connected to Relay" });
 	}
-	if (expectedKeyId !== undefined && link.keyId !== expectedKeyId)
-		return yield* new Machine.ConnectError({ message: "This machine link has changed" });
-	const revoked = yield* revoke(stored.value.id, workspaceId, link);
-	yield* revoked ? File.removeLink(home, workspaceId, link.keyId) : File.markLeaving(home, workspaceId, link.keyId);
-	return { workspace: link.name, revoked };
+	const machine = { ...stored.value, identity: stored.value.identity };
+	const relayUrl = stored.value.relay.url;
+	const revoked = yield* revoke(machine, relayUrl);
+	yield* revoked ? File.clearRelay(home, relayUrl) : File.markLeaving(home, relayUrl);
+	return { relay: relayUrl, revoked };
 });
