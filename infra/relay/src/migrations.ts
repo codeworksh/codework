@@ -102,13 +102,13 @@ export const migrations = {
 
 		// Proven desktop device keys bound to an account via signed JWS (sub === caller.accountId).
 		yield* sql`
-			CREATE TABLE device_key (
+			CREATE TABLE devkey (
 				endpoint_id TEXT NOT NULL PRIMARY KEY,
 				account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
 				expires_at  TEXT NOT NULL
 			) STRICT
 		`;
-		yield* sql`CREATE INDEX device_key_account ON device_key (account_id)`;
+		yield* sql`CREATE INDEX devkey_account ON devkey (account_id)`;
 
 		// Per-account relay allowlist for unlinked machines. Admitted to iroh-relay only; acts for nobody.
 		yield* sql`

@@ -83,7 +83,11 @@ export const clerkUser = async (run: string) => {
 		lastName: "Lovelace",
 		password: `Relay-e2e-${randomBytes(12).toString("hex")}`,
 	});
-	const session = await clerk.sessions.createSession({ userId: user.id });
+	// Production instances refuse to create sessions, and the user would outlive the failed setup.
+	const session = await clerk.sessions.createSession({ userId: user.id }).catch(async (cause: unknown) => {
+		await clerk.users.deleteUser(user.id);
+		throw cause;
+	});
 	return {
 		token: async () => (await clerk.sessions.getToken(session.id)).jwt,
 		remove: () => clerk.users.deleteUser(user.id),

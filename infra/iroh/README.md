@@ -11,7 +11,7 @@ On each endpoint connection, `iroh-relay` sends `POST /v1/iroh/auth` with:
 - `X-Iroh-Endpoint-Id: <64-hex endpoint id>`
 - `Authorization: Bearer <IROH_RELAY_HTTP_BEARER_TOKEN>`
 
-Relay returns `200` with body `true` when the endpoint is a live registered machine, a live desktop `device_key`, or a live per-account `vouch`, and `200` with body `false` otherwise.
+Relay returns `200` with body `true` when the endpoint is a live registered machine, a live desktop `devkey`, or a live per-account `vouch`, and `200` with body `false` otherwise.
 
 ## Local Development
 

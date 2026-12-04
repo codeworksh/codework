@@ -208,7 +208,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		expect(outsiderBind.status).toBe(200);
 
 		// iroh-relay admission callout (/v1/iroh/auth): requires bearer token, admits registered machine,
-		// live device_key, and live vouch; denies unknown endpoint.
+		// live devkey, and live vouch; denies unknown endpoint.
 		const irohNoAuth = await irohCallout(machineLinked.endpointId);
 		const irohWrongAuth = await irohCallout(machineLinked.endpointId, "wrong");
 		const irohMachine = await irohCallout(machineLinked.endpointId, irohToken);
@@ -383,7 +383,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 
 		// Device keys: 16 live ones per account, a bound key still refreshes at the cap, and expired
 		// rows of any account are purged on the next bind.
-		relay.query(`DELETE FROM device_key WHERE account_id = '${outsiderMe.account.id}'`);
+		relay.query(`DELETE FROM devkey WHERE account_id = '${outsiderMe.account.id}'`);
 		const keys = await Promise.all(Array.from({ length: 17 }, () => Effect.runPromise(Jws.generate())));
 		const binds: Array<number> = [];
 		for (const key of keys.slice(0, 16)) binds.push((await bindKey(outsider, key, outsiderMe.account.id)).status);
@@ -391,12 +391,12 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		const refreshAtCap = await bindKey(outsider, keys[0]!, outsiderMe.account.id);
 		const firstEndpoint = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(keys[0]!)));
 		relay.query(
-			`UPDATE device_key SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour') WHERE endpoint_id = '${firstEndpoint}'`,
+			`UPDATE devkey SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour') WHERE endpoint_id = '${firstEndpoint}'`,
 		);
 		const memberKey = await Effect.runPromise(Jws.generate());
 		expect((await bindKey(member, memberKey, memberMe.account.id)).status).toBe(200);
 		const expiredRows = Number(
-			relay.query(`SELECT count(*) FROM device_key WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+			relay.query(`SELECT count(*) FROM devkey WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
 		);
 		const afterExpiry = await bindKey(outsider, keys[16]!, outsiderMe.account.id);
 
@@ -416,7 +416,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				afterExpiry: afterExpiry.status,
 				liveForAccount: Number(
 					relay.query(
-						`SELECT count(*) FROM device_key WHERE account_id = '${outsiderMe.account.id}' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+						`SELECT count(*) FROM devkey WHERE account_id = '${outsiderMe.account.id}' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
 					),
 				),
 			},

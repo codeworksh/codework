@@ -29,7 +29,7 @@ The API is declared once in [packages/schema/src/relay.ts](../../packages/schema
 
 - **People** call with a Clerk session token as a bearer ([clerk.ts](../../infra/relay/src/clerk.ts)). Relay takes only the verified subject from it and reads email and name from Clerk once on first call. Clerk being unreachable is `Unavailable`, never `Unauthorized`. CORS admits only the desktop renderer's origins ([http.ts](../../infra/relay/src/http.ts)), so the renderer talks to Relay directly.
 - **Machines** never hold a session. Every machine request body is one compact Ed25519 JWS ([jws.ts](../../packages/schema/src/jws.ts)) signed with the machine's identity key. Claims name the operation in `op` and carry `iat` checked against a short freshness window. `revoke` also carries a `jti` persisted in Relay's database to prevent replay across instances.
-- **Managed `iroh-relay` hosts** call `POST /v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`) and `X-Iroh-Endpoint-Id`. Relay answers `200` with body `true` for a live registered machine, a live `device_key`, or a live `vouch`.
+- **Managed `iroh-relay` hosts** call `POST /v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`) and `X-Iroh-Endpoint-Id`. Relay answers `200` with body `true` for a live registered machine, a live `devkey`, or a live `vouch`.
 
 A person's first call to `/v1/me` creates their account and a permanent personal workspace (`slug = 'local'`). `local` holds no `link` rows: personal inventory comes directly from `GET /v1/machines`, and Relay refuses linking to or checking against `local`. Team workspaces get a unique slug (`slug.ts`) and hold shared `link` rows.
 
@@ -43,9 +43,9 @@ One Ed25519 identity key in `<home>/machine.json` ([file.ts](../../packages/code
 
 ## Access Check and Endpoint Keys
 
-- **`device_key` (`POST /v1/endpoints`):** On sign-in, the desktop app server signs `{ op: "endpoint.bind", sub: accountId, iat }` with its install's `deviceKey` (embedding its public JWK) and posts it under the signed-in person's Clerk token. Relay verifies the signature, freshness, and `sub === caller.accountId` before binding that Iroh endpoint id to the account. Sign-out calls `DELETE /v1/endpoints/:endpointId`.
+- **`devkey` (`POST /v1/endpoints`):** On sign-in, the desktop app server signs `{ op: "endpoint.bind", sub: accountId, iat }` with its install's `deviceKey` (embedding its public JWK) and posts it under the signed-in person's Clerk token. Relay verifies the signature, freshness, and `sub === caller.accountId` before binding that Iroh endpoint id to the account. Sign-out calls `DELETE /v1/endpoints/:endpointId`.
 - **`vouch` (`POST /v1/endpoints`):** A signed-in account may vouch for paired peers' endpoint ids (capped per account) so unlinked machines can still use the managed `iroh-relay` for owner-only pairing and root access. Vouches admit to `iroh-relay` only and never authorize `check`.
-- **`POST /v1/machines/check`:** The single place workspace read authorization lives. Given a machine's signed `{ endpoint, actor, action }`, Relay returns `{ allowed: true, name }` only when the machine is registered (not revoked), `endpoint` is bound in `device_key` to `actor.id`, `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to, and the machine is linked to that workspace. A `MachineRevoked` response tells an outdated or replaced machine to clear its local `relay` state and drop open actor connections.
+- **`POST /v1/machines/check`:** The single place workspace read authorization lives. Given a machine's signed `{ endpoint, actor, action }`, Relay returns `{ allowed: true, name }` only when the machine is registered (not revoked), `endpoint` is bound in `devkey` to `actor.id`, `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to, and the machine is linked to that workspace. A `MachineRevoked` response tells an outdated or replaced machine to clear its local `relay` state and drop open actor connections.
 
 ## Roles
 
@@ -57,7 +57,9 @@ The heartbeat runs in the RPC server ([heartbeat.ts](../../packages/codework/src
 
 ## Running Relay
 
-Relay is an Effect `HttpApi` over libSQL through `@effect/sql-libsql`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. Locally the database is a file (`.scratch/relay/relay.db` unless `DATABASE_URL` names another); production is a separate Turso database (`DATABASE_URL` plus `DATABASE_AUTH_TOKEN`). Remote URLs go over HTTP, which is what lets the same client run on Cloudflare Workers. Managed `iroh-relay` configuration lives in [infra/iroh](../../infra/iroh).
+Relay is an Effect `HttpApi` over libSQL through `@effect/sql-libsql`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. Production is [worker.ts](../../infra/relay/src/worker.ts) on Cloudflare Workers at `relay.codework.sh`, deployed by [alchemy.run.ts](../../infra/relay/alchemy.run.ts). Both entries serve the same `routes` from [http.ts](../../infra/relay/src/http.ts), so nothing in the handlers may assume Node. Locally the database is a file (`.scratch/relay/relay.db` unless `DATABASE_URL` names another); production is a separate Turso database (`DATABASE_URL` plus `DATABASE_AUTH_TOKEN`). Remote URLs go over HTTP. On Workers, the `workerd` export condition picks `@libsql/client`'s web build, which can't open a file. Managed `iroh-relay` configuration lives in [infra/iroh](../../infra/iroh).
+
+The Node entry migrates when it starts. The Worker never does: every cold isolate would race to apply the same migrations. The deploy runs [migrate.ts](../../infra/relay/src/migrate.ts) against the database before it uploads the Worker. The Worker that is still live runs against the new schema until the upload finishes, so a migration must leave the schema usable by the code already deployed.
 
 SQLite shapes a few rules that Postgres used to enforce for us:
 

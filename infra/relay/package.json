@@ -6,6 +6,8 @@
 	"type": "module",
 	"scripts": {
 		"start": "node --conditions=development --env-file-if-exists=../../.env.local src/main.ts",
+		"dev": "node --conditions=development --env-file=../../.env.local src/migrate.ts && alchemy dev --env-file ../../.env.local",
+		"deploy": "node --conditions=development --env-file=../../.env.production src/migrate.ts && alchemy deploy --stage live --env-file ../../.env.production",
 		"test": "vp test",
 		"typecheck": "tsc --noEmit"
 	},
@@ -19,6 +21,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",
+		"alchemy": "2.0.0-beta.81",
 		"typescript": "catalog:",
 		"vite-plus": "catalog:"
 	}

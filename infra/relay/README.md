@@ -17,12 +17,13 @@ People call with a Clerk session token. Machines never hold a session: every mac
 ## Code Map
 
 - [`src/main.ts`](./src/main.ts) is the Node entry: it migrates, then serves on `HOST` and `PORT`.
+- [`src/worker.ts`](./src/worker.ts) is the Cloudflare Workers entry, and [`alchemy.run.ts`](./alchemy.run.ts) deploys it. The Worker never migrates; [`src/migrate.ts`](./src/migrate.ts) runs before each deploy.
 - [`src/http.ts`](./src/http.ts) wires the HTTP handlers, person auth and CORS.
 - [`src/accounts.ts`](./src/accounts.ts) holds accounts, workspaces and membership.
 - [`src/machines.ts`](./src/machines.ts) holds connects, approvals, links, heartbeats and revokes.
 - [`src/clerk.ts`](./src/clerk.ts) wraps the auth vendor behind token verification and profile lookup.
 - [`src/db.ts`](./src/db.ts) and [`src/migrations.ts`](./src/migrations.ts) are the libSQL client and its migrations, shipped as code; [`src/sqlite.ts`](./src/sqlite.ts) holds the helpers for ids, times and booleans. Keep schema and migration changes together.
-- [`test`](./test) runs real connects against a real Relay on a libSQL file.
+- [`test`](./test) runs real connects against a real Relay on a libSQL file. [`test/remote.test.ts`](./test/remote.test.ts) is a smoke test against a Relay someone else runs, such as the Worker.
 
 The API contract lives in [`packages/schema/src/relay.ts`](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and desktop renderer call it with typed clients. The machine side of connect lives in [`packages/codework/src/machine`](../../packages/codework/src/machine).
 
@@ -35,7 +36,7 @@ cd infra/relay
 pnpm start
 ```
 
-`pnpm start` reads `CLERK_SECRET_KEY` from the repo root's `.env.local`, as the tests do. Set `DATABASE_URL` to use another database, a `file:` URL or a Turso `libsql://` URL with `DATABASE_AUTH_TOKEN`. Variables you export win over the file.
+`pnpm start` reads the repo root's `.env.local`, as the tests do: `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and `DATABASE_URL` with `DATABASE_AUTH_TOKEN` when you'd rather use a Turso database than the file. Variables you export win over the file.
 
 Migrations are still edited in place before release, so a database made before one changed can fail with a missing column. Deleting `.scratch/relay/relay.db` starts over with an empty one.
 
@@ -48,12 +49,42 @@ pnpm typecheck
 
 The tests spawn Relay on a fresh libSQL file in a temp directory and create a Clerk test user. They take `CLERK_SECRET_KEY` from the environment or the repo root `.env.local`, and skip when it is missing.
 
+## Running the Worker Locally
+
+`vp run dev` runs the Workers build in a local workerd through alchemy, at `http://localhost:1337`. It reads the repo root's `.env.local`, which needs `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and a Turso database in `DATABASE_URL` and `DATABASE_AUTH_TOKEN`: the Worker's libSQL client speaks only HTTP, so a file won't do. It applies migrations first, then starts the Worker. alchemy keeps its state in your Cloudflare account, so it needs your alchemy login (`alchemy login`), even though nothing is deployed.
+
+With the Worker running, the smoke test drives sign-in, a machine connect and revoke, a device key and the `iroh-relay` callout against it. It reads `.env.local` like the other suites:
+
+```sh
+RELAY_URL=http://localhost:1337 vp test test/remote.test.ts
+```
+
 ## Production
 
-Production uses its own Turso database, never a developer's file. Relay reads:
+Production is the Worker at `https://relay.codework.sh` on Cloudflare (DNS is there too), backed by its own Turso database, never a developer's. Its secrets live in the repo root's `.env.production`:
 
-- `DATABASE_URL`, the database's `libsql://<db>-<org>.turso.io` URL (`libsql://` and `https://` both go over HTTP, which Workers needs).
-- `DATABASE_AUTH_TOKEN`, a token for that database.
-- `CLERK_SECRET_KEY` and `IROH_AUTH_TOKEN`, as above.
+- `DATABASE_URL`, the database's `libsql://<db>-<org>.turso.io` URL.
+- `DATABASE_AUTH_TOKEN`, a token for that database that doesn't expire (`turso db tokens create <db>`).
+- `CLERK_SECRET_KEY`, the Clerk production secret key.
+- `IROH_AUTH_TOKEN`, the bearer token the managed `iroh-relay` hosts send. It must match their `IROH_RELAY_HTTP_BEARER_TOKEN` ([infra/iroh](../iroh)).
 
-Relay applies its migrations when it starts.
+To deploy, from `infra/relay` with your Cloudflare login for alchemy:
+
+```sh
+vp run deploy
+```
+
+It applies pending migrations to the production database, then deploys the `relay-live` Worker with its secrets and attaches the `relay.codework.sh` custom domain. Values in `.env.production` win over your shell here, so an exported dev variable can't leak into the deploy. Running it again with nothing changed is a no-op, apart from the migration check.
+
+Then check the deploy. Clerk's production instance refuses to create sessions through the API, so the smoke test can't sign in there; check the routes that need no session instead:
+
+```sh
+set -a; . ../../.env.production; set +a
+curl -i https://relay.codework.sh/v1/me
+curl -i -X POST https://relay.codework.sh/v1/iroh/auth -H "x-iroh-endpoint-id: $(openssl rand -hex 32)"
+curl -i -X POST https://relay.codework.sh/v1/iroh/auth -H "authorization: Bearer $IROH_AUTH_TOKEN" -H "x-iroh-endpoint-id: $(openssl rand -hex 32)"
+```
+
+The first two answer `401`, and the last `200` with body `false`. A real sign-in from the desktop app covers the rest.
+
+Migrations run before the new Worker goes out, so the live Worker briefly serves against the new schema. After the first release, keep migrations additive.

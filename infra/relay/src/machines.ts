@@ -624,10 +624,10 @@ export class Machines extends Context.Service<
 							return { allowed: false, name: null };
 						}
 						// Permitted(m, k, a, w): shared workspace, live registered machine, linked to workspace,
-						// actor is a member of workspace, and device_key binds endpoint k to actor a.
+						// actor is a member of workspace, and devkey binds endpoint k to actor a.
 						const [allowed] = yield* sql<{ readonly name: string | null }>`
 							SELECT a.name
-							FROM device_key dk
+							FROM devkey dk
 							JOIN account a ON a.id = dk.account_id
 							JOIN member mem ON mem.account_id = a.id AND mem.workspace_id = ${uuid(claims.actor.scope)}
 							JOIN workspace w ON w.id = mem.workspace_id AND w.slug <> ${Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG}
@@ -669,9 +669,9 @@ export class Machines extends Context.Service<
 								// The write transaction runs alone, so the caps below hold under concurrent requests.
 								let expiresAt = new Date(Date.now() + vouchSeconds * 1000).toISOString();
 								if (endpointId !== null) {
-									yield* sql`DELETE FROM device_key WHERE expires_at <= ${now(sql)}`;
+									yield* sql`DELETE FROM devkey WHERE expires_at <= ${now(sql)}`;
 									const [others] = yield* sql<{ readonly count: number }>`
-										SELECT count(*) AS count FROM device_key
+										SELECT count(*) AS count FROM devkey
 										WHERE account_id = ${account.id} AND endpoint_id <> ${endpointId}
 									`;
 									if ((others?.count ?? 0) >= maxDeviceKeysPerAccount) {
@@ -680,7 +680,7 @@ export class Machines extends Context.Service<
 										});
 									}
 									const [bound] = yield* sql<{ readonly expiresAt: string }>`
-										INSERT INTO device_key (endpoint_id, account_id, expires_at)
+										INSERT INTO devkey (endpoint_id, account_id, expires_at)
 										VALUES (${endpointId}, ${account.id}, ${fromNow(sql, deviceKeySeconds)})
 										ON CONFLICT (endpoint_id) DO UPDATE SET
 											account_id = excluded.account_id,
@@ -720,7 +720,7 @@ export class Machines extends Context.Service<
 				unbind: Effect.fn("Machines.unbind")(function* (authId, endpointId) {
 					const account = (yield* accounts.ensure(authId)).account;
 					yield* sql`
-						DELETE FROM device_key
+						DELETE FROM devkey
 						WHERE endpoint_id = ${endpointId} AND account_id = ${account.id}
 					`.pipe(Effect.orDie);
 				}),
@@ -730,7 +730,7 @@ export class Machines extends Context.Service<
 					const [row] = yield* sql<{ readonly admitted: number }>`
 						SELECT (
 							EXISTS (SELECT 1 FROM machine WHERE endpoint_id = ${endpointId} AND revoked_at IS NULL)
-							OR EXISTS (SELECT 1 FROM device_key WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
+							OR EXISTS (SELECT 1 FROM devkey WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
 							OR EXISTS (SELECT 1 FROM vouch WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
 						) AS admitted
 					`.pipe(Effect.orDie);
