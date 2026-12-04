@@ -36,6 +36,17 @@ export CODEWORK_RELAY_URL=http://127.0.0.1:8787
 
 Every checkout shares Relay's one local database, and its README has the fix for when a changed migration leaves that database behind.
 
+### 1b. Managed `iroh-relay` (Optional, for Relayed P2P)
+
+To exercise relayed Iroh connections locally, start Relay with `IROH_AUTH_TOKEN=dev-secret`, run `iroh-relay` with [infra/iroh/dev.toml](../../infra/iroh/dev.toml), and export its URL in the RPC server and desktop app shells:
+
+```sh
+IROH_RELAY_HTTP_BEARER_TOKEN=dev-secret iroh-relay --dev --config-path infra/iroh/dev.toml
+export CODEWORK_IROH_RELAYS=http://127.0.0.1:3340
+```
+
+See [infra/iroh/README.md](../../infra/iroh/README.md) for details.
+
 ### 2. CodeWork RPC Server
 
 ```sh

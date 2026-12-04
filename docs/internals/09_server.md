@@ -1,6 +1,6 @@
 # Server
 
-The RPC server (`codework serve`) is the only place an agent runs. It serves one home's harness over Effect RPC on a WebSocket. The CLI, the desktop app server and widget backends are all its clients. This page holds the rules for the contract, who may call it, how clients find it and how it stops.
+The RPC server (`codework serve`) is the only place an agent runs. It serves one home's harness over Effect RPC on two transports: a local/direct WebSocket listener and an optional peer-to-peer Iroh QUIC listener (`ALPN = "codeworkrpc/1"`). The CLI, the desktop app server and widget backends are all its clients. This page holds the rules for the contract, who may call it, how clients find it and how it stops.
 
 ## One Contract
 
@@ -14,22 +14,31 @@ Handlers in [handlers.ts](../../packages/codework/src/server/handlers.ts) stay t
 
 ## Who Is Calling
 
-Every socket is judged once, before the upgrade, in [door.ts](../../packages/codework/src/server/door.ts). There are two kinds of caller ([principal.ts](../../packages/codework/src/server/principal.ts)):
+Every connection is judged once at admission in [door.ts](../../packages/codework/src/server/door.ts) (for WebSocket upgrades) or [iroh.ts](../../packages/codework/src/server/iroh.ts) (for Iroh streams). Both transports attach admitted sockets into one shared `RpcServer.Protocol`. There are three kinds of caller ([principal.ts](../../packages/schema/src/host/principal.ts)):
 
-| Caller | Credential                                  | May                              |
-| ------ | ------------------------------------------- | -------------------------------- |
-| local  | the home's token, from a loopback peer only | everything                       |
-| device | a one-time ticket from a paired device      | everything except manage devices |
+| Caller | Credential                                                     | May                                                                             |
+| ------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| local  | the home's token, from a loopback WebSocket only               | everything                                                                      |
+| device | a one-time ticket (WebSocket) or a paired endpoint key (Iroh)  | everything except manage devices                                                |
+| actor  | an Iroh peer key verified by Relay's `POST /v1/machines/check` | read allowlist only (`server.info`, `index.sync`, `thread.sync`, `thread.page`) |
 
 One call runs the other way: only a device may call `device.leave`, to unpair itself.
 
-The token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any request with an `Origin` header is refused, so no web page can open the socket. The desktop renderer goes through its app server.
+The home token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any WebSocket request with an `Origin` header is refused, and the home token is never accepted over Iroh or from a non-loopback peer. Binding to `0.0.0.0` does not open the server to the network; another computer must pair or connect as a Relay-authorized workspace actor over Iroh.
 
-The right token from a non-loopback peer is refused. Binding to `0.0.0.0` does not open the server to the network. Another computer must pair.
-
-After admission the door files the connection under a random key and adds it to the upgrade request as a header. Every call on that socket carries the upgrade headers, so each call finds its principal by that key. A client cannot claim another connection by sending the header in a call, because the upgrade's headers override it. Ending a connection closes its socket and drops its in-flight calls.
+After admission the door files the connection under a random key and injects it after the client's own request headers, so a client cannot spoof another connection's key. Ending a connection closes its socket and drops its in-flight calls.
 
 The token is fresh on every start and lives only in `<home>/service.json`, written 0600. A `<home>/token` file left by an older build is deleted on start.
+
+## Iroh Listener and Actor Authorization
+
+When the optional `@number0/iroh` native binding is present, `codework serve` binds one Iroh endpoint keyed by the machine's Ed25519 identity key in `machine.json` ([iroh.ts](../../packages/codework/src/server/iroh.ts)). The endpoint id is the lowercase hex of that key. If the binding is absent (for example on unsupported platforms) or cannot bind, the server logs a warning and continues serving over WebSocket only.
+
+Every incoming Iroh connection opens one bidirectional QUIC stream framed with a 4-byte big-endian length prefix and UTF-8 JSON ([iroh.ts in schema](../../packages/schema/src/iroh.ts)). The client sends one `Hello` frame (`pair`, `device`, or `actor`), and the machine verifies the peer's QUIC-authenticated `remoteId()` before replying and handing the stream to the shared RPC protocol.
+
+- **`pair`** exchanges a live pairing code, binding `remoteId()` as the new device's key without needing Relay.
+- **`device`** checks `remoteId()` against the stored device key and idle lifetime (`Pairing.admit`), granting root authority without Relay.
+- **`actor`** refuses reserved root claims (`local` / `local`) locally, then asks [authority.ts](../../packages/codework/src/server/authority.ts) to verify `(remoteId, actor, "view")` with Relay (`POST /v1/machines/check`). Unregistered or `leaving` machines refuse immediately. Admitted actor connections hold a standing answer refreshed at half-life and fail closed if Relay refuses or becomes unreachable within the answer's lifetime. Every RPC call from an actor passes through the door's read allowlist before any handler runs, failing with `Server.Forbidden` for anything else.
 
 ## Pairing Is Full Authority
 
@@ -43,7 +52,7 @@ A paired device can do anything a local caller can, except pair, list or revoke 
 
 Refusals are signed and echo the proof's nonce. This lets a device tell a real refusal from a wrong machine or an impostor, and read the machine's clock to report skew ([apps/server/src/pairing.ts](../../apps/server/src/pairing.ts)). A refusal never says why.
 
-The identity key that signs tickets is the home's identity in `machine.json`, the same key that vouches for Relay link keys. See [relay](./10_relay.md).
+The identity key that signs tickets is the home's identity in `machine.json`—the same Ed25519 key that derives the Iroh endpoint id and signs Relay requests. See [relay](./10_relay.md).
 
 TLS ends at a proxy in front of the server. `X-Forwarded-Proto` is believed only from loopback or a configured trusted proxy ([forwarded.ts](../../packages/schema/src/forwarded.ts)). The result is recorded per device so the app can warn about a plain connection. It does not gate access.
 

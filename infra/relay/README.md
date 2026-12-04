@@ -1,17 +1,18 @@
 # Relay
 
-Relay is the cloud API for accounts, workspaces and machines, served at `relay.codework.sh`. The desktop app calls it for the signed-in person's workspaces and machines, and `codework connect` and the RPC server's heartbeat call it to link a machine and show it online.
+Relay is the cloud API and authorization server for accounts, workspaces, machines and endpoint keys, served at `relay.codework.sh`. The desktop app calls it for the signed-in person's workspaces, personal machine inventory and shared workspace links; `codework connect` and the RPC server call it to register, heartbeat, deregister and check workspace read access; managed `iroh-relay` hosts call it to admit endpoints.
 
-Relay records membership and nothing more. It never runs an agent, never carries RPC traffic, never stores how to reach a machine and never grants access to one. A machine a member can see in Relay still has to be paired before anyone can call it. Read [docs/internals/10_relay.md](../../docs/internals/10_relay.md) before changing auth, signing or link behavior.
+Relay never runs an agent and never carries RPC traffic. Read [docs/internals/10_relay.md](../../docs/internals/10_relay.md) before changing auth, signing, links or access checks.
 
 ## Responsibilities
 
-- Creating a person's account and default workspace on their first call to `/v1/me`.
-- Creating workspaces, and listing a workspace's linked machines, with whether each is online, and its pending connects.
-- Running the connect flow: register a link key, hand out a code, let a member approve or decline it, activate the link on the machine's next poll.
-- Accepting heartbeats and revokes, so a machine can leave and a member can remove one.
+- Creating a person's account and personal workspace (`local`) on their first call to `/v1/me`.
+- Creating shared workspaces, managing links between owned machines and shared workspaces, and listing personal (`GET /v1/machines`) and shared workspace (`GET /v1/workspaces/:wid/machines`) machines with online status, endpoint id and home `iroh-relay` URL.
+- Running machine registration (`POST /v1/machines`, `/v1/machines/poll`, `/v1/machines/approve`) under stable UUIDs, including owner-only replacement of rebuilt machines.
+- Accepting signed heartbeats, revokes and read-access checks (`POST /v1/machines/check`).
+- Binding desktop device keys and per-account vouches (`POST /v1/endpoints`), and answering `iroh-relay` admission callouts (`POST /v1/iroh/auth`).
 
-People call with a Clerk session token. Machines never hold a session: every machine request is one compact JWS signed with its link key. Keep the two kinds of caller apart.
+People call with a Clerk session token. Machines never hold a session: every machine request is one compact JWS signed with its identity key. `iroh-relay` hosts call `/v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`). Keep the three kinds of caller apart.
 
 ## Code Map
 
