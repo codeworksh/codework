@@ -357,7 +357,7 @@ describe("connectors & connections", () => {
 					refresh: "ghu_legacy_token",
 					expires: 0,
 					apiEndpoint: "https://api.individual.githubcopilot.com",
-					availableModelIds: ["claude-sonnet-4.5"],
+					availableModelIds: ["claude-sonnet-5.5"],
 				},
 			}),
 		);
