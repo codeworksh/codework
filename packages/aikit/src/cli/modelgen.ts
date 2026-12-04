@@ -135,10 +135,14 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 	"anthropic/claude-sonnet-4-5-20250929",
 ]);
 
+// Google routes a deprecated Gemini model to its successor and then shuts it down within months.
+const DROPS_DEPRECATED_MODELS = new Set(["google", "google-vertex"]);
+
 function usable(providerId: string, provider: ModelsDevProvider, model: ModelsDevModel): boolean {
 	return (
 		Boolean(model.tool_call) &&
 		!MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${providerId}/${model.id}`) &&
+		!(DROPS_DEPRECATED_MODELS.has(providerId) && model.status === "deprecated") &&
 		// If `resolveModelNpm` fallbacks to `@ai-sdk/openai-compatible`
 		// isAISDKPakage will be truthy, modify resolveModelNpm for custom logic if needed.
 		// Keep `isAISDKPackage` as readonly for supported implemenatations key check
