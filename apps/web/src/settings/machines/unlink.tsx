@@ -34,6 +34,18 @@ export interface Target {
 }
 
 const descriptionOf = ({ workspace, via }: Target) => {
+	if (Relay.isPersonalWorkspace(workspace)) {
+		switch (via.kind) {
+			case "local":
+				return "It disconnects from Relay and leaves any linked workspaces. Connect it again from here.";
+			case "paired":
+				return "It disconnects from Relay and leaves any linked workspaces. This computer stays paired with it.";
+			case "relay":
+				return via.serverId === undefined
+					? "It disconnects from Relay and leaves any linked workspaces. It can register again with codework connect."
+					: "It disconnects from Relay and leaves any linked workspaces.";
+		}
+	}
 	switch (via.kind) {
 		case "local":
 			return `It leaves ${workspace.name}. Link it again from here.`;
@@ -98,6 +110,7 @@ export function UnlinkDialog({
 			.catch((cause: unknown) => setError(relayFailure(cause)))
 			.finally(() => setBusy(false));
 	};
+	const personal = shown !== null && Relay.isPersonalWorkspace(shown.workspace);
 	return (
 		<AlertDialog open={target !== null} onOpenChange={(next) => !next && !busy && onClose()}>
 			<AlertDialogContent
@@ -107,7 +120,9 @@ export function UnlinkDialog({
 				}}
 			>
 				<AlertDialogHeader>
-					<AlertDialogTitle className="wrap-break-word">Unlink {shown?.name}?</AlertDialogTitle>
+					<AlertDialogTitle className="wrap-break-word">
+						{personal ? "Disconnect" : "Unlink"} {shown?.name}?
+					</AlertDialogTitle>
 					<AlertDialogDescription>{shown === null ? "" : descriptionOf(shown)}</AlertDialogDescription>
 					{error !== null && <Failure>{error}</Failure>}
 				</AlertDialogHeader>
@@ -122,7 +137,7 @@ export function UnlinkDialog({
 							if (target !== null) confirm(target);
 						}}
 					>
-						{busy ? "Unlinking…" : "Unlink"}
+						{busy ? (personal ? "Disconnecting…" : "Unlinking…") : personal ? "Disconnect" : "Unlink"}
 					</AlertDialogAction>
 				</AlertDialogFooter>
 			</AlertDialogContent>

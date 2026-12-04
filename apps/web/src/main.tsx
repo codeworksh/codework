@@ -1,4 +1,3 @@
-import { RegistryProvider } from "@effect/atom-react";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { createBrowserHistory, createHashHistory, RouterProvider } from "@tanstack/react-router";
@@ -21,9 +20,7 @@ export const startup = router.load().then(() => {
 		<React.StrictMode>
 			<CrashBoundary>
 				<Auth>
-					<RegistryProvider>
-						<RouterProvider router={router} />
-					</RegistryProvider>
+					<RouterProvider router={router} />
 				</Auth>
 			</CrashBoundary>
 		</React.StrictMode>,

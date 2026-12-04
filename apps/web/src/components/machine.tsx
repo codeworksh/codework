@@ -92,7 +92,9 @@ function useMachines() {
 	const { workspace } = useWorkspace();
 	const linked = useAtomValue(workspace === undefined ? noLinked : machinesAtom(machinesKey(workspace)));
 	const local = useAtomValue(useMachineAtom());
-	const statuses = AsyncResult.isSuccess(servers) ? servers.value : [];
+	const statuses = AsyncResult.isSuccess(servers)
+		? servers.value.filter((status) => status.kind === "local" || status.accessMode === "paired")
+		: [];
 	// Relay's list is the membership.
 	const members = AsyncResult.isSuccess(linked) ? new Set(linked.value.map((machine) => machine.id)) : undefined;
 	const inWorkspace = (status: ServerStatus) =>

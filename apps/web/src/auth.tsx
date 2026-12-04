@@ -1,4 +1,5 @@
 import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from "@clerk/electron/react";
+import { RegistryProvider } from "@effect/atom-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { setSession } from "./kernel/relay";
@@ -55,15 +56,15 @@ function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly c
 	// Before the app renders, so the relay client's first call already carries the session.
 	setSession(getToken, userId, personalWorkspaceName);
 	// Clerk unreachable (offline): local work keeps running; only cloud features wait for it.
-	if (clerk.status === "error") return children;
-	// Clerk is briefly not loaded while it signs out too, after the splash is gone: the screen's backdrop
-	// holds the window instead of an empty page.
-	if (!isLoaded || (isSignedIn && !userLoaded)) return <Screen />;
+	if (clerk.status === "error") return <RegistryProvider>{children}</RegistryProvider>;
+	const ready = isLoaded && (!isSignedIn || userLoaded);
+	// Keying RegistryProvider by userId isolates every cached Relay atom across account switches while
+	// keeping RelaySync in the same registry so sign-out cleanup always runs when signed out.
 	return (
-		<>
-			<RelaySync signedIn={Boolean(isSignedIn)} />
-			{isSignedIn ? children : <SignInScreen signingUp={signingUp} />}
-		</>
+		<RegistryProvider key={userId ?? "signed-out"}>
+			<RelaySync loaded={isLoaded} signedIn={Boolean(ready && isSignedIn)} />
+			{!ready ? <Screen /> : isSignedIn ? children : <SignInScreen signingUp={signingUp} />}
+		</RegistryProvider>
 	);
 }
 

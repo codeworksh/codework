@@ -8,6 +8,7 @@ import loadBinding from "./iroh-binding.ts";
 const ALPN_BYTES = Array.from(new TextEncoder().encode(Wire.ALPN));
 const CHUNK = 64 * 1024;
 const HANDSHAKE_DEADLINE = "10 seconds";
+const PAIR_CONNECT_DEADLINE = "35 seconds";
 const STALL_TIMEOUT = "60 seconds";
 const CLOSE_CODE = 1008n;
 
@@ -333,7 +334,10 @@ export const layer = (deviceKey: Jws.PrivateKey) =>
 				);
 			};
 
-			const dial = (target: DialTarget) =>
+			const dial = (
+				target: DialTarget,
+				connectDeadline: typeof HANDSHAKE_DEADLINE | typeof PAIR_CONNECT_DEADLINE = HANDSHAKE_DEADLINE,
+			) =>
 				Effect.gen(function* () {
 					const addr = yield* Effect.try({
 						try: () => addrOf(target),
@@ -349,7 +353,7 @@ export const layer = (deviceKey: Jws.PrivateKey) =>
 							catch: (cause) => new IrohError({ reason: "connect_failed", message: String(cause) }),
 						}).pipe(
 							Effect.timeoutOrElse({
-								duration: HANDSHAKE_DEADLINE,
+								duration: connectDeadline,
 								orElse: () =>
 									Effect.fail(new IrohError({ reason: "timeout", message: "Iroh connect timed out" })),
 							}),
@@ -385,7 +389,7 @@ export const layer = (deviceKey: Jws.PrivateKey) =>
 					);
 					return yield* Effect.scoped(
 						Effect.gen(function* () {
-							const { reader, writer } = yield* dial(target);
+							const { reader, writer } = yield* dial(target, PAIR_CONNECT_DEADLINE);
 							yield* sendHello(writer, { type: "hello", protocol: 1, kind: "pair", code, label });
 							const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME).pipe(
 								Effect.timeoutOrElse({
