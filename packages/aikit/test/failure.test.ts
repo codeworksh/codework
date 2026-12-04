@@ -277,6 +277,116 @@ describe("transient failures that arrive as text", () => {
 	])("does not retry a thrown error: %s", (message) => {
 		expect(retried(Failure.normalize(new Error(message)))).toBe(false);
 	});
+
+	it("does not retry a context overflow, even in transient wording", () => {
+		const failure = inStream("Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes");
+		expect(failure.retryable).toBe(false);
+	});
+});
+
+describe("transient wording on a failure with an HTTP status", () => {
+	const rejected = (statusCode: number, data: unknown) =>
+		Failure.normalize(
+			new APICallError({
+				message: "Request failed",
+				url: "https://provider.invalid/v1/chat",
+				requestBodyValues: {},
+				statusCode,
+				responseBody: JSON.stringify(data),
+				data,
+			}),
+		);
+
+	it.each([
+		["400", 400, { error: { code: 400, message: "Provider returned error" } }, "InvalidRequest"],
+		["401", 401, { error: { code: 401, message: "Provider returned error" } }, "Authentication"],
+		["404", 404, { error: { code: 404, message: "Provider returned error" } }, "ModelUnavailable"],
+		[
+			"400",
+			400,
+			{ error: { type: "invalid_request_error", message: "Invalid value for 'timeout'" } },
+			"InvalidRequest",
+		],
+		["422", 422, { error: { message: "upstream_error: upstream SSE stream failed" } }, "InvalidRequest"],
+	])("retries a %s whose body reads as transient, keeping its category", (_name, status, data, tag) => {
+		expect(rejected(status, data)).toMatchObject({ _tag: tag, retryable: true, status });
+	});
+
+	it("retries a stream error whose status alone is not transient", () => {
+		const failure = Failure.normalize(
+			new StreamProviderError({ message: "upstream SSE stream failed", code: "upstream_error", statusCode: 400 }),
+		);
+		expect(failure).toMatchObject({ _tag: "InvalidRequest", retryable: true });
+	});
+
+	it.each([
+		[
+			"an authentication error whose request id holds a status",
+			401,
+			{
+				type: "error",
+				error: { type: "authentication_error", message: "invalid x-api-key" },
+				request_id: "req_011CU503xyz",
+			},
+		],
+		[
+			"a size limit naming byte counts",
+			400,
+			{ error: { message: "image exceeds 5 MB maximum: 5316784 bytes > 5242880 bytes" } },
+		],
+		[
+			"a missing model",
+			404,
+			{ error: { message: "The model `gpt-x` does not exist or you do not have access to it." } },
+		],
+		[
+			"a context overflow in gateway wording",
+			400,
+			{ error: { message: "Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes" } },
+		],
+		[
+			"a context overflow",
+			400,
+			{ error: { type: "invalid_request_error", message: "prompt is too long: 213462 tokens > 200000 maximum" } },
+		],
+	])("does not retry %s", (_name, status, data) => {
+		expect(rejected(status, data).retryable).toBe(false);
+	});
+
+	it.each([
+		["a quota 429", 429, { error: { code: "insufficient_quota", message: "You exceeded your current quota" } }],
+		["a Zhipu plan limit 429", 429, { error: { code: "1308", message: "已达到 5 小时的使用上限。" } }],
+		["a 503 naming billing", 503, { error: { message: "Service unavailable: billing account suspended" } }],
+	])("does not retry %s, checked before the transient wording", (_name, status, data) => {
+		expect(rejected(status, data).retryable).toBe(false);
+	});
+});
+
+describe("error finish reasons", () => {
+	it.each([
+		["error", "other"],
+		["ERROR", "other"],
+		["error_upstream", "other"],
+		["network_error", "other"],
+		["server_error", "other"],
+		["timeout", "other"],
+		["MALFORMED_RESPONSE", "other"],
+	] as const)("retries a stream that stopped with %s", (raw, reason) => {
+		expect(Failure.fromFinishReason(reason, raw)).toMatchObject({ retryable: true });
+	});
+
+	it.each([
+		["MALFORMED_FUNCTION_CALL", "error"],
+		["content_filter", "content-filter"],
+		["SAFETY", "content-filter"],
+		["refusal", "content-filter"],
+		["failed", "error"],
+		["incomplete.content_filter", "error"],
+		["model_context_window_exceeded", "other"],
+		[undefined, "other"],
+	] as const)("does not retry a stream that stopped with %s", (raw, reason) => {
+		expect(Failure.fromFinishReason(reason, raw).retryable).toBe(false);
+	});
 });
 
 describe("in-stream provider failures", () => {

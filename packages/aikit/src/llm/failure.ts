@@ -13,6 +13,7 @@ import {
 	UnsupportedFunctionalityError,
 } from "@ai-sdk/provider";
 import { type FinishReason, RetryError, StreamProviderError } from "ai";
+import { isOverflowText } from "../utils/overflow.ts";
 import type { Failure } from "./failure/schema.ts";
 
 export * from "./failure/schema.ts";
@@ -106,9 +107,12 @@ const apiMetadata = (error: APICallError): Metadata => {
 		header(error.responseHeaders, "request-id") ??
 		header(error.responseHeaders, "cf-ray");
 	const retryAfterMs = retryAfter(error.responseHeaders);
+	const said = [error.statusCode, code, message, error.message, error.responseBody].filter(
+		(part) => part !== undefined,
+	);
 	return {
 		message,
-		retryable: error.isRetryable,
+		retryable: worthRetrying(error.isRetryable, code, said.join(" ")),
 		...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 		...(code === undefined ? {} : { code }),
 		...(requestId === undefined ? {} : { requestId }),
@@ -131,7 +135,7 @@ const QUOTA_MESSAGE =
 const RATE_LIMIT_CODE_TERMS = ["rate_limit", "ratelimit"];
 const RATE_WINDOW_MESSAGE = /per[- ](?:second|minute)|\b[rt]pm\b/i;
 
-const isQuota = (details: Pick<Metadata, "code" | "message">): boolean => {
+const isQuota = (details: { readonly code?: string | undefined; readonly message: string }): boolean => {
 	if (includes(details.code, RATE_LIMIT_CODE_TERMS)) return false;
 	// Zhipu's plan usage limit, sent as a 429 whose message is in Chinese.
 	if (includes(details.code, QUOTA_CODE_TERMS) || details.code === "1308") return true;
@@ -139,9 +143,9 @@ const isQuota = (details: Pick<Metadata, "code" | "message">): boolean => {
 };
 
 /**
- * Wording of transient failures that arrive as text alone: a stream error event without a status,
- * or a thrown transport error. A failure with an HTTP status is classified by that status instead.
- * Status codes and socket error codes must not be part of a longer number or identifier.
+ * Wording of transient failures, matched against everything the provider said: status, code,
+ * message and body. Status codes and socket error codes must not be part of a longer number or
+ * identifier.
  */
 const TRANSIENT_MESSAGE = new RegExp(
 	[
@@ -211,6 +215,13 @@ const TRANSIENT_MESSAGE = new RegExp(
 	"i",
 );
 
+/**
+ * Whether another attempt can succeed. A quota or a context overflow never can, whatever the
+ * provider flagged; otherwise the provider's own flag or transient wording decides.
+ */
+const worthRetrying = (flagged: boolean, code: string | undefined, said: string): boolean =>
+	!isQuota({ code, message: said }) && !isOverflowText(said) && (flagged || TRANSIENT_MESSAGE.test(said));
+
 /** Classify by provider error code, then HTTP status; shared by request and in-stream failures. */
 const classify = (statusCode: number | undefined, details: Metadata): Failure => {
 	if (isQuota(details)) return { _tag: "Quota", ...details };
@@ -247,8 +258,11 @@ const fromStreamProvider = (error: StreamProviderError): Failure => {
 	const message = normalizeMessage(errorMessage(error));
 	return classify(error.statusCode, {
 		message,
-		retryable:
-			error.isRetryable || (error.statusCode === undefined && TRANSIENT_MESSAGE.test(`${code ?? ""} ${message}`)),
+		retryable: worthRetrying(
+			error.isRetryable,
+			code,
+			[error.statusCode, code, message].filter((part) => part !== undefined).join(" "),
+		),
 		...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 		...(code === undefined ? {} : { code }),
 	});
@@ -262,7 +276,7 @@ const resemblesTimeout = (error: unknown): boolean => {
 const resemblesTransportFailure = (error: unknown): boolean => {
 	if (error instanceof TypeError) return true;
 	const value = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-	return TRANSIENT_MESSAGE.test(value);
+	return worthRetrying(false, undefined, value);
 };
 
 /** Normalize AI SDK and provider exceptions without retaining request bodies, response bodies, or headers. */
@@ -304,8 +318,8 @@ export function normalize(error: unknown): Failure {
 	return { _tag: "Unknown", message, retryable: false };
 }
 
-/** Finish reasons for a provider-side failure that a new attempt can clear. Gemini's `MALFORMED_FUNCTION_CALL` is not one. */
-const TRANSIENT_FINISH_REASONS = new Set(["error", "network_error", "malformed_response"]);
+/** A raw finish reason that starts with one of these is a provider-side failure, unlike Gemini's `MALFORMED_FUNCTION_CALL`. */
+const TRANSIENT_FINISH_REASON = /^(?:error|malformed_response)/i;
 
 /**
  * A stream that ended without an error event but with a finish reason that is not a finished turn.
@@ -320,7 +334,11 @@ export function fromFinishReason(reason: FinishReason | undefined, raw: string |
 		};
 	}
 	const message = `provider stopped with finish reason ${raw ?? reason ?? "unknown"}`;
-	if (raw !== undefined && TRANSIENT_FINISH_REASONS.has(raw.toLowerCase())) {
+	if (
+		reason !== "content-filter" &&
+		raw !== undefined &&
+		worthRetrying(TRANSIENT_FINISH_REASON.test(raw), undefined, raw)
+	) {
 		return { _tag: "Unavailable", message, retryable: true };
 	}
 	return { _tag: "Unknown", message, retryable: false };
