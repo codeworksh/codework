@@ -219,6 +219,8 @@ export const layer = Contract.Api.toLayer(
 			const row = yield* servers.get(id);
 			if (row.kind !== "remote")
 				return yield* new ServersError({ message: "Only a paired Machine is reached here." });
+			if (row.accessMode === "member")
+				return yield* new ServersError({ message: `${row.name} is view-only through a shared workspace.` });
 			if (row.device === null)
 				return yield* new ServersError({ message: `${row.name} is not paired any more. Pair it again.` });
 			if (row.mismatch?.kind === "machine")
@@ -502,6 +504,31 @@ export const layer = Contract.Api.toLayer(
 			}) {
 				// Checked again whether it worked or not, so the status shows what the CLI left.
 				yield* Cli.service(yield* servers.getLocal(id), action).pipe(Effect.ensuring(health.check));
+			}),
+			"servers.endpointProof": Effect.fn("servers.endpointProof")(function* ({ accountId, extraVouch }) {
+				return yield* servers.endpointProof(accountId, extraVouch);
+			}),
+			"servers.reconcileMembers": Effect.fn("servers.reconcileMembers")(function* ({ accountId, entries }) {
+				const removed = yield* servers.reconcileMembers(accountId, entries);
+				for (const item of removed) {
+					yield* events.publish({
+						topic: syncTopics.changed,
+						source: "servers",
+						payload: {
+							machineId: item.id,
+							full: true,
+							items: 0,
+							project: [...item.projects],
+							space: [...item.spaces],
+							session: [],
+							thread: [...item.threads],
+							entry: [],
+							inbox: [],
+							removed: [...item.sessions],
+						},
+					});
+				}
+				yield* health.check;
 			}),
 
 			"sync.open": (ref) => sync.open(ref),

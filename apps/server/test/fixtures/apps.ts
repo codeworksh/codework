@@ -157,6 +157,7 @@ export const stable = (status: ServerStatus | undefined) => {
 				version: rest.version === null ? null : "<version>",
 				seenAt: rest.seenAt === null ? null : "<time>",
 				fingerprint: rest.fingerprint === null ? null : "<fingerprint>",
+				irohEndpointId: rest.irohEndpointId === null ? null : "<endpoint id>",
 				machineId: rest.machineId === null ? null : "<machine id>",
 			}
 		: rest;

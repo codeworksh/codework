@@ -102,10 +102,11 @@ const rpc = RpcServer.layerHttp({ group: Contract.Api, path: "/rpc", protocol: "
 );
 
 // One event log, kv and CodeWork connection for the RPC handlers and the widget backends alike. A
-// fresh token per start: only the process that started this one learns it.
+// fresh token per start: only the process that started this one learns it. Announce ready only after
+// HttpRouter.serve has attached the /rpc handler so clients never dial an unattached listener.
 export const layer = Layer.unwrap(
-	Effect.map(Door.make, (token) =>
-		Layer.mergeAll(
+	Effect.map(Door.make, (token) => {
+		const serving = Layer.mergeAll(
 			HttpRouter.serve(Layer.merge(rpc, Door.layer({ admit: Door.token(token), origins: ORIGINS })), {
 				disableListenLog: true,
 			}),
@@ -121,13 +122,15 @@ export const layer = Layer.unwrap(
 			),
 			// The app's servers decide which one its connection goes to, and the handlers manage them too.
 			Layer.provideMerge(Servers.layer),
-			Layer.provideMerge(announceReady(token)),
+		);
+		return announceReady(token).pipe(
+			Layer.provideMerge(serving),
 			Layer.provideMerge(NodeHttpServer.layer(listener, { host: "127.0.0.1", port: 0 })),
 			Layer.provide(RpcSerialization.layerNdjson),
 			Layer.provide(database),
 			Layer.provide(NodeServices.layer),
-		),
-	),
+		);
+	}),
 );
 
 export * as Server from "./server.ts";

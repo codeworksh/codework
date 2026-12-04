@@ -1,7 +1,7 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
 import { DevicesIcon, DotsThreeIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
-import type { Relay } from "@codeworksh/schema/relay";
+import { Relay } from "@codeworksh/schema/relay";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -304,8 +304,11 @@ function Linked({
 		if (listed !== undefined) keepCount(workspace.id, listed);
 	}, [workspace.id, listed]);
 
-	const title = `Linked to ${workspace.name}`;
-	const about = `Machines that belong to ${workspace.name}`;
+	const personal = Relay.isPersonalWorkspace(workspace);
+	const title = personal ? "Your Machines" : `Linked to ${workspace.name}`;
+	const about = personal
+		? "Registered machines owned by your account"
+		: `Machines shared with ${workspace.name} — view-only for members`;
 	if (AsyncResult.isInitial(machines) || AsyncResult.isInitial(local) || paired === undefined) {
 		return (
 			<Section title={title} description={about}>
@@ -353,9 +356,11 @@ function Linked({
 				allowed: true,
 			};
 		return {
-			relation: "Not Paired",
+			relation: personal ? "Not Paired" : "View-only",
 			via: { kind: "relay" },
-			allowed: workspace.role === "owner" || workspace.role === "admin" || machine.accountId === accountId,
+			allowed: personal
+				? machine.accountId === accountId
+				: workspace.role === "owner" || workspace.role === "admin" || machine.accountId === accountId,
 		};
 	};
 	return (

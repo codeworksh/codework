@@ -273,3 +273,44 @@ export const removeMachineAtom = runtime.fn(
 				: remove;
 		}),
 );
+
+/** Binds this desktop's Iroh device key to the signed-in account and upserts vouched endpoints. */
+export const bindEndpointAtom = runtime.fn((input: { readonly jws: string; readonly vouch: ReadonlyArray<string> }) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.me.endpoints({ payload: { jws: input.jws, vouch: [...input.vouch] } });
+	}),
+);
+
+/** Unbinds this desktop's Iroh device key from the signed-in account (e.g. on sign-out). */
+export const unbindEndpointAtom = runtime.fn((endpointId: string) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.me.unbind({ params: { endpointId } }).pipe(Effect.ignore);
+	}),
+);
+
+/** Fetches all shared workspaces' linked machines in parallel for local member row reconciliation. */
+export const fetchSharedMachinesAtom = runtime.fn((workspaceIds: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		const lists = yield* Effect.forEach(
+			workspaceIds,
+			(workspaceId) =>
+				client.workspace.machines({ params: { workspaceId } }).pipe(
+					Effect.map((machines) =>
+						machines.map((machine) => ({
+							workspaceId,
+							machineId: machine.id,
+							name: machine.givenName ?? machine.localHostName ?? "",
+							endpointId: machine.endpointId,
+							irohRelayUrl: machine.irohRelayUrl,
+						})),
+					),
+					Effect.orElseSucceed(() => []),
+				),
+			{ concurrency: 4 },
+		);
+		return lists.flat();
+	}),
+);

@@ -1,9 +1,9 @@
-import { CaretRightIcon, CircleNotchIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
 import { RegistryContext, useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { useBus, useEvents, useFrame, useShell, type WidgetProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
@@ -33,6 +33,7 @@ import { ProjectSettings } from "./settings";
 import { type Handoff, handoffs } from "./handoff";
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
 import { useNowSecond } from "../../hooks/now";
+import { serversAtom } from "../../kernel/servers";
 import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
 import { type Info, Json, type ThreadRef, threadKey, topics, type Update } from "./schema";
@@ -295,8 +296,8 @@ function conversationStore(initial: State) {
 	return { live, quiet, message };
 }
 
-/** Forks the conversation at an entry; one identity for the conversation's life, so no turn renders for it. */
-const ForkContext = createContext<(entry: HistoryEntry) => void>(() => {});
+/** Forks the conversation at an entry; undefined for view-only member sessions. */
+const ForkContext = createContext<((entry: HistoryEntry) => void) | undefined>(undefined);
 
 /** An entry a fork can start at: committed, so its place in the line is final. */
 const forkable = (entry: HistoryEntry | undefined): entry is HistoryEntry => entry?.state === "committed";
@@ -615,17 +616,22 @@ function Conversation({
 		return () => observer.disconnect();
 	}, [state.status]);
 
+	const serversResult = useAtomValue(serversAtom);
 	// A thread not shown lately keeps the one before it in view, inert, for a quick load.
 	const stand =
 		state.status === "loading" && !slow && previous !== undefined ? recent.get(previous)?.state : undefined;
 	const view = stand ?? state;
 	if (view.status === "loading") return <Loading prompt={sent[0]} />;
 	if (view.status === "failed") return <p className="p-3 text-ink-muted">{view.message}</p>;
+	const server = AsyncResult.isSuccess(serversResult)
+		? serversResult.value.find((row) => row.id === view.info.machineId)
+		: undefined;
+	const readOnly = server?.kind === "remote" && server.accessMode === "member";
 	const running = isRunning(view);
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
 			<StreamedContext value={message}>
-				<ForkContext value={forkAt}>
+				<ForkContext value={readOnly ? undefined : forkAt}>
 					<Transcript
 						key={stand === undefined ? "own" : "stand"}
 						state={view}
@@ -640,37 +646,46 @@ function Conversation({
 				ref={composer}
 				className={`${contentWidth} pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pb-3 *:pointer-events-auto`}
 			>
-				{/* Idle too: prompts left waiting by a stop or a failure run with the next message, so they stay in view. */}
-				{view.queued.length > 0 && (
-					<Queue
-						thread={thread}
-						queued={view.queued}
-						running={running}
-						parked={view.info.parked}
-						behind={latest !== undefined}
-						onError={setSendError}
-						onRestore={restore}
-					/>
-				)}
-				{/* The front card of the stack, queued prompts behind it: what went wrong sits nearest what you type next. */}
-				{latest !== undefined && (
-					<div
-						className={`${trayCard} ${noticeSurface(latest.tone)} relative mx-2 flex min-h-8 items-center rounded-t-lg py-1.5`}
-					>
-						<NoticeLine {...latest} />
+				{readOnly ? (
+					<div className="flex items-center justify-center gap-2 rounded-xl border border-edge bg-frame-top/95 px-4 py-2.5 text-xs text-ink-muted shadow-(--cw-card-shadow) backdrop-blur-xs">
+						<EyeIcon size={14} aria-hidden />
+						<span>View-only session from a shared workspace machine</span>
 					</div>
+				) : (
+					<>
+						{/* Idle too: prompts left waiting by a stop or a failure run with the next message, so they stay in view. */}
+						{view.queued.length > 0 && (
+							<Queue
+								thread={thread}
+								queued={view.queued}
+								running={running}
+								parked={view.info.parked}
+								behind={latest !== undefined}
+								onError={setSendError}
+								onRestore={restore}
+							/>
+						)}
+						{/* The front card of the stack, queued prompts behind it: what went wrong sits nearest what you type next. */}
+						{latest !== undefined && (
+							<div
+								className={`${trayCard} ${noticeSurface(latest.tone)} relative mx-2 flex min-h-8 items-center rounded-t-lg py-1.5`}
+							>
+								<NoticeLine {...latest} />
+							</div>
+						)}
+						<SessionComposer
+							thread={thread}
+							instanceId={instanceId}
+							running={running}
+							stopping={phase === "stopping"}
+							info={view.info}
+							onError={setSendError}
+							onSending={sending}
+							onUnsent={unsent}
+							restored={restored}
+						/>
+					</>
 				)}
-				<SessionComposer
-					thread={thread}
-					instanceId={instanceId}
-					running={running}
-					stopping={phase === "stopping"}
-					info={view.info}
-					onError={setSendError}
-					onSending={sending}
-					onUnsent={unsent}
-					restored={restored}
-				/>
 			</div>
 		</div>
 	);
@@ -911,14 +926,19 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 			data-prompt-pending={pending || undefined}
 			className={`transcript-turn ${contentWidth} flex flex-col pt-2 pb-2 text-body`}
 		>
-			{user !== undefined && <UserMessage entry={user} onFork={forkable(user) ? () => forkAt(user) : undefined} />}
+			{user !== undefined && (
+				<UserMessage
+					entry={user}
+					onFork={forkAt !== undefined && forkable(user) ? () => forkAt(user) : undefined}
+				/>
+			)}
 			{(work.length > 0 || working || answer || interrupted || failed) && (
 				<Message
 					role="assistant"
 					at={turn.replies[0]?.createdAt}
 					ended={ended}
 					copyText={last === undefined ? "" : textOf(last)}
-					onFork={forkable(last) ? () => forkAt(last) : undefined}
+					onFork={forkAt !== undefined && forkable(last) ? () => forkAt(last) : undefined}
 				>
 					<WorkLog
 						steps={work}

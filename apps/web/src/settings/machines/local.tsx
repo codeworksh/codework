@@ -1,16 +1,27 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LocalServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
-import type { Relay } from "@codeworksh/schema/relay";
+import { Relay } from "@codeworksh/schema/relay";
 import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
+import { linkMachineAtom, relayFailure } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, INSTALL } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
@@ -29,6 +40,7 @@ import {
 } from "./service";
 import { Variables } from "./variables";
 import {
+	Failure,
 	linkText,
 	type Membership,
 	membershipNote,
@@ -245,11 +257,29 @@ function WorkspaceLink({
 	readonly membership: Membership;
 	readonly quiet: boolean;
 }) {
+	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
 	const [unlinking, setUnlinking] = useState<Target | null>(null);
+	const [confirmingLink, setConfirmingLink] = useState(false);
+	const [linking, setLinking] = useState(false);
+	const [error, setError] = useState<string | null>(null);
 	const action = useRef<HTMLDivElement>(null);
 	const refreshMachines = useRefreshMachines(workspace);
+	const personal = Relay.isPersonalWorkspace(workspace);
 	const title = linkText(membership, workspace);
 	const machineId = identity.id;
+	const canDirectLink = !personal && identity.relay !== null && machineId !== null;
+	const confirmDirectLink = () => {
+		if (machineId === null) return;
+		setLinking(true);
+		setError(null);
+		linkMachine({ workspaceId: workspace.id, machineId })
+			.then(() => {
+				setConfirmingLink(false);
+				refreshMachines();
+			})
+			.catch((cause: unknown) => setError(relayFailure(cause)))
+			.finally(() => setLinking(false));
+	};
 	return (
 		<>
 			<Row
@@ -261,8 +291,12 @@ function WorkspaceLink({
 				description={
 					membershipNote(membership) ??
 					(membership.state === "linked"
-						? `It shows up for everyone in ${workspace.name}`
-						: `Link it to add it to ${workspace.name}`)
+						? personal
+							? "Registered under your account on Relay"
+							: `Members of ${workspace.name} can view every session on this machine`
+						: personal
+							? "Connect to Relay to register this machine under your account"
+							: `Link to let members of ${workspace.name} view sessions on this machine`)
 				}
 			>
 				{/* Its control changes with the link; focus comes back to whichever is here. */}
@@ -284,17 +318,56 @@ function WorkspaceLink({
 								})
 							}
 						>
-							Unlink…
+							{personal ? "Disconnect…" : "Unlink…"}
+						</Button>
+					) : membership.state === "unlinked" && canDirectLink ? (
+						<Button
+							size="sm"
+							variant={quiet ? "secondary" : "default"}
+							className="min-w-28"
+							disabled={membership.stale || linking}
+							onClick={() => {
+								setError(null);
+								setConfirmingLink(true);
+							}}
+						>
+							<BusyLabel busy={linking} idle="Link…" working="Linking…" />
 						</Button>
 					) : (
 						membership.state === "unlinked" && (
 							<Button size="sm" variant={quiet ? "secondary" : "default"} className="min-w-28" asChild>
-								<Link to="/settings/machines/setup">Link</Link>
+								<Link to="/settings/machines/setup">{personal ? "Connect" : "Link"}</Link>
 							</Button>
 						)
 					)}
 				</div>
 			</Row>
+			<AlertDialog open={confirmingLink} onOpenChange={(next) => !linking && setConfirmingLink(next)}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle className="wrap-break-word">
+							Link {name} to {workspace.name}?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							Members of {workspace.name} will be able to view every session on this machine, including tool
+							output and file paths. They cannot run commands or send prompts.
+						</AlertDialogDescription>
+						{error !== null && <Failure>{error}</Failure>}
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={linking}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							disabled={linking}
+							onClick={(event) => {
+								event.preventDefault();
+								confirmDirectLink();
+							}}
+						>
+							{linking ? "Linking…" : "Link Machine"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<UnlinkDialog
 				target={unlinking}
 				onClose={() => setUnlinking(null)}

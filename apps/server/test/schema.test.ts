@@ -217,6 +217,7 @@ it("creates the sync tables, seeds them, and cascades a removed machine, keeping
 		.replaceAll(servers.row.id as string, "<remote>")
 		.replaceAll(servers.row.device as string, "<device>")
 		.replaceAll(servers.row.identity as string, "<machine id>")
+		.replaceAll(servers.row.iroh_endpoint_id as string, "<endpoint id>")
 		.replaceAll(remote.url, "<remote url>")
 		.replaceAll(servers.row.store_id as string, "<store>")
 		.replaceAll(servers.row.boot as string, "<boot>");
