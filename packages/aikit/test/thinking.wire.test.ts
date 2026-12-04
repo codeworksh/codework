@@ -94,6 +94,12 @@ describe("thinking wire budgets", () => {
 		});
 	});
 
+	it("sends xhigh to a budget model as the high budget", async () => {
+		expect(await captureBody(google(), { reasoning: "xhigh", maxTokens: 4_096 })).toMatchObject({
+			generationConfig: { thinkingConfig: { thinkingBudget: 32_768, includeThoughts: true } },
+		});
+	});
+
 	it("lets the Anthropic adapter add the budget exactly once", async () => {
 		const model = makeModel({
 			id: "claude-haiku-4-5",
@@ -142,6 +148,20 @@ const alwaysThinkingClaude = makeModel({
 	thinkingLevelMap: { off: null, minimal: null },
 });
 const gemini3 = google({ id: "gemini-3-pro", compat: { supportsThinkingLevel: true } });
+const gemini4 = (id: string, xhigh: boolean) =>
+	google({
+		id,
+		compat: { supportsThinkingLevel: true },
+		thinkingLevelMap: {
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: xhigh ? "xhigh" : null,
+			max: null,
+		},
+	});
 const openrouter = makeModel({
 	id: "z-ai/glm-5.3-flash",
 	protocol: "openrouter",
@@ -245,5 +265,35 @@ describe("thinking level bookkeeping", () => {
 		const { body, message } = await capture(adaptiveClaude, { providerOptions: { anthropic: { effort: "max" } } });
 		expect(path(body, "thinking", "type")).toBe("disabled");
 		expect(message.providerThinkingLevel).toBeUndefined();
+	});
+});
+
+describe("Gemini thinking levels on the wire", () => {
+	const hydrogen = gemini4("gemini-4-hydrogen", true);
+
+	it.each([
+		["minimal", "low"],
+		["low", "low"],
+		["medium", "medium"],
+		["high", "high"],
+		["xhigh", "xhigh"],
+	] as const)("sends %s as thinkingLevel %s where the map takes xhigh", async (reasoning, level) => {
+		const { body, message } = await capture(hydrogen, { reasoning });
+		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: level, includeThoughts: true });
+		expect(message).toMatchObject({ thinkingLevel: reasoning, providerThinkingLevel: level });
+	});
+
+	it("clamps xhigh to high where the map does not take it", async () => {
+		const { body } = await capture(gemini4("gemini-4-argon", false), { reasoning: "xhigh" });
+		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({
+			thinkingLevel: "high",
+			includeThoughts: true,
+		});
+	});
+
+	it("asks for the lowest level, thoughts hidden, when thinking cannot be turned off", async () => {
+		const { body, message } = await capture(hydrogen, {});
+		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: "low" });
+		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "low" });
 	});
 });
