@@ -103,6 +103,8 @@ export type ResponsesPromptOptions = {
 	systemPrompt: "instructions" | "developer";
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
 	supportsImages?: boolean;
+	/** `strict` for a tool declared in place without a strict schema (see `defaultToolStrict`). */
+	defaultToolStrict: false | null;
 };
 
 // Tool call ids round-trip through the AI SDK as `call_id|item_id` because the
@@ -304,7 +306,7 @@ export function convertToResponsesPrompt(
 	/** Declares the change's tools; returns the removal notice, which goes with the message's text. */
 	const appendToolChange = (change: ResponsesToolChange): string | undefined => {
 		const seed = toolChangeCounter++;
-		const tools = change.tools.map((tool) => toResponsesTool(tool, provider));
+		const tools = change.tools.map((tool) => toResponsesTool(tool, provider, options.defaultToolStrict));
 		for (const tool of tools) unavailableTools.delete(tool.name);
 		if (tools.length > 0 && change.mode === "changes") {
 			if (declaredAdditionalTools) {

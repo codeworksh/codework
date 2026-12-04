@@ -145,7 +145,20 @@ function toolGrammar(tool: LanguageModelV3FunctionTool, provider: string): Respo
 	return grammar?.type === "grammar" ? grammar : undefined;
 }
 
-export function toResponsesTool(tool: LanguageModelV3FunctionTool, provider: string): ResponsesTool {
+/**
+ * The `strict` a function tool without a strict schema goes out with. The Responses API runs a tool whose
+ * `strict` is omitted as strict; Codex takes `null`, and Copilot, which marks its models `supportsStrictMode`,
+ * gets an explicit `false`.
+ */
+export function defaultToolStrict(supportsStrictMode: boolean | undefined): false | null {
+	return supportsStrictMode === true ? false : null;
+}
+
+export function toResponsesTool(
+	tool: LanguageModelV3FunctionTool,
+	provider: string,
+	defaultStrict: false | null,
+): ResponsesTool {
 	const grammar = toolGrammar(tool, provider);
 	return grammar
 		? {
@@ -163,7 +176,7 @@ export function toResponsesTool(tool: LanguageModelV3FunctionTool, provider: str
 				name: tool.name,
 				...(tool.description !== undefined && { description: tool.description }),
 				parameters: tool.inputSchema as Record<string, unknown>,
-				strict: tool.strict ?? null,
+				strict: tool.strict ?? defaultStrict,
 			};
 }
 
@@ -172,8 +185,10 @@ export function prepareResponsesTools({
 	tools,
 	toolChoice,
 	inPlaceToolNames,
+	defaultStrict,
 }: {
 	provider: string;
+	defaultStrict: false | null;
 	tools: LanguageModelV3CallOptions["tools"];
 	toolChoice: LanguageModelV3ToolChoice | undefined;
 	/** Tools declared in place in the input; they stay out of the top-level list. */
@@ -208,7 +223,7 @@ export function prepareResponsesTools({
 		}
 		const grammar = toolGrammar(tool, provider);
 		if (grammar) grammarToolInputProperties.set(tool.name, grammar.inputProperty);
-		if (!inPlaceToolNames?.has(tool.name)) responsesTools.push(toResponsesTool(tool, provider));
+		if (!inPlaceToolNames?.has(tool.name)) responsesTools.push(toResponsesTool(tool, provider, defaultStrict));
 	}
 
 	let toolChoiceValue: ResponsesToolChoice | undefined;
