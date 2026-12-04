@@ -298,6 +298,9 @@ const OPENAI_SHORT_CONTEXT_CAPPED_MODELS = new Set([
 	"gpt-6-luna",
 	"gpt-6-sol",
 	"gpt-6.1-sol",
+	"gpt-6.1-terra",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
 ]);
 
 // Models billed at 2x input / 1.5x output above the threshold, when models.dev has no tier for them.
@@ -564,13 +567,13 @@ function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefine
 // OpenAI Codex (ChatGPT OAuth) models.
 // Built from the OpenAI entries: Codex serves the same models at the same list prices, so only
 // which models it offers, its window and its tool support are its own. Context windows are the
-// observed server limits (400s above them), not marketing numbers.
+// defaults /backend-api/codex/models returns, not marketing numbers. Only models the backend accepts
+// for ChatGPT accounts are listed: GPT-5.3 Codex Spark answers model_not_found there.
 const OPENAI_CODEX_PROVIDER_ID = "openai-codex";
 const OPENAI_CODEX_NPM = "@codeworksh/ai-sdk-openai-codex";
 const OPENAI_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
 const OPENAI_CODEX_CONTEXT = 272_000;
 const OPENAI_CODEX_MODELS: ReadonlyArray<{ readonly id: string; readonly contextWindow?: number }> = [
-	{ id: "gpt-5.3-codex-spark", contextWindow: 128_000 },
 	{ id: "gpt-5.6-luna" },
 	{ id: "gpt-5.6-sol" },
 	{ id: "gpt-5.6-terra" },
@@ -578,6 +581,9 @@ const OPENAI_CODEX_MODELS: ReadonlyArray<{ readonly id: string; readonly context
 	{ id: "gpt-6-luna" },
 	{ id: "gpt-6-sol" },
 	{ id: "gpt-6.1-sol", contextWindow: 500_000 },
+	{ id: "gpt-6.1-terra", contextWindow: 500_000 },
+	{ id: "gpt-6.2-astra" },
+	{ id: "gpt-6.2-sol", contextWindow: 500_000 },
 ];
 // These Responses models take tools added mid-conversation as `additional_tools` items, on Codex
 // and through Copilot. GPT-5.5 and older put tools loaded that way in a namespace and reject
@@ -612,7 +618,7 @@ const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 	"mai-code-2-flash",
 ]);
 // Checked live: the Codex backend accepts reasoning.effort "none" for these.
-const OPENAI_CODEX_NONE_REASONING_MODEL_IDS = new Set(["gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol"]);
+const OPENAI_CODEX_NONE_REASONING_MODEL_IDS = new Set(["gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"]);
 
 /** The Codex models, from the generated `openai` entries; one models.dev does not list is skipped. */
 function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<string, Model.Info> {

@@ -42,6 +42,8 @@ const additionsModel = (): Model.Info => {
 	const model = changesModel();
 	return { ...model, compat: { ...model.compat, supportsAdditionalTools: false, supportsToolSearch: true } };
 };
+// Every Codex model takes both; this stands in for a Responses model that takes neither.
+const plainModel = (): Model.Info => ({ ...changesModel(), compat: { supportsOpenAIGrammarTools: true } });
 
 async function capture(model: Model.Info, context: Message.Context): Promise<ResponsesBody> {
 	const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
@@ -167,7 +169,7 @@ describe("transcript tool changes on the Responses wire", () => {
 	});
 
 	it("sends the current tools top-level on a model without in-place declarations", async () => {
-		const body = await capture(openAICodexModels()["gpt-5.3-codex-spark"]!, {
+		const body = await capture(plainModel(), {
 			tools: [baseTool, dropTool],
 			messages: [
 				makeUserMessage("before"),
@@ -209,7 +211,7 @@ describe("transcript prompt changes on the Responses wire", () => {
 	});
 
 	it("folds every change into the leading prompt on a model without mid-conversation system messages", async () => {
-		const [, after] = await steps(openAICodexModels()["gpt-5.3-codex-spark"]!);
+		const [, after] = await steps(plainModel());
 
 		expect(after?.instructions).toBe("base prompt\n\n<codeword>bravo</codeword>");
 		expect(after?.input.map((item) => item.role)).toEqual(["user", "user"]);
