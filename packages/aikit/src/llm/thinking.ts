@@ -101,12 +101,6 @@ export function resolvePlan(model: Model.Info, context: Message.Context, options
 	return { level, budget: dynamic ? -1 : budget, maxTokens, explicit };
 }
 
-type GoogleThinkingLevel = "minimal" | "low" | "medium" | "high";
-
-function googleThinkingLevel(mapped: string): GoogleThinkingLevel {
-	return mapped === "xhigh" || mapped === "max" ? "high" : (mapped as GoogleThinkingLevel);
-}
-
 /**
  * Turn thinking off, in the provider's own words.
  *
@@ -151,8 +145,8 @@ function disabledProviderOptions(model: Model.Info): ProviderOptionBag {
 	}
 
 	if (key === "google" || key === "google-vertex") {
-		if (model.thinkingLevelMap?.off === null) return {};
-		return { [key]: { thinkingConfig: googleDisabledThinkingConfig(model) } };
+		const thinkingConfig = googleDisabledThinkingConfig(model);
+		return thinkingConfig ? { [key]: { thinkingConfig } } : {};
 	}
 
 	if (key === "openai" || key === "xai" || key === "openai-codex") {
@@ -167,13 +161,17 @@ function disabledProviderOptions(model: Model.Info): ProviderOptionBag {
 }
 
 /**
- * Gemini 3 Pro cannot disable thinking, and Gemini 3 Flash and Gemma 4 cannot
- * fully disable it either. For those, ask for the lowest level and leave
- * `includeThoughts` off so the thinking stays hidden. Gemini 2.x takes a zero budget.
+ * Level models cannot fully disable thinking. For those, ask for the lowest level
+ * the model takes and leave `includeThoughts` off so the thinking stays hidden.
+ * Gemini 2.x takes a zero budget, unless its map says it cannot disable thinking.
  */
-function googleDisabledThinkingConfig(model: Model.Info): Record<string, unknown> {
-	if (model.compat?.supportsThinkingLevel) return { thinkingLevel: model.thinkingLevelMap?.off ?? "minimal" };
-	return { thinkingBudget: 0 };
+function googleDisabledThinkingConfig(model: Model.Info): Record<string, unknown> | undefined {
+	const off = model.thinkingLevelMap?.off;
+	if (!model.compat?.supportsThinkingLevel) return off === null ? undefined : { thinkingBudget: 0 };
+	if (typeof off === "string") return { thinkingLevel: off };
+	const lowest = Model.clampThinkingLevel(model, "off");
+	const thinkingLevel = lowest === "off" ? "minimal" : (model.thinkingLevelMap?.[lowest] ?? lowest);
+	return { thinkingLevel };
 }
 
 type AnthropicEffort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -262,10 +260,10 @@ export function reasoningProviderOptions(model: Model.Info, plan: Plan): Provide
 	}
 
 	if (key === "google" || key === "google-vertex") {
-		const thinkingLevel = googleThinkingLevel(mapped);
-		// Gemini 3 and Gemma 4 take a level; earlier families take a token budget.
+		// Gemini 3 and later and Gemma 4 take a level; earlier families take a token budget.
+		// The shared clamp reaches xhigh only where the model's level map takes it.
 		if (model.compat?.supportsThinkingLevel) {
-			return { [key]: { thinkingConfig: { thinkingLevel, includeThoughts: true } } };
+			return { [key]: { thinkingConfig: { thinkingLevel: mapped, includeThoughts: true } } };
 		}
 		return {
 			[key]: {

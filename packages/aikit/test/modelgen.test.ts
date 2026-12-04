@@ -122,6 +122,12 @@ describe("generateModels", () => {
 			"gemini-3.8-flash",
 			"gemini-3.1-pro-preview",
 		];
+		// models.dev's listed efforts; a host may serve Gemini under a prefixed id.
+		const gemini4Efforts: Record<string, string[]> = {
+			"gemini-4-hydrogen": ["low", "medium", "high", "xhigh"],
+			"gemini-4-argon": ["low", "medium", "high"],
+			"google/gemini-4-neon": ["low", "medium", "high", "xhigh"],
+		};
 		const googleProviders = Object.fromEntries(
 			["google", "google-vertex"].map((id) => [
 				id,
@@ -130,9 +136,22 @@ describe("generateModels", () => {
 					name: id,
 					env: [],
 					npm: `@ai-sdk/${id}`,
-					models: Object.fromEntries(
-						googleIds.map((modelId) => [modelId, { ...supportedModel, id: modelId, name: modelId }]),
-					),
+					models: {
+						...Object.fromEntries(
+							googleIds.map((modelId) => [modelId, { ...supportedModel, id: modelId, name: modelId }]),
+						),
+						...Object.fromEntries(
+							Object.entries(gemini4Efforts).map(([modelId, values]) => [
+								modelId,
+								{
+									...supportedModel,
+									id: modelId,
+									name: modelId,
+									reasoning_options: [{ type: "effort", values }],
+								},
+							]),
+						),
+					},
 				},
 			]),
 		);
@@ -203,6 +222,47 @@ describe("generateModels", () => {
 					});
 					expect(Thinking.reasoningProviderOptions(generated, minimal)[provider]?.thinkingConfig).toEqual({
 						thinkingLevel: restricted ? "low" : "minimal",
+						includeThoughts: true,
+					});
+				}
+				for (const [id, efforts] of Object.entries(gemini4Efforts)) {
+					const generated = catalog[provider]?.[id];
+					expect(Value.Check(Model.Info, generated)).toBe(true);
+					if (!generated) throw new Error(`Missing generated model ${provider}/${id}`);
+					const xhigh = efforts.includes("xhigh");
+					expect(generated.compat?.supportsThinkingLevel).toBe(true);
+					expect(generated.thinkingBudgets).toBeUndefined();
+					expect(generated.thinkingLevelMap).toEqual({
+						off: null,
+						minimal: null,
+						low: "low",
+						medium: "medium",
+						high: "high",
+						xhigh: xhigh ? "xhigh" : null,
+						max: null,
+					});
+					expect(Model.getSupportedThinkingLevels(generated)).toEqual([
+						"low",
+						"medium",
+						"high",
+						...(xhigh ? ["xhigh"] : []),
+					]);
+					const thinkingConfig = (options: Parameters<typeof Thinking.resolvePlan>[2]) =>
+						Thinking.reasoningProviderOptions(
+							generated,
+							Thinking.resolvePlan(generated, { messages: [] }, options),
+						)[provider]?.thinkingConfig;
+					// Gemini 4 cannot disable thinking or take minimal: both become its lowest level.
+					expect(thinkingConfig({})).toEqual({ thinkingLevel: "low" });
+					for (const reasoning of ["minimal", "low"] as const) {
+						expect(thinkingConfig({ reasoning })).toEqual({ thinkingLevel: "low", includeThoughts: true });
+					}
+					expect(thinkingConfig({ reasoning: "medium" })).toEqual({
+						thinkingLevel: "medium",
+						includeThoughts: true,
+					});
+					expect(thinkingConfig({ reasoning: "xhigh" })).toEqual({
+						thinkingLevel: xhigh ? "xhigh" : "high",
 						includeThoughts: true,
 					});
 				}

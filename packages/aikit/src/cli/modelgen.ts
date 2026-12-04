@@ -441,10 +441,17 @@ function applyAnthropicMetadata(model: Model.Info): void {
 
 //
 // Google.
+/** Unanchored: some hosts prefix the id, such as `google/gemini-4-hydrogen`. */
+function geminiMajorVersion(id: string): number | undefined {
+	const match = id.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
+	return match ? Number.parseInt(match[1]!, 10) : undefined;
+}
+
 function applyGoogleThinkingMetadata(model: Model.Info): void {
 	const id = model.id.toLowerCase();
 	const supportsThinkingLevel =
 		/gemini-3(?:\.\d+)?-(?:pro|flash)|gemma-?4/.test(id) ||
+		(geminiMajorVersion(id) ?? 0) >= 4 ||
 		id === "gemini-flash-latest" ||
 		id === "gemini-flash-lite-latest";
 	mergeCompat(model, { supportsThinkingLevel });
@@ -469,6 +476,7 @@ function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefine
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
 	if (isGoogle) {
 		applyGoogleThinkingMetadata(model);
+		applyEffortThinkingLevels(model, source);
 		if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(model.id.toLowerCase())) {
 			// These models cannot disable thinking or accept minimal. Expose supported
 			// levels to callers and let the shared clamp promote minimal to low.
