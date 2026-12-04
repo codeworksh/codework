@@ -7,6 +7,7 @@ import { Config, Context, Deferred, Effect, Layer, Option, Schema, Scope, Semaph
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 import * as MachineFile from "../machine/file.ts";
+import * as MachineRelay from "../machine/relay.ts";
 import * as Authority from "./authority.ts";
 import * as Door from "./door.ts";
 import loadBinding, { type Binding } from "./iroh-binding.ts";
@@ -246,13 +247,11 @@ const toSocket = (reader: FrameReader, writer: FrameWriter, drop: () => void): S
 	});
 };
 
-const parseRelays = (raw: string | undefined): ReadonlyArray<string> =>
-	raw === undefined
-		? []
-		: raw
-				.split(",")
-				.map((entry) => entry.trim())
-				.filter((entry) => entry.length > 0);
+const parseRelays = (raw: string): ReadonlyArray<string> =>
+	raw
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter((entry) => entry.length > 0);
 
 const bindEndpoint = (
 	binding: Binding,
@@ -301,7 +300,12 @@ export const layer = Layer.effect(
 		const connections = yield* Door.Connections;
 		const transport = yield* Door.Transport;
 		const relaysEnv = yield* Config.String("CODEWORK_IROH_RELAYS").pipe(Config.option, Effect.orDie);
-		const configuredRelays = testing.offline ? [] : parseRelays(Option.getOrUndefined(relaysEnv));
+		// The environment overrides Relay's list, for development, tests and self-hosted relays.
+		const configuredRelays = testing.offline
+			? []
+			: Option.isSome(relaysEnv)
+				? parseRelays(relaysEnv.value)
+				: yield* MachineRelay.irohRelays(global.home).pipe(Effect.provide(NodeServices.layer));
 
 		const binding = yield* Effect.tryPromise(() => testing.load()).pipe(Effect.orElseSucceed(() => undefined));
 		if (binding === undefined) {

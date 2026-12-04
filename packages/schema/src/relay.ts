@@ -171,7 +171,11 @@ export class MachineGroup extends HttpApiGroup.make("machine").add(
 	}),
 ) {}
 
-/** Admission callout from managed iroh-relay (`access.http`). */
+/** The `iroh-relay` hosts endpoints use, in the operator's order. Public: admission is per endpoint. */
+export const IrohRelays = Schema.Struct({ relays: Schema.Array(Schema.String) });
+export type IrohRelays = typeof IrohRelays.Type;
+
+/** Admission callout from managed iroh-relay (`access.http`), and the public relay list. */
 export class IrohGroup extends HttpApiGroup.make("iroh")
 	.add(
 		HttpApiEndpoint.post("auth", "/v1/iroh/auth", {
@@ -181,7 +185,9 @@ export class IrohGroup extends HttpApiGroup.make("iroh")
 			success: Schema.Boolean,
 		}),
 	)
-	.middleware(IrohAuth) {}
+	.middleware(IrohAuth)
+	// Added after the middleware, so it needs no token.
+	.add(HttpApiEndpoint.get("relays", "/v1/iroh/relays", { success: IrohRelays })) {}
 
 export class Api extends HttpApi.make("relay").add(MeGroup).add(WorkspaceGroup).add(MachineGroup).add(IrohGroup) {}
 

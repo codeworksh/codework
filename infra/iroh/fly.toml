@@ -1,8 +1,8 @@
-# Managed iroh-relay deployment on Fly.io (iroh.us.codework.sh).
-# TLS is terminated by iroh-relay itself via Let's Encrypt because iroh.us.codework.sh is
+# Managed iroh-relay deployment on Fly.io (iroh.sg.codework.sh).
+# TLS is terminated by iroh-relay itself via Let's Encrypt because iroh.sg.codework.sh is
 # two labels under codework.sh and not covered by a *.codework.sh wildcard certificate.
-app = "codework-iroh-us"
-primary_region = "iad"
+app = "codework-iroh-sg"
+primary_region = "sin"
 
 [build]
 dockerfile = "Dockerfile"
@@ -43,4 +43,4 @@ port = 7842
 
 [[vm]]
 size = "shared-cpu-1x"
-memory = "512mb"
+memory = "256mb"

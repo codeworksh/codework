@@ -120,12 +120,28 @@ const MachineHandlers = HttpApiBuilder.group(
 	}),
 );
 
+/** CodeWork's managed `iroh-relay` hosts. `IROH_RELAYS` (comma-separated) replaces them for a local or self-hosted Relay. */
+const managedRelays = ["https://iroh.sg.codework.sh"];
+
+const irohRelays = Config.String("IROH_RELAYS").pipe(
+	Config.map((value) =>
+		value
+			.split(",")
+			.map((url) => url.trim())
+			.filter((url) => url !== ""),
+	),
+	Config.withDefault(managedRelays),
+);
+
 const IrohHandlers = HttpApiBuilder.group(
 	Relay.Api,
 	"iroh",
 	Effect.fn(function* (handlers) {
 		const machines = yield* Machines;
-		return handlers.handle("auth", ({ headers }) => machines.irohAuth(headers["x-iroh-endpoint-id"]));
+		const relays = yield* irohRelays;
+		return handlers
+			.handle("auth", ({ headers }) => machines.irohAuth(headers["x-iroh-endpoint-id"]))
+			.handle("relays", () => Effect.succeed({ relays }));
 	}),
 ).pipe(Layer.provide(IrohAuthLayer));
 

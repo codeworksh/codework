@@ -36,7 +36,7 @@ cd infra/relay
 pnpm start
 ```
 
-`pnpm start` reads the repo root's `.env.local`, as the tests do: `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and `DATABASE_URL` with `DATABASE_AUTH_TOKEN` when you'd rather use a Turso database than the file. Variables you export win over the file.
+`pnpm start` reads the repo root's `.env.local`, as the tests do: `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and `DATABASE_URL` with `DATABASE_AUTH_TOKEN` when you'd rather use a Turso database than the file. `IROH_RELAYS` (comma-separated) replaces the managed `iroh-relay` hosts that `GET /v1/iroh/relays` lists, for example with a local `iroh-relay`. Variables you export win over the file.
 
 Migrations are still edited in place before release, so a database made before one changed can fail with a missing column. Deleting `.scratch/relay/relay.db` starts over with an empty one.
 

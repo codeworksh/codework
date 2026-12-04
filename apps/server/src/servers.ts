@@ -32,6 +32,7 @@ import { Jws } from "@codeworksh/schema/jws";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
 import { Iroh } from "./iroh.ts";
+import { Kv } from "./kv.ts";
 import { Pairing } from "./pairing.ts";
 
 /** The same home the CLI resolves: CODEWORK_HOME_DIR, else ~/.codework. Only the built-in server falls back to it. */
@@ -334,7 +335,7 @@ export const layer = Layer.effect(
 					}).pipe(Effect.orDie)
 				: yield* Schema.decodeEffect(DeviceKey)(storedKey.key).pipe(Effect.orDie);
 
-		const irohContext = yield* Layer.build(Iroh.layer(deviceKey));
+		const irohContext = yield* Layer.build(Iroh.layer(deviceKey, Iroh.irohRelays.pipe(Effect.provide(Kv.layer))));
 		const iroh = Context.get(irohContext, Iroh.Service);
 
 		const list = sql<
