@@ -17,6 +17,7 @@ import type * as Message from "../message/message.ts";
  * - llama.cpp: "the request exceeds the available context size, try increasing it"
  * - LM Studio: "tokens to keep from the initial prompt is greater than the context length"
  * - GitHub Copilot: "prompt token count of X exceeds the limit of Y"
+ * - GitHub Copilot: HTTP 413 '{"message":"failed to parse request","code":""}' - matched by status below
  * - MiniMax: "invalid params, context window exceeds limit"
  * - Kimi For Coding: "Your request exceeded model token limit: X (requested: Y)"
  * - Cerebras: Returns "400/413 status code (no body)" - handled separately below
@@ -69,9 +70,15 @@ const NON_OVERFLOW_PATTERNS = [
 	/too many requests/i, // Generic HTTP 429 style
 ];
 
-/** Whether a provider's error text reports a context overflow. */
-export function isOverflowText(text: string): boolean {
-	return !NON_OVERFLOW_PATTERNS.some((p) => p.test(text)) && OVERFLOW_PATTERNS.some((p) => p.test(text));
+/**
+ * Whether a provider's error reports a context overflow. An HTTP 413 is one whatever its body
+ * says: the request is over the provider's size limit.
+ */
+export function isOverflowText(text: string, status?: number): boolean {
+	return (
+		!NON_OVERFLOW_PATTERNS.some((p) => p.test(text)) &&
+		(status === 413 || OVERFLOW_PATTERNS.some((p) => p.test(text)))
+	);
 }
 
 /**
@@ -94,6 +101,7 @@ export function isOverflowText(text: string): boolean {
  * - Google Gemini: "input token count exceeds the maximum"
  * - xAI (Grok): "maximum prompt length is X but request contains Y"
  * - Groq: "reduce the length of the messages"
+ * - GitHub Copilot: HTTP 413 "failed to parse request" (request byte-size overflow)
  * - Cerebras: 400/413 status code (no body)
  * - Mistral: 400/413 status code (no body)
  * - OpenCode Go: HTTP 400 "decoded body exceeds X bytes" (request byte-size overflow)
@@ -127,8 +135,8 @@ export function isOverflowText(text: string): boolean {
  * @returns true if the message indicates a context overflow
  */
 export function isContextOverflow(message: Message.AssistantMessage, contextWindow?: number): boolean {
-	// Case 1: error message patterns
-	if (message.stopReason === "error" && message.errorMessage && isOverflowText(message.errorMessage)) {
+	// Case 1: error message patterns, or the HTTP status of the structured failure
+	if (message.stopReason === "error" && isOverflowText(message.errorMessage ?? "", message.failure?.status)) {
 		return true;
 	}
 

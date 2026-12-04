@@ -3,7 +3,8 @@ import { StreamProviderError } from "ai";
 import { describe, expect, it } from "vite-plus/test";
 import { Failure } from "../src/index.ts";
 import { stream } from "../src/llm/stream.ts";
-import type * as Model from "../src/model/model.ts";
+import * as Model from "../src/model/model.ts";
+import { isContextOverflow } from "../src/utils/overflow.ts";
 import { fakeAnthropic, messageStart } from "./utils/anthropic.ts";
 import { makeGeneratedModel, makeModel, makeUserMessage } from "./utils/fixtures.ts";
 
@@ -349,6 +350,7 @@ describe("transient wording on a failure with an HTTP status", () => {
 			400,
 			{ error: { type: "invalid_request_error", message: "prompt is too long: 213462 tokens > 200000 maximum" } },
 		],
+		["a 413, an overflow whatever its body says", 413, { error: { message: "Upstream request failed" } }],
 	])("does not retry %s", (_name, status, data) => {
 		expect(rejected(status, data).retryable).toBe(false);
 	});
@@ -500,5 +502,42 @@ describe("in-stream provider failures", () => {
 		]);
 		const message = await streamed(anthropic, server.fetch);
 		expect(retried(message.failure)).toBe(false);
+	});
+});
+
+describe("GitHub Copilot request-size rejection", () => {
+	const copilot = (method: Model.APIMethodEnum) =>
+		makeModel({
+			id: "copilot-model",
+			provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+			baseUrl: "https://copilot.invalid",
+			npm: "@codeworksh/ai-sdk-github-copilot",
+			protocol: Model.KnownProviderEnum.githubCopilot,
+			providerOptionsKey: "github-copilot",
+			api: { id: "copilot-model", url: "https://copilot.invalid", method },
+		});
+	// Copilot's answer to a request body over its size limit, on every route.
+	const rejected =
+		(status: number): typeof globalThis.fetch =>
+		async () =>
+			new Response(JSON.stringify({ message: "failed to parse request", code: "" }), {
+				status,
+				headers: { "content-type": "application/json" },
+			});
+
+	it.each([Model.APIMethodEnum.responses, Model.APIMethodEnum.messages, Model.APIMethodEnum.chat])(
+		"treats a 413 on %s as an overflow, never retried",
+		async (method) => {
+			const message = await streamed(copilot(method), rejected(413));
+			expect(message.stopReason).toBe("error");
+			expect(message.failure).toMatchObject({ status: 413, retryable: false });
+			expect(isContextOverflow(message, 1_000_000)).toBe(true);
+		},
+	);
+
+	it("does not treat the same body under a 400 as an overflow", async () => {
+		const message = await streamed(copilot(Model.APIMethodEnum.responses), rejected(400));
+		expect(message.failure).toMatchObject({ status: 400 });
+		expect(isContextOverflow(message, 1_000_000)).toBe(false);
 	});
 });

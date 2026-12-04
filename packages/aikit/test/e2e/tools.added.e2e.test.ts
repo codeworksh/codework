@@ -51,16 +51,21 @@ async function getCopilotModel(modelId: string): Promise<StreamableModel> {
 	return model as StreamableModel;
 }
 
-/** Records each request body the provider sends (Codex zstd-compresses its own), then forwards it. */
+/**
+ * Records each request body the provider sends (Codex zstd-compresses its own) and its
+ * `anthropic-beta` header, then forwards it.
+ */
 function recordRequests() {
 	const bodies: Array<Record<string, unknown>> = [];
+	const betas: Array<string[]> = [];
 	const record: typeof fetch = (input, init) => {
 		const body = init?.body;
 		if (typeof body === "string") bodies.push(JSON.parse(body));
 		else if (body instanceof Uint8Array) bodies.push(JSON.parse(zstdDecompressSync(body).toString()));
+		betas.push(new Headers(init?.headers).get("anthropic-beta")?.split(",") ?? []);
 		return fetch(input, init);
 	};
-	return { bodies, fetch: record };
+	return { bodies, betas, fetch: record };
 }
 
 function toolName(tool: unknown): string | undefined {
@@ -92,6 +97,20 @@ function responsesLayout(body: Record<string, unknown>): string[] | undefined {
 		if (typeof item.type === "string") return [item.type];
 		const content = typeof item.content === "string" ? `: ${item.content.split("\n")[0]}` : "";
 		return [`${String(item.role)}${content}`];
+	});
+}
+
+/** The tool changes in the Messages request's system messages, one line per block. */
+function anthropicToolChanges(body: Record<string, unknown>): string[] {
+	const messages = (body.messages ?? []) as Array<{ role?: unknown; content?: unknown }>;
+	return messages.flatMap((message) => {
+		if (message.role !== "system" || !Array.isArray(message.content)) return [];
+		return (message.content as Array<{ type?: unknown; tool?: { type?: unknown; name?: unknown } }>).flatMap(
+			(block) =>
+				block.type === "tool_addition" || block.type === "tool_removal"
+					? [`${block.type}: ${String(block.tool?.type)} ${String(block.tool?.name)}`]
+					: [],
+		);
 	});
 }
 
@@ -157,7 +176,18 @@ async function callToolAddedMidConversation(model: StreamableModel, options: obj
 	const body = requests.bodies.at(-1);
 	if (!body) throw new Error("expected a recorded request");
 	const layout = responsesLayout(body);
-	const artifact = { topLevelTools: topLevelTools(body), ...(layout ? { input: layout } : {}), called: "late_tool" };
+	const toolChanges = anthropicToolChanges(body);
+	const deferred = ((body.tools ?? []) as Array<{ name?: unknown; defer_loading?: unknown }>)
+		.filter((tool) => tool.defer_loading === true)
+		.map((tool) => String(tool.name));
+	const artifact = {
+		topLevelTools: topLevelTools(body),
+		...(layout ? { input: layout } : {}),
+		...(toolChanges.length > 0
+			? { deferredTools: deferred, toolChanges, anthropicBeta: requests.betas.at(-1)?.toSorted() }
+			: {}),
+		called: "late_tool",
+	};
 	await expect(JSON.stringify(artifact, null, "\t")).toMatchFileSnapshot(`./__artifacts__/tools-added.${name}.json`);
 	return artifact;
 }
@@ -208,11 +238,14 @@ describe("Tools added mid-conversation", () => {
 			expect(artifact.topLevelTools).toEqual([]);
 		});
 
-		it("claude-sonnet-5.5 takes the current tools on /v1/messages", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getCopilotModel("claude-sonnet-5.5");
-			// Thinking off: this Claude cannot disable thinking, so the request leaves it out.
+		it("claude-haiku-5.5 changes tools by reference on /v1/messages", { retry: 2, timeout: 120_000 }, async () => {
+			const model = await getCopilotModel("claude-haiku-5.5");
 			const artifact = await callToolAddedMidConversation(model, options(), "github-copilot-messages");
-			expect(artifact.topLevelTools).toEqual(["late_tool"]);
+			expect(artifact.topLevelTools).toEqual(["base_tool", "late_tool"]);
+			expect(artifact.toolChanges).toEqual([
+				"tool_removal: tool_reference base_tool",
+				"tool_addition: tool_reference late_tool",
+			]);
 		});
 
 		it("gemini-3.8-flash takes the current tools on /chat/completions", { retry: 2, timeout: 120_000 }, async () => {
