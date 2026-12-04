@@ -12,6 +12,7 @@ import {
 import type { LanguageModelV3FunctionTool, SharedV3ProviderOptions } from "@ai-sdk/provider";
 import * as Message from "../message/message.ts";
 import * as Transcript from "../message/transcript.ts";
+import type * as Failure from "./failure.ts";
 import * as Pricing from "./pricing.ts";
 import * as Model from "../model/model.ts";
 import { COPILOT_REASONING_FIELD } from "../providers/github-copilot/copilot-reasoning.ts";
@@ -358,6 +359,22 @@ export function googleThoughtSignature(metadata: unknown): string | undefined {
 	for (const key of ["google", "google-vertex"]) {
 		const provider = metadata[key];
 		if (isRecord(provider) && typeof provider.thoughtSignature === "string") return provider.thoughtSignature;
+	}
+}
+
+/** The prompt block Google reported in a finish's `promptFeedback`, under the Gemini or Vertex key. */
+export function googlePromptBlock(metadata: unknown): Failure.PromptBlock | undefined {
+	if (!isRecord(metadata)) return;
+	for (const key of ["google", "googleVertex", "vertex"]) {
+		const feedback = isRecord(metadata[key]) ? metadata[key].promptFeedback : undefined;
+		if (!isRecord(feedback)) continue;
+		const reason = feedback.blockReason;
+		if (typeof reason !== "string" || reason === "" || reason.endsWith("_UNSPECIFIED")) continue;
+		return {
+			reason,
+			message: typeof feedback.blockReasonMessage === "string" ? feedback.blockReasonMessage : undefined,
+			safetyRatings: Array.isArray(feedback.safetyRatings) ? feedback.safetyRatings.filter(isRecord) : undefined,
+		};
 	}
 }
 
