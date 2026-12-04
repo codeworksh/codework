@@ -389,6 +389,17 @@ describe("error finish reasons", () => {
 	] as const)("does not retry a stream that stopped with %s", (raw, reason) => {
 		expect(Failure.fromFinishReason(reason, raw).retryable).toBe(false);
 	});
+
+	it.each(["content_filter", "SAFETY", "refusal"])(
+		"calls a %s content filter stop a content policy failure",
+		(raw) => {
+			expect(Failure.fromFinishReason("content-filter", raw)).toEqual({
+				_tag: "ContentPolicy",
+				message: `provider stopped with finish reason ${raw}`,
+				retryable: false,
+			});
+		},
+	);
 });
 
 describe("in-stream provider failures", () => {
@@ -452,6 +463,7 @@ describe("in-stream provider failures", () => {
 	it("does not retry a Gemini SAFETY stop", async () => {
 		const message = await streamed(google, sse([candidate("", "SAFETY")]));
 		expect(message.stopReason).toBe("error");
+		expect(message.failure?._tag).toBe("ContentPolicy");
 		expect(retried(message.failure)).toBe(false);
 	});
 
@@ -459,6 +471,46 @@ describe("in-stream provider failures", () => {
 		const message = await streamed(google, sse([candidate("hal")]));
 		expect(message.stopReason).toBe("error");
 		expect(message.failure).toMatchObject({ retryable: true });
+	});
+
+	// The SDK's own fixture for a refused prompt, without candidates, as Google sends it when nothing was generated;
+	// blockReasonMessage is the documented explanation Vertex adds.
+	const promptBlocked = {
+		promptFeedback: {
+			blockReason: "PROHIBITED_CONTENT",
+			blockReasonMessage: "The prompt was blocked due to prohibited content.",
+			safetyRatings: [
+				{ category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", probability: "NEGLIGIBLE" },
+				{ category: "HARM_CATEGORY_HATE_SPEECH", probability: "NEGLIGIBLE" },
+				{ category: "HARM_CATEGORY_HARASSMENT", probability: "NEGLIGIBLE" },
+				{ category: "HARM_CATEGORY_DANGEROUS_CONTENT", probability: "NEGLIGIBLE" },
+			],
+		},
+	};
+
+	it.each([
+		["google", google],
+		["google-vertex", makeGeneratedModel("gemini-3.5-flash", "@ai-sdk/google-vertex")],
+	] as const)("ends a %s prompt block as a content policy failure naming the reason", async (_name, model) => {
+		const message = await streamed(model, sse([promptBlocked]));
+		expect(message.stopReason).toBe("error");
+		expect(message.failure).toEqual({
+			_tag: "ContentPolicy",
+			message:
+				"provider blocked the prompt: PROHIBITED_CONTENT. The prompt was blocked due to prohibited content. " +
+				"Safety ratings: HARM_CATEGORY_SEXUALLY_EXPLICIT (NEGLIGIBLE), HARM_CATEGORY_HATE_SPEECH (NEGLIGIBLE), " +
+				"HARM_CATEGORY_HARASSMENT (NEGLIGIBLE), HARM_CATEGORY_DANGEROUS_CONTENT (NEGLIGIBLE)",
+			retryable: false,
+		});
+	});
+
+	it.each([
+		["google", google],
+		["google-vertex", makeGeneratedModel("gemini-3.5-flash", "@ai-sdk/google-vertex")],
+	] as const)("still retries a %s stream that sends nothing", async (_name, model) => {
+		const message = await streamed(model, sse([]));
+		expect(message.stopReason).toBe("error");
+		expect(message.failure).toMatchObject({ _tag: "Transport", retryable: true });
 	});
 
 	it("retries an Anthropic stream cut off before message_stop", async () => {

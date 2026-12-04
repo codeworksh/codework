@@ -15,6 +15,7 @@ import { applyDefaultMaxTokens } from "./shared.ts";
 import { hasExceededStrictToolLimits, markStrictToolLimitsExceeded } from "./strict.ts";
 import * as Thinking from "./thinking.ts";
 import {
+	googlePromptBlock,
 	googleThoughtSignature,
 	convertMessages,
 	isAnthropicWire,
@@ -263,6 +264,7 @@ interface Pricing {
 interface Finish {
 	reason?: FinishReason;
 	raw?: string | undefined;
+	promptBlock?: Failure.PromptBlock | undefined;
 }
 
 function handlePart(
@@ -359,6 +361,7 @@ function handlePart(
 			output.stopReason = mapFinishReason(part.finishReason);
 			finish.reason = part.finishReason;
 			finish.raw = part.rawFinishReason;
+			finish.promptBlock = googlePromptBlock(part.providerMetadata);
 			break;
 		case "finish":
 			output.usage = mapUsage(part.totalUsage, model, resolvePricing(model, pricing), pricing.providerMetadata);
@@ -567,7 +570,7 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 				throw new Error(output.errorMessage || "request was aborted");
 			}
 			if (output.stopReason === "error") {
-				output.failure = Failure.fromFinishReason(finish.reason, finish.raw);
+				output.failure = Failure.fromFinishReason(finish.reason, finish.raw, finish.promptBlock);
 				throw new Error(output.failure.message);
 			}
 
