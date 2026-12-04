@@ -52,7 +52,7 @@ const CASES = [
 		change: "after",
 	},
 	// Without mid-conversation system messages: the change is folded into the leading prompt.
-	{ name: "copilot-gpt-5.3-codex", provider: "github-copilot", id: "gpt-5.3-codex", env: "COPILOT_GITHUB_TOKEN" },
+	{ name: "copilot-gpt-5.4-nano", provider: "github-copilot", id: "gpt-5.4-nano", env: "COPILOT_GITHUB_TOKEN" },
 ] as const;
 
 describe.each(CASES)("prompt sections against live $name", (c) => {
