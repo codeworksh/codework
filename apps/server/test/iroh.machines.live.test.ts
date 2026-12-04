@@ -212,13 +212,13 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 	};
 
 	const addMemberToWorkspace = (workspaceId: string, accountId: string) => {
-		relay.psql(
+		relay.query(
 			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${workspaceId}', '${accountId}', 'member') ON CONFLICT DO NOTHING`,
 		);
 	};
 
 	const removeMemberFromWorkspace = (workspaceId: string, accountId: string) => {
-		relay.psql(`DELETE FROM member WHERE workspace_id = '${workspaceId}' AND account_id = '${accountId}'`);
+		relay.query(`DELETE FROM member WHERE workspace_id = '${workspaceId}' AND account_id = '${accountId}'`);
 	};
 
 	const linkMachine = async (workspaceId: string, machineId: string) => {
@@ -237,7 +237,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 	};
 
 	const deleteWorkspace = (workspaceId: string) => {
-		relay.psql(`DELETE FROM workspace WHERE id = '${workspaceId}'`);
+		relay.query(`DELETE FROM workspace WHERE id = '${workspaceId}'`);
 	};
 
 	beforeAll(async () => {

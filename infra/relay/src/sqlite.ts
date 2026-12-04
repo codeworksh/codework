@@ -15,8 +15,8 @@ export const fromNow = (sql: SqlClient.SqlClient, seconds: number) =>
 	sql`strftime(${sql.literal(iso)}, 'now', ${`${seconds} seconds`})`;
 
 /**
- * Ids are UUID text. Postgres's uuid type folded case on the way in; text compares exactly, so ids from
- * requests are lowercased before they reach a query.
+ * Ids are UUID text, and text compares exactly, so ids from requests are lowercased before they reach
+ * a query.
  */
 export const uuid = (id: string) => id.toLowerCase();
 

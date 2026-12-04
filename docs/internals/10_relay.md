@@ -62,9 +62,9 @@ Relay is an Effect `HttpApi` over libSQL through `@effect/sql-libsql`, with migr
 
 The Node entry migrates when it starts. The Worker never does: every cold isolate would race to apply the same migrations. The deploy runs [migrate.ts](../../infra/relay/src/migrate.ts) against the database before it uploads the Worker. The Worker that is still live runs against the new schema until the upload finishes, so a migration must leave the schema usable by the code already deployed.
 
-SQLite shapes a few rules that Postgres used to enforce for us:
+SQLite shapes a few rules:
 
-- **Serialization replaces row locks.** libSQL write transactions begin immediately and hold the database's single write lock until they commit, across every Relay instance. That is why there is no `FOR UPDATE` anywhere: any read-then-write that must not race (activation, approval, linking, the device key and vouch caps) goes in `sql.withTransaction`. A read outside a transaction can be stale by the time a later statement runs.
-- **Ids are text.** Relay generates uuidv7 ids itself, and lowercases ids from requests before querying ([sqlite.ts](../../infra/relay/src/sqlite.ts)), because text compares exactly where Postgres's `uuid` type folded case.
+- **Serialization replaces row locks.** libSQL write transactions begin immediately and hold the database's single write lock until they commit, across every Relay instance. There are no row locks to take, so any read-then-write that must not race (activation, approval, linking, the device key and vouch caps) goes in `sql.withTransaction`. A read outside a transaction can be stale by the time a later statement runs.
+- **Ids are text.** Relay generates uuidv7 ids itself, and lowercases ids from requests before querying ([sqlite.ts](../../infra/relay/src/sqlite.ts)), because text compares exactly: an id in another case would match no row.
 - **Times are ISO-8601 UTC text with milliseconds**, written by `strftime` from the database clock, so comparing the text compares the times. Mix in no other format.
 - **Foreign keys are enforced** by both the local client and Turso, so `ON DELETE CASCADE` holds. Relay deletes no accounts, workspaces or machines today.

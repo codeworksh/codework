@@ -68,7 +68,7 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 				.run((rpc) => rpc["machine.disconnect"]({ serverId: id }))
 				.then(({ revoked, status }) => ({ revoked, relay: status.relay }));
 		const revokedAt = () =>
-			relay.psql(`SELECT coalesce(revoked_at::text, 'none') FROM machine WHERE id = '${machineId}'`) === "none"
+			relay.query(`SELECT coalesce(revoked_at, 'none') FROM machine WHERE id = '${machineId}'`) === "none"
 				? "not revoked"
 				: "revoked";
 

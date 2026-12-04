@@ -34,7 +34,7 @@ The desktop app signs everyone in and asks Relay for their workspaces, so it nee
 export CODEWORK_RELAY_URL=http://127.0.0.1:8787
 ```
 
-Every checkout shares Relay's one local database, and its README has the fix for when a changed migration leaves that database behind.
+Each checkout keeps its own Relay database, a file under `.scratch/relay`, and Relay's README has the fix for when a changed migration leaves that database behind.
 
 ### 1b. Managed `iroh-relay` (Optional, for Relayed P2P)
 
