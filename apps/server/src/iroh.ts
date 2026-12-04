@@ -12,7 +12,7 @@ import { Kv } from "./kv.ts";
 const ALPN_BYTES = Array.from(new TextEncoder().encode(Wire.ALPN));
 const CHUNK = 64 * 1024;
 const HANDSHAKE_DEADLINE = "10 seconds";
-const PAIR_CONNECT_DEADLINE = "35 seconds";
+const PAIR_DEADLINE = "35 seconds";
 const STALL_TIMEOUT = "60 seconds";
 const CLOSE_CODE = 1008n;
 
@@ -37,6 +37,7 @@ export interface TestingConfig {
 	readonly offline: boolean;
 	readonly load: typeof loadBinding;
 	readonly directAddrsOf?: (endpointId: string) => ReadonlyArray<string> | undefined;
+	readonly deadline?: Duration.Input;
 }
 
 export const Testing = Context.Reference<TestingConfig>("@codeworksh/server/iroh/Testing", {
@@ -120,29 +121,37 @@ interface FrameWriter {
 	readonly write: (payload: Uint8Array) => Effect.Effect<void, IrohError>;
 }
 
+/** One frame of `length` bytes from `start`, built straight into the number array the binding takes. */
+const frameOf = (payload: Uint8Array, start: number, length: number) => {
+	// oxlint-disable-next-line unicorn/no-new-array -- preallocated and indexed: about 9x faster than Array.from.
+	const framed = new Array<number>(4 + length);
+	framed[0] = length >>> 24;
+	framed[1] = (length >>> 16) & 0xff;
+	framed[2] = (length >>> 8) & 0xff;
+	framed[3] = length & 0xff;
+	for (let index = 0; index < length; index++) framed[4 + index] = payload[start + index]!;
+	return framed;
+};
+
 const makeFrameWriter = (stream: BiStream): FrameWriter => {
 	const lock = Semaphore.makeUnsafe(1);
+	// After `welcome` the frames are one NDJSON byte stream, so a payload over the limit spans several
+	// frames; holding the lock across them keeps another write from landing in between.
 	const write = (payload: Uint8Array) =>
 		lock.withPermits(1)(
 			Effect.gen(function* () {
-				if (payload.length > Wire.MAX_FRAME) {
-					return yield* new IrohError({
-						reason: "frame_too_large",
-						message: `Frame length ${payload.length} exceeds ${Wire.MAX_FRAME}`,
-					});
+				for (let start = 0; start < payload.length; start += Wire.MAX_FRAME) {
+					const framed = frameOf(payload, start, Math.min(Wire.MAX_FRAME, payload.length - start));
+					yield* Effect.tryPromise({
+						try: () => stream.send.writeAll(framed),
+						catch: (cause) => new IrohError({ reason: "write_failed", message: String(cause) }),
+					}).pipe(
+						Effect.timeoutOrElse({
+							duration: STALL_TIMEOUT,
+							orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Write timed out" })),
+						}),
+					);
 				}
-				const framed = new Uint8Array(4 + payload.length);
-				new DataView(framed.buffer).setUint32(0, payload.length, false);
-				framed.set(payload, 4);
-				yield* Effect.tryPromise({
-					try: () => stream.send.writeAll(Array.from(framed)),
-					catch: (cause) => new IrohError({ reason: "write_failed", message: String(cause) }),
-				}).pipe(
-					Effect.timeoutOrElse({
-						duration: STALL_TIMEOUT,
-						orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Write timed out" })),
-					}),
-				);
 			}),
 		);
 	return { write };
@@ -369,10 +378,11 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effe
 				);
 			};
 
-			const dial = (
-				target: DialTarget,
-				connectDeadline: typeof HANDSHAKE_DEADLINE | typeof PAIR_CONNECT_DEADLINE = HANDSHAKE_DEADLINE,
-			) =>
+			/**
+			 * Dials `target`, sends `hello` and reads the machine's reply, all inside one `deadline`. The
+			 * connection is released with the caller's scope.
+			 */
+			const handshake = (target: DialTarget, hello: Wire.Hello, deadline: Duration.Input) =>
 				Effect.gen(function* () {
 					const addr = yield* Effect.try({
 						try: () => addrOf(target),
@@ -386,33 +396,31 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effe
 								return conn;
 							},
 							catch: (cause) => new IrohError({ reason: "connect_failed", message: String(cause) }),
-						}).pipe(
-							Effect.timeoutOrElse({
-								duration: connectDeadline,
-								orElse: () =>
-									Effect.fail(new IrohError({ reason: "timeout", message: "Iroh connect timed out" })),
-							}),
-						),
+						}),
 						(conn) => Effect.sync(dropConnection(conn)),
+						{ interruptible: true },
 					);
 					const stream = yield* Effect.tryPromise({
 						try: () => connection.openBi(),
 						catch: (cause) => new IrohError({ reason: "stream_failed", message: String(cause) }),
-					}).pipe(
-						Effect.timeoutOrElse({
-							duration: HANDSHAKE_DEADLINE,
-							orElse: () =>
-								Effect.fail(new IrohError({ reason: "timeout", message: "Opening Iroh stream timed out" })),
-						}),
-					);
+					});
 					const drop = dropConnection(connection);
-					return { connection, reader: makeFrameReader(stream, drop), writer: makeFrameWriter(stream), drop };
-				});
-
-			const sendHello = (writer: FrameWriter, hello: Wire.Hello) =>
-				encodeHello(hello).pipe(
-					Effect.mapError((cause) => new IrohError({ reason: "encode_failed", message: String(cause) })),
-					Effect.flatMap((json) => writer.write(encoder.encode(json))),
+					const reader = makeFrameReader(stream, drop);
+					const writer = makeFrameWriter(stream);
+					const json = yield* encodeHello(hello).pipe(
+						Effect.mapError((cause) => new IrohError({ reason: "encode_failed", message: String(cause) })),
+					);
+					yield* writer.write(encoder.encode(json));
+					const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME);
+					const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
+						Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
+					);
+					return { reply, reader, writer, drop };
+				}).pipe(
+					Effect.timeoutOrElse({
+						duration: deadline,
+						orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Iroh handshake timed out" })),
+					}),
 				);
 
 			return Service.of({
@@ -422,41 +430,20 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effe
 					const machine = yield* Jws.publicOfEndpoint(target.endpointId).pipe(
 						Effect.mapError((cause) => new IrohError({ reason: "invalid_target", message: String(cause) })),
 					);
-					return yield* Effect.scoped(
-						Effect.gen(function* () {
-							const { reader, writer } = yield* dial(target, PAIR_CONNECT_DEADLINE);
-							yield* sendHello(writer, { type: "hello", protocol: 1, kind: "pair", code, label });
-							const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME).pipe(
-								Effect.timeoutOrElse({
-									duration: HANDSHAKE_DEADLINE,
-									orElse: () =>
-										Effect.fail(new IrohError({ reason: "timeout", message: "Pairing reply timed out" })),
-								}),
-							);
-							const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
-								Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
-							);
-							if (reply.type === "paired") return { id: reply.id, machine };
-							return yield* new IrohError({
-								reason: reply.type === "refused" ? reply.reason : "unexpected_reply",
-								message:
-									reply.type === "refused" ? `Pairing refused: ${reply.reason}` : "Unexpected pairing reply",
-							});
-						}),
+					const { reply } = yield* Effect.scoped(
+						handshake(target, { type: "hello", protocol: 1, kind: "pair", code, label }, PAIR_DEADLINE),
 					);
+					if (reply.type === "paired") return { id: reply.id, machine };
+					return yield* new IrohError({
+						reason: reply.type === "refused" ? reply.reason : "unexpected_reply",
+						message: reply.type === "refused" ? `Pairing refused: ${reply.reason}` : "Unexpected pairing reply",
+					});
 				}),
 				connect: Effect.fn("Iroh.connect")(function* ({ target, hello }) {
-					const { reader, writer, drop } = yield* dial(target);
-					yield* sendHello(writer, hello);
-					const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME).pipe(
-						Effect.timeoutOrElse({
-							duration: HANDSHAKE_DEADLINE,
-							orElse: () =>
-								Effect.fail(new IrohError({ reason: "timeout", message: "Handshake reply timed out" })),
-						}),
-					);
-					const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
-						Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
+					const { reply, reader, writer, drop } = yield* handshake(
+						target,
+						hello,
+						testing.deadline ?? HANDSHAKE_DEADLINE,
 					);
 					if (reply.type !== "welcome") {
 						return yield* new IrohError({

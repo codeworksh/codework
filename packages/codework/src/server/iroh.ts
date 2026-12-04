@@ -3,7 +3,7 @@ import { Iroh as Wire } from "@codeworksh/schema/iroh";
 import { Jws } from "@codeworksh/schema/jws";
 import { NodeServices } from "@effect/platform-node";
 import type { BiStream, Connection, Endpoint, Incoming } from "@number0/iroh";
-import { Config, Context, Deferred, Effect, Layer, Option, Schema, Scope, Semaphore } from "effect";
+import { Config, Context, Deferred, Duration, Effect, Layer, Option, Schema, Scope, Semaphore } from "effect";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 import * as MachineFile from "../machine/file.ts";
@@ -39,6 +39,7 @@ export interface TestingConfig {
 	readonly offline: boolean;
 	readonly load: typeof loadBinding;
 	readonly watch?: (endpoint: Endpoint) => void;
+	readonly deadline?: Duration.Input;
 }
 
 export const Testing = Context.Reference<TestingConfig>("@codeworksh/cli/server/iroh/Testing", {
@@ -143,29 +144,37 @@ interface FrameWriter {
 	readonly flush: Effect.Effect<void>;
 }
 
+/** One frame of `length` bytes from `start`, built straight into the number array the binding takes. */
+const frameOf = (payload: Uint8Array, start: number, length: number) => {
+	// oxlint-disable-next-line unicorn/no-new-array -- preallocated and indexed: about 9x faster than Array.from.
+	const framed = new Array<number>(4 + length);
+	framed[0] = length >>> 24;
+	framed[1] = (length >>> 16) & 0xff;
+	framed[2] = (length >>> 8) & 0xff;
+	framed[3] = length & 0xff;
+	for (let index = 0; index < length; index++) framed[4 + index] = payload[start + index]!;
+	return framed;
+};
+
 const makeFrameWriter = (stream: BiStream): FrameWriter => {
 	const lock = Semaphore.makeUnsafe(1);
+	// After `welcome` the frames are one NDJSON byte stream, so a payload over the limit spans several
+	// frames; holding the lock across them keeps another write from landing in between.
 	const write = (payload: Uint8Array) =>
 		lock.withPermits(1)(
 			Effect.gen(function* () {
-				if (payload.length > Wire.MAX_FRAME) {
-					return yield* new IrohError({
-						reason: "frame_too_large",
-						message: `Frame length ${payload.length} exceeds ${Wire.MAX_FRAME}`,
-					});
+				for (let start = 0; start < payload.length; start += Wire.MAX_FRAME) {
+					const framed = frameOf(payload, start, Math.min(Wire.MAX_FRAME, payload.length - start));
+					yield* Effect.tryPromise({
+						try: () => stream.send.writeAll(framed),
+						catch: (cause) => new IrohError({ reason: "write_failed", message: String(cause) }),
+					}).pipe(
+						Effect.timeoutOrElse({
+							duration: STALL_TIMEOUT,
+							orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Write timed out" })),
+						}),
+					);
 				}
-				const framed = new Uint8Array(4 + payload.length);
-				new DataView(framed.buffer).setUint32(0, payload.length, false);
-				framed.set(payload, 4);
-				yield* Effect.tryPromise({
-					try: () => stream.send.writeAll(Array.from(framed)),
-					catch: (cause) => new IrohError({ reason: "write_failed", message: String(cause) }),
-				}).pipe(
-					Effect.timeoutOrElse({
-						duration: STALL_TIMEOUT,
-						orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Write timed out" })),
-					}),
-				);
 			}),
 		);
 
@@ -363,6 +372,7 @@ export const layer = Layer.effect(
 		const relayWatch = bound.watchHomeRelay(onRelay);
 		yield* Effect.addFinalizer(() => Effect.promise(() => relayWatch.stop()).pipe(Effect.ignore));
 
+		const deadline = testing.deadline ?? HANDSHAKE_DEADLINE;
 		const globalHandshakes = Semaphore.makeUnsafe(MAX_HANDSHAKES);
 		const peerHandshakes = new Map<string, number>();
 
@@ -387,8 +397,9 @@ export const layer = Layer.effect(
 								// Native handshake keeps running if Effect timed out; close it immediately.
 								if (signal.aborted) conn.close(CLOSE_CODE, []);
 								return conn;
-							}).pipe(Effect.timeout(HANDSHAKE_DEADLINE)),
+							}),
 							(conn) => Effect.sync(drop(conn)),
+							{ interruptible: true },
 						);
 
 						const remoteId = connection.remoteId().toString();
@@ -400,15 +411,11 @@ export const layer = Layer.effect(
 						peerHandshakes.set(remoteId, active + 1);
 
 						return yield* Effect.gen(function* () {
-							const stream = yield* Effect.tryPromise(() => connection.acceptBi()).pipe(
-								Effect.timeout(HANDSHAKE_DEADLINE),
-							);
+							const stream = yield* Effect.tryPromise(() => connection.acceptBi());
 							const reader = makeFrameReader(stream, drop(connection));
 							const writer = makeFrameWriter(stream);
 
-							const firstBytes = yield* reader
-								.read(Wire.MAX_FIRST_FRAME)
-								.pipe(Effect.timeout(HANDSHAKE_DEADLINE));
+							const firstBytes = yield* reader.read(Wire.MAX_FIRST_FRAME);
 							const parsedHello = yield* decodeHello(decoder.decode(firstBytes)).pipe(Effect.option);
 							if (Option.isNone(parsedHello)) {
 								yield* sendReply(writer, { type: "refused", reason: "invalid_hello" });
@@ -425,7 +432,10 @@ export const layer = Layer.effect(
 
 							switch (hello.kind) {
 								case "pair": {
-									const device = yield* pairing.exchange(hello.code, hello.label, remoteKey.value, true);
+									// Local and short; finished whole so a spent code always leaves its device saved.
+									const device = yield* Effect.uninterruptible(
+										pairing.exchange(hello.code, hello.label, remoteKey.value, true),
+									);
 									if (device === undefined) {
 										yield* sendReply(writer, { type: "refused", reason: "invalid_code" });
 									} else {
@@ -441,9 +451,14 @@ export const layer = Layer.effect(
 										yield* writer.flush;
 										return undefined;
 									}
-									const key = yield* connections.open({ kind: "device", id: hello.device });
 									yield* sendReply(writer, { type: "welcome", principal: "device" });
-									return { key, connection, reader, writer, actor: undefined } as const;
+									return {
+										principal: { kind: "device", id: hello.device },
+										connection,
+										reader,
+										writer,
+										actor: undefined,
+									} as const;
 								}
 								case "actor": {
 									const decision = yield* authority.admit(remoteId, hello.actor);
@@ -452,14 +467,9 @@ export const layer = Layer.effect(
 										yield* writer.flush;
 										return undefined;
 									}
-									const key = yield* connections.open({
-										kind: "actor",
-										actor: hello.actor,
-										name: decision.name,
-									});
 									yield* sendReply(writer, { type: "welcome", principal: "actor" });
 									return {
-										key,
+										principal: { kind: "actor", actor: hello.actor, name: decision.name },
 										connection,
 										reader,
 										writer,
@@ -476,7 +486,11 @@ export const layer = Layer.effect(
 								}),
 							),
 						);
-					}),
+					}).pipe(
+						// One budget from accept to the reply, the admission decision included, so a slow peer
+						// holds a handshake slot no longer than this.
+						Effect.timeout(deadline),
+					),
 				);
 
 				if (Option.isNone(handshakeResult)) {
@@ -486,18 +500,20 @@ export const layer = Layer.effect(
 				const admitted = handshakeResult.value;
 				if (admitted === undefined) return;
 
+				// Filed after the budget, so a handshake cut short never leaves a connection behind.
+				const key = yield* connections.open(admitted.principal);
 				const socket = toSocket(admitted.reader, admitted.writer, drop(admitted.connection));
 				yield* Effect.scoped(
 					Effect.gen(function* () {
 						if (admitted.actor !== undefined) {
 							yield* Effect.forkScoped(
-								authority.watch(admitted.key, admitted.actor.endpoint, admitted.actor.ref).pipe(
+								authority.watch(key, admitted.actor.endpoint, admitted.actor.ref).pipe(
 									// However the watch ends, a defect included, the connection never stays open unwatched.
-									Effect.ensuring(connections.end(admitted.key)),
+									Effect.ensuring(connections.end(key)),
 								),
 							);
 						}
-						yield* connections.run(admitted.key, Effect.scoped(transport.attach(socket, admitted.key)));
+						yield* connections.run(key, Effect.scoped(transport.attach(socket, key)));
 					}),
 				);
 			}).pipe(Effect.scoped, Effect.ignore);
@@ -569,8 +585,13 @@ const toEndpointAddr = (binding: Binding, target: DialTarget) =>
 		target.directAddrs !== undefined && target.directAddrs.length > 0 ? [...target.directAddrs] : null,
 	);
 
-const dialStream = (client: ClientEndpoint, target: DialTarget) =>
-	Effect.gen(function* () {
+/**
+ * Dials `target`, sends `hello` and reads the machine's reply, all inside one handshake budget. The
+ * connection is released with the caller's scope.
+ */
+const handshake = Effect.fnUntraced(function* (client: ClientEndpoint, target: DialTarget, hello: Wire.Hello) {
+	const deadline = (yield* Testing).deadline ?? HANDSHAKE_DEADLINE;
+	return yield* Effect.gen(function* () {
 		const addr = toEndpointAddr(client.binding, target);
 		const connection = yield* Effect.acquireRelease(
 			Effect.tryPromise({
@@ -580,39 +601,38 @@ const dialStream = (client: ClientEndpoint, target: DialTarget) =>
 					return conn;
 				},
 				catch: (cause) => new IrohError({ reason: "connect_failed", message: String(cause) }),
-			}).pipe(
-				Effect.timeoutOrElse({
-					duration: HANDSHAKE_DEADLINE,
-					orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Iroh connect timed out" })),
-				}),
-			),
-			(conn) =>
-				Effect.sync(() => {
-					try {
-						conn.close(CLOSE_CODE, []);
-					} catch {
-						// Already closed.
-					}
-				}),
+			}),
+			(conn) => Effect.sync(dropConnection(conn)),
+			{ interruptible: true },
 		);
 		const stream = yield* Effect.tryPromise({
 			try: () => connection.openBi(),
 			catch: (cause) => new IrohError({ reason: "stream_failed", message: String(cause) }),
-		}).pipe(
-			Effect.timeoutOrElse({
-				duration: HANDSHAKE_DEADLINE,
-				orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Opening stream timed out" })),
-			}),
+		});
+		const drop = dropConnection(connection);
+		const reader = makeFrameReader(stream, drop);
+		const writer = makeFrameWriter(stream);
+		yield* writer.write(encoder.encode(encodeHello(hello)));
+		const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME);
+		const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
+			Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
 		);
-		const drop = () => {
-			try {
-				connection.close(CLOSE_CODE, []);
-			} catch {
-				// Already closed.
-			}
-		};
-		return { connection, stream, reader: makeFrameReader(stream, drop), writer: makeFrameWriter(stream) };
-	});
+		return { reply, reader, writer, drop, connection };
+	}).pipe(
+		Effect.timeoutOrElse({
+			duration: deadline,
+			orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Iroh handshake timed out" })),
+		}),
+	);
+});
+
+const dropConnection = (conn: Connection) => () => {
+	try {
+		conn.close(CLOSE_CODE, []);
+	} catch {
+		// Already closed.
+	}
+};
 
 /** Exchanges a one-time pairing code over Iroh, binding `client`'s endpoint key as a paired device. */
 export const pair = Effect.fn("Iroh.pair")(function* (options: {
@@ -621,33 +641,20 @@ export const pair = Effect.fn("Iroh.pair")(function* (options: {
 	readonly code: string;
 	readonly label: string;
 }) {
-	return yield* Effect.scoped(
-		Effect.gen(function* () {
-			const { reader, writer } = yield* dialStream(options.client, options.target);
-			const hello: Wire.Hello = {
-				type: "hello",
-				protocol: 1,
-				kind: "pair",
-				code: options.code,
-				label: options.label,
-			};
-			yield* writer.write(encoder.encode(encodeHello(hello)));
-			const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME).pipe(
-				Effect.timeoutOrElse({
-					duration: HANDSHAKE_DEADLINE,
-					orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Pairing reply timed out" })),
-				}),
-			);
-			const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
-				Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
-			);
-			if (reply.type === "paired") return { id: reply.id };
-			return yield* new IrohError({
-				reason: reply.type === "refused" ? reply.reason : "unexpected_reply",
-				message: reply.type === "refused" ? `Pairing refused: ${reply.reason}` : "Unexpected pairing reply",
-			});
+	const { reply } = yield* Effect.scoped(
+		handshake(options.client, options.target, {
+			type: "hello",
+			protocol: 1,
+			kind: "pair",
+			code: options.code,
+			label: options.label,
 		}),
 	);
+	if (reply.type === "paired") return { id: reply.id };
+	return yield* new IrohError({
+		reason: reply.type === "refused" ? reply.reason : "unexpected_reply",
+		message: reply.type === "refused" ? `Pairing refused: ${reply.reason}` : "Unexpected pairing reply",
+	});
 });
 
 /** Opens an authenticated RPC socket (`device` or `actor`) to a remote machine over Iroh. */
@@ -656,31 +663,14 @@ export const connect = Effect.fn("Iroh.connect")(function* (options: {
 	readonly target: DialTarget;
 	readonly hello: Extract<Wire.Hello, { readonly kind: "device" | "actor" }>;
 }) {
-	const { connection, reader, writer } = yield* dialStream(options.client, options.target);
-	yield* writer.write(encoder.encode(encodeHello(options.hello)));
-	const replyBytes = yield* reader.read(Wire.MAX_FIRST_FRAME).pipe(
-		Effect.timeoutOrElse({
-			duration: HANDSHAKE_DEADLINE,
-			orElse: () => Effect.fail(new IrohError({ reason: "timeout", message: "Handshake reply timed out" })),
-		}),
-	);
-	const reply = yield* decodeReply(decoder.decode(replyBytes)).pipe(
-		Effect.mapError((cause) => new IrohError({ reason: "invalid_reply", message: String(cause) })),
-	);
+	const { reply, reader, writer, drop, connection } = yield* handshake(options.client, options.target, options.hello);
 	if (reply.type !== "welcome") {
 		return yield* new IrohError({
 			reason: reply.type === "refused" ? reply.reason : "unexpected_reply",
 			message: reply.type === "refused" ? `Connection refused: ${reply.reason}` : "Unexpected handshake reply",
 		});
 	}
-	const socket = toSocket(reader, writer, () => {
-		try {
-			connection.close(CLOSE_CODE, []);
-		} catch {
-			// Already closed.
-		}
-	});
-	return { principal: reply.principal, socket, connection };
+	return { principal: reply.principal, socket: toSocket(reader, writer, drop), connection };
 });
 
 /** Builds an Effect `RpcClient.Protocol` layer over an authenticated Iroh stream. */

@@ -1,0 +1,6 @@
+{
+	"largeRoundTrip": true,
+	"usableAfter": true,
+	"stalledDroppedAtBudget": true,
+	"stillServes": true
+}
