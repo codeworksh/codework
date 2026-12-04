@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { uuidv7 } from "uuidv7";
 import { Relay } from "@codeworksh/schema/relay";
 import { Clerk } from "./clerk.ts";
 import * as Slug from "./slug.ts";
@@ -28,30 +29,29 @@ export class Accounts extends Context.Service<
 					SELECT id, email, name FROM account WHERE auth_id = ${authId}
 				`.pipe(Effect.map((rows) => rows[0]));
 
-			// Concurrent first calls both reach the insert; the unique auth_id makes the loser wait for the
-			// winner's commit and insert nothing, so exactly one personal workspace (`local`) is created.
+			// Concurrent first calls both reach the insert. Write transactions run one at a time, so the later one
+			// finds the auth_id taken and inserts nothing, and exactly one personal workspace (`local`) is created.
 			const create = Effect.fn("Accounts.create")(function* (authId: string, personalWorkspaceName?: string) {
 				const profile = yield* clerk.profile(authId);
 				const workspaceName = personalWorkspaceName ?? Relay.DEFAULT_PERSONAL_WORKSPACE_NAME;
 				yield* sql.withTransaction(
 					Effect.gen(function* () {
-						const created = yield* sql<{ readonly id: string; readonly accountId: string }>`
-							WITH inserted AS (
-								INSERT INTO account (auth_id, email, name)
-								VALUES (${authId}, ${profile.email}, ${profile.name})
-								ON CONFLICT (auth_id) DO NOTHING
-								RETURNING id
-							)
-							INSERT INTO workspace (slug, name, account_id)
-							SELECT ${Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG}, ${workspaceName}, id FROM inserted
-							RETURNING id, account_id
+						const [inserted] = yield* sql<{ readonly id: string }>`
+							INSERT INTO account (id, auth_id, email, name)
+							VALUES (${uuidv7()}, ${authId}, ${profile.email}, ${profile.name})
+							ON CONFLICT (auth_id) DO NOTHING
+							RETURNING id
 						`;
-						for (const workspace of created) {
-							yield* sql`
-								INSERT INTO member (workspace_id, account_id, role)
-								VALUES (${workspace.id}, ${workspace.accountId}, 'owner')
-							`;
-						}
+						if (inserted === undefined) return;
+						const workspaceId = uuidv7();
+						yield* sql`
+							INSERT INTO workspace (id, slug, name, account_id)
+							VALUES (${workspaceId}, ${Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG}, ${workspaceName}, ${inserted.id})
+						`;
+						yield* sql`
+							INSERT INTO member (workspace_id, account_id, role)
+							VALUES (${workspaceId}, ${inserted.id}, 'owner')
+						`;
 					}),
 				);
 			});
@@ -93,18 +93,17 @@ export class Accounts extends Context.Service<
 						const { account } = yield* ensure(authId);
 						return yield* sql.withTransaction(
 							Effect.gen(function* () {
-								const [generated] = yield* sql<{ readonly id: string }>`SELECT uuidv7()::text AS id`;
-								if (generated === undefined) return yield* Effect.die(new Error("No workspace id generated"));
-								const slug = yield* Slug.create(generated.id);
+								const id = uuidv7();
+								const slug = yield* Slug.create(id);
 								yield* sql`
 									INSERT INTO workspace (id, slug, name, account_id)
-									VALUES (${generated.id}::uuid, ${slug}, ${name}, ${account.id})
+									VALUES (${id}, ${slug}, ${name}, ${account.id})
 								`;
 								yield* sql`
 									INSERT INTO member (workspace_id, account_id, role)
-									VALUES (${generated.id}::uuid, ${account.id}, 'owner')
+									VALUES (${id}, ${account.id}, 'owner')
 								`;
-								return new Relay.Workspace({ id: generated.id, slug, name, role: "owner" });
+								return new Relay.Workspace({ id, slug, name, role: "owner" });
 							}),
 						);
 					},

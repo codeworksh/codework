@@ -36,7 +36,7 @@ The host's RPC contract is declared once, in [host.ts](../../packages/schema/src
 | ---------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
 | `<home>/data/codework.db` (SQLite) | The harness, in whichever host booted it | Projects, spaces, sandboxes, sessions, threads, the event log and its projections. |
 | `<home>/desktop/<channel>/app.db`  | `apps/server`                            | A copy of each machine's rows, plus desktop-only state: tabs, tracking, widgets.   |
-| Relay's Postgres                   | `infra/relay`                            | Accounts, workspaces and machines.                                                 |
+| Relay's database (libSQL/Turso)    | `infra/relay`                            | Accounts, workspaces and machines.                                                 |
 
 The harness database is the truth for everything about agents. `--database` or `CODEWORK_DB` moves it: a relative value resolves under `<home>/data`, and an absolute path or `:memory:` is used as given ([db.ts](../../packages/harness/src/db/db.ts)). The home also holds small files the host owns: `service.json` (how a running server is found), `machine.json` (the machine's id, keys and workspace links), `devices.json` (paired devices) and `aikit/auth.json` (OAuth logins).
 

@@ -10,7 +10,7 @@ The default shape of a test, from the bottom of the stack up:
 - **harness** boots a real `Harness` with a real store, real plugins and a real sandbox. Most suites swap only the model, with a scripted LLM at the harness's model boundary ([fixtures/llm.ts](../../packages/harness/test/fixtures/llm.ts)).
 - **codework** spawns `src/index.ts` with `node --conditions=development` as a child process. The model is a local OpenAI-compatible HTTP server ([fixtures/cli.ts](../../packages/codework/test/fixtures/cli.ts)), so the full wire path from aikit to the provider protocol runs for real.
 - **apps/server** starts a real CodeWork server from the harness and codework sources with a scripted model ([fixtures/codework.ts](../../apps/server/test/fixtures/codework.ts)), and syncs it into a real app server.
-- **infra/relay** starts Postgres in Docker, creates a Clerk test user, and connects the real CLI to it.
+- **infra/relay** spawns Relay on a fresh libSQL file, creates a Clerk test user, and connects the real CLI to it.
 
 A scripted or local fake model keeps the default run free and repeatable. The real provider is exercised by the live suites below.
 

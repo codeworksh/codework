@@ -1,4 +1,4 @@
-/* @effect-diagnostics nodeBuiltinImport:off -- the suite runs against a real Relay and Postgres. */
+/* @effect-diagnostics nodeBuiltinImport:off -- the suite runs against a real Relay on a libSQL file. */
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
 import { Effect, Schema } from "effect";
@@ -156,7 +156,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 			).json(),
 		);
 		// Add member to teamWs.
-		relay.psql(
+		relay.query(
 			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${memberMe.account.id}', 'member')`,
 		);
 
@@ -243,13 +243,13 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		);
 
 		// Member removed from workspace -> denied immediately.
-		relay.psql(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${memberMe.account.id}'`);
+		relay.query(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${memberMe.account.id}'`);
 		const afterMemberRemoved = decodeCheck(
 			await (await checkAccess(machineLinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
 		);
 
 		// Re-add member, then unbind key (sign-out) -> denied immediately.
-		relay.psql(
+		relay.query(
 			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${memberMe.account.id}', 'member')`,
 		);
 		expect((await asPerson(member, `/v1/endpoints/${memberEp}`, { method: "DELETE" })).status).toBe(204);
@@ -339,7 +339,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				afterUnlink,
 				afterRevoke: { status: afterRevokeCheck.status, tag: decodeError(await afterRevokeCheck.json())._tag },
 				remainingLinksForRevokedMachine: Number(
-					relay.psql(`SELECT count(*) FROM link WHERE machine_id = '${machineLinked.id}'`),
+					relay.query(`SELECT count(*) FROM link WHERE machine_id = '${machineLinked.id}'`),
 				),
 			},
 		};
@@ -356,7 +356,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				await asPerson(member, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "Exit Team" }) })
 			).json(),
 		);
-		relay.psql(
+		relay.query(
 			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${ownerMe.account.id}', 'member')`,
 		);
 		const machine = await registerMachine(owner, "exit-box");
@@ -370,7 +370,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		).toBe(200);
 
 		// The owner leaves the workspace: the link is still theirs to remove, and nobody else's.
-		relay.psql(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${ownerMe.account.id}'`);
+		relay.query(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${ownerMe.account.id}'`);
 		const strangerUnlink = await asPerson(outsider, `/v1/workspaces/${teamWs.id}/machines/${machine.id}`, {
 			method: "DELETE",
 		});
@@ -383,17 +383,21 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 
 		// Device keys: 16 live ones per account, a bound key still refreshes at the cap, and expired
 		// rows of any account are purged on the next bind.
-		relay.psql(`DELETE FROM device_key WHERE account_id = '${outsiderMe.account.id}'`);
+		relay.query(`DELETE FROM device_key WHERE account_id = '${outsiderMe.account.id}'`);
 		const keys = await Promise.all(Array.from({ length: 17 }, () => Effect.runPromise(Jws.generate())));
 		const binds: Array<number> = [];
 		for (const key of keys.slice(0, 16)) binds.push((await bindKey(outsider, key, outsiderMe.account.id)).status);
 		const overCap = await bindKey(outsider, keys[16]!, outsiderMe.account.id);
 		const refreshAtCap = await bindKey(outsider, keys[0]!, outsiderMe.account.id);
 		const firstEndpoint = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(keys[0]!)));
-		relay.psql(`UPDATE device_key SET expires_at = now() - interval '1 hour' WHERE endpoint_id = '${firstEndpoint}'`);
+		relay.query(
+			`UPDATE device_key SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour') WHERE endpoint_id = '${firstEndpoint}'`,
+		);
 		const memberKey = await Effect.runPromise(Jws.generate());
 		expect((await bindKey(member, memberKey, memberMe.account.id)).status).toBe(200);
-		const expiredRows = Number(relay.psql(`SELECT count(*) FROM device_key WHERE expires_at <= now()`));
+		const expiredRows = Number(
+			relay.query(`SELECT count(*) FROM device_key WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
+		);
 		const afterExpiry = await bindKey(outsider, keys[16]!, outsiderMe.account.id);
 
 		const artifact = {
@@ -403,7 +407,7 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				status: leftOwnerUnlinkAgain.status,
 				tag: decodeError(await leftOwnerUnlinkAgain.json())._tag,
 			},
-			remainingLinks: Number(relay.psql(`SELECT count(*) FROM link WHERE machine_id = '${machine.id}'`)),
+			remainingLinks: Number(relay.query(`SELECT count(*) FROM link WHERE machine_id = '${machine.id}'`)),
 			deviceKeys: {
 				firstSixteen: [...new Set(binds)],
 				overCap: { status: overCap.status, tag: decodeError(await overCap.json())._tag },
@@ -411,8 +415,8 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				expiredRowsAfterAnotherBind: expiredRows,
 				afterExpiry: afterExpiry.status,
 				liveForAccount: Number(
-					relay.psql(
-						`SELECT count(*) FROM device_key WHERE account_id = '${outsiderMe.account.id}' AND expires_at > now()`,
+					relay.query(
+						`SELECT count(*) FROM device_key WHERE account_id = '${outsiderMe.account.id}' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
 					),
 				),
 			},

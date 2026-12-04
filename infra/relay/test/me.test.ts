@@ -117,9 +117,9 @@ describe.skipIf(secretKey === undefined)("relay /v1/me", () => {
 				forgedToken: { status: vendorDownForged.status, tag: vendorDownBodies[1]!._tag },
 			},
 			rows: {
-				account: Number(relay.psql("SELECT count(*) FROM account")),
-				workspace: Number(relay.psql("SELECT count(*) FROM workspace")),
-				member: Number(relay.psql("SELECT count(*) FROM member")),
+				account: Number(relay.query("SELECT count(*) FROM account")),
+				workspace: Number(relay.query("SELECT count(*) FROM workspace")),
+				member: Number(relay.query("SELECT count(*) FROM member")),
 			},
 		};
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/me.json");

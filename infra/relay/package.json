@@ -5,7 +5,6 @@
 	"description": "The relay: the cloud API for accounts, workspaces and machines, at relay.codework.sh.",
 	"type": "module",
 	"scripts": {
-		"db": "docker compose up -d --wait",
 		"start": "node --conditions=development --env-file-if-exists=../../.env.local src/main.ts",
 		"test": "vp test",
 		"typecheck": "tsc --noEmit"
@@ -14,8 +13,9 @@
 		"@clerk/backend": "3.27.0",
 		"@codeworksh/schema": "workspace:*",
 		"@effect/platform-node": "4.0.5",
-		"@effect/sql-pg": "4.0.5",
-		"effect": "4.0.5"
+		"@effect/sql-libsql": "4.0.5",
+		"effect": "4.0.5",
+		"uuidv7": "^1.2.1"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",

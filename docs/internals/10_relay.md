@@ -28,7 +28,7 @@ Relay decides who may view a registered machine over Iroh:
 The API is declared once in [packages/schema/src/relay.ts](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and desktop renderer call it with typed clients.
 
 - **People** call with a Clerk session token as a bearer ([clerk.ts](../../infra/relay/src/clerk.ts)). Relay takes only the verified subject from it and reads email and name from Clerk once on first call. Clerk being unreachable is `Unavailable`, never `Unauthorized`. CORS admits only the desktop renderer's origins ([http.ts](../../infra/relay/src/http.ts)), so the renderer talks to Relay directly.
-- **Machines** never hold a session. Every machine request body is one compact Ed25519 JWS ([jws.ts](../../packages/schema/src/jws.ts)) signed with the machine's identity key. Claims name the operation in `op` and carry `iat` checked against a short freshness window. `revoke` also carries a `jti` persisted in Postgres to prevent replay across instances.
+- **Machines** never hold a session. Every machine request body is one compact Ed25519 JWS ([jws.ts](../../packages/schema/src/jws.ts)) signed with the machine's identity key. Claims name the operation in `op` and carry `iat` checked against a short freshness window. `revoke` also carries a `jti` persisted in Relay's database to prevent replay across instances.
 - **Managed `iroh-relay` hosts** call `POST /v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`) and `X-Iroh-Endpoint-Id`. Relay answers `200` with body `true` for a live registered machine, a live `device_key`, or a live `vouch`.
 
 A person's first call to `/v1/me` creates their account and a permanent personal workspace (`slug = 'local'`). `local` holds no `link` rows: personal inventory comes directly from `GET /v1/machines`, and Relay refuses linking to or checking against `local`. Team workspaces get a unique slug (`slug.ts`) and hold shared `link` rows.
@@ -57,4 +57,11 @@ The heartbeat runs in the RPC server ([heartbeat.ts](../../packages/codework/src
 
 ## Running Relay
 
-Relay is an Effect `HttpApi` over Postgres through `@effect/sql-pg`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. [compose.yaml](../../infra/relay/compose.yaml) runs local Postgres; production is managed Postgres behind Hyperdrive. Managed `iroh-relay` configuration lives in [infra/iroh](../../infra/iroh).
+Relay is an Effect `HttpApi` over libSQL through `@effect/sql-libsql`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. Locally the database is a file (`.scratch/relay/relay.db` unless `DATABASE_URL` names another); production is a separate Turso database (`DATABASE_URL` plus `DATABASE_AUTH_TOKEN`). Remote URLs go over HTTP, which is what lets the same client run on Cloudflare Workers. Managed `iroh-relay` configuration lives in [infra/iroh](../../infra/iroh).
+
+SQLite shapes a few rules that Postgres used to enforce for us:
+
+- **Serialization replaces row locks.** libSQL write transactions begin immediately and hold the database's single write lock until they commit, across every Relay instance. That is why there is no `FOR UPDATE` anywhere: any read-then-write that must not race (activation, approval, linking, the device key and vouch caps) goes in `sql.withTransaction`. A read outside a transaction can be stale by the time a later statement runs.
+- **Ids are text.** Relay generates uuidv7 ids itself, and lowercases ids from requests before querying ([sqlite.ts](../../infra/relay/src/sqlite.ts)), because text compares exactly where Postgres's `uuid` type folded case.
+- **Times are ISO-8601 UTC text with milliseconds**, written by `strftime` from the database clock, so comparing the text compares the times. Mix in no other format.
+- **Foreign keys are enforced** by both the local client and Turso, so `ON DELETE CASCADE` holds. Relay deletes no accounts, workspaces or machines today.
