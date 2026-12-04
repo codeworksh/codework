@@ -32,7 +32,7 @@ export const LIVE = [
 	{ name: "openai-codex", provider: "openai-codex", id: "gpt-5.6-luna", env: "OPENAI_CODEX_API_KEY" },
 	{ name: "anthropic", provider: "anthropic", id: "claude-sonnet-5-5", env: "ANTHROPIC_API_KEY" },
 	{ name: "deepseek", provider: "openrouter", id: "deepseek/deepseek-v4.1-flash", env: "OPENROUTER_API_KEY" },
-	{ name: "gemini", provider: "openrouter", id: "google/gemini-3.8-flash", env: "OPENROUTER_API_KEY" },
+	{ name: "gemini", provider: "google", id: "gemini-4-hydrogen", env: "GEMINI_API_KEY" },
 	{ name: "muse", provider: "openrouter", id: "meta/muse-spark-1.3-contributor", env: "OPENROUTER_API_KEY" },
 ] as const;
 export type Live = (typeof LIVE)[number];

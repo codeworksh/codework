@@ -116,15 +116,15 @@ describe("Prompt sections changed mid-conversation", () => {
 	});
 
 	describeIfOpenAI("OpenAI provider", () => {
-		it("gpt-6-luna", { retry: 2, timeout: 120_000 }, async () => {
+		it("gpt-6-luna sends the change in place", { retry: 2, timeout: 120_000 }, async () => {
 			const model = await getOpenAIModel("gpt-6-luna");
 			const artifact = await answerChangedSection(model, openaiOptions(), "openai");
-			expect(artifact.promptChange).toBe("folded");
+			expect(artifact.promptChange).toBe("in place");
 		});
 	});
 
 	describeIfGoogle("Google provider", () => {
-		it("gemini-3.5-flash", { retry: 2, timeout: 120_000 }, async () => {
+		it("gemini-4-hydrogen", { retry: 2, timeout: 120_000 }, async () => {
 			const model = await getGoogleModel();
 			const artifact = await answerChangedSection(model, googleOptions(), "google");
 			expect(artifact.promptChange).toBe("folded");
