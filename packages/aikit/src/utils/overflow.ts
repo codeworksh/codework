@@ -69,6 +69,11 @@ const NON_OVERFLOW_PATTERNS = [
 	/too many requests/i, // Generic HTTP 429 style
 ];
 
+/** Whether a provider's error text reports a context overflow. */
+export function isOverflowText(text: string): boolean {
+	return !NON_OVERFLOW_PATTERNS.some((p) => p.test(text)) && OVERFLOW_PATTERNS.some((p) => p.test(text));
+}
+
 /**
  * Check if an assistant message represents a context overflow error.
  *
@@ -123,11 +128,8 @@ const NON_OVERFLOW_PATTERNS = [
  */
 export function isContextOverflow(message: Message.AssistantMessage, contextWindow?: number): boolean {
 	// Case 1: error message patterns
-	if (message.stopReason === "error" && message.errorMessage) {
-		const isNonOverflow = NON_OVERFLOW_PATTERNS.some((p) => p.test(message.errorMessage!));
-		if (!isNonOverflow && OVERFLOW_PATTERNS.some((p) => p.test(message.errorMessage!))) {
-			return true;
-		}
+	if (message.stopReason === "error" && message.errorMessage && isOverflowText(message.errorMessage)) {
+		return true;
 	}
 
 	// Case 2: silent overflow (z.ai style) -- the request succeeded but the input
