@@ -5,6 +5,7 @@ import {
 	createCopilotFetch,
 	createGitHubCopilot,
 } from "../../src/providers/github-copilot/index.ts";
+import type * as Message from "../../src/message/message.ts";
 import { stream } from "../../src/stream.ts";
 import { makeModel, makeUserMessage } from "../utils/fixtures.ts";
 import {
@@ -293,5 +294,203 @@ describe("GitHub Copilot Responses", () => {
 		expect(cannotDisable.stopReason, cannotDisable.errorMessage).toBe("stop");
 		expect(bodies[0]).toMatchObject({ reasoning: { effort: "none" } });
 		expect(bodies[1]).not.toHaveProperty("reasoning");
+	});
+});
+
+describe("GitHub Copilot Chat Completions", () => {
+	const chatModel = makeModel({
+		id: "gemini-4-argon",
+		provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+		npm: "@codeworksh/ai-sdk-github-copilot",
+		api: { id: "gemini-4-argon", method: "chat" },
+		protocol: "github-copilot",
+		providerOptionsKey: "github-copilot",
+		reasoning: true,
+		thinkingLevelMap: {
+			off: null,
+			minimal: "low",
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: null,
+			max: null,
+		},
+		compat: { supportsReasoningEffort: true },
+	});
+	const readTool: Message.Tool = {
+		name: "read",
+		description: "Read a file",
+		parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+	};
+	type Body = Record<string, unknown> & { messages: Array<Record<string, unknown>> };
+
+	const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) => ({
+		id: "chatcmpl-test",
+		model: "gemini-4-argon",
+		choices: [{ index: 0, delta, finish_reason: finishReason }],
+	});
+	const toolCallChunk = (index: number, id: string) =>
+		chunk({
+			tool_calls: [{ index, id, type: "function", function: { name: "read", arguments: '{"path":"README.md"}' } }],
+		});
+	const server = (...responses: Array<Array<Record<string, unknown>>>) => {
+		const bodies: Body[] = [];
+		const fetch: typeof globalThis.fetch = async (_input, init) => {
+			bodies.push(JSON.parse(init?.body as string) as Body);
+			return openAICodexSSEResponse(responses.shift() ?? [chunk({ content: "ok" }, "stop")]);
+		};
+		return { bodies, fetch };
+	};
+	const run = (
+		fetch: typeof globalThis.fetch,
+		messages: Message.Message[] = [],
+		options: { reasoning?: "minimal" | "low" | "high" } = {},
+		model = chatModel,
+	) =>
+		stream.complete(
+			model,
+			{ messages: [makeUserMessage("Read the readme"), ...messages], tools: [readTool] },
+			{ apiKey: "ghu_test", factoryOptions: { fetch }, ...options },
+		);
+	const assistantPayload = (body: Body | undefined) => body?.messages.find((message) => message.role === "assistant");
+
+	it("sends reasoning_effort at the selected level", async () => {
+		const { bodies, fetch } = server();
+		const sent = [];
+		for (const reasoning of ["minimal", "low", "high"] as const) {
+			sent.push((await run(fetch, [], { reasoning })).providerThinkingLevel);
+		}
+
+		expect(bodies.map((body) => body.reasoning_effort)).toEqual(["low", "low", "high"]);
+		expect(sent).toEqual(["low", "low", "high"]);
+	});
+
+	it("sends no reasoning_effort to a model that takes none, or with thinking off", async () => {
+		const { bodies, fetch } = server();
+		await run(fetch, [], { reasoning: "high" }, { ...chatModel, compat: {} });
+		await run(fetch);
+		await run(fetch, [], {}, { ...chatModel, thinkingLevelMap: { ...chatModel.thinkingLevelMap, off: "none" } });
+
+		expect(bodies[0]).not.toHaveProperty("reasoning_effort");
+		expect(bodies[1]).not.toHaveProperty("reasoning_effort");
+		expect(bodies[2]).toMatchObject({ reasoning_effort: "none" });
+	});
+
+	it("reads top-level reasoning_tokens when completion_tokens_details has none", async () => {
+		const { fetch } = server([
+			chunk({ content: "OK" }),
+			{
+				...chunk({}, "stop"),
+				usage: {
+					prompt_tokens: 10,
+					completion_tokens: 40,
+					prompt_tokens_details: { cached_tokens: 0 },
+					reasoning_tokens: 30,
+				},
+			},
+		]);
+		const message = await run(fetch);
+
+		expect(message.stopReason, message.errorMessage).toBe("stop");
+		expect(message.usage).toMatchObject({ reasoning: 30, output: 40 });
+	});
+
+	it("replays reasoning_opaque with the reasoning_text it streamed after", async () => {
+		const { bodies, fetch } = server([
+			chunk({ role: "assistant", reasoning_text: "Read the readme" }),
+			chunk({ reasoning_text: " first." }),
+			chunk({ role: "assistant", reasoning_opaque: "opaque-1" }),
+			toolCallChunk(0, "call_1"),
+			chunk({}, "tool_calls"),
+		]);
+		const message = await run(fetch);
+		expect(message.stopReason, message.errorMessage).toBe("toolUse");
+		expect(message.parts[0]).toEqual({
+			type: "thinking",
+			thinking: "Read the readme first.",
+			thinkingSignature: JSON.stringify({ field: "reasoning_text", reasoning_opaque: "opaque-1" }),
+		});
+
+		await run(fetch, [message]);
+		const replayed = assistantPayload(bodies[1]);
+		expect(replayed).toMatchObject({
+			content: null,
+			reasoning_text: "Read the readme first.",
+			reasoning_opaque: "opaque-1",
+		});
+		expect(replayed).not.toHaveProperty("reasoning_content");
+	});
+
+	it("replays the latest reasoning_opaque with the concatenated reasoning text", async () => {
+		const { bodies, fetch } = server([
+			chunk({ reasoning_text: "Read the readme." }),
+			chunk({ reasoning_opaque: "opaque-first" }),
+			toolCallChunk(0, "call_1"),
+			chunk({ reasoning_text: " Then the manifest." }),
+			chunk({ reasoning_opaque: "opaque-second" }),
+			toolCallChunk(1, "call_2"),
+			chunk({}, "tool_calls"),
+		]);
+		const message = await run(fetch);
+		await run(fetch, [message]);
+
+		expect(assistantPayload(bodies[1])).toMatchObject({
+			reasoning_text: "Read the readme. Then the manifest.",
+			reasoning_opaque: "opaque-second",
+		});
+	});
+
+	it("replays a reasoning_opaque that arrived without reasoning text", async () => {
+		const { bodies, fetch } = server([
+			chunk({ content: "Checking.", reasoning_opaque: "opaque-only" }),
+			toolCallChunk(0, "call_1"),
+			chunk({}, "tool_calls"),
+		]);
+		const message = await run(fetch);
+		expect(message.parts.map((part) => part.type)).toEqual(["thinking", "text", "toolCall"]);
+
+		await run(fetch, [message]);
+		const replayed = assistantPayload(bodies[1]);
+		expect(replayed).toMatchObject({ content: "Checking.", reasoning_opaque: "opaque-only" });
+		expect(replayed).not.toHaveProperty("reasoning_text");
+	});
+
+	it("reads reasoning_text and reasoning_opaque from the same chunk", async () => {
+		const { bodies, fetch } = server([
+			chunk({ reasoning_text: "Plan.", reasoning_opaque: "opaque-1" }),
+			toolCallChunk(0, "call_1"),
+			chunk({}, "tool_calls"),
+		]);
+		const message = await run(fetch);
+		await run(fetch, [message]);
+
+		expect(assistantPayload(bodies[1])).toMatchObject({ reasoning_text: "Plan.", reasoning_opaque: "opaque-1" });
+	});
+
+	it("keeps reasoning_opaque on the thinking block when the stream fails", async () => {
+		const { fetch } = server([chunk({ reasoning_text: "Plan." }), chunk({ reasoning_opaque: "opaque-1" })]);
+		const message = await run(fetch);
+
+		expect(message.stopReason).toBe("error");
+		expect(message.parts[0]).toEqual({
+			type: "thinking",
+			thinking: "Plan.",
+			thinkingSignature: JSON.stringify({ field: "reasoning_text", reasoning_opaque: "opaque-1" }),
+		});
+	});
+
+	it("does not replay reasoning_opaque to another model", async () => {
+		const { bodies, fetch } = server([
+			chunk({ reasoning_text: "Plan." }),
+			chunk({ reasoning_opaque: "opaque-1" }),
+			chunk({ content: "Done." }, "stop"),
+		]);
+		const message = await run(fetch);
+		await run(fetch, [{ ...message, model: "other-model" }]);
+
+		const replayed = assistantPayload(bodies[1]);
+		expect(replayed).toMatchObject({ content: "Done." });
+		expect(replayed).not.toHaveProperty("reasoning_opaque");
+		expect(replayed).not.toHaveProperty("reasoning_text");
 	});
 });
