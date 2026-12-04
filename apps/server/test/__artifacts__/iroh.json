@@ -1,0 +1,19 @@
+{
+	"proofValid": true,
+	"wrongCodeTag": "Server.PairingRefused",
+	"irohOnlySynced": true,
+	"fallbackSynced": true,
+	"memberRowCount": 1,
+	"initialMemberScope": "ws_team",
+	"memberLabelError": "Server.ServersError",
+	"rotatedToBackupAndSynced": true,
+	"memberRowsAfterUnlink": 0,
+	"sessionsBAfterUnlink": 0,
+	"upgradedSameRowId": true,
+	"upgradedMode": "paired",
+	"upgradedScope": null,
+	"upgradedHasDevice": true,
+	"ghostCountBeforeSignOut": 1,
+	"memberCountAfterSignOut": 0,
+	"pairedCountAfterSignOut": 2
+}

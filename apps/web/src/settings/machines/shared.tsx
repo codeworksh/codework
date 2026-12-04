@@ -1,7 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
-import type { Relay } from "@codeworksh/schema/relay";
+import { Relay } from "@codeworksh/schema/relay";
 import { CaretLeftIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
@@ -14,7 +14,8 @@ import { serversAtom } from "../../kernel/servers";
 import { BACK_CLASS, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
 
-const isPaired = (server: ServerStatus): server is RemoteServerStatus => server.kind === "remote";
+const isPaired = (server: ServerStatus): server is RemoteServerStatus =>
+	server.kind === "remote" && server.accessMode === "paired";
 
 /** This computer's paired machines, kept current. */
 export function usePaired() {
@@ -95,13 +96,14 @@ export function useRefreshMachines(workspace: Relay.Workspace | undefined) {
 
 /** The membership in a few words; none while the relay's first answer is on its way. */
 export const linkText = (membership: Membership | undefined, workspace: Relay.Workspace) => {
+	const personal = Relay.isPersonalWorkspace(workspace);
 	switch (membership?.state) {
 		case "linked":
-			return `Linked to ${workspace.name}`;
+			return personal ? "Connected to Relay" : `Linked to ${workspace.name}`;
 		case "unlinked":
-			return "Not Linked";
+			return personal ? "Not Connected" : "Not Linked";
 		case "unknown":
-			return "Unknown Link";
+			return personal ? "Unknown Status" : "Unknown Link";
 		default:
 			return undefined;
 	}

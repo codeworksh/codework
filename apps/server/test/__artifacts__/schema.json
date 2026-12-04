@@ -76,7 +76,7 @@
 			"type": "table",
 			"name": "machine",
 			"tbl_name": "machine",
-			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT )"
+			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT , iroh_endpoint_id TEXT, iroh_relay_url TEXT, access_mode TEXT NOT NULL DEFAULT 'paired', scope TEXT)"
 		},
 		{
 			"type": "table",
@@ -245,7 +245,11 @@
 				"identity": null,
 				"workspaces": null,
 				"device": null,
-				"machine_key": null
+				"machine_key": null,
+				"iroh_endpoint_id": null,
+				"iroh_relay_url": null,
+				"access_mode": "paired",
+				"scope": null
 			}
 		]
 	},
@@ -267,6 +271,10 @@
 				"label": null,
 				"isDefault": false,
 				"url": "<remote url>",
+				"irohEndpointId": "<endpoint id>",
+				"irohRelayUrl": null,
+				"accessMode": "paired",
+				"scope": null,
 				"paired": true,
 				"fingerprint": "<fingerprint>",
 				"mismatch": null,
@@ -292,6 +300,10 @@
 				"label": null,
 				"isDefault": false,
 				"url": "wss://tunnel.example.test/rpc",
+				"irohEndpointId": "<endpoint id>",
+				"irohRelayUrl": null,
+				"accessMode": "paired",
+				"scope": null,
 				"paired": true,
 				"fingerprint": "<fingerprint>",
 				"mismatch": null,
@@ -335,7 +347,11 @@
 			"identity": "<machine id>",
 			"workspaces": "null",
 			"device": "<device>",
-			"machine_key": "<machine key>"
+			"machine_key": "<machine key>",
+			"iroh_endpoint_id": "<endpoint id>",
+			"iroh_relay_url": null,
+			"access_mode": "paired",
+			"scope": null
 		},
 		"cascade": {
 			"before": {

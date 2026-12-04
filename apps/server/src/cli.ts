@@ -164,7 +164,7 @@ export const statuses = Effect.gen(function* () {
 					const fingerprint = machineKey === null ? null : yield* Jws.fingerprint(machineKey).pipe(Effect.orDie);
 					return {
 						...status,
-						paired: device !== null && machineKey !== null,
+						paired: row.accessMode === "paired" && device !== null && machineKey !== null,
 						fingerprint,
 						rtt: null,
 					} satisfies ServerStatus;

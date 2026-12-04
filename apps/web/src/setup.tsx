@@ -13,7 +13,7 @@ import { CopyCommand } from "@/components/copyable";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
 import { Frame } from "./frame";
-import { workspaceAtom } from "./kernel/relay";
+import { linkMachineAtom, machinesAtom, machinesKey, relayFailure, workspaceAtom } from "./kernel/relay";
 import { defaultServerAtom, INSTALL, installAtom, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
 import { LaunchCommand, SettingInput, tilde, useConfigure, versionOf } from "./settings/machines/service";
@@ -110,9 +110,13 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 	const refreshMachine = useAtomRefresh(machineAtom);
 	const install = useAtomSet(installAtom, { mode: "promise" });
 	const service = useAtomSet(serviceAtom, { mode: "promise" });
+	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
+	const refreshMachines = useAtomRefresh(machinesAtom(workspace === undefined ? "" : machinesKey(workspace)));
 	const [busy, setBusy] = useState<Action | null>(null);
 	const [error, setError] = useState<{ readonly action: Action; readonly message: string } | null>(null);
 	const [connecting, setConnecting] = useState(false);
+	const [linking, setLinking] = useState(false);
+	const [linkError, setLinkError] = useState<string | null>(null);
 
 	const workspaceId = workspace?.id;
 	const workspaceName = workspace?.name ?? "Your Workspace";
@@ -259,22 +263,65 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 						<Step
 							index={2}
 							current={current}
-							title={`Link to ${workspaceName}`}
-							summary={`Linked to ${workspaceName}`}
+							title={
+								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
+									? "Register this Machine"
+									: `Link to ${workspaceName}`
+							}
+							summary={
+								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
+									? "Registered with Relay"
+									: `Linked to ${workspaceName}`
+							}
 							line={
 								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
-									? `${name} shows up in your personal ${workspaceName} workspace.`
-									: `${name} shows up in ${workspaceName} for everyone in it.`
+									? `${name} shows up in your machines list.`
+									: `Team members in ${workspaceName} can view sessions on ${name}, but can’t run or change anything on it.`
 							}
 							problem={null}
-							command={`codework connect${home}`}
-							error={null}
+							command={
+								AsyncResult.isSuccess(machine) &&
+								machine.value.relay !== null &&
+								!machine.value.relay.leaving &&
+								workspace !== undefined &&
+								!Relay.isPersonalWorkspace(workspace)
+									? null
+									: `codework connect${home}`
+							}
+							error={linkError}
 						>
-							{connecting && workspace !== undefined ? (
+							{AsyncResult.isSuccess(machine) &&
+							machine.value.id !== null &&
+							machine.value.relay !== null &&
+							!machine.value.relay.leaving &&
+							workspace !== undefined &&
+							!Relay.isPersonalWorkspace(workspace) ? (
+								<Button
+									disabled={linking}
+									onClick={() => {
+										const machineId = machine.value.id;
+										if (machineId === null) return;
+										setLinking(true);
+										setLinkError(null);
+										void linkMachine({ workspaceId: workspace.id, machineId }).then(
+											() => {
+												refreshMachines();
+												setLinking(false);
+											},
+											(cause: unknown) => {
+												setLinkError(relayFailure(cause));
+												setLinking(false);
+											},
+										);
+									}}
+								>
+									<BusyLabel busy={linking} idle="Link" working="Linking…" />
+								</Button>
+							) : connecting && workspace !== undefined ? (
 								<Connecting workspace={workspace} onCancel={() => setConnecting(false)} />
 							) : (
 								<Button disabled={workspace === undefined} onClick={() => setConnecting(true)}>
-									Link
+									{workspace !== undefined && Relay.isPersonalWorkspace(workspace) ? "Register" : "Link"}
 								</Button>
 							)}
 						</Step>

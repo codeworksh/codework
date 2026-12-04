@@ -1,6 +1,6 @@
 import { useAtomRefresh, useAtomSet } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
-import type { Relay } from "@codeworksh/schema/relay";
+import { Relay } from "@codeworksh/schema/relay";
 import { LinkBreakIcon } from "@phosphor-icons/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
-import { machinesAtom, machinesKey } from "../../kernel/relay";
+import { linkMachineAtom, machinesAtom, machinesKey, relayFailure } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { removeAtom, updateAtom } from "../../kernel/servers";
 import { useConnect } from "../../shell/connect";
@@ -112,6 +112,11 @@ function Detail({
 	const membership = useMembership(server.machineId, server.relay, workspace);
 	const readdress = (typed: string) => {
 		setAddressError(null);
+		if (typed.trim() === "" && server.irohEndpointId !== null) {
+			if (server.url === null) return;
+			update({ payload: { id: server.id, url: null } }).catch((cause: unknown) => setAddressError(messageOf(cause)));
+			return;
+		}
 		const url = urlOf(typed);
 		if (url === "") return setAddressError("Enter the machine’s address.");
 		if (url === server.url) return;
@@ -176,6 +181,8 @@ function Detail({
 							addressError ??
 							(isPlain(server.url) ? (
 								<span className="text-warning">{NOT_ENCRYPTED}</span>
+							) : server.url === null && server.irohEndpointId !== null ? (
+								"Optional direct address; reached via Iroh when empty"
 							) : (
 								"Where this computer reaches it"
 							))
@@ -184,11 +191,20 @@ function Detail({
 						<SavingInput
 							label="Machine address"
 							value={address}
-							placeholder="host or host:port"
+							placeholder={
+								server.irohEndpointId !== null ? "Iroh only (optional host:port)" : "host or host:port"
+							}
 							className={`w-full font-mono text-xs text-ellipsis @min-[560px]:w-64 md:text-xs ${quietField}`}
 							onCommit={readdress}
 						/>
 					</Row>
+					{server.irohEndpointId !== null && (
+						<Row title="Endpoint ID" description="Used for direct P2P and relayed connections">
+							<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
+								<CopyCommand command={server.irohEndpointId} label="Copy Endpoint ID" />
+							</div>
+						</Row>
+					)}
 					{server.paired && server.fingerprint !== null && (
 						<Row title="Machine Key" description="Printed by codework service pair">
 							<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
@@ -244,10 +260,14 @@ function Membership({
 	readonly workspace: Relay.Workspace;
 	readonly membership: Membership;
 }) {
+	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
 	const [unlinking, setUnlinking] = useState<Target | null>(null);
+	const [confirmingLink, setConfirmingLink] = useState(false);
 	const [linking, setLinking] = useState(false);
+	const [directLinking, setDirectLinking] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const action = useRef<HTMLDivElement>(null);
+	const personal = Relay.isPersonalWorkspace(workspace);
 	// The relay decides the link: read it again after each change, and every so often for changes elsewhere.
 	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	useEffect(() => {
@@ -257,8 +277,9 @@ function Membership({
 	const linked = membership.state === "linked";
 	// Nothing acts on a membership the relay can't confirm now.
 	const known = (membership.state === "linked" || membership.state === "unlinked") && !membership.stale;
-	// Only a Machine that answers as itself can link, or end its own link.
+	// Only a Machine that answers as itself can register, or end its own registration.
 	const reachable = isReachable(server);
+	const canDirectLink = !personal && server.relay !== null && server.machineId !== null;
 	const target: Target | undefined =
 		membership.state !== "linked" || server.machineId === null
 			? undefined
@@ -267,7 +288,7 @@ function Membership({
 					workspace,
 					machineId: server.machineId,
 					keyId: membership.keyId,
-					// Only a machine that answers and holds the key ends the link itself; the relay removes any other.
+					// Only a machine that answers and holds the key ends its own registration; the relay removes any other.
 					via:
 						reachable && membership.held
 							? { kind: "paired", serverId: server.id }
@@ -275,14 +296,31 @@ function Membership({
 				};
 	const title = linkText(membership, workspace);
 	// Why it can't link now, if it can't.
-	const blocked =
-		!server.paired || server.mismatch?.kind === "machine"
-			? "Pair it again to link it"
+	const blocked = canDirectLink
+		? null
+		: !server.paired || server.mismatch?.kind === "machine"
+			? "Pair it again to connect it"
 			: server.mismatch?.kind === "clock"
-				? "Fix the clocks to link it"
+				? "Fix the clocks to connect it"
 				: server.online
 					? null
-					: "Link it once it’s online";
+					: "Connect it once it’s online";
+	const startLink = () => {
+		setError(null);
+		if (canDirectLink && server.machineId !== null) {
+			setDirectLinking(true);
+			linkMachine({ workspaceId: workspace.id, machineId: server.machineId })
+				.then(() => {
+					setConfirmingLink(false);
+					refreshMachines();
+				})
+				.catch((cause: unknown) => setError(relayFailure(cause)))
+				.finally(() => setDirectLinking(false));
+			return;
+		}
+		setConfirmingLink(false);
+		setLinking(true);
+	};
 	return (
 		<>
 			<Row
@@ -301,9 +339,15 @@ function Membership({
 							{error}
 						</span>
 					) : linked ? (
-						`It shows up for everyone in ${workspace.name}`
+						personal ? (
+							"Registered under your account on Relay"
+						) : (
+							`Members of ${workspace.name} can view every session on this machine`
+						)
+					) : personal ? (
+						"Connect to Relay to register this machine under your account"
 					) : (
-						`Link it to add it to ${workspace.name}`
+						`Link to let members of ${workspace.name} view sessions on this machine`
 					)
 				}
 			>
@@ -317,23 +361,54 @@ function Membership({
 							disabled={!known}
 							onClick={() => setUnlinking(target)}
 						>
-							Unlink…
+							{personal ? "Disconnect…" : "Unlink…"}
 						</Button>
 					) : (
 						<Button
 							size="sm"
 							className="min-w-28"
-							disabled={!known || blocked !== null || linking}
+							disabled={!known || blocked !== null || linking || directLinking}
 							onClick={() => {
 								setError(null);
-								setLinking(true);
+								if (personal) setLinking(true);
+								else setConfirmingLink(true);
 							}}
 						>
-							<BusyLabel busy={linking} idle="Link" working="Linking…" />
+							<BusyLabel
+								busy={linking || directLinking}
+								idle={personal ? "Connect" : "Link…"}
+								working={personal ? "Connecting…" : "Linking…"}
+							/>
 						</Button>
 					)}
 				</div>
 			</Row>
+			<AlertDialog open={confirmingLink} onOpenChange={(next) => !directLinking && setConfirmingLink(next)}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle className="wrap-break-word">
+							Link {server.name} to {workspace.name}?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							Members of {workspace.name} will be able to view every session on this machine, including tool
+							output and file paths. They cannot run commands or send prompts.
+						</AlertDialogDescription>
+						{error !== null && <Failure>{error}</Failure>}
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={directLinking}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							disabled={directLinking}
+							onClick={(event) => {
+								event.preventDefault();
+								startLink();
+							}}
+						>
+							{directLinking ? "Linking…" : "Link Machine"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			{linking && (
 				<Linking
 					workspace={workspace}

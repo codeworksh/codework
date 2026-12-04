@@ -2,6 +2,7 @@ import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from "@cler
 import { type ReactNode, useEffect, useState } from "react";
 
 import { setSession } from "./kernel/relay";
+import { RelaySync } from "./shell/relay-sync";
 import { reveal } from "./splash";
 
 const key: unknown = import.meta.env.CLERK_PUBLISHABLE_KEY;
@@ -58,7 +59,12 @@ function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly c
 	// Clerk is briefly not loaded while it signs out too, after the splash is gone: the screen's backdrop
 	// holds the window instead of an empty page.
 	if (!isLoaded || (isSignedIn && !userLoaded)) return <Screen />;
-	return isSignedIn ? children : <SignInScreen signingUp={signingUp} />;
+	return (
+		<>
+			<RelaySync signedIn={Boolean(isSignedIn)} />
+			{isSignedIn ? children : <SignInScreen signingUp={signingUp} />}
+		</>
+	);
 }
 
 function Screen({ children }: { readonly children?: ReactNode }) {

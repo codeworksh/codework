@@ -327,6 +327,13 @@ const migrations = {
 			createdAt: now,
 		})}`;
 	}),
+	"202612040001_iroh_access": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE machine ADD COLUMN iroh_endpoint_id TEXT`;
+		yield* sql`ALTER TABLE machine ADD COLUMN iroh_relay_url TEXT`;
+		yield* sql`ALTER TABLE machine ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'paired'`;
+		yield* sql`ALTER TABLE machine ADD COLUMN scope TEXT`;
+	}),
 };
 
 const setup = Effect.gen(function* () {

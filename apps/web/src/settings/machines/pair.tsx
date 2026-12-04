@@ -1,5 +1,6 @@
-import { useAtomSet } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { PairingRefused, type RemoteServerStatus } from "@codeworksh/contract";
+import { AsyncResult } from "effect/reactivity";
 import { type ComponentProps, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import { CopyCommand } from "@/components/copyable";
@@ -14,12 +15,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
+import { bindEndpointAtom, meAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { updateAtom } from "../../kernel/servers";
 import { DialogRow, quietField } from "../blocks";
 import { Failure } from "./shared";
 
 const addAtom = Server.mutation("servers.add");
+const endpointProofAtom = Server.mutation("servers.endpointProof");
+
+const ENDPOINT_ID = /^[0-9a-f]{64}$/i;
+const isEndpointId = (typed: string) => ENDPOINT_ID.test(typed.trim());
 
 const PAIR_COMMAND = "codework service pair";
 
@@ -60,13 +66,14 @@ export const urlOf = (typed: string) => {
 	return `${ws}://${host}${at === undefined ? "" : `:${at}`}/rpc/v1`;
 };
 
-/** Whether a URL reaches its machine without TLS. */
-export const isPlain = (url: string) => url.startsWith("ws:");
+/** Whether a URL reaches its machine without TLS (Iroh-only connections are always encrypted). */
+export const isPlain = (url: string | null) => url !== null && url.startsWith("ws:");
 
 export const NOT_ENCRYPTED = "This connection is not encrypted";
 
 /** Where a paired machine is, as `host:port`, with its scheme when it is not the one the host defaults to. */
-export const addressOf = (url: string) => {
+export const addressOf = (url: string | null) => {
+	if (url === null) return "";
 	if (!URL.canParse(url)) return url;
 	const { protocol, host } = new URL(url);
 	return urlOf(host).startsWith(protocol) ? host : `${protocol}//${host}`;
@@ -190,16 +197,34 @@ function CodeInput({
 /** The line under a field for its failure or warning, held while empty so nothing below moves. */
 const Message = ({ children }: { readonly children: ReactNode }) => <div className="min-h-4">{children}</div>;
 
-/** Pairs a new machine; nothing is stored until its code is accepted. */
+/** Pairs a new machine by direct address or Iroh endpoint ID; nothing is stored until its code is accepted. */
 export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaired: (id: string) => void }) {
 	const add = useAtomSet(addAtom, { mode: "promise" });
+	const getProof = useAtomSet(endpointProofAtom, { mode: "promise" });
+	const bindEndpoint = useAtomSet(bindEndpointAtom, { mode: "promise" });
+	const me = useAtomValue(meAtom);
+	const accountId = AsyncResult.isSuccess(me) ? me.value.account.id : null;
 	const form = usePairForm();
 	const [address, setAddress] = useState("");
 	const [code, setCode] = useState("");
+	const byEndpoint = isEndpointId(address);
 	const submit = form.submit({
 		check: () =>
-			urlOf(address) === "" ? { field: "address", text: "Enter the machine’s address." } : checkCode(code),
-		pair: () => add({ payload: { kind: "remote", url: urlOf(address), code } }),
+			!byEndpoint && urlOf(address) === ""
+				? { field: "address", text: "Enter the machine’s address or 64-character endpoint ID." }
+				: checkCode(code),
+		pair: async () => {
+			if (byEndpoint) {
+				const endpointId = address.trim().toLowerCase();
+				if (accountId !== null) {
+					await getProof({ payload: { accountId, extraVouch: [endpointId] } })
+						.then(({ jws, vouches }) => bindEndpoint({ jws, vouch: vouches }))
+						.catch(() => undefined);
+				}
+				return add({ payload: { kind: "remote", irohEndpointId: endpointId, code } });
+			}
+			return add({ payload: { kind: "remote", url: urlOf(address), code } });
+		},
 		done: onPaired,
 		other: "address",
 	});
@@ -219,19 +244,23 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
 				</DialogHeader>
 				<form noValidate onSubmit={submit} className="flex min-w-0 flex-col gap-5">
 					<div className="flex flex-col divide-y divide-edge rounded-xl border border-edge">
-						<DialogRow top title="Run on the Machine" description="It prints a code, valid 10 minutes">
+						<DialogRow
+							top
+							title="Run on the Machine"
+							description="It prints a code and endpoint ID, valid 10 minutes"
+						>
 							<CopyCommand command={PAIR_COMMAND} />
 						</DialogRow>
 						<DialogRow
 							top
-							title="Address"
-							description="Where this computer reaches it"
+							title="Address or Endpoint ID"
+							description="Direct address (host:port) or endpoint ID from codework service pair"
 							htmlFor={form.field("address").id}
 						>
 							<Input
 								{...form.field("address")}
 								value={address}
-								placeholder="host or host:port"
+								placeholder="host:port or endpoint ID"
 								className={`${quietField} font-mono text-xs md:text-xs`}
 								onChange={(event) => {
 									setAddress(event.target.value);
@@ -240,7 +269,9 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
 							/>
 							<Message>
 								{form.error("address") ||
-									(isPlain(urlOf(address)) && <p className="text-xs text-warning">{NOT_ENCRYPTED}</p>)}
+									(!byEndpoint && isPlain(urlOf(address)) && (
+										<p className="text-xs text-warning">{NOT_ENCRYPTED}</p>
+									))}
 							</Message>
 						</DialogRow>
 						<DialogRow
