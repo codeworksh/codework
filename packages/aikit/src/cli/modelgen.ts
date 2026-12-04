@@ -546,7 +546,7 @@ const GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-6.1-sol",
 ]);
 // Copilot-served Responses models outside OpenAI's list that follow a developer message sent
-// mid-conversation and keep the prompt cache with it. Not checked live here.
+// mid-conversation. Following it is checked live; keeping the prompt cache with it is not.
 const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 	"gpt-5.3-codex",
 	"mai-code-1.1-flash",
