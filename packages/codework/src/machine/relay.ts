@@ -165,7 +165,10 @@ const revoke = (
  * `MachineRevoked`, clears local `relay` state. If the machine is `leaving`, retries revoke until
  * Relay confirms and then clears local `relay` state.
  */
-export const heartbeat = Effect.fn("Machine.heartbeat")(function* (home: string) {
+export const heartbeat = Effect.fn("Machine.heartbeat")(function* (
+	home: string,
+	options: { readonly irohRelayUrl?: string | null; readonly onRevoked?: Effect.Effect<void> } = {},
+) {
 	const stored = yield* File.read(home);
 	if (stored._tag === "None") return;
 	const machine = stored.value;
@@ -174,6 +177,7 @@ export const heartbeat = Effect.fn("Machine.heartbeat")(function* (home: string)
 	const relayUrl = machine.relay.url;
 
 	if (machine.relay.leaving === true) {
+		if (options.onRevoked !== undefined) yield* options.onRevoked;
 		const revoked = yield* revoke(identified, relayUrl);
 		if (revoked) {
 			yield* File.clearRelay(home, relayUrl).pipe(
@@ -183,7 +187,7 @@ export const heartbeat = Effect.fn("Machine.heartbeat")(function* (home: string)
 		return;
 	}
 
-	const info = yield* describe(machine);
+	const info = yield* describe(machine, options.irohRelayUrl ?? null);
 	yield* Effect.gen(function* () {
 		const api = yield* at(relayUrl);
 		const claims: Relay.HeartbeatClaims = {
@@ -200,6 +204,7 @@ export const heartbeat = Effect.fn("Machine.heartbeat")(function* (home: string)
 			"Relay.MachineRevoked": (revoked) =>
 				Effect.logWarning(`Deregistered from ${relayUrl}: ${revoked.message}`).pipe(
 					Effect.andThen(File.clearRelay(home, relayUrl)),
+					Effect.andThen(options.onRevoked ?? Effect.void),
 				),
 			// Refused but not revoked, most often a clock more than a minute off: worth seeing in the log.
 			"Relay.Unauthorized": (refused) => Effect.logWarning(`Heartbeat to ${relayUrl} refused: ${refused.message}`),

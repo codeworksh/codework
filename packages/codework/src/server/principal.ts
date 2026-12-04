@@ -10,7 +10,7 @@ export { Current, Door, Forbidden, type Principal, Unauthorized } from "@codewor
 /** Outer-layer actor resolved at the door; the harness only ever receives `ref`. */
 export type HostActor =
 	| { readonly kind: "root"; readonly ref: Actor.ActorRef }
-	| { readonly kind: "user"; readonly ref: Actor.ActorRef; readonly name: string }
+	| { readonly kind: "user"; readonly ref: Actor.ActorRef; readonly name: string | null }
 	| {
 			readonly kind: "app";
 			readonly ref: Actor.ActorRef;
@@ -19,10 +19,16 @@ export type HostActor =
 			readonly owner: string;
 	  };
 
-/** Every caller the door admits today (local token or paired device) acts as root on this home. */
-export const actorOf = (_principal: Principal): HostActor => ({ kind: "root", ref: Actor.root });
+/** RPCs a read-only workspace member (`actor` principal) may call. Everything else fails with Forbidden. */
+export const actorAllowlist: ReadonlySet<string> = new Set(["server.info", "index.sync", "thread.sync", "thread.page"]);
 
-/** `effect`, for a local caller only; a device is refused. */
+/** Local callers and paired devices act as root; Relay-admitted members act as read-only user actors. */
+export const actorOf = (principal: Principal): HostActor =>
+	principal.kind === "actor"
+		? { kind: "user", ref: principal.actor, name: principal.name }
+		: { kind: "root", ref: Actor.root };
+
+/** `effect`, for a local caller only; devices and actors are refused. */
 export const local = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		if ((yield* Current).kind !== "local")

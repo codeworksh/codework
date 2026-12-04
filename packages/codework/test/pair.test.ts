@@ -253,8 +253,9 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			const filed = yield* registered(local);
 			secrets.push(filed.token);
 			const rpc = yield* connect(local);
-			const { fingerprint } = yield* rpc["device.pair"]({});
+			const { fingerprint, endpointId } = yield* rpc["device.pair"]({});
 			names.set(fingerprint, "<machine key>");
+			names.set(endpointId, "<endpoint id>");
 
 			// Codes: a person types one back in any case, with or without its dash; each works once.
 			const printed = yield* cli("service", "pair");

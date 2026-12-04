@@ -603,7 +603,13 @@ export const Api = RpcGroup.make(
 	 */
 	Rpc.make("device.pair", {
 		payload: {},
-		success: Schema.Struct({ code: Schema.String, expiresAt: Schema.Finite, fingerprint: Schema.String }),
+		success: Schema.Struct({
+			code: Schema.String,
+			expiresAt: Schema.Finite,
+			fingerprint: Schema.String,
+			endpointId: Schema.String,
+			irohRelayUrl: Schema.NullOr(Schema.String),
+		}),
 		error: Forbidden,
 	}),
 	/** Every paired device, oldest first. Local callers only. */
