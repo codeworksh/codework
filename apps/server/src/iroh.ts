@@ -1,9 +1,13 @@
 import { Iroh as Wire } from "@codeworksh/schema/iroh";
 import { Jws } from "@codeworksh/schema/jws";
+import { Relay } from "@codeworksh/schema/relay";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
-import { Config, Context, Deferred, Effect, Layer, Option, Schema, Scope, Semaphore } from "effect";
+import { Config, Context, Deferred, Duration, Effect, Layer, Option, Schema, Scope, Semaphore } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { HttpApiClient } from "effect/http-api";
 import { Socket } from "effect/socket";
 import loadBinding from "./iroh-binding.ts";
+import { Kv } from "./kv.ts";
 
 const ALPN_BYTES = Array.from(new TextEncoder().encode(Wire.ALPN));
 const CHUNK = 64 * 1024;
@@ -211,13 +215,36 @@ const toSocket = (reader: FrameReader, writer: FrameWriter, drop: () => void): S
 	});
 };
 
-const parseRelays = (raw: string | undefined): ReadonlyArray<string> =>
-	raw === undefined
-		? []
-		: raw
-				.split(",")
-				.map((entry) => entry.trim())
-				.filter((entry) => entry.length > 0);
+const parseRelays = (raw: string): ReadonlyArray<string> =>
+	raw
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter((entry) => entry.length > 0);
+
+const relaysStore = { package: "@codeworksh/server", key: "irohRelays" };
+const isRelays = Schema.is(Relay.IrohRelays.fields.relays);
+
+/**
+ * The `iroh-relay` hosts Relay lists, cached so a start without Relay keeps the last list. Empty when
+ * neither answers: the endpoint then binds without a relay.
+ */
+export const irohRelays = Effect.gen(function* () {
+	const kv = yield* Kv.Service;
+	const url = yield* Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefault("https://relay.codework.sh"));
+	const fetched = yield* HttpApiClient.make(Relay.Api, { baseUrl: url }).pipe(
+		Effect.flatMap((api) => api.iroh.relays()),
+		Effect.provide(FetchHttpClient.layer),
+		Effect.timeout(Duration.seconds(5)),
+		Effect.option,
+	);
+	if (Option.isSome(fetched)) {
+		yield* kv.set(relaysStore.package, relaysStore.key, [...fetched.value.relays]);
+		return fetched.value.relays;
+	}
+	yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; using the last known list`);
+	const cached = yield* kv.get(relaysStore.package, relaysStore.key);
+	return Option.isSome(cached) && isRelays(cached.value) ? cached.value : [];
+}).pipe(Effect.orDie);
 
 const dropConnection = (conn: Connection) => () => {
 	try {
@@ -254,14 +281,22 @@ export class Service extends Context.Service<
 	}
 >()("@codeworksh/server/iroh/Service") {}
 
-/** Builds the app server's Iroh client service bound to `deviceKey`. */
-export const layer = (deviceKey: Jws.PrivateKey) =>
+/**
+ * Builds the app server's Iroh client service bound to `deviceKey`, with `relays` (such as
+ * {@link irohRelays}) unless `CODEWORK_IROH_RELAYS` overrides it; none when neither is given.
+ */
+export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effect<ReadonlyArray<string>, never, R>) =>
 	Layer.effect(
 		Service,
 		Effect.gen(function* () {
 			const testing = yield* Testing;
 			const relaysEnv = yield* Config.String("CODEWORK_IROH_RELAYS").pipe(Config.option, Effect.orDie);
-			const configuredRelays = testing.offline ? [] : parseRelays(Option.getOrUndefined(relaysEnv));
+			// The environment overrides Relay's list, for development, tests and self-hosted relays.
+			const configuredRelays = testing.offline
+				? []
+				: Option.isSome(relaysEnv)
+					? parseRelays(relaysEnv.value)
+					: yield* relays ?? Effect.succeed([]);
 			const endpointId = yield* Jws.irohEndpointId(deviceKey).pipe(Effect.orDie);
 
 			const binding = yield* Effect.tryPromise(() => testing.load()).pipe(Effect.orElseSucceed(() => undefined));

@@ -2,11 +2,12 @@ import { NodeServices } from "@effect/platform-node";
 import { Jws } from "@codeworksh/schema/jws";
 import { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
-import { Clock, Config, Context, Duration, Effect, Layer } from "effect";
+import { Clock, Config, Context, Duration, Effect, FileSystem, Layer, Option, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { uuidv7 } from "uuidv7";
 import pkg from "../../package.json" with { type: "json" };
+import * as Private from "../framework/private.ts";
 import { hostName } from "../server/identity.ts";
 import * as File from "./file.ts";
 
@@ -24,11 +25,46 @@ export class Client extends Context.Service<
 	static readonly layer = Layer.effect(
 		Client,
 		Effect.gen(function* () {
-			const url = yield* Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefault("https://relay.codework.sh"));
+			const url = yield* configuredUrl;
 			return { url, api: yield* at(url) };
 		}),
 	);
 }
+
+const configuredUrl = Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefault("https://relay.codework.sh"));
+
+const relaysJson = Schema.fromJsonString(Relay.IrohRelays);
+
+/**
+ * The `iroh-relay` hosts to bind with, from the Relay this home is registered with (else the configured
+ * one), cached in `<home>/relays.json` so a start without Relay keeps the last list. Empty when neither
+ * answers: the endpoint then binds without a relay.
+ */
+export const irohRelays = Effect.fn("Machine.irohRelays")(function* (home: string) {
+	const fs = yield* FileSystem.FileSystem;
+	const cache = `${home}/relays.json`;
+	const stored = yield* File.read(home).pipe(Effect.orElseSucceed(() => Option.none()));
+	const url =
+		Option.isSome(stored) && stored.value.relay !== undefined ? stored.value.relay.url : yield* configuredUrl;
+	const fetched = yield* at(url).pipe(
+		Effect.flatMap((api) => api.iroh.relays()),
+		Effect.timeout(Duration.seconds(5)),
+		Effect.option,
+	);
+	if (Option.isSome(fetched)) {
+		yield* Schema.encodeEffect(relaysJson)(fetched.value).pipe(
+			Effect.flatMap((text) => Private.write(cache, text)),
+			Effect.ignore,
+		);
+		return fetched.value.relays;
+	}
+	yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; using the last known list`);
+	return yield* fs.readFileString(cache).pipe(
+		Effect.flatMap(Schema.decodeEffect(relaysJson)),
+		Effect.map((cached) => cached.relays),
+		Effect.orElseSucceed((): ReadonlyArray<string> => []),
+	);
+});
 
 /** What this machine says about itself to the relay. */
 const describe = Effect.fn("Machine.describe")(function* (machine: File.Machine, irohRelayUrl: string | null = null) {

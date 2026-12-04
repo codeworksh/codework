@@ -38,11 +38,10 @@ Every checkout shares Relay's one local database, and its README has the fix for
 
 ### 1b. Managed `iroh-relay` (Optional, for Relayed P2P)
 
-To exercise relayed Iroh connections locally, start Relay with `IROH_AUTH_TOKEN=dev-secret`, run `iroh-relay` with [infra/iroh/dev.toml](../../infra/iroh/dev.toml), and export its URL in the RPC server and desktop app shells:
+To exercise relayed Iroh connections locally, start Relay with `IROH_AUTH_TOKEN=dev-secret` and `IROH_RELAYS=http://127.0.0.1:3340`, then run `iroh-relay` with [infra/iroh/dev.toml](../../infra/iroh/dev.toml). The RPC server and desktop app read the relay list from Relay, so their shells need nothing more:
 
 ```sh
 IROH_RELAY_HTTP_BEARER_TOKEN=dev-secret iroh-relay --dev --config-path infra/iroh/dev.toml
-export CODEWORK_IROH_RELAYS=http://127.0.0.1:3340
 ```
 
 See [infra/iroh/README.md](../../infra/iroh/README.md) for details.
