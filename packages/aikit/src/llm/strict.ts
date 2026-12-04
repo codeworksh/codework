@@ -1,5 +1,4 @@
 import type * as Message from "../message/message.ts";
-import * as Model from "../model/model.ts";
 
 type JsonSchemaObject = Record<string, unknown> & {
 	properties?: Record<string, unknown>;
@@ -203,23 +202,23 @@ function makeStrictJsonSchema(schema: unknown, isUnsupportedKeyword?: Unsupporte
 /**
  * The strict parameter schema to send for a JSON-schema constrained tool, or `undefined` to send it non-strict.
  * A `"prefer"` tool whose schema the model's strict mode cannot express falls back to non-strict; a `"require"`
- * tool throws instead. `preferNonStrict` sends every `"prefer"` tool non-strict.
+ * tool throws instead. `preferNonStrict` sends every `"prefer"` tool non-strict. `anthropicWire` applies Claude's
+ * keyword limits, on every route whose schema reaches the Anthropic Messages API.
  */
 export function resolveStrictParameters(
 	tool: Message.Tool,
-	model?: Pick<Model.Info, "protocol" | "compat">,
-	preferNonStrict = false,
+	options: { supportsStrictMode: boolean; anthropicWire: boolean; preferNonStrict: boolean },
 ): Record<string, unknown> | undefined {
 	const config = tool.constrainedSampling;
 	if (!config || config.type !== "json_schema") return;
-	if (preferNonStrict && config.strict === "prefer") return;
+	if (options.preferNonStrict && config.strict === "prefer") return;
 
-	if (model?.compat?.supportsStrictMode ?? true) {
-		const isAnthropic =
-			model?.protocol === Model.KnownProviderEnum.anthropic ||
-			model?.protocol === Model.KnownProviderEnum.googleVertexAnthropic;
+	if (options.supportsStrictMode) {
 		try {
-			return makeStrictJsonSchema(tool.parameters, isAnthropic ? isAnthropicUnsupportedKeyword : undefined);
+			return makeStrictJsonSchema(
+				tool.parameters,
+				options.anthropicWire ? isAnthropicUnsupportedKeyword : undefined,
+			);
 		} catch (error) {
 			if (!(error instanceof UnsupportedStrictSchemaError)) throw error;
 			if (config.strict !== "require") return;
