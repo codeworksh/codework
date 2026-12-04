@@ -545,6 +545,14 @@ const GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-6-luna",
 	"gpt-6.1-sol",
 ]);
+// Copilot-served Responses models outside OpenAI's list that follow a developer message sent
+// mid-conversation and keep the prompt cache with it. Not checked live here.
+const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
+	"gpt-5.3-codex",
+	"mai-code-1.1-flash",
+	"mai-code-2",
+	"mai-code-2-flash",
+]);
 // Checked live: the Codex backend accepts reasoning.effort "none" for these.
 const OPENAI_CODEX_NONE_REASONING_MODEL_IDS = new Set(["gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol"]);
 
@@ -661,9 +669,10 @@ function githubCopilotThinkingLevels(model: ModelsDevModel, method: Model.APIMet
 	const listed = modelsDevEfforts(model);
 	const efforts = listed ? new Set(listed) : undefined;
 	const map: ThinkingLevelMap = {};
-	// Off is opt-in per model on Responses (Grok and MAI reject "none"), and the chat route
-	// has no reasoning control.
-	if (method !== Model.APIMethodEnum.messages) map.off = null;
+	// Off is opt-in per model on Responses (Grok and MAI reject "none"); the chat route takes
+	// "none" only from a model that lists it.
+	if (method === Model.APIMethodEnum.responses) map.off = null;
+	if (method === Model.APIMethodEnum.chat) map.off = efforts?.has("none") ? "none" : null;
 	if (!efforts) return Object.keys(map).length > 0 ? map : undefined;
 
 	if (efforts.has("minimal")) map.minimal = "minimal";
@@ -713,7 +722,11 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.responses && gpt !== null && Number(gpt[1]) >= 5) {
 			mergeCompat(info, { supportsOpenAIGrammarTools: true });
 		}
-		if (method === Model.APIMethodEnum.responses && OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id)) {
+		if (
+			method === Model.APIMethodEnum.responses &&
+			(OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id) ||
+				GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id))
+		) {
 			mergeCompat(info, { supportsMidConvoSystemMessages: true });
 		}
 		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
@@ -727,6 +740,9 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 
 		const levels = githubCopilotThinkingLevels(source, method);
 		if (levels) mergeThinkingLevelMap(info, levels);
+		if (method === Model.APIMethodEnum.chat && modelsDevEfforts(source)) {
+			mergeCompat(info, { supportsReasoningEffort: true });
+		}
 		const override = GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES[id];
 		if (override) mergeThinkingLevelMap(info, override);
 		// Copilot forwards reasoning.effort to OpenAI unchanged, so the GPT models OpenAI lets

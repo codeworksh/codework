@@ -13,6 +13,7 @@
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { convertOpenAICompatibleChatUsage } from "@ai-sdk/openai-compatible/internal";
 import { NoSuchModelError, type LanguageModelV3, type LanguageModelV4, type ProviderV4 } from "@ai-sdk/provider";
 import {
 	ResponsesLanguageModel,
@@ -20,6 +21,7 @@ import {
 	type ResponsesRequestProfile,
 } from "../responses/model.ts";
 import { createCopilotFetch, type GitHubCopilotApiKey } from "./copilot-fetch.ts";
+import { withCopilotReasoning } from "./copilot-reasoning.ts";
 import type { GitHubCopilotInteractionType } from "./copilot-headers.ts";
 
 export const GITHUB_COPILOT_DEFAULT_BASE_URL = "https://api.githubcopilot.com";
@@ -35,6 +37,22 @@ const COPILOT_RESPONSES_REQUEST: ResponsesRequestProfile = {
 	compress: false,
 	toolDefaults: false,
 };
+
+type ChatUsage = Parameters<NonNullable<Parameters<typeof createOpenAICompatible>[0]["convertUsage"]>>[0];
+// The converter's declared parameter differs from the hook's only under exactOptionalPropertyTypes.
+type ConverterUsage = Parameters<typeof convertOpenAICompatibleChatUsage>[0];
+
+/** Copilot reports reasoning tokens at the top level of `usage`, not in `completion_tokens_details`. */
+function convertCopilotChatUsage(usage: ChatUsage) {
+	const topLevel = usage?.reasoning_tokens;
+	if (!usage || usage.completion_tokens_details?.reasoning_tokens || typeof topLevel !== "number") {
+		return convertOpenAICompatibleChatUsage(usage as ConverterUsage);
+	}
+	return convertOpenAICompatibleChatUsage({
+		...usage,
+		completion_tokens_details: { ...usage.completion_tokens_details, reasoning_tokens: topLevel },
+	} as ConverterUsage);
+}
 
 export interface GitHubCopilotProvider extends ProviderV4 {
 	/** Chat Completions — the generic fallback for third-party models. */
@@ -91,8 +109,10 @@ export function createGitHubCopilot(options: GitHubCopilotProviderSettings = {})
 		...headers,
 		fetch,
 		includeUsage: true,
+		convertUsage: convertCopilotChatUsage,
 		...(options.transformRequestBody !== undefined && { transformRequestBody: options.transformRequestBody }),
 	});
+	const chatModel = (modelId: string) => withCopilotReasoning(chat.chatModel(modelId), GITHUB_COPILOT_PROVIDER_NAME);
 	const responses = (modelId: string) =>
 		new ResponsesLanguageModel(modelId, {
 			provider: GITHUB_COPILOT_PROVIDER_NAME,
@@ -117,11 +137,11 @@ export function createGitHubCopilot(options: GitHubCopilotProviderSettings = {})
 		if (new.target) {
 			throw new Error("github copilot model function cannot be called with the new keyword.");
 		}
-		return chat.chatModel(modelId);
+		return chatModel(modelId);
 	};
 	provider.specificationVersion = "v4" as const;
-	provider.languageModel = (modelId: string) => chat.chatModel(modelId);
-	provider.chat = (modelId: string) => chat.chatModel(modelId);
+	provider.languageModel = chatModel;
+	provider.chat = chatModel;
 	provider.responses = responses;
 	provider.messages = (modelId: string) => messages.messages(modelId);
 	provider.embeddingModel = (modelId: string) => {
