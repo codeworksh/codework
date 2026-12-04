@@ -101,6 +101,12 @@
 			"import": "./dist/pack/ids.mjs",
 			"default": "./dist/pack/ids.mjs"
 		},
+		"./iroh": {
+			"development": "./src/iroh.ts",
+			"types": "./dist/pack/iroh.d.mts",
+			"import": "./dist/pack/iroh.mjs",
+			"default": "./dist/pack/iroh.mjs"
+		},
 		"./jws": {
 			"development": "./src/jws.ts",
 			"types": "./dist/pack/jws.d.mts",

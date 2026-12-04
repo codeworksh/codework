@@ -1,0 +1,56 @@
+{
+	"device": {
+		"endpointMatchesIdentity": true,
+		"wrongCode": "Iroh.IrohError:invalid_code",
+		"pairedIdPrefix": true,
+		"reusedCode": "Iroh.IrohError:invalid_code",
+		"persistedEncrypted": true,
+		"wrongKey": "Iroh.IrohError:unauthorized",
+		"unknownDevice": "Iroh.IrohError:unauthorized",
+		"sameStore": true,
+		"deviceCreatedSession": true,
+		"deviceListForbidden": "Server.Forbidden",
+		"devicePairForbidden": "Server.Forbidden",
+		"streamAfterRevoke": "ended:SocketCloseError",
+		"reconnectAfterRevoke": "Iroh.IrohError:unauthorized"
+	},
+	"actor": {
+		"unenrolled": "Iroh.IrohError:forbidden",
+		"checksAfterUnenrolled": 0,
+		"rootId": "Iroh.IrohError:forbidden",
+		"rootScope": "Iroh.IrohError:forbidden",
+		"checksAfterRoot": 0,
+		"neg1": "Iroh.IrohError:forbidden",
+		"neg2": "Iroh.IrohError:forbidden",
+		"checksForTwoDenials": 1,
+		"checkMatches": true,
+		"readServerInfo": true,
+		"readIndexSessions": true,
+		"readThreadSync": true,
+		"readThreadPage": 0,
+		"forbiddenCalls": {
+			"session.create": "Server.Forbidden",
+			"machine.info": "Server.Forbidden",
+			"device.list": "Server.Forbidden",
+			"device.pair": "Server.Forbidden",
+			"host.info": "Server.Forbidden"
+		},
+		"spoofedBlocked": true,
+		"endedOnDeny": "ended:SocketCloseError",
+		"endedOnRelayDown": "ended:SocketCloseError",
+		"deviceStillLive": true,
+		"deviceStillCalls": true,
+		"endedOnRevoked": "ended:SocketCloseError",
+		"relayAfterRevoked": null,
+		"endedOnDisconnect": "ended:SocketCloseError",
+		"leavingState": true,
+		"refusedWhileLeaving": "Iroh.IrohError:forbidden",
+		"checksWhileLeaving": 0,
+		"oversizedRefused": true
+	},
+	"fallback": {
+		"wsWorks": true,
+		"irohRelayUrl": null,
+		"hasEndpointId": true
+	}
+}

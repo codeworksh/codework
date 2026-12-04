@@ -80,8 +80,13 @@ const passes = <A>() => {
 export class Service extends Context.Service<
 	Service,
 	{
-		/** A fresh pairing code, `XXXXX-XXXXX`, and the fingerprint of the key the device will keep. */
-		readonly code: Effect.Effect<{ readonly code: string; readonly expiresAt: number; readonly fingerprint: string }>;
+		/** A fresh pairing code, `XXXXX-XXXXX`, fingerprint and Iroh endpoint id of the machine's identity key. */
+		readonly code: Effect.Effect<{
+			readonly code: string;
+			readonly expiresAt: number;
+			readonly fingerprint: string;
+			readonly endpointId: string;
+		}>;
 		/** A new device holding `key` for a live code, which is spent, and the identity key; none for any other code. */
 		readonly exchange: (
 			code: string,
@@ -101,6 +106,12 @@ export class Service extends Context.Service<
 		>;
 		/** The device a live ticket was issued to, spending it; none otherwise. */
 		readonly redeem: (ticket: string) => Effect.Effect<string | undefined>;
+		/**
+		 * Admits a paired device directly over an authenticated transport (Iroh QUIC) whose handshake
+		 * already proved the peer holds `key`: checks stored key equality and 30-day idle life, and
+		 * updates `seenAt` under the same lock as {@link ticket}.
+		 */
+		readonly admit: (deviceId: string, key: Jws.PublicKey) => Effect.Effect<boolean>;
 		readonly list: Effect.Effect<ReadonlyArray<DeviceInfo>>;
 		/** Forgets a device and its tickets; false when none has `id`. */
 		readonly revoke: (id: string) => Effect.Effect<boolean>;
@@ -169,7 +180,12 @@ export const layer = Layer.effect(
 				const expiresAt = (yield* Clock.currentTimeMillis) + codeLife;
 				const key = Jws.publicOf((yield* identity).key);
 				codes.issue(code, expiresAt, true);
-				return { code: `${code.slice(0, 5)}-${code.slice(5)}`, expiresAt, fingerprint: yield* fingerprint(key) };
+				return {
+					code: `${code.slice(0, 5)}-${code.slice(5)}`,
+					expiresAt,
+					fingerprint: yield* fingerprint(key),
+					endpointId: yield* Jws.irohEndpointId(key).pipe(Effect.orDie),
+				};
 			}),
 			exchange: (code, label, key, encrypted) =>
 				Effect.gen(function* () {
@@ -229,6 +245,26 @@ export const layer = Layer.effect(
 					const id = tickets.take(ticket, now);
 					return devices.some((device) => device.id === id) ? id : undefined;
 				}),
+			admit: (deviceId, key) =>
+				lock.withPermit(
+					Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis;
+						const device = devices.find((each) => each.id === deviceId);
+						if (
+							device === undefined ||
+							device.key.kty !== key.kty ||
+							device.key.crv !== key.crv ||
+							!Door.matches(device.key.x, key.x) ||
+							now - device.seenAt > idleLife
+						) {
+							return false;
+						}
+						yield* save(
+							devices.map((each) => (each === device ? { ...device, seenAt: now, encrypted: true } : each)),
+						);
+						return true;
+					}),
+				),
 			list: Effect.suspend(() =>
 				Effect.forEach(devices, ({ id, label, key, createdAt, seenAt, encrypted }) =>
 					Effect.map(fingerprint(key), (fingerprint) => ({

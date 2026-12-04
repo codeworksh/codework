@@ -25,6 +25,7 @@ import * as EventFeed from "../src/server/feed.ts";
 import * as Handlers from "../src/server/handlers.ts";
 import * as Host from "../src/server/host.ts";
 import * as Identity from "../src/server/identity.ts";
+import * as Iroh from "../src/server/iroh.ts";
 import * as OAuth from "../src/server/oauth.ts";
 import * as Pairing from "../src/server/pairing.ts";
 import * as Server from "../src/server/server.ts";
@@ -63,6 +64,7 @@ const layer = (options: Harness.Options = {}) => {
 	return Handlers.layer.pipe(
 		Layer.provide(EventFeed.layer),
 		Layer.provide(Pairing.layer),
+		Layer.provide(Iroh.disabled),
 		Layer.provide(OAuth.layer({ home })),
 		Layer.provide(Host.layer.pipe(Layer.provide(NodeServices.layer))),
 		Layer.provide(Clones.layer.pipe(Layer.provide(NodeServices.layer))),

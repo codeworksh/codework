@@ -9,14 +9,16 @@ import { type Rpc, type RpcGroup, RpcSerialization, RpcServer } from "effect/rpc
 import { createServer } from "node:http";
 import * as MachineFile from "../machine/file.ts";
 import * as Heartbeat from "../machine/heartbeat.ts";
-import * as Clones from "./clones.ts";
 import * as ConnectorService from "../connector/service.ts";
+import * as Authority from "./authority.ts";
+import * as Clones from "./clones.ts";
 import * as Contract from "./contract.ts";
 import * as Door from "./door.ts";
 import * as EventFeed from "./feed.ts";
 import * as Handlers from "./handlers.ts";
 import * as Host from "./host.ts";
 import * as Identity from "./identity.ts";
+import * as Iroh from "./iroh.ts";
 import * as OAuth from "./oauth.ts";
 import * as Pairing from "./pairing.ts";
 import * as Principal from "./principal.ts";
@@ -125,17 +127,18 @@ const trusted = (given: ReadonlyArray<IpNetwork.IpNetwork> | undefined) =>
 			: Effect.succeed(given),
 	);
 
-/** The RPC endpoint for `group` and the pairing routes, behind the door, which turns a refused request away. */
-export const endpoint = <Rpcs extends Rpc.Any>(group: RpcGroup.RpcGroup<Rpcs>) =>
-	RpcServer.layer(group).pipe(
-		Layer.provide(Door.protocol),
+/** The RPC endpoint for `group`, the pairing routes, and the Iroh listener, all behind the door. */
+export const endpoint = <Rpcs extends Rpc.Any>(group: RpcGroup.RpcGroup<Rpcs>) => {
+	const core = Door.protocol.pipe(Layer.provideMerge(Door.layerConnections), Layer.provideMerge(Pairing.layer));
+	const iroh = Iroh.layer.pipe(Layer.provide(Authority.layer), Layer.provideMerge(core));
+	return RpcServer.layer(group).pipe(
 		Layer.provide(Handlers.layer.pipe(Layer.provide(EventFeed.layer))),
 		Layer.provide(Door.rpc),
 		Layer.merge(Pairing.routes),
 		Layer.merge(Door.listener),
-		Layer.provide(Door.layerConnections),
-		Layer.provide(Pairing.layer),
+		Layer.provideMerge(iroh),
 	);
+};
 
 export const layer = (options: {
 	host: string;
@@ -150,10 +153,10 @@ export const layer = (options: {
 		options.harness.home === undefined ? {} : { home: options.harness.home },
 	);
 	const harnessLayer = Harness.layer(options.harness).pipe(Layer.provideMerge(connectorLayer));
-	const app = HttpRouter.serve(endpoint(Contract.Api), { disableListenLog: true }).pipe(
+	const served = Heartbeat.layer.pipe(Layer.provideMerge(endpoint(Contract.Api)));
+	const app = HttpRouter.serve(served, { disableListenLog: true }).pipe(
 		Layer.provideMerge(managedShutdown),
 		Layer.provideMerge(resumeUnfinished),
-		Layer.provideMerge(Heartbeat.layer),
 		Layer.provide(OAuth.layer(options.harness.home === undefined ? {} : { home: options.harness.home })),
 		Layer.provide(Host.layer),
 		Layer.provide(Clones.layer),
