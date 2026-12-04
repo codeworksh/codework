@@ -61,6 +61,7 @@ describe("prompt conversion", () => {
 				id: "fc_1",
 				call_id: "call_1",
 				name: "search",
+				status: "completed",
 				arguments: '{"query":"docs"}',
 				namespace: "workspace",
 			},
@@ -124,10 +125,47 @@ describe("prompt conversion", () => {
 				id: "ctc_1",
 				call_id: "call_1",
 				name: "sample",
+				status: "completed",
 				input: "abc",
 				namespace: "grammar",
 			},
 			{ type: "custom_tool_call_output", call_id: "call_1", output: "accepted" },
+		]);
+	});
+
+	// The API returns tool calls with status "completed". Replaying them without it changes the input
+	// before later reasoning items, which GPT-6.2 and later then drop as prefix_mismatch.
+	it("replays function and custom tool calls with the status the API returned", () => {
+		const { input } = codexPrompt(
+			[
+				{
+					role: "assistant",
+					content: [
+						{ type: "tool-call", toolCallId: "call_1|fc_1", toolName: "read", input: { path: "calc.py" } },
+						{ type: "tool-call", toolCallId: "call_2|ctc_2", toolName: "codemode", input: { code: "text(1)" } },
+					],
+				},
+			],
+			{ grammarToolInputProperties: new Map([["codemode", "code"]]) },
+		);
+
+		expect(input).toEqual([
+			{
+				type: "function_call",
+				id: "fc_1",
+				call_id: "call_1",
+				name: "read",
+				status: "completed",
+				arguments: '{"path":"calc.py"}',
+			},
+			{
+				type: "custom_tool_call",
+				id: "ctc_2",
+				call_id: "call_2",
+				name: "codemode",
+				status: "completed",
+				input: "text(1)",
+			},
 		]);
 	});
 
@@ -156,8 +194,8 @@ describe("prompt conversion", () => {
 		]);
 
 		expect(input).toEqual([
-			{ type: "function_call", call_id: "plain_id", name: "first", arguments: "{}" },
-			{ type: "function_call", call_id: "call_2", name: "second", arguments: "{}" },
+			{ type: "function_call", call_id: "plain_id", name: "first", status: "completed", arguments: "{}" },
+			{ type: "function_call", call_id: "call_2", name: "second", status: "completed", arguments: "{}" },
 		]);
 	});
 

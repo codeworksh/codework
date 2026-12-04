@@ -1,5 +1,6 @@
 import type * as NodeZlib from "node:zlib";
 import type {
+	JSONValue,
 	LanguageModelV3,
 	LanguageModelV3CallOptions,
 	LanguageModelV3Content,
@@ -388,6 +389,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 		let hasToolCalls = false;
 		let finished = false;
 		let servedServiceTier: string | undefined;
+		let inputTransformations: JSONValue | undefined;
 		/*
 		 * Items are tracked by `output_index`: Copilot sends a different item id on every
 		 * event of the same item. Tool parts use the composite `call_id|item_id` from the
@@ -412,15 +414,18 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 		const finish = (controller: TransformStreamDefaultController<LanguageModelV3StreamPart>): void => {
 			if (finished) return;
 			finished = true;
+			const metadata = {
+				// The tier the response was served at decides what it costs, and it is
+				// not always the tier that was requested.
+				...(servedServiceTier !== undefined && { serviceTier: servedServiceTier }),
+				// Named as @ai-sdk/openai names it, so both Responses paths report it the same way.
+				...(inputTransformations !== undefined && { inputTransformations }),
+			};
 			controller.enqueue({
 				type: "finish",
 				finishReason,
 				usage: convertResponsesUsage(usage),
-				// The tier the response was served at decides what it costs, and it is
-				// not always the tier that was requested.
-				...(servedServiceTier === undefined
-					? {}
-					: { providerMetadata: { [provider]: { serviceTier: servedServiceTier } } }),
+				...(Object.keys(metadata).length > 0 && { providerMetadata: { [provider]: metadata } }),
 			});
 		};
 		const fail = (controller: TransformStreamDefaultController<LanguageModelV3StreamPart>, error: unknown): void => {
@@ -595,6 +600,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 						const response = asRecord(event.response);
 						usage = (response?.usage as ResponsesUsage | undefined) ?? usage;
 						servedServiceTier = asString(response?.service_tier) ?? servedServiceTier;
+						inputTransformations = response?.input_transformations as JSONValue | undefined;
 						const status =
 							asString(response?.status) ?? (type === "response.incomplete" ? "incomplete" : "completed");
 						const incompleteReason = asString(asRecord(response?.incomplete_details)?.reason);
