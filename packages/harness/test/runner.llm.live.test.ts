@@ -75,8 +75,9 @@ describe.each(LIVE)("runner LLM — live $name", (live) => {
 					model: live.id,
 					resolvedModel: yield* LLM.resolve({ provider: live.provider, model: live.id }),
 					// Enough effort, and for OpenAI the fullest summary, to make one the usual answer. At
-					// `medium` an adaptive Claude model often decides this needs no thinking.
-					thinkingLevel: "high",
+					// `medium` an adaptive Claude model often decides this needs no thinking. Gemini runs
+					// at low and medium only.
+					thinkingLevel: live.provider === "google" ? "medium" : "high",
 					settings: openaiFamily(live) ? { reasoningSummary: "detailed" } : {},
 					publisher,
 				}).pipe(Effect.ensuring(removeListener));
@@ -135,6 +136,8 @@ describe.each(LIVE)("runner LLM — live $name", (live) => {
 				provider: live.provider,
 				model: live.id,
 				resolvedModel: yield* LLM.resolve({ provider: live.provider, model: live.id }),
+				// Gemini runs at low and medium only, never with thinking off.
+				...(live.provider === "google" ? { thinkingLevel: "low" as const } : {}),
 				publisher,
 			}).pipe(Effect.forkChild);
 			// A provider that fails or stalls fails the case here instead of hanging it.

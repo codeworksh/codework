@@ -169,7 +169,9 @@ describe("Error tool results with images", () => {
 		});
 	});
 
-	describeIfGoogle("Google provider (Gemini before 3)", () => {
+	// Skipped: live Gemini runs on gemini-4-hydrogen only, which takes the Gemini 3 path. This is
+	// the only live check of the legacy function response for Gemini before 3.
+	describe.skip("Google provider (Gemini before 3)", () => {
 		it("gemini-2.5-flash", { retry: 2, timeout: 90_000 }, async () => {
 			const model = await getGoogleModel("gemini-2.5-flash");
 			await handleErrorToolWithImageResult(
@@ -182,8 +184,8 @@ describe("Error tool results with images", () => {
 	});
 
 	describeIfGoogle("Google provider", () => {
-		it("gemini-3.5-flash", { retry: 2, timeout: 90_000 }, async () => {
-			const model = await getGoogleModel("gemini-3.5-flash");
+		it("gemini-4-hydrogen", { retry: 2, timeout: 90_000 }, async () => {
+			const model = await getGoogleModel();
 			await handleErrorToolWithImageResult(model, googleOptions({ maxTokens: 4_096 }), "google", googleTail);
 		});
 	});
