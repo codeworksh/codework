@@ -5,7 +5,10 @@ import { routes } from "./http.ts";
 
 // The relay on Cloudflare Workers, deployed by alchemy.run.ts. Migrations run before each deploy
 // (src/migrate.ts), never here: every isolate would race to apply them on a cold start.
-let app: ReturnType<typeof make> | undefined;
+
+interface ExecutionContext {
+	readonly waitUntil: (promise: Promise<unknown>) => void;
+}
 
 // The env bindings are the relay's secrets, the same names the Node entry reads from process.env.
 const make = (env: Record<string, string>) =>
@@ -18,8 +21,14 @@ const make = (env: Record<string, string>) =>
 	);
 
 export default {
-	fetch: (request: Request, env: Record<string, string>) => {
-		app ??= make(env);
-		return app.handler(request);
+	// Built per request: Workers can't settle I/O one request started from inside another, so an app shared
+	// across concurrent requests hangs them. The clients are plain HTTP, so building them is cheap.
+	fetch: async (request: Request, env: Record<string, string>, ctx: ExecutionContext) => {
+		const app = make(env);
+		try {
+			return await app.handler(request);
+		} finally {
+			ctx.waitUntil(app.dispose());
+		}
 	},
 };
