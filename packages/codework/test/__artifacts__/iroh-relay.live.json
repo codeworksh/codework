@@ -1,0 +1,17 @@
+{
+	"homeRelayConnected": true,
+	"authCallouts": {
+		"machine": true,
+		"stranger": false,
+		"device": true,
+		"member": true
+	},
+	"deviceCall": {
+		"created": true,
+		"hasInfo": true
+	},
+	"memberResult": {
+		"readAllowed": true,
+		"writeDenied": "Server.Forbidden"
+	}
+}

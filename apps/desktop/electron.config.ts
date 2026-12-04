@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type { Configuration } from "electron-builder";
 
 // One identity per channel, so channels install side by side with their own data. The version
@@ -35,8 +36,12 @@ export default {
 	// The app is its two bundles and its icon; Electron is the only dependency, and it is the runtime.
 	files: ["out/*.cjs", "resources/icon.png", "package.json"],
 	// The app server runs as its own process from Resources, so it sits outside the asar archive.
+	// Optional native addons (such as @number0/iroh) are staged beside it in server/node_modules.
 	extraResources: [
 		{ from: "../server/dist/index.mjs", to: "server/index.mjs" },
+		...(existsSync(new URL("../server/dist/node_modules", import.meta.url))
+			? [{ from: "../server/dist/node_modules", to: "server/node_modules" }]
+			: []),
 		{ from: "../web/dist", to: "web" },
 	],
 	mac: {

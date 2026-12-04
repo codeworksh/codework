@@ -12,9 +12,9 @@ What users get and the words they see.
 | Harness       | The agent itself: the loop, tools, sandboxes and plugins. Open source, MIT licensed.                                    |
 | Surface       | A way users reach CodeWork: the RPC server, the CLI or the desktop app.                                                 |
 | CLI           | `codework`, on npm and as a single binary. `run` works in-process, or against the home's server with `--server`.        |
-| Desktop app   | The Electron app. A client of one or more RPC servers, local and paired.                                                |
+| Desktop app   | The Electron app. A client of one or more RPC servers (local, paired and read-only workspace member).                   |
 | ACP           | `codework acp`: the harness for editors over stdio, always in-process. A best-effort add-on, not a surface.             |
-| Relay         | The cloud service for accounts, workspaces and machines, at relay.codework.sh. Carries no traffic.                      |
+| Relay         | The cloud API and authorization server for accounts, workspaces, machines and endpoint keys, at relay.codework.sh.      |
 | Model catalog | The models CodeWork knows and their limits, generated from models.dev and OpenRouter's listing, at catalog.codework.sh. |
 | Plugin        | A package that adds MCP servers, tools or prompt sections. One package is one plugin.                                   |
 
@@ -27,15 +27,15 @@ The domains and the processes that make up CodeWork.
 | Core           | `packages/aikit`, `packages/harness`, `packages/plugin`. Libraries that never know how they are reached.                                                                                    |
 | Host           | `packages/codework`: the `codework` binary and its RPC server. The only place an agent runs.                                                                                                |
 | App            | `apps/*`: the desktop app's Electron shell, app server and UI.                                                                                                                              |
-| Cloud          | `infra/*`: Relay and the model catalog. Records membership; never carries traffic or runs an agent.                                                                                         |
+| Cloud          | `infra/*`: Relay, the model catalog and managed `iroh-relay` (which forwards encrypted QUIC ciphertext only). Never runs an agent.                                                          |
 | aikit          | One wire protocol over many model providers. Every model call goes through it.                                                                                                              |
-| RPC server     | `codework serve`: one home's harness over WebSocket. Advertises itself in the home's `service.json`.                                                                                        |
+| RPC server     | `codework serve`: one home's harness over WebSocket and Iroh (`codeworkrpc/1`). Advertises itself in the home's `service.json`.                                                             |
 | App server     | `apps/server`: the desktop app's own server and database. A client of RPC servers; never touches project files.                                                                             |
 | Home           | The user-wide data directory (`--home`, else `CODEWORK_HOME_DIR`, else `~/.codework`): settings, credentials, plugin cache, data.                                                           |
-| Machine        | A computer with a CodeWork home. Its id and keys are in the home's `machine.json`. The desktop app gives each machine row its own id.                                                       |
+| Machine        | A computer with a CodeWork home. Its UUID and identity key (which doubles as its Iroh endpoint id) live in `<home>/machine.json`. The desktop app gives each machine row its own id.        |
 | Sandbox driver | Code that provisions remote sandboxes. Its contract is in `packages/plugin`, but the embedder supplies it, not settings.                                                                    |
-| Paired         | A device given access to a server with a one-time code (`codework service pair`), like an SSH key. It cannot manage devices.                                                                |
-| Linked machine | A machine that joined a workspace through Relay (`codework connect`). Membership, not access.                                                                                               |
+| Paired         | A device given full root access to a server with a one-time code (`codework service pair`), over WebSocket or Iroh, like an SSH key. It cannot manage devices.                              |
+| Linked machine | A registered machine linked to a shared workspace in Relay, granting members of that workspace read-only view access over Iroh.                                                             |
 | Actor          | Who is acting in the runtime (`ActorRef = { id, scope }`). Defaults to root (`local` / `local`), like Unix `uid 0` / `gid 0`.                                                               |
 | Workspace      | A virtual permission boundary in Relay: either an account's personal workspace (`slug = local`, named `Personal Workspace` by default) or a team workspace with owners, admins and members. |
 

@@ -1,6 +1,9 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- loads the optional native Iroh binding lazily. */
+/* oxlint-disable effecttsgo/process-env -- SEA unpacks native addons into CODEWORK_PACKAGES before Effect boots. */
 import type { Endpoint, EndpointAddr, EndpointId, RelayMode } from "@number0/iroh";
 import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 // Optional native dependency (no build for Intel Macs). Loaded lazily via createRequire so
 // platforms without a prebuilt binary degrade cleanly to WebSocket-only serving.
@@ -13,10 +16,18 @@ export interface Binding {
 
 const name = "@number0/iroh";
 
-export default async (): Promise<Binding | undefined> => {
+export default (): Promise<Binding | undefined> => {
+	const packages = process.env["CODEWORK_PACKAGES"];
+	if (packages !== undefined && packages !== "") {
+		try {
+			return Promise.resolve(createRequire(pathToFileURL(path.join(packages, "package.json")))(name) as Binding);
+		} catch {
+			// Fall back to resolving from beside this module.
+		}
+	}
 	try {
-		return createRequire(import.meta.url)(name) as Binding;
+		return Promise.resolve(createRequire(import.meta.url)(name) as Binding);
 	} catch {
-		return undefined;
+		return Promise.resolve(undefined);
 	}
 };

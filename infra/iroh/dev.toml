@@ -1,0 +1,10 @@
+# Local development configuration: plain HTTP on 127.0.0.1:3340 calling local Relay's /v1/iroh/auth.
+# Run with:
+#   IROH_RELAY_HTTP_BEARER_TOKEN=dev-secret iroh-relay --dev --config-path infra/iroh/dev.toml
+enable_relay = true
+enable_quic_addr_discovery = false
+http_bind_addr = "127.0.0.1:3340"
+enable_metrics = false
+
+[access.http]
+url = "http://127.0.0.1:8787/v1/iroh/auth"
