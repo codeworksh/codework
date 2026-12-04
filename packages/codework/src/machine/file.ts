@@ -99,9 +99,9 @@ export const update = <E, R>(
 				onSome: (machine) =>
 					options.machineId === undefined || options.machineId === machine.id
 						? Effect.succeed(machine)
-						: // `serve` generates an id at startup, so a rebuilt machine has one before it reclaims its old id;
-							// one not registered with Relay yet can still give way.
-							machine.source === "generated" && machine.relay === undefined
+						: // `serve` generates an id at startup, so a rebuilt machine has one before it reclaims its old id,
+							// and a mistyped `--machine-id` needs a way out: any id not registered with Relay can give way.
+							machine.relay === undefined
 							? Effect.succeed({ ...machine, id: options.machineId, source: "flag" as const })
 							: Effect.fail(
 									new MachineError({

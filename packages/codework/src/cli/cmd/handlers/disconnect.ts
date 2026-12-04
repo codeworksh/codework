@@ -2,6 +2,8 @@ import { Effect, Option } from "effect";
 import * as Runtime from "../../../framework/runtime.ts";
 import * as File from "../../../machine/file.ts";
 import * as Relay from "../../../machine/relay.ts";
+import * as Client from "../../../server/client.ts";
+import * as Discovery from "../../../server/discovery.ts";
 import { InvalidInputError, reportFailure } from "../../error.ts";
 import { writeOut } from "../../output.ts";
 import * as Service from "../../service.ts";
@@ -18,7 +20,16 @@ export default Runtime.handler(
 		if (!registered) {
 			return yield* new InvalidInputError({ message: "This machine is not connected to Relay" });
 		}
-		const result = yield* Relay.disconnect(paths.home);
+		// When the home's server is running, disconnect through it so open actor connections close immediately.
+		const live = yield* Discovery.discover(paths.home);
+		const result =
+			live === undefined
+				? yield* Relay.disconnect(paths.home)
+				: yield* Effect.scoped(
+						Effect.flatMap(Client.make, (rpc) => rpc["machine.disconnect"]({})).pipe(
+							Effect.provide(Client.layer({ url: live.url, token: live.token })),
+						),
+					).pipe(Effect.catch(() => Relay.disconnect(paths.home)));
 		yield* writeOut(
 			result.revoked
 				? "Disconnected from Relay\n"

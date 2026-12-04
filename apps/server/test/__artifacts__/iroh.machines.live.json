@@ -1,0 +1,33 @@
+{
+	"unregisteredPairDirectAndRelayed": {
+		"directSynced": true,
+		"udpCutRelayedSynced": true
+	},
+	"machineJsonHasWorkspace": false,
+	"memberWriteResult": "Server.Forbidden",
+	"rejectedActors": {
+		"impersonateOwner": "Server.IrohError:forbidden",
+		"claimLocal": "Server.IrohError:forbidden",
+		"unboundAttacker": "Server.IrohError:forbidden"
+	},
+	"revocations": {
+		"unlinkDropped": true,
+		"removeMemberDropped": true,
+		"deleteWorkspaceDropped": true,
+		"cliDisconnectDropped": true,
+		"cRelayAfterDisconnect": null
+	},
+	"backupAndRebuild": {
+		"restorePreservedId": true,
+		"restoreKeptRelay": true,
+		"nonOwnerReplaceStatus": 403,
+		"ownerReplaceStatus": 200,
+		"replacedSwappedEndpoint": true,
+		"oldBCheck": "Server.IrohError:forbidden",
+		"oldBClearedRelay": true
+	},
+	"relayOutage": {
+		"memberFailedClosed": true,
+		"rootContinued": true
+	}
+}

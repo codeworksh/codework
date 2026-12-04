@@ -1,4 +1,3 @@
-import { useClerk } from "@clerk/electron/react";
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, CheckIcon, PlusIcon } from "@phosphor-icons/react";
@@ -18,6 +17,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { chooseWorkspaceAtom, meAtom, workspaceAtom } from "../kernel/relay";
+import { useSignOut } from "./relay-sync";
 
 /**
  * The workspace menu at the top of the sidebar: settings, members, switching workspaces and signing out.
@@ -88,6 +88,6 @@ function SwitchWorkspace({ current }: { readonly current: string | undefined }) 
 }
 
 function SignOut() {
-	const clerk = useClerk();
-	return <DropdownMenuItem onSelect={() => void clerk.signOut()}>Sign Out</DropdownMenuItem>;
+	const signOut = useSignOut();
+	return <DropdownMenuItem onSelect={() => void signOut()}>Sign Out</DropdownMenuItem>;
 }

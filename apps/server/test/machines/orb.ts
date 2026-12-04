@@ -105,7 +105,7 @@ export const machine = (name: string) => {
 		/** Sweeps the store's open runs as a start would, without listening. */
 		sweep: () => script("start.sh", ["sweep"]),
 		stop: (signal: "TERM" | "KILL" = "TERM") => script("stop.sh", [signal]),
-		net: (mode: "cut" | "restore" | "slow" | "fast") => script("net.sh", [mode]),
+		net: (mode: "cut" | "restore" | "udp-cut" | "udp-restore" | "slow" | "fast") => script("net.sh", [mode]),
 		/** A fresh CodeWork home: a new store, keeping the devices paired with it and the key they paired with. */
 		wipe: () =>
 			sh(

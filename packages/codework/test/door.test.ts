@@ -93,6 +93,28 @@ it("the loopback server opens its socket only to a caller with its home's token"
 			Effect.provide(NodeServices.layer),
 		);
 		const after = yield* rpc["server.info"]({});
+		// An id from the flag can still be corrected until the machine registers with Relay.
+		const spare = home("spare");
+		const flagged = yield* Effect.gen(function* () {
+			yield* MachineFile.update(spare, { machineId: "0196f3a0-0000-7000-8000-000000000002" }, Effect.succeed);
+			const corrected = yield* MachineFile.update(
+				spare,
+				{ machineId: "0196f3a0-0000-7000-8000-000000000003" },
+				Effect.succeed,
+			);
+			yield* MachineFile.update(spare, {}, (machine) =>
+				Effect.succeed({ ...machine, relay: { url: "http://relay.invalid" } }),
+			);
+			const registered = yield* MachineFile.update(
+				spare,
+				{ machineId: "0196f3a0-0000-7000-8000-000000000004" },
+				Effect.succeed,
+			).pipe(
+				Effect.flip,
+				Effect.map((error) => error.message),
+			);
+			return { "corrected before registering": corrected.id, "changed after registering": registered };
+		}).pipe(Effect.provide(NodeServices.layer));
 
 		// The real CLI: a background server of another home, found through that home's service.json.
 		const started = yield* Effect.promise(() => cli("service", "start", "--port", "0"));
@@ -167,6 +189,7 @@ it("the loopback server opens its socket only to a caller with its home's token"
 								? "<generated>"
 								: before.machineId,
 					after: after.machineId ?? null,
+					...flagged,
 				},
 				cli: {
 					start: scrub(started.stdout),

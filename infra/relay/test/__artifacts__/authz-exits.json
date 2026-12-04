@@ -1,0 +1,25 @@
+{
+	"strangerUnlink": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"leftOwnerUnlink": 204,
+	"leftOwnerUnlinkAgain": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"remainingLinks": 0,
+	"deviceKeys": {
+		"firstSixteen": [
+			200
+		],
+		"overCap": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		},
+		"refreshAtCap": 200,
+		"expiredRowsAfterAnotherBind": 0,
+		"afterExpiry": 200,
+		"liveForAccount": 16
+	}
+}

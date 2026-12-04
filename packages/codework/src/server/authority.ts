@@ -59,6 +59,9 @@ const isReservedRoot = (actor: Actor.ActorRef) => actor.id === Actor.root.id || 
 
 const cacheKey = (endpoint: string, actor: Actor.ActorRef) => `${endpoint}\0${actor.id}\0${actor.scope}`;
 
+// Deadlines run on the monotonic clock: a wall-clock step back must not stretch a standing answer.
+const monotonicMillis = Effect.map(Clock.currentTimeNanos, (nanos) => Number(nanos / 1_000_000n));
+
 export const layer = Layer.effect(
 	Service,
 	Effect.gen(function* () {
@@ -145,7 +148,7 @@ export const layer = Layer.effect(
 		return Service.of({
 			admit: Effect.fn("Authority.admit")(function* (endpoint, actor) {
 				if (isReservedRoot(actor)) return { allowed: false };
-				const now = yield* Clock.currentTimeMillis;
+				const now = yield* monotonicMillis;
 				const key = cacheKey(endpoint, actor);
 				const cached = deniedUntil.get(key);
 				if (cached !== undefined && cached > now) return { allowed: false };
@@ -156,7 +159,7 @@ export const layer = Layer.effect(
 					return { allowed: true, name: result.name };
 				}
 				if (result._tag === "Denied") {
-					if (result.cache) rememberDenied(key, yield* Clock.currentTimeMillis);
+					if (result.cache) rememberDenied(key, yield* monotonicMillis);
 				}
 				return { allowed: false };
 			}),
@@ -164,11 +167,11 @@ export const layer = Layer.effect(
 			watch: Effect.fn("Authority.watch")(function* (connKey, endpoint, actor) {
 				const requestTimeoutMs = Duration.toMillis(timings.requestTimeout);
 				const retryGapMs = Math.max(50, Math.floor(refreshMs / 4));
-				const start = yield* Clock.currentTimeMillis;
+				const start = yield* monotonicMillis;
 				let expiresAt = start + lifeMs;
 				let nextCheckAt = start + refreshMs;
 				while (connections.find(connKey) !== undefined) {
-					const now = yield* Clock.currentTimeMillis;
+					const now = yield* monotonicMillis;
 					if (now >= expiresAt) {
 						yield* connections.end(connKey);
 						return;
@@ -176,14 +179,14 @@ export const layer = Layer.effect(
 					const waitMs = Math.max(1, Math.min(nextCheckAt, expiresAt) - now);
 					yield* Effect.sleep(Duration.millis(waitMs));
 					if (connections.find(connKey) === undefined) return;
-					const beforeProbe = yield* Clock.currentTimeMillis;
+					const beforeProbe = yield* monotonicMillis;
 					const remaining = expiresAt - beforeProbe;
 					if (remaining <= 0) {
 						yield* connections.end(connKey);
 						return;
 					}
 					const result = yield* probe(endpoint, actor, Duration.millis(Math.min(requestTimeoutMs, remaining)));
-					const after = yield* Clock.currentTimeMillis;
+					const after = yield* monotonicMillis;
 					if (result._tag === "Allowed") {
 						expiresAt = after + lifeMs;
 						nextCheckAt = after + refreshMs;

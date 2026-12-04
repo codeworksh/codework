@@ -1,4 +1,4 @@
-# Production configuration for CodeWork's managed iroh-relay (iroh.us.codework.sh).
+# Production configuration for CodeWork's managed iroh-relay (iroh.sg.codework.sh).
 # Set IROH_RELAY_HTTP_BEARER_TOKEN in the host environment to match Relay's IROH_AUTH_TOKEN.
 enable_relay = true
 enable_quic_addr_discovery = true
@@ -9,7 +9,7 @@ metrics_bind_addr = "127.0.0.1:9090"
 [tls]
 https_bind_addr = "[::]:443"
 quic_bind_addr = "[::]:7842"
-hostname = "iroh.us.codework.sh"
+hostname = "iroh.sg.codework.sh"
 cert_mode = "LetsEncrypt"
 cert_dir = "/data/certs"
 prod_tls = true

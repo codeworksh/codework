@@ -1,7 +1,8 @@
+import { useClerk } from "@clerk/electron/react";
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 
 import { bindEndpointAtom, fetchSharedMachinesAtom, meAtom, reachAtom, unbindEndpointAtom } from "../kernel/relay";
 import { Server } from "../kernel/rpc";
@@ -13,24 +14,45 @@ const reconcileMembersAtom = Server.mutation("servers.reconcileMembers");
 const BIND_REFRESH_MS = 5 * 60_000;
 const DIRECTORY_REFRESH_MS = 30_000;
 
+// The bound endpoint is read and reset only through these two functions: written inline in a hook, the
+// compiler moved the reset ahead of the read, and sign-out never sent the unbind.
+let boundEndpointId: string | null = null;
+
+const rememberEndpoint = (endpointId: string) => {
+	boundEndpointId = endpointId;
+};
+
+const takeEndpoint = () => {
+	const endpointId = boundEndpointId;
+	boundEndpointId = null;
+	return endpointId;
+};
+
+/** Unbinds this desktop's endpoint while the Clerk session token is still valid, then signs out. */
+export function useSignOut() {
+	const clerk = useClerk();
+	const unbindEndpoint = useAtomSet(unbindEndpointAtom, { mode: "promise" });
+	return async () => {
+		const endpointId = takeEndpoint();
+		if (endpointId !== null) await unbindEndpoint(endpointId).catch(() => undefined);
+		await clerk.signOut();
+	};
+}
+
 /**
  * Keeps Relay and the local app server synchronized for the signed-in account:
  * - binds this desktop's Iroh device key + paired-machine vouches via `POST /v1/endpoints`
  * - reconciles shared workspaces' linked machines into read-only `member` rows in `app.db`
- * - unbinds the device key and clears all `member` rows on sign-out
+ * - clears all `member` rows whenever signed out; {@link useSignOut} unbinds the device key first
  */
-export function RelaySync({ signedIn }: { readonly signedIn: boolean }) {
+export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; readonly signedIn: boolean }) {
 	const me = useAtomValue(meAtom);
 	const reach = useAtomValue(reachAtom);
 	const servers = useAtomValue(serversAtom);
 	const getProof = useAtomSet(endpointProofAtom, { mode: "promise" });
 	const bindEndpoint = useAtomSet(bindEndpointAtom, { mode: "promise" });
-	const unbindEndpoint = useAtomSet(unbindEndpointAtom, { mode: "promise" });
 	const fetchShared = useAtomSet(fetchSharedMachinesAtom, { mode: "promise" });
 	const reconcile = useAtomSet(reconcileMembersAtom, { mode: "promise" });
-
-	const boundEndpointRef = useRef<string | null>(null);
-	const wasSignedInRef = useRef(false);
 
 	const accountId = signedIn && AsyncResult.isSuccess(me) ? me.value.account.id : null;
 	const sharedWorkspaceIds = useMemo(() => {
@@ -50,29 +72,25 @@ export function RelaySync({ signedIn }: { readonly signedIn: boolean }) {
 			.join(",");
 	}, [servers]);
 
-	// Handle sign-out: clear all member rows + best-effort unbind the device key.
+	// Signed out, the session token is gone and Relay would refuse an unbind: the key is forgotten here
+	// and lapses on Relay with its own expiry.
 	useEffect(() => {
-		if (signedIn) {
-			wasSignedInRef.current = true;
-			return;
-		}
-		if (!wasSignedInRef.current) return;
-		wasSignedInRef.current = false;
-		const endpointId = boundEndpointRef.current;
-		boundEndpointRef.current = null;
-		if (endpointId !== null) void unbindEndpoint(endpointId).catch(() => undefined);
+		if (!loaded || signedIn) return;
+		takeEndpoint();
 		void reconcile({ payload: { accountId: null, entries: [] } }).catch(() => undefined);
-	}, [signedIn, unbindEndpoint, reconcile]);
+	}, [loaded, signedIn, reconcile]);
+
+	const reachable = reach === "ok";
 
 	// Bind device key & paired vouches while signed in.
 	useEffect(() => {
-		if (accountId === null) return;
+		if (accountId === null || !reachable) return;
 		let cancelled = false;
 		const run = () => {
 			void getProof({ payload: { accountId } })
 				.then(({ endpointId, jws, vouches }) => {
 					if (cancelled) return;
-					boundEndpointRef.current = endpointId;
+					rememberEndpoint(endpointId);
 					return bindEndpoint({ jws, vouch: vouches });
 				})
 				.catch(() => undefined);
@@ -83,11 +101,11 @@ export function RelaySync({ signedIn }: { readonly signedIn: boolean }) {
 			cancelled = true;
 			clearInterval(timer);
 		};
-	}, [accountId, pairedEndpointsKey, reach, getProof, bindEndpoint]);
+	}, [accountId, pairedEndpointsKey, reachable, getProof, bindEndpoint]);
 
 	// Reconcile shared workspace machines into read-only member rows.
 	useEffect(() => {
-		if (accountId === null) return;
+		if (accountId === null || !reachable) return;
 		let cancelled = false;
 		const workspaceIds = sharedKey === "" ? [] : sharedKey.split(",");
 		const run = () => {
@@ -108,7 +126,7 @@ export function RelaySync({ signedIn }: { readonly signedIn: boolean }) {
 			cancelled = true;
 			clearInterval(timer);
 		};
-	}, [accountId, sharedKey, reach, fetchShared, reconcile]);
+	}, [accountId, sharedKey, pairedEndpointsKey, reachable, fetchShared, reconcile]);
 
 	return null;
 }

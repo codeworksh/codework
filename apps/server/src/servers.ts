@@ -32,6 +32,7 @@ import { Jws } from "@codeworksh/schema/jws";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
 import { Iroh } from "./iroh.ts";
+import { Kv } from "./kv.ts";
 import { Pairing } from "./pairing.ts";
 
 /** The same home the CLI resolves: CODEWORK_HOME_DIR, else ~/.codework. Only the built-in server falls back to it. */
@@ -212,6 +213,8 @@ const chosenCommand = (fs: FileSystem.FileSystem, input: string | null) =>
 	});
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** How long a workspace scope a machine refused is left alone before a member row tries it again. */
+const SCOPE_RETRY_MS = 30_000;
 
 /**
  * The variables as chosen: names must be shell names, once each, and leave the home to its own
@@ -318,6 +321,8 @@ export const layer = Layer.effect(
 		const mismatches = new Map<string, Mismatch>();
 		let activeAccountId: string | null = null;
 		const memberScopes = new Map<string, ReadonlyArray<string>>();
+		// When a machine last refused each scope of a member row, on the monotonic clock.
+		const scopeRefusals = new Map<string, Map<string, number>>();
 
 		// Made on the first start; one per install.
 		const [storedKey] = yield* sql<{ key: string }>`SELECT key FROM device`.pipe(Effect.orDie);
@@ -330,7 +335,7 @@ export const layer = Layer.effect(
 					}).pipe(Effect.orDie)
 				: yield* Schema.decodeEffect(DeviceKey)(storedKey.key).pipe(Effect.orDie);
 
-		const irohContext = yield* Layer.build(Iroh.layer(deviceKey));
+		const irohContext = yield* Layer.build(Iroh.layer(deviceKey, Iroh.irohRelays.pipe(Effect.provide(Kv.layer))));
 		const iroh = Context.get(irohContext, Iroh.Service);
 
 		const list = sql<
@@ -614,6 +619,7 @@ export const layer = Layer.effect(
 								WHERE id = ${existingMember.id}
 							`;
 							memberScopes.delete(existingMember.id);
+							scopeRefusals.delete(existingMember.id);
 							return existingMember.id;
 						}
 						const id = crypto.randomUUID().slice(0, 8);
@@ -801,6 +807,7 @@ export const layer = Layer.effect(
 								mismatches.delete(id);
 							}
 							memberScopes.clear();
+							scopeRefusals.clear();
 							return removed;
 						}
 
@@ -942,6 +949,7 @@ export const layer = Layer.effect(
 							removed.push(yield* snapshotRemoved(member.id));
 							yield* sql`DELETE FROM machine WHERE id = ${member.id}`;
 							memberScopes.delete(member.id);
+							scopeRefusals.delete(member.id);
 							online.delete(member.id);
 							mismatches.delete(member.id);
 						}
@@ -958,8 +966,20 @@ export const layer = Layer.effect(
 			rotateScope: Effect.fn("Servers.rotateScope")(function* (id, failedScope) {
 				const scopes = memberScopes.get(id);
 				if (scopes === undefined || scopes.length <= 1) return false;
+				// A scope refused moments ago isn't tried again yet. When every scope is refused (a lapsed
+				// device key, the machine out of Relay's reach) the row keeps its scope, so the connection
+				// retries at its own pace instead of rotating as fast as the machine can refuse.
+				const now = Number((yield* Clock.currentTimeNanos) / 1_000_000n);
+				const refused = scopeRefusals.get(id) ?? new Map<string, number>();
+				scopeRefusals.set(id, refused);
+				refused.set(failedScope, now);
 				const idx = scopes.indexOf(failedScope);
-				const next = scopes[(idx + 1) % scopes.length];
+				const next = scopes
+					.map((_, offset) => scopes[(idx + 1 + offset) % scopes.length])
+					.find((scope) => {
+						const at = scope === undefined ? undefined : refused.get(scope);
+						return scope !== undefined && (at === undefined || now - at >= SCOPE_RETRY_MS);
+					});
 				if (next === undefined || next === failedScope) return false;
 				const updated = yield* sql`
 					UPDATE machine SET scope = ${next}
@@ -979,6 +999,7 @@ export const layer = Layer.effect(
 				yield* sql`DELETE FROM machine WHERE id = ${id}`.pipe(Effect.orDie);
 				mismatches.delete(id);
 				memberScopes.delete(id);
+				scopeRefusals.delete(id);
 				yield* announce;
 			}),
 		});
