@@ -126,6 +126,11 @@ function makeNodeStrict(schema: unknown, isUnsupportedKeyword?: UnsupportedKeywo
 		}
 	}
 
+	// OpenAI strict mode rejects nodes without a type; a bare enum counts as typed, a bare const does not.
+	if (schema.type === undefined && schema.anyOf === undefined && schema.enum === undefined) {
+		throw new UnsupportedStrictSchemaError("schemas without a type are unsupported");
+	}
+
 	if (schema.anyOf !== undefined) {
 		if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
 			throw new UnsupportedStrictSchemaError("anyOf must contain at least one schema");
@@ -226,4 +231,27 @@ export function resolveStrictParameters(
 			`tool "${tool.name}" requires JSON-schema constrained sampling, but strict tools are unsupported.`,
 		);
 	}
+}
+
+// Sessions whose strict tools Claude refused for exceeding its limits. Their later requests send `prefer` tools
+// non-strict straight away: the tool set rarely changes between turns, so strict would only be refused again, and
+// switching back later would rewrite the tool definitions and miss the prompt cache. aikit sees no session end, so
+// the oldest entry goes past the cap; a session dropped that way pays one more refusal.
+const sessionsOverStrictToolLimits = new Set<string>();
+const MAX_SESSIONS_OVER_STRICT_TOOL_LIMITS = 10_000;
+
+/** Remember that this session's strict tools exceeded Claude's limits; nothing without a session. */
+export function markStrictToolLimitsExceeded(sessionId: string | undefined): void {
+	if (sessionId === undefined) return;
+	sessionsOverStrictToolLimits.delete(sessionId);
+	sessionsOverStrictToolLimits.add(sessionId);
+	if (sessionsOverStrictToolLimits.size > MAX_SESSIONS_OVER_STRICT_TOOL_LIMITS) {
+		const oldest = sessionsOverStrictToolLimits.values().next().value;
+		if (oldest !== undefined) sessionsOverStrictToolLimits.delete(oldest);
+	}
+}
+
+/** Whether an earlier request of this session had its strict tools refused for exceeding Claude's limits. */
+export function hasExceededStrictToolLimits(sessionId: string | undefined): boolean {
+	return sessionId !== undefined && sessionsOverStrictToolLimits.has(sessionId);
 }

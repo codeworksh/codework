@@ -773,6 +773,10 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 			api: { id, url: GITHUB_COPILOT_BASE_URL, method },
 			providerOptionsKey: GITHUB_COPILOT_PROVIDER_ID,
 			protocol: Model.KnownProviderEnum.githubCopilot,
+			// Copilot's /responses runs a function tool without `strict` as strict, and the model fills omitted
+			// optional arguments with ""; with this set, every tool there carries an explicit flag (checked live).
+			// Its /v1/messages accepts strict tools on Claude and passes Claude's limit errors through.
+			compat: { ...base.compat, supportsStrictMode: true },
 		};
 
 		if (GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS.has(id)) info.contextWindow = GITHUB_COPILOT_EXTENDED_CONTEXT;

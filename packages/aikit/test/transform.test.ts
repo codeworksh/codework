@@ -450,6 +450,85 @@ describe("convertTools", () => {
 
 		expect(convertTools([tool], unsupported)?.strict_tool?.strict).toBeUndefined();
 	});
+
+	// OpenAI strict mode rejects schema nodes without a type; an enum alone counts as typed.
+	it("keeps enum-only nodes strict and falls back from nodes without a type", () => {
+		const tool = (parameters: Message.Tool["parameters"], strict: "prefer" | "require"): Message.Tool => ({
+			name: "typed_tool",
+			description: "Typed tool",
+			parameters,
+			constrainedSampling: { type: "json_schema", strict },
+		});
+		const enumOnly = Type.Object({ level: Type.Enum({ Low: "low", High: "high" }) });
+		expect(enumOnly.properties.level).not.toHaveProperty("type");
+		expect(convertTools([tool(enumOnly, "prefer")], makeModel())?.typed_tool?.strict).toBe(true);
+
+		for (const parameters of [
+			Type.Object({ commandArguments: Type.Optional(Type.Array(Type.Unknown())) }),
+			Type.Object({ value: Type.Any({ description: "Any JSON value" }) }),
+			{
+				type: "object",
+				properties: { mode: { const: "fast" } },
+				required: ["mode"],
+			} as unknown as Message.Tool["parameters"],
+		]) {
+			const fallback = convertTools([tool(parameters, "prefer")], makeModel())?.typed_tool;
+			expect(fallback?.strict).toBeUndefined();
+			expect(() => convertTools([tool(parameters, "require")], makeModel())).toThrow(
+				'tool "typed_tool" requires JSON-schema constrained sampling, but schemas without a type are unsupported.',
+			);
+		}
+	});
+});
+
+describe("strict tools over Claude's limits", () => {
+	const claude = makeModel({ id: "claude-haiku-4-5", npm: "@ai-sdk/anthropic" });
+	const limit =
+		"Too many strict tools (22). The maximum number of strict tools supported is 20. Try reducing the number of tools marked as strict.";
+	const context: Message.Context = {
+		messages: [makeUserMessage("hi")],
+		tools: Array.from({ length: 22 }, (_, index) => ({
+			name: `tool_${index}`,
+			description: `Tool ${index}`,
+			parameters: Type.Object({ value: Type.String() }),
+			constrainedSampling: { type: "json_schema" as const, strict: "prefer" as const },
+		})),
+	};
+	/** Each request's strict flags, with Claude refusing every request that has strict tools. */
+	async function send(sessionId: string | undefined) {
+		const strict: boolean[] = [];
+		const server = fakeAnthropic(textReply);
+		const fetch: typeof globalThis.fetch = (input, init) => {
+			const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+			strict.push(body.tools.some((tool) => tool.strict === true));
+			if (!strict.at(-1)) return server.fetch(input, init);
+			const error = { type: "error", error: { type: "invalid_request_error", message: limit } };
+			return Promise.resolve(Response.json(error, { status: 400 }));
+		};
+		const message = await stream(claude, context, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			factoryOptions: { fetch },
+			...(sessionId === undefined ? {} : { sessionId }),
+		}).result();
+		expect(message.stopReason, message.errorMessage).toBe("stop");
+		return { strict, diagnostics: message.diagnostics?.map((diagnostic) => diagnostic.type) };
+	}
+
+	it("sends prefer tools non-strict straight away once a session's strict tools were refused", async () => {
+		const session = `strict-limit-${crypto.randomUUID()}`;
+		expect(await send(session)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+		expect(await send(session)).toEqual({ strict: [false], diagnostics: undefined });
+		expect(await send(`strict-limit-${crypto.randomUUID()}`)).toEqual({
+			strict: [true, false],
+			diagnostics: ["strictToolsFallback"],
+		});
+	});
+
+	it("tries strict again on every request without a session id", async () => {
+		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+	});
 });
 
 /**

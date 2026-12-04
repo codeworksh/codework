@@ -9,7 +9,12 @@ function codexPrompt(
 	prompt: Parameters<typeof convertToResponsesPrompt>[0],
 	options: Partial<ResponsesPromptOptions> = {},
 ) {
-	return convertToResponsesPrompt(prompt, { provider: "openai-codex", systemPrompt: "instructions", ...options });
+	return convertToResponsesPrompt(prompt, {
+		provider: "openai-codex",
+		systemPrompt: "instructions",
+		defaultToolStrict: null,
+		...options,
+	});
 }
 
 describe("prompt conversion", () => {
