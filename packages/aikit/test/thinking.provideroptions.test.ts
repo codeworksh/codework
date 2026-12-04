@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { resolveMaxOutputTokens } from "../src/llm/stream.ts";
 import * as Thinking from "../src/llm/thinking.ts";
 import * as Message from "../src/message/message.ts";
+import type * as Model from "../src/model/model.ts";
 import { makeGeneratedModel, makeModel, makeUsage } from "./utils/fixtures.ts";
 
 const emptyContext: Message.Context = { messages: [] };
@@ -12,6 +13,22 @@ function planFor(model: ReturnType<typeof makeModel>, options: Parameters<typeof
 
 function google(id: string) {
 	return makeGeneratedModel(id);
+}
+
+/** A Gemini 4 level map, as models.dev's efforts give it: no off, no minimal, xhigh only where listed. */
+function gemini4(id: string, xhigh: boolean) {
+	return {
+		...google(id),
+		thinkingLevelMap: {
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: xhigh ? "xhigh" : null,
+			max: null,
+		},
+	};
 }
 
 describe("Thinking.resolvePlan", () => {
@@ -56,6 +73,35 @@ describe("Thinking.reasoningProviderOptions", () => {
 		expect(
 			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "minimal" })).google?.thinkingConfig,
 		).toEqual({ thinkingLevel: "low", includeThoughts: true });
+	});
+	it("sends xhigh as a level only where the model's map has it", () => {
+		const thinkingConfig = (model: ReturnType<typeof google>, reasoning: Model.ActiveThinkingLevel) =>
+			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning })).google?.thinkingConfig;
+		expect(thinkingConfig(gemini4("gemini-4-hydrogen", true), "xhigh")).toEqual({
+			thinkingLevel: "xhigh",
+			includeThoughts: true,
+		});
+		expect(thinkingConfig(gemini4("gemini-4-argon", false), "xhigh")).toEqual({
+			thinkingLevel: "high",
+			includeThoughts: true,
+		});
+		expect(thinkingConfig(google("gemini-3.5-flash"), "xhigh")).toEqual({
+			thinkingLevel: "high",
+			includeThoughts: true,
+		});
+		expect(thinkingConfig(gemini4("gemini-4-hydrogen", true), "minimal")).toEqual({
+			thinkingLevel: "low",
+			includeThoughts: true,
+		});
+	});
+	it("keeps the high budget for xhigh on a budget model, even where its map takes xhigh", () => {
+		const thinkingConfig = (model: ReturnType<typeof google>, reasoning: Model.ActiveThinkingLevel) =>
+			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning })).google?.thinkingConfig;
+		const budgeted = google("gemini-2.5-pro");
+		const high = { includeThoughts: true, thinkingBudget: 32_768 };
+		expect(thinkingConfig(budgeted, "high")).toEqual(high);
+		expect(thinkingConfig(budgeted, "xhigh")).toEqual(high);
+		expect(thinkingConfig({ ...budgeted, thinkingLevelMap: { xhigh: "xhigh" } }, "xhigh")).toEqual(high);
 	});
 });
 
@@ -123,6 +169,15 @@ describe("Thinking.disabledProviderOptions", () => {
 			google: { thinkingConfig: { thinkingLevel: "minimal" } },
 		});
 		expect(off({ ...google("gemma-4-31b-it") })).toEqual({
+			google: { thinkingConfig: { thinkingLevel: "minimal" } },
+		});
+	});
+
+	it("asks for the lowest level a model takes when its map cannot turn thinking off", () => {
+		expect(off(gemini4("gemini-4-hydrogen", true))).toEqual({
+			google: { thinkingConfig: { thinkingLevel: "low" } },
+		});
+		expect(off({ ...google("gemini-3.6-flash"), thinkingLevelMap: { off: null } })).toEqual({
 			google: { thinkingConfig: { thinkingLevel: "minimal" } },
 		});
 	});
