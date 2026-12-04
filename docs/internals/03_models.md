@@ -118,7 +118,9 @@ off the exact request body, over the requested level.
 
 aikit turns every failure into a JSON-safe `Failure`: a category, `retryable`, and status, code,
 request id and requested wait when known ([failure.ts](../../packages/aikit/src/llm/failure.ts)). It
-classifies by provider code first, then HTTP status. Quota is told apart from rate limiting because a
+classifies by provider code first, then HTTP status, and reads the wording only when a failure has
+neither, such as a stream error event or a dropped socket. A stream that ends with an error finish
+reason is classified by the provider's raw reason. Quota is told apart from rate limiting because a
 quota often arrives as a retryable 429. The failure rides on the terminal message and is persisted.
 
 The harness lifts it into `Runner.ProviderError` ([run.ts](../../packages/harness/src/runner/run.ts)),

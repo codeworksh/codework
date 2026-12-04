@@ -1,5 +1,5 @@
 import { APICallError } from "@ai-sdk/provider";
-import { RetryError, streamText, type TextStreamPart, type ToolSet } from "ai";
+import { type FinishReason, RetryError, streamText, type TextStreamPart, type ToolSet } from "ai";
 import * as Message from "../message/message.ts";
 import * as Model from "../model/model.ts";
 import { AssistantMessageEventStream } from "../utils/eventstream.ts";
@@ -257,12 +257,19 @@ interface Pricing {
 	providerMetadata?: unknown;
 }
 
+/** The provider's last finish reason: an error stop is classified by it. */
+interface Finish {
+	reason?: FinishReason;
+	raw?: string | undefined;
+}
+
 function handlePart(
 	part: TextStreamPart<ToolSet>,
 	output: Message.AssistantMessage,
 	model: Model.Info,
 	stream: AssistantMessageEventStream,
 	pricing: Pricing,
+	finish: Finish,
 ): void {
 	switch (part.type) {
 		case "text-start":
@@ -344,10 +351,14 @@ function handlePart(
 			pricing.providerMetadata = part.providerMetadata ?? pricing.providerMetadata;
 			output.usage = mapUsage(part.usage, model, resolvePricing(model, pricing), pricing.providerMetadata);
 			output.stopReason = mapFinishReason(part.finishReason);
+			finish.reason = part.finishReason;
+			finish.raw = part.rawFinishReason;
 			break;
 		case "finish":
 			output.usage = mapUsage(part.totalUsage, model, resolvePricing(model, pricing), pricing.providerMetadata);
 			output.stopReason = mapFinishReason(part.finishReason);
+			finish.reason = part.finishReason;
+			finish.raw = part.rawFinishReason;
 			break;
 		case "abort":
 			output.stopReason = "aborted";
@@ -483,13 +494,14 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 				return { params, sentPreferStrict };
 			};
 
+			const finish: Finish = {};
 			let preferNonStrict = false;
 			let built = await buildParams(preferNonStrict);
 			stream.push({ type: "start", partial: output });
 			for (;;) {
 				try {
 					for await (const part of streamText(built.params).fullStream) {
-						handlePart(part, output, model, stream, pricing);
+						handlePart(part, output, model, stream, pricing, finish);
 					}
 					break;
 				} catch (error) {
@@ -521,7 +533,8 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 				throw new Error(output.errorMessage || "request was aborted");
 			}
 			if (output.stopReason === "error") {
-				throw new Error(output.errorMessage || "provider returned an error stop reason");
+				output.failure = Failure.fromFinishReason(finish.reason, finish.raw);
+				throw new Error(output.failure.message);
 			}
 
 			output.time.completed = Date.now();
@@ -541,7 +554,7 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 			if (output.stopReason === "aborted") {
 				output.errorMessage = formatThrownError(error);
 			} else {
-				output.failure = Failure.normalize(error);
+				output.failure ??= Failure.normalize(error);
 				output.errorMessage = output.failure.message;
 			}
 			stream.push({ type: "error", reason: output.stopReason, error: output });

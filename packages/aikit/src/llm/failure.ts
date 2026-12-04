@@ -12,7 +12,7 @@ import {
 	TypeValidationError,
 	UnsupportedFunctionalityError,
 } from "@ai-sdk/provider";
-import { RetryError, StreamProviderError } from "ai";
+import { type FinishReason, RetryError, StreamProviderError } from "ai";
 import type { Failure } from "./failure/schema.ts";
 
 export * from "./failure/schema.ts";
@@ -131,11 +131,85 @@ const QUOTA_MESSAGE =
 const RATE_LIMIT_CODE_TERMS = ["rate_limit", "ratelimit"];
 const RATE_WINDOW_MESSAGE = /per[- ](?:second|minute)|\b[rt]pm\b/i;
 
-const isQuota = (details: Metadata): boolean => {
+const isQuota = (details: Pick<Metadata, "code" | "message">): boolean => {
 	if (includes(details.code, RATE_LIMIT_CODE_TERMS)) return false;
-	if (includes(details.code, QUOTA_CODE_TERMS)) return true;
+	// Zhipu's plan usage limit, sent as a 429 whose message is in Chinese.
+	if (includes(details.code, QUOTA_CODE_TERMS) || details.code === "1308") return true;
 	return QUOTA_MESSAGE.test(details.message) && !RATE_WINDOW_MESSAGE.test(details.message);
 };
+
+/**
+ * Wording of transient failures that arrive as text alone: a stream error event without a status,
+ * or a thrown transport error. A failure with an HTTP status is classified by that status instead.
+ * Status codes and socket error codes must not be part of a longer number or identifier.
+ */
+const TRANSIENT_MESSAGE = new RegExp(
+	[
+		"overloaded",
+		"server_busy",
+		"servers are currently busy",
+		"currently experiencing high demand",
+		"model is at capacity",
+		"admission ceiling",
+		"rate.?limit",
+		"too many requests",
+		"rate increased too quickly",
+		// 520, 524 and 525 are Cloudflare's: an unknown error, a timeout, and a failed TLS handshake with the origin.
+		"(?<![a-z0-9])(?:429|500|502|503|504|520|524|525)(?![a-z0-9])",
+		"service.?(?:is.?)?(?:temporarily.?)?unavailable",
+		// "temporarily" is required: a plain "provider unavailable" is often a lasting routing error.
+		"provider.?(?:is.?)?temporarily.?unavailable",
+		"server.?error",
+		"internal.?error",
+		"provider.?returned.?(?:an.?)?error",
+		// Anthropic's internal error once streaming has started; gateways copying its format use it too.
+		"(?<![a-z0-9_])api_error(?![a-z0-9_])",
+		"exceeded request buffer limit while retrying upstream",
+		"unable to forward upstream",
+		"upstream.?request.?failed",
+		"upstream_stream_read_error",
+		"stream was interrupted",
+		"http/?2 stream failed",
+		"upstream.?sse.?stream.?failed",
+		"network.?error",
+		"connection.?error",
+		"connection.?refused",
+		"connection.?lost",
+		"connection.?closed",
+		"other side closed",
+		"fetch failed",
+		"request to \\S+ failed, reason:",
+		"getaddrinfo",
+		"(?<![a-z0-9_])(?:ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|EPIPE)(?![a-z0-9_])",
+		"connection reset by peer",
+		"ENOTFOUND",
+		"EAI_AGAIN",
+		"upstream.?connect",
+		"reset before headers",
+		"socket hang up",
+		"socket connection was closed",
+		"timed? out",
+		"timeout",
+		"terminated",
+		"ended without",
+		"returned an empty response",
+		"stopped before completing the response",
+		"stream disconnected before completion",
+		"cut short after the reply had begun",
+		"ended the response before it was complete",
+		"connection to the provider was reset",
+		"reported a failure while generating the response",
+		"pending stream has been canceled",
+		"you can retry your request",
+		"try your request again",
+		"please retry your request",
+		"repeat the request later",
+		"ResourceExhausted",
+		"subscription_sharing_usage_unavailable",
+		"subscription_sharing_user_unavailable",
+	].join("|"),
+	"i",
+);
 
 /** Classify by provider error code, then HTTP status; shared by request and in-stream failures. */
 const classify = (statusCode: number | undefined, details: Metadata): Failure => {
@@ -170,9 +244,11 @@ const classify = (statusCode: number | undefined, details: Metadata): Failure =>
 const fromStreamProvider = (error: StreamProviderError): Failure => {
 	// Like apiMetadata: providers put the discriminator in `code`, or only in `type`.
 	const code = error.code === undefined ? error.type : String(error.code);
+	const message = normalizeMessage(errorMessage(error));
 	return classify(error.statusCode, {
-		message: normalizeMessage(errorMessage(error)),
-		retryable: error.isRetryable,
+		message,
+		retryable:
+			error.isRetryable || (error.statusCode === undefined && TRANSIENT_MESSAGE.test(`${code ?? ""} ${message}`)),
 		...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 		...(code === undefined ? {} : { code }),
 	});
@@ -186,7 +262,7 @@ const resemblesTimeout = (error: unknown): boolean => {
 const resemblesTransportFailure = (error: unknown): boolean => {
 	if (error instanceof TypeError) return true;
 	const value = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-	return /fetch|network|socket|connection|econn|dns/i.test(value);
+	return TRANSIENT_MESSAGE.test(value);
 };
 
 /** Normalize AI SDK and provider exceptions without retaining request bodies, response bodies, or headers. */
@@ -221,11 +297,33 @@ export function normalize(error: unknown): Failure {
 	) {
 		return { _tag: "InvalidResponse", message: errorMessage(error), retryable: false };
 	}
-	if (resemblesTimeout(error)) return { _tag: "Timeout", message: errorMessage(error), retryable: true };
-	if (resemblesTransportFailure(error)) {
-		return { _tag: "Transport", message: errorMessage(error), retryable: true };
+	const message = errorMessage(error);
+	if (isQuota({ message })) return { _tag: "Quota", message, retryable: false };
+	if (resemblesTimeout(error)) return { _tag: "Timeout", message, retryable: true };
+	if (resemblesTransportFailure(error)) return { _tag: "Transport", message, retryable: true };
+	return { _tag: "Unknown", message, retryable: false };
+}
+
+/** Finish reasons for a provider-side failure that a new attempt can clear. Gemini's `MALFORMED_FUNCTION_CALL` is not one. */
+const TRANSIENT_FINISH_REASONS = new Set(["error", "network_error", "malformed_response"]);
+
+/**
+ * A stream that ended without an error event but with a finish reason that is not a finished turn.
+ * `raw` is the provider's own reason, e.g. OpenRouter's `error` or Gemini's `MALFORMED_RESPONSE`.
+ */
+export function fromFinishReason(reason: FinishReason | undefined, raw: string | undefined): Failure {
+	if (reason === "interrupted") {
+		return {
+			_tag: "Transport",
+			message: "the provider stream ended before the response was complete",
+			retryable: true,
+		};
 	}
-	return { _tag: "Unknown", message: errorMessage(error), retryable: false };
+	const message = `provider stopped with finish reason ${raw ?? reason ?? "unknown"}`;
+	if (raw !== undefined && TRANSIENT_FINISH_REASONS.has(raw.toLowerCase())) {
+		return { _tag: "Unavailable", message, retryable: true };
+	}
+	return { _tag: "Unknown", message, retryable: false };
 }
 
 /**
