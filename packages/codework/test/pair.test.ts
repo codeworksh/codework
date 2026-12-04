@@ -17,6 +17,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vite-plus/test";
@@ -24,6 +25,8 @@ import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Client from "../src/server/client.ts";
 import type { IndexItem } from "../src/server/contract.ts";
 import * as Pairing from "../src/server/pairing.ts";
+import * as Iroh from "../src/server/iroh.ts";
+import loadBinding from "../src/server/iroh-binding.ts";
 import * as Server from "../src/server/server.ts";
 import { models, runCli, serveCli } from "./fixtures/cli.ts";
 import { connect, registered } from "./utils/client.ts";
@@ -53,7 +56,11 @@ const serve = (dir: string, clock: Clock.Clock, host = "127.0.0.1") =>
 		host,
 		port: 0,
 		harness: { home: dir, hostCwd: dir, database: join(dir, "store.db"), plugins: [], llm: immediateOpen() },
-	}).pipe(Layer.provide(Layer.succeed(Clock.Clock, clock)));
+	}).pipe(
+		Layer.provide(Layer.succeed(Clock.Clock, clock)),
+		// No relay: what the server prints must not depend on which relays Relay lists today.
+		Layer.provide(Layer.succeed(Iroh.Testing, { offline: true, load: loadBinding })),
+	);
 
 const port = Effect.gen(function* () {
 	const address = (yield* HttpServer.HttpServer).address;
@@ -757,3 +764,38 @@ it.skipIf(lan === undefined)(
 	},
 	180_000,
 );
+
+it("a server announces itself only once it answers: pairing right after the line works while Relay stalls", async () => {
+	const dir = home("stalled");
+	// Accepts and never answers, so the server's Relay lookup runs to its timeout.
+	const sockets = new Set<Socket>();
+	const stalled = createNetServer((socket) => void sockets.add(socket));
+	await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+	onTestFinished(
+		() =>
+			new Promise<void>((resolve) => {
+				for (const socket of sockets) socket.destroy();
+				stalled.close(() => resolve());
+			}),
+	);
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		HOME: dir,
+		CODEWORK_MODELS_FILE: models,
+		CODEWORK_RELAY_URL: `http://127.0.0.1:${(stalled.address() as AddressInfo).port}`,
+	};
+	delete env["CODEWORK_IROH_RELAYS"];
+	const served = await serveCli(["--home", dir], { cwd: dir, env });
+	const done = await runCli(["--home", dir, "service", "pair"], { cwd: dir, env });
+	await served.stop();
+	const artifact = {
+		"pair right after the line": {
+			status: done.status,
+			stdout: done.stdout.replace(/\b[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/g, "<code>"),
+			stderr: done.stderr
+				.replace(/SHA256:\S+/, "<machine key>")
+				.replace(/(endpoint id: )[0-9a-f]{64}/, "$1<endpoint id>"),
+		},
+	};
+	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ready.json");
+}, 60_000);

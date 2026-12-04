@@ -1,15 +1,17 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite uses temp dirs and a local mock Relay HTTP server. */
 import { Contract } from "@codeworksh/contract";
+import { Iroh as IrohWire } from "@codeworksh/schema/iroh";
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
 import { NodeServices } from "@effect/platform-node";
 import type { Endpoint } from "@number0/iroh";
-import { Context, Effect, Layer, Option, Schema } from "effect";
-import { RpcTest } from "effect/rpc";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { RpcClient, RpcSerialization, RpcTest } from "effect/rpc";
+import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,10 +19,12 @@ import { expect, it, onTestFinished } from "vite-plus/test";
 import { immediateOpen } from "../../../packages/harness/test/fixtures/llm.ts";
 import * as MachineFile from "../../../packages/codework/src/machine/file.ts";
 import * as Authority from "../../../packages/codework/src/server/authority.ts";
+import * as HostContract from "../../../packages/codework/src/server/contract.ts";
 import * as HostIroh from "../../../packages/codework/src/server/iroh.ts";
 import loadHostBinding from "../../../packages/codework/src/server/iroh-binding.ts";
 import * as HostServer from "../../../packages/codework/src/server/server.ts";
 import { connect as connectHost } from "../../../packages/codework/test/utils/client.ts";
+import { testModel } from "../../../packages/codework/test/utils/model.ts";
 import { Codework } from "../src/codework.ts";
 import { Db } from "../src/db.ts";
 import { Event } from "../src/event.ts";
@@ -411,4 +415,107 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 	}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
 
 	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/iroh.json");
+}, 90_000);
+
+it("carries messages larger than one frame both ways and gives up on a machine that outlives the single handshake budget", async () => {
+	const homeA = tempDir("host-limits");
+	writeFileSync(join(homeA, "settings.jsonc"), JSON.stringify({ model: testModel }));
+	const deadline = 2000;
+	const endpoints = new Map<string, Endpoint>();
+	const directAddrsOf = (endpointId: string) => endpoints.get(endpointId)?.addr().directAddresses();
+
+	const result = await Effect.gen(function* () {
+		yield* Layer.build(hostLayer(homeA, (ep) => void endpoints.set(ep.id().toString(), ep)));
+		const irohContext = yield* Layer.build(
+			Iroh.layer(yield* Jws.generate()).pipe(
+				Layer.provide(
+					Layer.succeed(Iroh.Testing, {
+						offline: true,
+						load: loadAppBinding,
+						directAddrsOf,
+						deadline: `${deadline} millis`,
+					}),
+				),
+			),
+		);
+		const iroh = Context.get(irohContext, Iroh.Service);
+
+		const hostA = yield* connectHost(homeA);
+		const pairInfo = yield* hostA["device.pair"]({});
+		const target = { endpointId: pairInfo.endpointId };
+		const device = yield* iroh.pair({ target, code: pairInfo.code, label: "Desktop" });
+
+		// One prompt over 4 MiB goes up, and the page holding it comes back down, on one connection.
+		const { socket } = yield* iroh.connect({
+			target,
+			hello: { type: "hello", protocol: 1, kind: "device", device: device.id },
+		});
+		const rpcContext = yield* Layer.build(
+			RpcClient.layerProtocolSocket().pipe(
+				Layer.provide(Layer.succeed(Socket.Socket, socket)),
+				Layer.provide(RpcSerialization.layerNdjson),
+			),
+		);
+		const rpc = yield* RpcClient.make(HostContract.Api).pipe(Effect.provideContext(rpcContext));
+		const created = yield* rpc["session.create"]({});
+		const text = "x".repeat(IrohWire.MAX_FRAME + 1024 * 1024);
+		yield* rpc["thread.prompt"]({ sessionId: created.session.id, text });
+		yield* rpc["thread.wait"]({ sessionId: created.session.id });
+		const page = yield* rpc["thread.page"]({
+			sessionId: created.session.id,
+			threadId: created.id,
+			before: Number.MAX_SAFE_INTEGER,
+			limit: 10,
+			budget: 16 * 1024 * 1024,
+		});
+		const largeRoundTrip = (yield* Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+			page.entries,
+		)).includes(text);
+		const usableAfter = (yield* rpc["server.info"]({})).storeId.length > 0;
+
+		// A machine that takes most of the budget to accept and then never replies: the dial gives up when
+		// the one budget runs out, not a full budget after the connection came up.
+		const binding = (yield* Effect.promise(() => loadAppBinding()))!;
+		const silentSeed = yield* Jws.seedOf(yield* Jws.generate());
+		const silent = yield* Effect.acquireRelease(
+			Effect.promise(async () => {
+				const builder = binding.Endpoint.builder();
+				builder.applyMinimal();
+				builder.relayMode(binding.RelayMode.disabled());
+				builder.bindAddr("127.0.0.1:0");
+				builder.secretKey(Array.from(silentSeed));
+				builder.alpns([Array.from(new TextEncoder().encode(IrohWire.ALPN))]);
+				return builder.bind();
+			}),
+			(endpoint) => Effect.promise(() => endpoint.close()),
+		);
+		endpoints.set(silent.id().toString(), silent);
+		yield* Effect.forkScoped(
+			Effect.promise(async () => {
+				const incoming = await silent.acceptNext();
+				if (incoming === null) return;
+				await new Promise((resolve) => setTimeout(resolve, deadline * 0.7));
+				const connection = await (await incoming.accept()).connect();
+				await connection.acceptBi();
+				await new Promise(() => {});
+			}),
+		);
+		const started = yield* Clock.currentTimeMillis;
+		const stalled = yield* Effect.scoped(
+			iroh.connect({
+				target: { endpointId: silent.id().toString() },
+				hello: { type: "hello", protocol: 1, kind: "device", device: device.id },
+			}),
+		).pipe(Effect.match({ onSuccess: () => "ok", onFailure: (error) => error.reason }));
+		const stalledFor = (yield* Clock.currentTimeMillis) - started;
+
+		return {
+			largeRoundTrip,
+			usableAfter,
+			stalled,
+			stalledGaveUpAtBudget: stalledFor >= deadline * 0.9 && stalledFor < deadline * 1.35,
+		};
+	}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
+
+	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/iroh.limits.json");
 }, 90_000);

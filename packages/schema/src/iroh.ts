@@ -2,8 +2,9 @@ import { Schema } from "effect";
 import { ActorRef } from "./actor.ts";
 
 // Wire protocol over an Iroh bidirectional QUIC stream (`ALPN = "codeworkrpc/1"`).
-// Each message is prefixed with a 4-byte big-endian unsigned length followed by UTF-8 JSON.
-// After `welcome`, the stream carries NDJSON Effect RPC frames.
+// Each frame is a 4-byte big-endian unsigned length followed by that many bytes. `hello` and its reply
+// are one UTF-8 JSON frame each. After `welcome`, frame payloads join into one NDJSON Effect RPC byte
+// stream, so a message larger than `MAX_FRAME` spans several frames.
 
 export const ALPN = "codeworkrpc/1";
 export const MAX_FIRST_FRAME = 16 * 1024;

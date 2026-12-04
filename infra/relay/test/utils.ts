@@ -27,7 +27,7 @@ export const waitForLine = (child: ChildProcess, match: (line: string) => string
 /**
  * A relay on a fresh libSQL file database, at a free port; `env` adds to its environment. `down` stops it
  * and `up` serves the same database at the same address again. `query` runs SQL on that file directly
- * and returns the first column of the first row as text, like `psql -tA`.
+ * and returns the first column of the first row as text.
  */
 export const startRelay = async (run: string, env: Record<string, string> = {}) => {
 	const dir = mkdtempSync(join(tmpdir(), `relay-e2e-${run}-`));

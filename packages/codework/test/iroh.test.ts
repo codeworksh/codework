@@ -1,12 +1,13 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite uses temp homes and a local mock Relay HTTP server. */
+import { Iroh as IrohWire } from "@codeworksh/schema/iroh";
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
 import { NodeServices } from "@effect/platform-node";
 import type { Endpoint } from "@number0/iroh";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Cause, Clock, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
 import { RpcClient, RpcClientError } from "effect/rpc";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,7 @@ import loadBinding from "../src/server/iroh-binding.ts";
 import * as Pairing from "../src/server/pairing.ts";
 import * as Server from "../src/server/server.ts";
 import { connect } from "./utils/client.ts";
+import { testModel } from "./utils/model.ts";
 
 process.env.CODEWORK_MODELS_FILE ??= fileURLToPath(new URL("../../../models.gen.json", import.meta.url));
 
@@ -140,6 +142,7 @@ const serveOffline = (
 		readonly watch?: (endpoint: Endpoint) => void;
 		readonly load?: typeof loadBinding;
 		readonly authority?: Authority.Timings;
+		readonly deadline?: Duration.Input;
 	} = {},
 ) => {
 	const base = Server.layer({
@@ -153,6 +156,7 @@ const serveOffline = (
 				offline: true,
 				load: options.load ?? loadBinding,
 				...(options.watch === undefined ? {} : { watch: options.watch }),
+				...(options.deadline === undefined ? {} : { deadline: options.deadline }),
 			}),
 		),
 	);
@@ -644,4 +648,81 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 		fallback: fallbackResults,
 	};
 	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/iroh.json");
+}, 120_000);
+
+it("carries messages larger than one frame and drops a handshake that outlives its single budget", async () => {
+	const dir = home("limits");
+	writeFileSync(join(dir, "settings.jsonc"), JSON.stringify({ model: testModel }));
+	let ep: Endpoint | undefined;
+	const deadline = 2000;
+
+	const result = await Effect.gen(function* () {
+		const local = yield* connect(dir);
+		const target = targetOf(ep!);
+		const client = yield* Iroh.bindClient({ seed: yield* Jws.seedOf(yield* Jws.generate()), offline: true });
+		const code = (yield* local["device.pair"]({})).code;
+		const device = yield* Iroh.pair({ client, target, code, label: "Laptop" });
+		const hello = { type: "hello", protocol: 1, kind: "device", device: device.id } as const;
+
+		// One prompt over 4 MiB goes up, and the page holding it comes back down, on one connection.
+		const rpc = yield* irohRpc(client, target, hello);
+		const created = yield* rpc["session.create"]({});
+		const text = "x".repeat(IrohWire.MAX_FRAME + 1024 * 1024);
+		yield* rpc["thread.prompt"]({ sessionId: created.session.id, text });
+		yield* rpc["thread.wait"]({ sessionId: created.session.id });
+		const page = yield* rpc["thread.page"]({
+			sessionId: created.session.id,
+			threadId: created.id,
+			before: Number.MAX_SAFE_INTEGER,
+			limit: 10,
+			budget: 16 * 1024 * 1024,
+		});
+		const largeRoundTrip = (yield* Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(
+			page.entries,
+		)).includes(text);
+		const usableAfter = (yield* rpc["server.info"]({})).storeId.length > 0;
+
+		// A peer that opens its stream late and never finishes its hello is dropped when the one budget
+		// runs out, not a full budget after its last step.
+		const stalledFor = yield* Effect.scoped(
+			Effect.gen(function* () {
+				const started = yield* Clock.currentTimeMillis;
+				const raw = yield* Effect.acquireRelease(
+					Effect.tryPromise(() =>
+						client.endpoint.connect(
+							new client.binding.EndpointAddr(client.binding.EndpointId.fromString(target.endpointId), null, [
+								...(target.directAddrs ?? []),
+							]),
+							Array.from(new TextEncoder().encode(IrohWire.ALPN)),
+						),
+					),
+					(conn) => Effect.sync(() => conn.close(1008n, [])),
+				);
+				yield* Effect.sleep(deadline * 0.7);
+				const stream = yield* Effect.tryPromise(() => raw.openBi());
+				yield* Effect.tryPromise(() => stream.send.writeAll([0, 0]));
+				yield* Effect.tryPromise(() => stream.recv.read(1024)).pipe(Effect.ignore);
+				return (yield* Clock.currentTimeMillis) - started;
+			}),
+		);
+
+		const stillServes = yield* irohRpc(client, target, hello).pipe(
+			Effect.flatMap((next) => next["server.info"]({})),
+			Effect.map((info) => info.storeId.length > 0),
+		);
+
+		return {
+			largeRoundTrip,
+			usableAfter,
+			stalledDroppedAtBudget: stalledFor >= deadline * 0.9 && stalledFor < deadline * 1.35,
+			stillServes,
+		};
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(serveOffline(dir, { watch: (endpoint) => void (ep = endpoint), deadline: `${deadline} millis` })),
+		Effect.timeout("60 seconds"),
+		Effect.runPromise,
+	);
+
+	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/iroh.limits.json");
 }, 120_000);

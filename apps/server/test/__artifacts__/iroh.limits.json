@@ -1,0 +1,6 @@
+{
+	"largeRoundTrip": true,
+	"usableAfter": true,
+	"stalled": "timeout",
+	"stalledGaveUpAtBudget": true
+}

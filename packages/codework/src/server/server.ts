@@ -90,7 +90,7 @@ const resumeUnfinished = Layer.effectDiscard(
 );
 
 /**
- * Advertises the listener once it has an address: files the registration later
+ * Advertises the listener once its routes answer: files the registration later
  * invocations discover it through, with the token they call it with, then logs
  * the endpoint, so whoever reads that line finds the server registered.
  */
@@ -162,8 +162,8 @@ export const layer = (options: {
 		Layer.provide(Clones.layer),
 		Layer.provide(trusted(options.trustedProxy)),
 	);
-	return app.pipe(
-		Layer.provideMerge(announce),
+	return announce.pipe(
+		Layer.provideMerge(app),
 		Layer.provideMerge(NodeHttpServer.layer(createServer, { host: options.host, port: options.port })),
 		Layer.provide(RpcSerialization.layerNdjson),
 		Layer.provide(options.identity ?? Identity.layer),
