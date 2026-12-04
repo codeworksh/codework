@@ -278,19 +278,25 @@ describe("Tool Results with Images", () => {
 	});
 
 	// Gemini before 3 takes the images after the function responses; Gemini 3 takes them inside.
-	describeIfGoogle.each(["gemini-2.5-flash", "gemini-3.5-flash"])("Google provider (%s)", (modelId) => {
-		const options = googleOptions({ maxTokens: 4_096 });
+	// Live Gemini runs on gemini-4-hydrogen only, so the Gemini 2.5 path is skipped.
+	for (const [modelId, suite] of [
+		["gemini-2.5-flash", describe.skip],
+		["gemini-4-hydrogen", describeIfGoogle],
+	] as const) {
+		suite(`Google provider (${modelId})`, () => {
+			const options = googleOptions({ maxTokens: 4_096 });
 
-		it("should handle tool result with only image", { retry: 3, timeout: 60_000 }, async () => {
-			const model = await getGoogleModel(modelId);
-			await handleToolWithImageResult(model, options);
-		});
+			it("should handle tool result with only image", { retry: 3, timeout: 60_000 }, async () => {
+				const model = await getGoogleModel(modelId);
+				await handleToolWithImageResult(model, options);
+			});
 
-		it("should handle tool result with text and image", { retry: 3, timeout: 60_000 }, async () => {
-			const model = await getGoogleModel(modelId);
-			await handleToolWithTextAndImageResult(model, options);
+			it("should handle tool result with text and image", { retry: 3, timeout: 60_000 }, async () => {
+				const model = await getGoogleModel(modelId);
+				await handleToolWithTextAndImageResult(model, options);
+			});
 		});
-	});
+	}
 
 	describeIfAnthropic.each(ANTHROPIC_E2E_MODELS)("Anthropic provider (%s)", (modelId) => {
 		const options = anthropicOptions({ maxTokens: 256, temperature: 0 });
