@@ -144,6 +144,33 @@ describe("provider overflow messages", () => {
 	}
 });
 
+describe("request byte-size overflow", () => {
+	it("detects the OpenCode Go request body cap sent as HTTP 400", () => {
+		// The "Upstream request failed" prefix reads as transient, but resending the same body fails again.
+		const text =
+			'400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: gw-ede9672ddf8c-33635dd)"}';
+		expect(isContextOverflow(errorMessage(text), 1_000_000)).toBe(true);
+	});
+
+	it.each([
+		"request_too_large",
+		'400 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+		"Anthropic error: REQUEST_TOO_LARGE",
+	])("detects a complete request-size error code: %s", (text) => {
+		expect(isContextOverflow(errorMessage(text))).toBe(true);
+	});
+
+	it.each([
+		'400 {"code":"plugin_request_too_large","message":"plugin input rejected"}',
+		"400 invalid_request_error: my_plugin_request_too_large_flag was set",
+		"Unknown error code xrequest_too_large",
+		"Unknown error code request_too_large2",
+		"Unknown error code request_too_large_flag",
+	])("does not match the error code inside a longer identifier: %s", (text) => {
+		expect(isContextOverflow(errorMessage(text), 200_000)).toBe(false);
+	});
+});
+
 describe("length-stop overflow", () => {
 	it("detects a server that truncated the input to fill the window", () => {
 		// Xiaomi MiMo: input trimmed to fit exactly, leaving no room to generate.
