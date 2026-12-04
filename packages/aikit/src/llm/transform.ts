@@ -745,6 +745,8 @@ export function mapFinishReason(reason: FinishReason | undefined): Message.StopR
 			return "toolUse";
 		case "content-filter":
 		case "error":
+		// The stream ended before the provider's completion signal; partial output is not a finished turn.
+		case "interrupted":
 		case "other":
 			return "error";
 		case "stop":
