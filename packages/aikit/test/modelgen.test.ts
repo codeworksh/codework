@@ -57,6 +57,13 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 				reasoning: true,
 				reasoning_options: [{ type: "effort", values: ["none", "low", "medium", "high", "xhigh"] }],
 			},
+			"gpt-5.6-luna": {
+				...base,
+				id: "gpt-5.6-luna",
+				name: "GPT-5.6 Luna",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["none", "low", "medium", "high", "xhigh", "max"] }],
+			},
 			"gemini-3.6-flash": {
 				...base,
 				id: "gemini-3.6-flash",
@@ -526,9 +533,22 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(claude.compat?.forceAdaptiveThinking).toBe(true);
 		expect(claude.thinkingLevelMap).toMatchObject({ minimal: "low", xhigh: "xhigh", max: "max" });
 
+		const gpt = models["gpt-5.6-luna"]!;
+		expect(gpt.compat).toMatchObject({
+			supportsOpenAIGrammarTools: true,
+			supportsMidConvoSystemMessages: true,
+			supportsAdditionalTools: true,
+		});
+	});
+
+	// GPT-5.5 and older namespace tools loaded mid-conversation and reject replayed calls without
+	// the namespace, so history from another model fails there with 400.
+	it("declares GPT-5.4 tools top-level and keeps its mid-conversation developer messages", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
 		const gpt = models["gpt-5.4"]!;
 		expect(gpt.providerOptions?.["github-copilot"]).toBeUndefined();
-		expect(gpt.compat).toMatchObject({ supportsOpenAIGrammarTools: true, supportsAdditionalTools: true });
+		expect(gpt.compat).toMatchObject({ supportsOpenAIGrammarTools: true, supportsMidConvoSystemMessages: true });
+		expect(gpt.compat?.supportsAdditionalTools).toBeUndefined();
 		expect(gpt.thinkingLevelMap).toMatchObject({ off: "none", minimal: "low", xhigh: "xhigh", max: null });
 	});
 

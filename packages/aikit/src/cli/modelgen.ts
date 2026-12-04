@@ -581,12 +581,10 @@ const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 	"gpt-6.1-sol",
 	"gpt-6.1-terra",
 ]);
-// Copilot passes `additional_tools` items through to OpenAI for these Responses models.
+// Copilot passes `additional_tools` items through to OpenAI for these Responses models. GPT-5.5 and
+// older put tools loaded that way in a namespace and reject replayed calls without it, so history
+// from another model fails there with 400; their tools stay top-level, as on Codex.
 const GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
-	"gpt-5.4",
-	"gpt-5.4-mini",
-	"gpt-5.4-pro",
-	"gpt-5.5",
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
 	"gpt-5.6-luna",
