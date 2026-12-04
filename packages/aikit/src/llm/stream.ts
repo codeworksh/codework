@@ -349,6 +349,7 @@ function handlePart(
 			if (part.response.modelId && part.response.modelId !== model.id)
 				output.responseModel ||= part.response.modelId;
 			pricing.providerMetadata = part.providerMetadata ?? pricing.providerMetadata;
+			appendReasoningRemovals(output, responsesMetadata(part.providerMetadata, model)?.inputTransformations);
 			output.usage = mapUsage(part.usage, model, resolvePricing(model, pricing), pricing.providerMetadata);
 			output.stopReason = mapFinishReason(part.finishReason);
 			finish.reason = part.finishReason;
@@ -367,6 +368,32 @@ function handlePart(
 		case "error":
 			throw part.error instanceof Error ? part.error : new Error(formatThrownError(part.error));
 	}
+}
+
+/**
+ * Records the replayed reasoning items a Responses API withheld from the model, with the reason for each.
+ * A removal is reported again on every later request that replays the item.
+ *
+ * `turn_boundary` removals are left out: models that use only current-turn reasoning (all models
+ * before GPT-5.6) report every earlier turn's reasoning item on every request. That is their normal
+ * behavior, and storing it would grow the session quadratically with the conversation.
+ */
+function appendReasoningRemovals(output: Message.AssistantMessage, transformations: unknown): void {
+	if (!Array.isArray(transformations)) return;
+	const removals = transformations.filter(
+		(transformation): transformation is Record<string, unknown> =>
+			typeof transformation === "object" &&
+			transformation !== null &&
+			transformation.type === "reasoning" &&
+			transformation.action === "removed" &&
+			transformation.reason !== "turn_boundary",
+	);
+	if (removals.length === 0) return;
+	(output.diagnostics ??= []).push({
+		type: "openai_input_transformations",
+		timestamp: Date.now(),
+		details: { transformations: removals.map(({ type, id, action, reason }) => ({ type, id, action, reason })) },
+	});
 }
 
 function stampProviderThinkingLevel(output: Message.AssistantMessage, body: unknown): void {
