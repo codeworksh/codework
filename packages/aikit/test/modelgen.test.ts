@@ -302,7 +302,8 @@ describe("generateModels", () => {
 
 describe("buildCatalog from recorded sources", () => {
 	// models.dev's OpenAI and Anthropic providers and a slice of OpenRouter's listing, recorded
-	// 2026-10-18. The artifact is the catalog those sources produce: re-run with -u after a
+	// 2026-10-18, with Anthropic's reasoning options as of 2026-12-04, when models.dev added the
+	// thinking toggle. The artifact is the catalog those sources produce: re-run with -u after a
 	// deliberate generator change and review its diff.
 	it("builds OpenAI, Codex, Anthropic, and OpenRouter", async () => {
 		const fixture = (name: string) => readFile(new URL(`./fixtures/modelgen/${name}`, import.meta.url), "utf8");
@@ -352,6 +353,89 @@ describe("buildCatalog from recorded sources", () => {
 			});
 		}
 		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+	});
+
+	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
+	it("takes Claude thinking off support from Anthropic's own models.dev entry on every host", () => {
+		const effort = { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] };
+		const claude = (id: string, toggle: boolean, canonical?: string) => ({
+			id,
+			name: id,
+			family: "claude",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 5, output: 25 },
+			limit: { context: 1_000_000, output: 128_000 },
+			reasoning_options: toggle ? [{ type: "toggle" }, effort] : [effort],
+			provider: { npm: "@ai-sdk/anthropic" },
+			...(canonical ? { canonical_model_id: canonical } : {}),
+		});
+		const host = (id: string, models: Array<ReturnType<typeof claude>>) => ({
+			id,
+			name: id,
+			env: [],
+			npm: "@ai-sdk/openai-compatible",
+			api: "https://example.com/v1",
+			models: Object.fromEntries(models.map((model) => [model.id, model])),
+		});
+		const catalog = buildCatalog({
+			modelsDev: {
+				anthropic: host("anthropic", [
+					claude("claude-opus-5-5", false),
+					claude("claude-fable-5-2", false),
+					claude("claude-haiku-5-5", true),
+					claude("claude-sonnet-5", true),
+				]),
+				"github-copilot": host("github-copilot", [
+					claude("claude-opus-5.5", false, "anthropic/claude-opus-5-5"),
+					claude("claude-fable-5.2", false, "anthropic/claude-fable-5-2"),
+					claude("claude-haiku-5.5", false, "anthropic/claude-haiku-5-5"),
+					claude("claude-sonnet-5", false),
+				]),
+				"google-vertex-anthropic": host("google-vertex-anthropic", [
+					claude("claude-opus-5-5@default", false, "anthropic/claude-opus-5-5"),
+					claude("claude-haiku-5-5@default", false, "anthropic/claude-haiku-5-5"),
+				]),
+			},
+			openRouter: {
+				data: ["anthropic/claude-opus-5.5", "anthropic/claude-haiku-5.5"].map((id) => ({
+					id,
+					supported_parameters: ["tools", "reasoning"],
+					reasoning: { mandatory: false, supported_efforts: ["max", "xhigh", "high", "medium", "low", "none"] },
+				})),
+			},
+		});
+		const offers = (provider: string, id: string) => {
+			const model = catalog[provider]?.[id];
+			if (!model) throw new Error(`Missing generated model ${provider}/${id}`);
+			return Model.getSupportedThinkingLevels(model).includes("off");
+		};
+
+		for (const [provider, id] of [
+			["anthropic", "claude-opus-5-5"],
+			["anthropic", "claude-fable-5-2"],
+			["github-copilot", "claude-opus-5.5"],
+			["github-copilot", "claude-fable-5.2"],
+			["google-vertex-anthropic", "claude-opus-5-5@default"],
+			["openrouter", "anthropic/claude-opus-5.5"],
+		] as const) {
+			expect(offers(provider, id), `${provider}/${id}`).toBe(false);
+		}
+		for (const [provider, id] of [
+			["anthropic", "claude-haiku-5-5"],
+			["anthropic", "claude-sonnet-5"],
+			["github-copilot", "claude-haiku-5.5"],
+			["github-copilot", "claude-sonnet-5"],
+			["google-vertex-anthropic", "claude-haiku-5-5@default"],
+			["openrouter", "anthropic/claude-haiku-5.5"],
+		] as const) {
+			expect(offers(provider, id), `${provider}/${id}`).toBe(true);
+		}
 	});
 });
 

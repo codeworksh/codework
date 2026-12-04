@@ -24,6 +24,8 @@ interface ModelsDevCost {
 
 interface ModelsDevModel {
 	id: string;
+	/** The lab's own `<provider>/<id>`, such as `anthropic/claude-sonnet-5-5`; the lab's own entries often omit it. */
+	canonical_model_id?: string;
 	name: string;
 	family: string;
 	attachment: boolean;
@@ -404,8 +406,7 @@ const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
 	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
 
 // Checked live against the Messages API: effort levels each adaptive family
-// accepts, the 5.5 and Fable models that reject `thinking: {type: "disabled"}`, and
-// Sonnet 4.5's window, which is 1M only behind a beta header.
+// accepts, and Sonnet 4.5's window, which is 1M only behind a beta header.
 function applyAnthropicMetadata(model: Model.Info): void {
 	const id = model.id;
 	if (/sonnet-4[-.]5/.test(id)) model.contextWindow = 200_000;
@@ -418,9 +419,7 @@ function applyAnthropicMetadata(model: Model.Info): void {
 		mergeThinkingLevelMap(model, { xhigh: "xhigh", max: "max" });
 	}
 	if (/(opus|sonnet|haiku)-5[-.]5/.test(id)) {
-		// Haiku 5.5 accepts disabled thinking; Opus 5.5 and Sonnet 5.5 reject it.
 		mergeThinkingLevelMap(model, {
-			...(id.includes("haiku") ? {} : { off: null }),
 			minimal: null,
 			low: "low",
 			medium: "medium",
@@ -429,13 +428,56 @@ function applyAnthropicMetadata(model: Model.Info): void {
 			max: "max",
 		});
 	}
-	if (/fable-5/.test(id)) {
-		mergeThinkingLevelMap(model, { off: null });
-	}
 	if (ANTHROPIC_NO_TEMPERATURE.test(id)) mergeCompat(model, { supportsTemperature: false });
 	// Other hosts are unverified; Copilot sets these in its own section.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
+	}
+}
+
+/** Anthropic's id for a host's spelling of it: `anthropic/`-prefixed, dotted, or a `-batch`/`-fast` variant. */
+function anthropicModelId(id: string): string {
+	return id
+		.toLowerCase()
+		.replace(/^~?anthropic\//, "")
+		.replace(/[-:](?:batch|fast)$/, "")
+		.replace(/(\d)\.(\d)/g, "$1-$2");
+}
+
+/**
+ * Whether Anthropic's own models.dev entry for a Claude model lists no thinking toggle. Such
+ * models reject `thinking: {type: "disabled"}` on every host, but hosts list no toggle on any
+ * Claude model, so the host's entry cannot decide it. A host names Anthropic's entry in
+ * `canonical_model_id`; OpenRouter's listing has none, so its spelling of Anthropic's id stands in.
+ */
+function claudeCannotTurnThinkingOff(
+	id: string,
+	source: ModelsDevModel | undefined,
+	anthropic: ModelsDevProvider | undefined,
+): boolean {
+	const canonical = source?.canonical_model_id ?? `anthropic/${anthropicModelId(id)}`;
+	if (!canonical.startsWith("anthropic/")) return false;
+	const options = anthropic?.models[canonical.slice("anthropic/".length)]?.reasoning_options;
+	return options !== undefined && !options.some((option) => option.type === "toggle");
+}
+
+/** Anthropic Messages, Copilot's Messages route and OpenRouter; OpenAI-compatible hosts send nothing for off. */
+function offersClaudeThinkingOff(model: Model.Info): boolean {
+	return (
+		isAnthropicMessages(model) ||
+		model.protocol === Model.KnownProviderEnum.openrouter ||
+		(model.protocol === Model.KnownProviderEnum.githubCopilot && model.api?.method === Model.APIMethodEnum.messages)
+	);
+}
+
+function applyClaudeThinkingOff(catalog: BuiltInModels, modelsDev: ModelsDevCatalog): void {
+	for (const [providerId, models] of Object.entries(catalog)) {
+		for (const model of Object.values(models ?? {})) {
+			const source = modelsDev[providerId]?.models[model.id];
+			if (offersClaudeThinkingOff(model) && claudeCannotTurnThinkingOff(model.id, source, modelsDev.anthropic)) {
+				mergeThinkingLevelMap(model, { off: null });
+			}
+		}
 	}
 }
 
@@ -746,7 +788,7 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 			mergeCompat(info, { supportsAdditionalTools: true });
 		}
 		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { off: null, minimal: "low" });
-		if (id.includes("fable-5")) mergeThinkingLevelMap(info, { off: null, xhigh: "xhigh", max: "max" });
+		if (id.includes("fable-5")) mergeThinkingLevelMap(info, { xhigh: "xhigh", max: "max" });
 
 		const levels = githubCopilotThinkingLevels(source, method);
 		if (levels) mergeThinkingLevelMap(info, levels);
@@ -796,12 +838,13 @@ export function buildCatalog(sources: Sources): BuiltInModels {
 	const modelsDev = loadBuiltInFromModelsDev(sources.modelsDev);
 	const openrouter = openRouterModels(sources.openRouter);
 	const copilotProvider = sources.modelsDev[GITHUB_COPILOT_PROVIDER_ID];
-	const catalog = {
+	const catalog: BuiltInModels = {
 		...modelsDev,
 		...(openrouter ? { [OpenRouter.PROVIDER_ID]: openrouter } : {}),
 		[OPENAI_CODEX_PROVIDER_ID]: openAICodexBuiltInModels(modelsDev.openai ?? {}),
 		...(copilotProvider ? { [GITHUB_COPILOT_PROVIDER_ID]: githubCopilotBuiltInModels(copilotProvider) } : {}),
 	};
+	applyClaudeThinkingOff(catalog, sources.modelsDev);
 	return sortKeys(
 		Object.fromEntries(Object.entries(catalog).filter(([, models]) => Object.keys(models ?? {}).length > 0)),
 	) as BuiltInModels;
