@@ -64,6 +64,20 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 				reasoning: true,
 				reasoning_options: [{ type: "effort", values: ["none", "low", "medium", "high", "xhigh", "max"] }],
 			},
+			"gpt-6.1-terra": {
+				...base,
+				id: "gpt-6.1-terra",
+				name: "GPT-6.1 Terra",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+			},
+			"gpt-6.2-sol": {
+				...base,
+				id: "gpt-6.2-sol",
+				name: "GPT-6.2 Sol",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+			},
 			"gemini-3.6-flash": {
 				...base,
 				id: "gemini-3.6-flash",
@@ -362,6 +376,74 @@ describe("buildCatalog from recorded sources", () => {
 		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 	});
 
+	it("forces adaptive thinking on Mythos and leaves temperature out on every Sonnet 5", () => {
+		const claude = (id: string) => ({
+			id,
+			name: id,
+			family: "claude",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			temperature: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 3, output: 15 },
+			limit: { context: 1_000_000, output: 128_000 },
+		});
+		const ids = ["claude-mythos-5-2", "claude-sonnet-5", "claude-sonnet-5-20260801", "claude-sonnet-4-6"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				anthropic: {
+					id: "anthropic",
+					name: "Anthropic",
+					env: ["ANTHROPIC_API_KEY"],
+					npm: "@ai-sdk/anthropic",
+					models: Object.fromEntries(ids.map((id) => [id, claude(id)])),
+				},
+			},
+		});
+		expect(catalog.anthropic?.["claude-mythos-5-2"]?.compat?.forceAdaptiveThinking).toBe(true);
+		for (const id of ["claude-sonnet-5", "claude-sonnet-5-20260801"]) {
+			expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
+		}
+		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsTemperature).toBeUndefined();
+	});
+
+	it("marks GPT-6.2 as taking mid-conversation developer messages on OpenAI", () => {
+		const gpt = (id: string) => ({
+			id,
+			name: id,
+			family: "gpt",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 2, output: 10 },
+			limit: { context: 1_050_000, output: 128_000 },
+		});
+		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-sol-healthcare"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: {
+					id: "openai",
+					name: "OpenAI",
+					env: ["OPENAI_API_KEY"],
+					npm: "@ai-sdk/openai",
+					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
+				},
+			},
+		});
+		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsMidConvoSystemMessages, id).toBe(true);
+		}
+		expect(catalog.openai?.["gpt-6.2-sol-healthcare"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+	});
+
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
 	it("takes Claude thinking off support from Anthropic's own models.dev entry on every host", () => {
 		const effort = { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] };
@@ -533,12 +615,13 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(claude.compat?.forceAdaptiveThinking).toBe(true);
 		expect(claude.thinkingLevelMap).toMatchObject({ minimal: "low", xhigh: "xhigh", max: "max" });
 
-		const gpt = models["gpt-5.6-luna"]!;
-		expect(gpt.compat).toMatchObject({
-			supportsOpenAIGrammarTools: true,
-			supportsMidConvoSystemMessages: true,
-			supportsAdditionalTools: true,
-		});
+		for (const id of ["gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]) {
+			expect(models[id]?.compat, id).toMatchObject({
+				supportsOpenAIGrammarTools: true,
+				supportsMidConvoSystemMessages: true,
+				supportsAdditionalTools: true,
+			});
+		}
 	});
 
 	// GPT-5.5 and older namespace tools loaded mid-conversation and reject replayed calls without
