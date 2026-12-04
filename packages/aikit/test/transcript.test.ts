@@ -3,7 +3,7 @@ import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import * as Message from "../src/message/message.ts";
 import * as Transcript from "../src/message/transcript.ts";
-import type * as Model from "../src/model/model.ts";
+import * as Model from "../src/model/model.ts";
 import { stream } from "../src/stream.ts";
 import { fakeAnthropic, textReply } from "./utils/anthropic.ts";
 import { makeAssistantMessage, makeCompletedToolCall, makeModel, makeUserMessage } from "./utils/fixtures.ts";
@@ -427,14 +427,21 @@ describe("transcript tool changes on the Anthropic wire", () => {
 		tools?: Array<{ name: string; defer_loading?: boolean }>;
 		messages: Array<{ role: string; content: Array<{ type: string; text?: string; tool?: { name: string } }> }>;
 	};
-	const claude = makeModel({
-		npm: "@ai-sdk/anthropic",
-		compat: { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true },
+	const compat = { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true };
+	const claude = makeModel({ npm: "@ai-sdk/anthropic", compat });
+	// Copilot's Messages route runs the same adapter under its own provider name.
+	const copilotClaude = makeModel({
+		provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+		npm: "@codeworksh/ai-sdk-github-copilot",
+		protocol: Model.KnownProviderEnum.githubCopilot,
+		providerOptionsKey: "github-copilot",
+		api: { id: "test-model", method: Model.APIMethodEnum.messages },
+		compat,
 	});
-	const capture = async (messages: Message.Message[]) => {
+	const capture = async (messages: Message.Message[], model = claude) => {
 		const server = fakeAnthropic(textReply);
 		await stream(
-			claude,
+			model,
 			{
 				systemPrompt: "base prompt",
 				tools: [baseTool, dropTool],
@@ -462,9 +469,12 @@ describe("transcript tool changes on the Anthropic wire", () => {
 		makeUserMessage("second"),
 	];
 
-	it("declares the catalog deferred up front and references a later change", async () => {
-		const before = await capture(first);
-		const after = await capture([...first, ...later]);
+	it.each([
+		["Anthropic", claude],
+		["GitHub Copilot", copilotClaude],
+	])("declares the catalog deferred up front and references a later change on %s", async (_name, model) => {
+		const before = await capture(first, model);
+		const after = await capture([...first, ...later], model);
 
 		// Every tool is declared from the first request on, so a later change keeps the list as it was.
 		expect(after.tools).toEqual(before.tools);

@@ -1,6 +1,19 @@
 {
 	"topLevelTools": [
+		"base_tool",
 		"late_tool"
+	],
+	"deferredTools": [
+		"late_tool"
+	],
+	"toolChanges": [
+		"tool_removal: tool_reference base_tool",
+		"tool_addition: tool_reference late_tool"
+	],
+	"anthropicBeta": [
+		"mid-conversation-system-2026-04-07",
+		"mid-conversation-tool-changes-2026-07-01",
+		"structured-outputs-2025-11-13"
 	],
 	"called": "late_tool"
 }

@@ -36,6 +36,20 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 				reasoning: true,
 				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
 			},
+			"claude-fable-5.2": {
+				...base,
+				id: "claude-fable-5.2",
+				name: "Claude Fable 5.2",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+			},
+			"claude-sonnet-4.6": {
+				...base,
+				id: "claude-sonnet-4.6",
+				name: "Claude Sonnet 4.6",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "max"] }],
+			},
 			"gpt-5.4": {
 				...base,
 				id: "gpt-5.4",
@@ -303,6 +317,42 @@ describe("buildCatalog from recorded sources", () => {
 		}
 		await expect(`${JSON.stringify(catalog, null, 2)}\n`).toMatchFileSnapshot("./__artifacts__/modelgen.json");
 	});
+
+	it("marks the Anthropic models that take system messages and tools mid-conversation", () => {
+		const claude = (id: string) => ({
+			id,
+			name: id,
+			family: "claude",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 10, output: 50 },
+			limit: { context: 1_000_000, output: 128_000 },
+		});
+		const ids = ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-4-6"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				anthropic: {
+					id: "anthropic",
+					name: "Anthropic",
+					env: ["ANTHROPIC_API_KEY"],
+					npm: "@ai-sdk/anthropic",
+					models: Object.fromEntries(ids.map((id) => [id, claude(id)])),
+				},
+			},
+		});
+		for (const id of ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2"]) {
+			expect(catalog.anthropic?.[id]?.compat).toMatchObject({
+				supportsMidConvoSystemMessages: true,
+				supportsAdditionalTools: true,
+			});
+		}
+		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+	});
 });
 
 describe("generateModels refetch", () => {
@@ -396,6 +446,19 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(gpt.providerOptions?.["github-copilot"]).toBeUndefined();
 		expect(gpt.compat).toMatchObject({ supportsOpenAIGrammarTools: true, supportsAdditionalTools: true });
 		expect(gpt.thinkingLevelMap).toMatchObject({ off: "none", minimal: "low", xhigh: "xhigh", max: null });
+	});
+
+	it("marks the Claude models that take system messages and tools mid-conversation on /v1/messages", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		for (const id of ["claude-opus-4.8", "claude-fable-5.2"]) {
+			expect(models[id]?.api?.method).toBe("messages");
+			expect(models[id]?.compat).toMatchObject({
+				supportsMidConvoSystemMessages: true,
+				supportsAdditionalTools: true,
+			});
+		}
+		expect(models["claude-sonnet-4.6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+		expect(models["claude-sonnet-4.6"]?.compat?.supportsAdditionalTools).toBeUndefined();
 	});
 
 	it("marks Copilot Responses models outside OpenAI's list that take mid-conversation system messages", () => {
