@@ -20,7 +20,7 @@ import {
 } from "../utils/openai-codex.ts";
 
 describe("request", () => {
-	it.each(["gpt-5.3-codex-spark", "gpt-6-luna"])(
+	it.each(["gpt-5.6-sol", "gpt-6-luna"])(
 		"derives image support from %s metadata despite a partial factory override",
 		async (id) => {
 			const metadata = openAICodexModels()[id]!;
@@ -186,7 +186,7 @@ describe("request", () => {
 
 	it("keeps all tools top-level when the prompt declares no tool changes", async () => {
 		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-5.3-codex-spark").doStream({
+		await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-6-luna").doStream({
 			prompt: openAICodexUserPrompt,
 			tools: openAICodexLoadableTools,
 		});

@@ -14,13 +14,16 @@ export const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
 export const OPENAI_CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api";
 
 export type OpenAICodexModelId =
-	| "gpt-5.3-codex-spark"
-	| "gpt-5.4"
-	| "gpt-5.4-mini"
-	| "gpt-5.5"
 	| "gpt-5.6-luna"
 	| "gpt-5.6-sol"
 	| "gpt-5.6-terra"
+	| "gpt-6-astra"
+	| "gpt-6-luna"
+	| "gpt-6-sol"
+	| "gpt-6.1-sol"
+	| "gpt-6.1-terra"
+	| "gpt-6.2-astra"
+	| "gpt-6.2-sol"
 	| (string & {});
 
 export type OpenAICodexCompatibility = ResponsesCompatibility;

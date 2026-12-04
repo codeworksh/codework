@@ -2635,56 +2635,6 @@
     }
   },
   "openai-codex": {
-    "gpt-5.3-codex-spark": {
-      "api": {
-        "id": "gpt-5.3-codex-spark",
-        "method": "responses",
-        "url": "https://chatgpt.com/backend-api"
-      },
-      "baseUrl": "https://chatgpt.com/backend-api",
-      "compat": {
-        "supportsOpenAIGrammarTools": true
-      },
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 0.175,
-        "cacheWrite": 0,
-        "input": 1.75,
-        "output": 14,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5.3-codex-spark",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5.3 Codex Spark",
-      "npm": "@codeworksh/ai-sdk-openai-codex",
-      "protocol": "openai-codex",
-      "provider": {
-        "env": [
-          "OPENAI_CODEX_API_KEY"
-        ],
-        "id": "openai-codex",
-        "name": "OpenAI Codex (ChatGPT)",
-        "source": "custom"
-      },
-      "providerOptionsKey": "openai-codex",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "low",
-        "off": null,
-        "xhigh": "xhigh"
-      }
-    },
     "gpt-5.6-luna": {
       "api": {
         "id": "gpt-5.6-luna",

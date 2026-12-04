@@ -529,6 +529,72 @@ describe("buildCatalog from recorded sources", () => {
 		}
 	});
 
+	it("caps GPT-6.1 Terra and GPT-6.2 at the short context on OpenAI and serves them on Codex", () => {
+		const gpt = (id: string) => ({
+			id,
+			name: id,
+			family: "gpt",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 2, output: 10, cache_read: 0.1 },
+			limit: { context: 1_050_000, output: 200_000 },
+		});
+		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: {
+					id: "openai",
+					name: "OpenAI",
+					env: ["OPENAI_API_KEY"],
+					npm: "@ai-sdk/openai",
+					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
+				},
+			},
+		});
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"]) {
+			expect(catalog.openai?.[id], id).toMatchObject({
+				contextWindow: 272_000,
+				maxTokens: 128_000,
+				cost: { input: 2, output: 10, tiers: [{ inputTokensAbove: 272_000, input: 4, output: 15 }] },
+			});
+		}
+
+		// The Codex backend rejects Spark for ChatGPT accounts with model_not_found.
+		expect(Object.keys(catalog["openai-codex"] ?? {}).sort()).toEqual([
+			"gpt-6.1-terra",
+			"gpt-6.2-astra",
+			"gpt-6.2-sol",
+		]);
+		for (const [id, contextWindow] of [
+			["gpt-6.1-terra", 500_000],
+			["gpt-6.2-astra", 272_000],
+			["gpt-6.2-sol", 500_000],
+		] as const) {
+			const model = catalog["openai-codex"]?.[id];
+			expect(model, id).toMatchObject({ contextWindow, maxTokens: 128_000 });
+			expect(model?.compat, id).toEqual({
+				supportsOpenAIGrammarTools: true,
+				supportsMidConvoSystemMessages: true,
+				supportsToolSearch: true,
+				supportsAdditionalTools: true,
+			});
+			expect(model?.thinkingLevelMap, id).toEqual({
+				off: id === "gpt-6.1-terra" ? "none" : null,
+				minimal: "low",
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: "max",
+			});
+		}
+	});
+
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
 	it("takes Claude thinking off support from Anthropic's own models.dev entry on every host", () => {
 		const effort = { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] };
