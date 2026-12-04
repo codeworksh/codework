@@ -140,6 +140,12 @@ describe("generateModels", () => {
 						...Object.fromEntries(
 							googleIds.map((modelId) => [modelId, { ...supportedModel, id: modelId, name: modelId }]),
 						),
+						"gemini-2.5-pro": {
+							...supportedModel,
+							id: "gemini-2.5-pro",
+							name: "gemini-2.5-pro",
+							status: "deprecated",
+						},
 						...Object.fromEntries(
 							Object.entries(gemini4Efforts).map(([modelId, values]) => [
 								modelId,
@@ -184,6 +190,11 @@ describe("generateModels", () => {
 			await expect(generateModels({ path: outputPath })).resolves.toBe(outputPath);
 			const catalog = (await ModelCatalog.load(outputPath)) as Model.BuiltInModels;
 			const model = catalog.anthropic?.["claude-test"];
+
+			// Google's deprecated models are left out of the catalog.
+			expect(catalog.google?.["gemini-2.5-pro"]).toBeUndefined();
+			expect(catalog["google-vertex"]?.["gemini-2.5-pro"]).toBeUndefined();
+			expect(catalog.google?.["gemini-3.8-flash"]).toBeDefined();
 
 			expect(Value.Check(Model.Info, model)).toBe(true);
 			expect(model).toMatchObject({
