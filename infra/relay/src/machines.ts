@@ -20,6 +20,8 @@ const deviceKeySeconds = 86_400;
 const vouchSeconds = 86_400;
 /** Maximum live vouched endpoints per account to bound managed iroh-relay admission. */
 const maxVouchesPerAccount = 64;
+/** Maximum live desktop device keys per account, for the same reason. */
+const maxDeviceKeysPerAccount = 16;
 /** Unambiguous letters for codes a person reads and types. */
 const alphabet = "BCDFGHJKLMNPQRSTVWXZ";
 
@@ -258,9 +260,14 @@ export class Machines extends Context.Service<
 								endpoint_id = excluded.endpoint_id,
 								last_seen_at = NULL,
 								revoked_at = NULL
+							WHERE machine.account_id = excluded.account_id
 							RETURNING ${machineColumns}
 						`;
-						if (row === undefined) return yield* Effect.die(new Error("Machine upsert returned no row"));
+						// Another account registered this id between the check above and the insert.
+						if (row === undefined) {
+							yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}::uuid`;
+							return undefined;
+						}
 						const [account] = yield* sql<{ readonly name: string | null }>`
 							SELECT name FROM account WHERE id = ${row.accountId}::uuid
 						`;
@@ -468,9 +475,11 @@ export class Machines extends Context.Service<
 					return yield* sql
 						.withTransaction(
 							Effect.gen(function* () {
+								// Locked, so a deregistration running at the same time can't leave this link behind.
 								const [machine] = yield* sql<MachineRow>`
 									SELECT ${machineColumns} FROM machine
 									WHERE id = ${machineId}::uuid AND revoked_at IS NULL
+									FOR UPDATE
 								`;
 								if (machine === undefined) {
 									return yield* new Relay.NotFound({ message: "No such registered machine" });
@@ -492,6 +501,15 @@ export class Machines extends Context.Service<
 				}),
 
 				unlink: Effect.fn("Machines.unlink")(function* (authId, workspaceId, machineId) {
+					// The owner's way out needs no membership: they may have left the workspace since linking.
+					const owner = (yield* accounts.ensure(authId)).account;
+					const own = yield* sql`
+						DELETE FROM link l USING machine m
+						WHERE m.id = l.machine_id AND m.account_id = ${owner.id}::uuid
+							AND l.workspace_id = ${workspaceId}::uuid AND l.machine_id = ${machineId}::uuid
+						RETURNING l.machine_id
+					`.pipe(Effect.orDie);
+					if (own.length > 0) return;
 					const { account, role } = yield* sharedWorkspace(authId, workspaceId);
 					const [existing] = yield* sql<{ readonly accountId: string }>`
 						SELECT m.account_id::text AS account_id
@@ -608,8 +626,20 @@ export class Machines extends Context.Service<
 					return yield* sql
 						.withTransaction(
 							Effect.gen(function* () {
+								// One bind at a time per account, so the caps below hold under concurrent requests.
+								yield* sql`SELECT 1 FROM account WHERE id = ${account.id}::uuid FOR UPDATE`;
 								let expiresAt = new Date(Date.now() + vouchSeconds * 1000);
 								if (endpointId !== null) {
+									yield* sql`DELETE FROM device_key WHERE expires_at <= now()`;
+									const [others] = yield* sql<{ readonly count: number }>`
+										SELECT count(*)::int AS count FROM device_key
+										WHERE account_id = ${account.id}::uuid AND endpoint_id <> ${endpointId}
+									`;
+									if ((others?.count ?? 0) >= maxDeviceKeysPerAccount) {
+										return yield* new Relay.BadRequest({
+											message: `At most ${maxDeviceKeysPerAccount} devices can be signed in per account`,
+										});
+									}
 									const [bound] = yield* sql<{ readonly expiresAt: Date }>`
 										INSERT INTO device_key (endpoint_id, account_id, expires_at)
 										VALUES (${endpointId}, ${account.id}::uuid, now() + make_interval(secs => ${deviceKeySeconds}))

@@ -345,4 +345,78 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		};
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/authz.json");
 	}, 60_000);
+
+	it("lets an owner who left the workspace unlink their machine, and caps and purges device keys", async () => {
+		const ownerMe = decodeMe(await (await asPerson(owner, "/v1/me")).json());
+		const memberMe = decodeMe(await (await asPerson(member, "/v1/me")).json());
+		const outsiderMe = decodeMe(await (await asPerson(outsider, "/v1/me")).json());
+
+		const teamWs = decodeWorkspace(
+			await (
+				await asPerson(member, "/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "Exit Team" }) })
+			).json(),
+		);
+		relay.psql(
+			`INSERT INTO member (workspace_id, account_id, role) VALUES ('${teamWs.id}', '${ownerMe.account.id}', 'member')`,
+		);
+		const machine = await registerMachine(owner, "exit-box");
+		expect(
+			(
+				await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines`, {
+					method: "POST",
+					body: JSON.stringify({ machineId: machine.id }),
+				})
+			).status,
+		).toBe(200);
+
+		// The owner leaves the workspace: the link is still theirs to remove, and nobody else's.
+		relay.psql(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${ownerMe.account.id}'`);
+		const strangerUnlink = await asPerson(outsider, `/v1/workspaces/${teamWs.id}/machines/${machine.id}`, {
+			method: "DELETE",
+		});
+		const leftOwnerUnlink = await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines/${machine.id}`, {
+			method: "DELETE",
+		});
+		const leftOwnerUnlinkAgain = await asPerson(owner, `/v1/workspaces/${teamWs.id}/machines/${machine.id}`, {
+			method: "DELETE",
+		});
+
+		// Device keys: 16 live ones per account, a bound key still refreshes at the cap, and expired
+		// rows of any account are purged on the next bind.
+		relay.psql(`DELETE FROM device_key WHERE account_id = '${outsiderMe.account.id}'`);
+		const keys = await Promise.all(Array.from({ length: 17 }, () => Effect.runPromise(Jws.generate())));
+		const binds: Array<number> = [];
+		for (const key of keys.slice(0, 16)) binds.push((await bindKey(outsider, key, outsiderMe.account.id)).status);
+		const overCap = await bindKey(outsider, keys[16]!, outsiderMe.account.id);
+		const refreshAtCap = await bindKey(outsider, keys[0]!, outsiderMe.account.id);
+		const firstEndpoint = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(keys[0]!)));
+		relay.psql(`UPDATE device_key SET expires_at = now() - interval '1 hour' WHERE endpoint_id = '${firstEndpoint}'`);
+		const memberKey = await Effect.runPromise(Jws.generate());
+		expect((await bindKey(member, memberKey, memberMe.account.id)).status).toBe(200);
+		const expiredRows = Number(relay.psql(`SELECT count(*) FROM device_key WHERE expires_at <= now()`));
+		const afterExpiry = await bindKey(outsider, keys[16]!, outsiderMe.account.id);
+
+		const artifact = {
+			strangerUnlink: { status: strangerUnlink.status, tag: decodeError(await strangerUnlink.json())._tag },
+			leftOwnerUnlink: leftOwnerUnlink.status,
+			leftOwnerUnlinkAgain: {
+				status: leftOwnerUnlinkAgain.status,
+				tag: decodeError(await leftOwnerUnlinkAgain.json())._tag,
+			},
+			remainingLinks: Number(relay.psql(`SELECT count(*) FROM link WHERE machine_id = '${machine.id}'`)),
+			deviceKeys: {
+				firstSixteen: [...new Set(binds)],
+				overCap: { status: overCap.status, tag: decodeError(await overCap.json())._tag },
+				refreshAtCap: refreshAtCap.status,
+				expiredRowsAfterAnotherBind: expiredRows,
+				afterExpiry: afterExpiry.status,
+				liveForAccount: Number(
+					relay.psql(
+						`SELECT count(*) FROM device_key WHERE account_id = '${outsiderMe.account.id}' AND expires_at > now()`,
+					),
+				),
+			},
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/authz-exits.json");
+	}, 60_000);
 });

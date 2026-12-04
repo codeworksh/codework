@@ -1,4 +1,3 @@
-import { useClerk } from "@clerk/electron/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, SignOutIcon } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -16,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Frame } from "./frame";
 import { createWorkspaceAtom, meAtom, relayFailure } from "./kernel/relay";
+import { useSignOut } from "./shell/relay-sync";
 
 /** Creates a workspace: a name, then Create Workspace. Full window, outside the app's sidebar. */
 export function Join() {
@@ -103,7 +103,7 @@ export function Join() {
 /** The signed-in email, with Sign Out. */
 function Account() {
 	const me = useAtomValue(meAtom);
-	const clerk = useClerk();
+	const signOut = useSignOut();
 	if (!AsyncResult.isSuccess(me)) return null;
 	const { email } = me.value.account;
 	return (
@@ -114,7 +114,7 @@ function Account() {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-56">
 				<DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
-				<DropdownMenuItem onSelect={() => void clerk.signOut()}>
+				<DropdownMenuItem onSelect={() => void signOut()}>
 					<SignOutIcon size={15} aria-hidden />
 					Sign Out
 				</DropdownMenuItem>

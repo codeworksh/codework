@@ -1,4 +1,3 @@
-import { useClerk } from "@clerk/electron/react";
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, CheckIcon, PlusIcon } from "@phosphor-icons/react";
@@ -89,7 +88,6 @@ function SwitchWorkspace({ current }: { readonly current: string | undefined }) 
 }
 
 function SignOut() {
-	const clerk = useClerk();
-	const signOut = useSignOut(() => clerk.signOut());
+	const signOut = useSignOut();
 	return <DropdownMenuItem onSelect={() => void signOut()}>Sign Out</DropdownMenuItem>;
 }
