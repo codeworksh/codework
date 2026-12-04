@@ -307,7 +307,12 @@ export const fetchSharedMachinesAtom = runtime.fn((workspaceIds: ReadonlyArray<s
 							irohRelayUrl: machine.irohRelayUrl,
 						})),
 					),
-					Effect.orElseSucceed(() => []),
+					// Only Relay's own refusal means no machines; out of reach, the fetch fails and the
+					// rows already here stay.
+					Effect.catchTags({
+						"Relay.Forbidden": () => Effect.succeed([]),
+						"Relay.BadRequest": () => Effect.succeed([]),
+					}),
 				),
 			{ concurrency: 4 },
 		);

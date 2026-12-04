@@ -50,5 +50,9 @@
 			"entry": ["*.ts"],
 		},
 		"infra/*": { "entry": ["alchemy.run.ts!"] },
+		"infra/relay": {
+			// alchemy.run.ts bundles the Worker by path.
+			"entry": ["alchemy.run.ts!", "src/worker.ts!"],
+		},
 	},
 }

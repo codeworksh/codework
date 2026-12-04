@@ -187,8 +187,8 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 				machineFileHasRelay: machineFile().relay !== undefined,
 				ownedAfter: afterDisconnectOwned.length,
 				linkedAfter: afterDisconnectLinked.length,
-				revokedRows: Number(relay.psql("SELECT count(*) FROM machine WHERE revoked_at IS NOT NULL")),
-				linkRows: Number(relay.psql("SELECT count(*) FROM link")),
+				revokedRows: Number(relay.query("SELECT count(*) FROM machine WHERE revoked_at IS NOT NULL")),
+				linkRows: Number(relay.query("SELECT count(*) FROM link")),
 			},
 		};
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/connect.json");
@@ -284,7 +284,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 	it("keeps its registered Relay URL when CODEWORK_RELAY_URL points elsewhere", async () => {
 		const otherRelay = await startRelay(`${run}b`);
 		try {
-			const seen = () => relay.psql(`SELECT coalesce(max(last_seen_at)::text, '') FROM machine`);
+			const seen = () => relay.query(`SELECT coalesce(max(last_seen_at), '') FROM machine`);
 			const seenBefore = seen();
 			const serve = codework(["serve", "--port", "0"], { relayUrl: otherRelay.base });
 			const beat = await until(async () => (seen() > seenBefore ? true : undefined));
@@ -293,7 +293,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 			const artifact = {
 				heartbeatReachedItsRelay: beat,
 				machineStillRegistered: machineFile().relay?.url === relay.base,
-				machinesOnOtherRelay: Number(otherRelay.psql("SELECT count(*) FROM machine")),
+				machinesOnOtherRelay: Number(otherRelay.query("SELECT count(*) FROM machine")),
 			};
 			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/relays.json");
 		} finally {

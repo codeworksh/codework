@@ -487,7 +487,10 @@ export const layer = Layer.effect(
 					Effect.gen(function* () {
 						if (admitted.actor !== undefined) {
 							yield* Effect.forkScoped(
-								authority.watch(admitted.key, admitted.actor.endpoint, admitted.actor.ref),
+								authority.watch(admitted.key, admitted.actor.endpoint, admitted.actor.ref).pipe(
+									// However the watch ends, a defect included, the connection never stays open unwatched.
+									Effect.ensuring(connections.end(admitted.key)),
+								),
 							);
 						}
 						yield* connections.run(admitted.key, Effect.scoped(transport.attach(socket, admitted.key)));

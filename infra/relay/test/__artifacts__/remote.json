@@ -1,0 +1,23 @@
+{
+	"me": {
+		"unauthenticated": 401,
+		"personalWorkspace": true
+	},
+	"machine": {
+		"approved": 200,
+		"polled": "approved",
+		"listed": true,
+		"revoked": 204
+	},
+	"endpoints": {
+		"bound": 200
+	},
+	"iroh": {
+		"noToken": 401,
+		"wrongToken": 401,
+		"unknown": false,
+		"machine": true,
+		"revokedMachine": false,
+		"deviceKey": true
+	}
+}

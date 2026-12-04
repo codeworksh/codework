@@ -1,10 +1,11 @@
 import { Door } from "@codeworksh/schema/door";
 import { Relay } from "@codeworksh/schema/relay";
 import { Config, Effect, Layer, Option, Redacted } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Accounts } from "./accounts.ts";
 import { Clerk } from "./clerk.ts";
+import { home } from "./home.ts";
 import { Machines } from "./machines.ts";
 
 const PersonAuthLayer = Layer.effect(
@@ -139,6 +140,7 @@ export const routes = Layer.mergeAll(
 		Layer.provideMerge(Accounts.layer),
 		Layer.provide(Clerk.layer),
 	),
+	HttpRouter.add("GET", "/", HttpServerResponse.html(home)),
 	HttpRouter.cors({
 		allowedOrigins: desktopOrigins,
 		allowedMethods: ["GET", "POST", "DELETE"],
