@@ -24,6 +24,8 @@ Start from an empty home. Copy the real database in only when the flow under tes
 
 ## Running Dev Servers
 
+For desktop development, set `CLERK_PUBLISHABLE_KEY` for the desktop UI and `CLERK_SECRET_KEY` for Relay in the repo root's gitignored `.env.local`. Both keys must come from the same Clerk development instance. Vite stops before Electron opens if the publishable key is missing. For CLI-only development, you can start the CodeWork RPC server without Clerk or Relay.
+
 Start them in this order, each in its own shell with the dev home exported.
 
 ### 1. Relay
