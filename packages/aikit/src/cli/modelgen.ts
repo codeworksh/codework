@@ -378,6 +378,10 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 		if (model.api?.method === Model.APIMethodEnum.responses && OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id)) {
 			mergeCompat(model, { supportsMidConvoSystemMessages: true });
 		}
+		// GPT-6 takes thinking level changes as `configuration_update` items.
+		if (model.api?.method === Model.APIMethodEnum.responses && OPENAI_GPT6_MODELS.has(id)) {
+			mergeCompat(model, { supportsMidConvoEffort: true });
+		}
 	}
 	model.cost.serviceTierMultipliers = serviceTierMultipliers(model, source);
 
@@ -419,6 +423,9 @@ const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet)[-.]5|haiku-5[-.]5
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
 	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
+// These take effort-only system messages and drop a thinking block bound to another prefix.
+const ANTHROPIC_MID_CONVO_EFFORT =
+	/^claude-(?:opus-5(?:[.-]5)?|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5[.-][12])(?:-\d{8})?$/;
 
 // Checked live against the Messages API: effort levels each adaptive family
 // accepts, and Sonnet 4.5's window, which is 1M only behind a beta header.
@@ -447,6 +454,9 @@ function applyAnthropicMetadata(model: Model.Info): void {
 	// Other hosts are unverified; Copilot sets these in its own section.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
+	}
+	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_EFFORT.test(id)) {
+		mergeCompat(model, { supportsMidConvoEffort: true });
 	}
 }
 
@@ -800,6 +810,10 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		// blocks with their betas (checked live on Haiku and Sonnet 5.5).
 		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 			mergeCompat(info, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
+		}
+		// Copilot forwards effort-only system messages and `thinking.block_binding` with their betas.
+		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_EFFORT.test(id)) {
+			mergeCompat(info, { supportsMidConvoEffort: true });
 		}
 		if (method === Model.APIMethodEnum.responses && OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
 			mergeCompat(info, { supportsAdditionalTools: true });

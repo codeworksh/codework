@@ -1,8 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 import { stream } from "../src/llm/stream.ts";
 import type { RuntimeOptions } from "../src/llm/options.ts";
+import type * as Message from "../src/message/message.ts";
 import { fakeAnthropic, textReply } from "./utils/anthropic.ts";
-import { makeGeneratedModel, makeModel, makeUserMessage } from "./utils/fixtures.ts";
+import {
+	makeAssistantMessage,
+	makeCompletedToolCall,
+	makeGeneratedModel,
+	makeModel,
+	makeUserMessage,
+} from "./utils/fixtures.ts";
+import {
+	createOpenAICodexMockFetch,
+	OPENAI_CODEX_TEST_API_KEY,
+	openAICodexModels,
+	openAICodexSSEResponse,
+	openAICodexTextEvents,
+} from "./utils/openai-codex.ts";
 
 async function capture(model: ReturnType<typeof makeModel>, options: RuntimeOptions) {
 	let body: unknown;
@@ -338,5 +352,356 @@ describe("thinking options on Vertex", () => {
 			thinking: { type: "enabled", budget_tokens: 16_384 },
 			cache_control: { type: "ephemeral" },
 		});
+	});
+});
+
+/*
+ * A thinking level change keeps the cached prefix: the top-level effort stays fixed, every earlier
+ * reply is preceded by a marker with the level it ran at, and a final marker carries the new level.
+ */
+type Captured = { body: Wire; headers: Headers; message: Message.AssistantMessage };
+
+async function answered(
+	model: ReturnType<typeof makeModel>,
+	messages: Message.Message[],
+	options: RuntimeOptions,
+	events: ReadonlyArray<Record<string, unknown>>,
+): Promise<Captured> {
+	let body: Wire | undefined;
+	let headers = new Headers();
+	const anthropic = model.protocol !== "openai";
+	const fetch: typeof globalThis.fetch = async (_input, init) => {
+		if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
+		body = JSON.parse(init.body) as Wire;
+		headers = new Headers(init.headers);
+		const sse = events
+			.map((event) => `${anthropic ? `event: ${String(event.type)}\n` : ""}data: ${JSON.stringify(event)}\n\n`)
+			.join("");
+		return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+	};
+	const message = await stream(
+		model,
+		{ messages },
+		{ apiKey: "sk-test", cacheRetention: "none", ...options, factoryOptions: { fetch } },
+	).result();
+	expect(message.stopReason, message.errorMessage).not.toBe("error");
+	if (!body) throw new Error("Request body was not captured");
+	return { body, headers, message };
+}
+
+const items = (body: Wire, key: "messages" | "input") => (body[key] ?? []) as Wire[];
+
+describe("mid-conversation effort on Anthropic Messages", () => {
+	const claude = (overrides: Parameters<typeof makeModel>[0] = {}) =>
+		makeModel({
+			id: "claude-fable-5-1",
+			npm: "@ai-sdk/anthropic",
+			reasoning: true,
+			maxTokens: 32_000,
+			compat: { forceAdaptiveThinking: true, supportsMidConvoEffort: true },
+			thinkingLevelMap: {
+				off: null,
+				minimal: "low",
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: "max",
+			},
+			...overrides,
+		});
+	const reply = (model: ReturnType<typeof makeModel>, level?: string) =>
+		makeAssistantMessage(model, {
+			parts: [
+				{ type: "thinking", thinking: "reasoning", thinkingSignature: "signature" },
+				{ type: "text", text: "answer" },
+			],
+			thinkingLevel: "high",
+			...(level === undefined ? {} : { providerThinkingLevel: level }),
+		});
+	const marker = (effort: string) => ({ role: "system", content: [], output_config: { effort } });
+	const markers = (body: Wire) => items(body, "messages").filter((message) => message.role === "system");
+	const send = (model: ReturnType<typeof makeModel>, messages: Message.Message[], options: RuntimeOptions = {}) =>
+		answered(model, messages, options, textReply);
+
+	it("replays each reply at its recorded effort and appends the current one", async () => {
+		const model = claude();
+		const one = makeUserMessage("one");
+		const first = await send(model, [one], { reasoning: "low" });
+		const second = await send(model, [one, reply(model, "low"), makeUserMessage("two")], { reasoning: "high" });
+
+		expect(items(first.body, "messages")).toEqual([
+			{ role: "user", content: [{ type: "text", text: "one" }] },
+			marker("low"),
+		]);
+		const prefix = items(first.body, "messages");
+		expect(items(second.body, "messages").slice(0, prefix.length)).toEqual(prefix);
+		expect(items(second.body, "messages").at(-1)).toEqual(marker("high"));
+		expect(markers(second.body)).toEqual([marker("low"), marker("high")]);
+		for (const { body } of [first, second]) {
+			expect(body.output_config).toEqual({ effort: "low" });
+			expect(body.thinking).toEqual({
+				type: "adaptive",
+				display: "summarized",
+				block_binding: { prefix_mismatch_behavior: "drop_block" },
+			});
+		}
+		expect([first.message.providerThinkingLevel, second.message.providerThinkingLevel]).toEqual(["low", "high"]);
+	});
+
+	it.each(["low", "medium", "high", "xhigh", "max"] as const)("sends native effort %s as a marker", async (effort) => {
+		const { body, message } = await send(claude(), [makeUserMessage("one")], { reasoning: effort });
+		expect(markers(body)).toEqual([marker(effort)]);
+		expect(body.output_config).toEqual({ effort: "low" });
+		expect(message.providerThinkingLevel).toBe(effort);
+	});
+
+	it("keeps adaptive thinking at the default effort when off is unsupported", async () => {
+		const { body, message } = await send(claude(), [makeUserMessage("one")]);
+		expect(path(body, "thinking", "type")).toBe("adaptive");
+		expect(path(body, "thinking", "block_binding")).toEqual({ prefix_mismatch_behavior: "drop_block" });
+		expect(markers(body)).toEqual([marker("high")]);
+		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "high" });
+	});
+
+	// Anthropic rejects block_binding with disabled thinking, and markers that change level while it is disabled.
+	it("sends plain disabled thinking without markers when off is supported", async () => {
+		const model = claude({
+			id: "claude-haiku-5-5",
+			thinkingLevelMap: { minimal: null, low: "low", medium: "medium", high: "high" },
+		});
+		const { body, message } = await send(model, [
+			makeUserMessage("one"),
+			reply(model, "low"),
+			makeUserMessage("two"),
+			reply(model, "medium"),
+			makeUserMessage("three"),
+		]);
+		expect(body.thinking).toEqual({ type: "disabled" });
+		expect(body.output_config).toBeUndefined();
+		expect(markers(body)).toEqual([]);
+		expect(message.providerThinkingLevel).toBeUndefined();
+	});
+
+	it("adds markers only before replies this provider recorded", async () => {
+		const model = claude();
+		const otherProvider = { ...reply(model, "low"), provider: { ...model.provider, id: "other-provider" } };
+		const otherModel = { ...reply(model, "max"), model: "claude-opus-5" };
+		const { body } = await send(
+			model,
+			[
+				makeUserMessage("one"),
+				reply(model),
+				makeUserMessage("two"),
+				otherProvider,
+				makeUserMessage("three"),
+				otherModel,
+				makeUserMessage("four"),
+			],
+			{ reasoning: "medium" },
+		);
+		expect(items(body, "messages").map((message) => message.role)).toEqual([
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+			"user",
+			"system",
+			"assistant",
+			"user",
+			"system",
+		]);
+		expect(markers(body)).toEqual([marker("max"), marker("medium")]);
+	});
+
+	it("leaves a model without the flag on top-level effort", async () => {
+		const model = claude({ compat: { forceAdaptiveThinking: true } });
+		const { body, message } = await send(
+			model,
+			[makeUserMessage("one"), reply(model, "low"), makeUserMessage("two")],
+			{
+				reasoning: "medium",
+			},
+		);
+		expect(markers(body)).toEqual([]);
+		expect(body.output_config).toEqual({ effort: "medium" });
+		expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+		expect(message.providerThinkingLevel).toBe("medium");
+	});
+
+	it("sends the effort marker and thinking binding betas", async () => {
+		const { headers } = await send(claude(), [makeUserMessage("one")], { reasoning: "low" });
+		const betas = headers.get("anthropic-beta")?.split(",") ?? [];
+		expect(betas).toContain("mid-conversation-output-config-2026-07-01");
+		expect(betas).toContain("thinking-binding-controls-2026-08-01");
+	});
+
+	it("sends the markers on Copilot's Messages route", async () => {
+		const model = claude({
+			id: "claude-fable-5.1",
+			provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+			npm: "@codeworksh/ai-sdk-github-copilot",
+			api: { id: "claude-fable-5.1", method: "messages" },
+			protocol: "github-copilot",
+			providerOptionsKey: "github-copilot",
+		});
+		const { body } = await send(model, [makeUserMessage("one"), reply(model, "low"), makeUserMessage("two")], {
+			reasoning: "high",
+			apiKey: "ghu_test",
+		});
+		expect(markers(body)).toEqual([marker("low"), marker("high")]);
+		expect(body.output_config).toEqual({ effort: "low" });
+		expect(path(body, "thinking", "block_binding")).toEqual({ prefix_mismatch_behavior: "drop_block" });
+	});
+});
+
+describe("mid-conversation effort on OpenAI Responses", () => {
+	const gpt = (overrides: Parameters<typeof makeModel>[0] = {}) =>
+		makeModel({
+			id: "gpt-6-luna",
+			provider: { id: "openai", name: "OpenAI", source: "custom", env: [] },
+			protocol: "openai",
+			npm: "@ai-sdk/openai",
+			api: { id: "gpt-6-luna", method: "responses" },
+			reasoning: true,
+			thinkingLevelMap: { off: "none", minimal: null, xhigh: "xhigh", max: "max" },
+			compat: { supportsMidConvoEffort: true },
+			...overrides,
+		});
+	// The fields @ai-sdk/openai requires and the Codex backend's events leave out.
+	const events = openAICodexTextEvents.map((event) => {
+		if (event.type === "response.created")
+			return { ...event, response: { ...(event.response as object), created_at: 1 } };
+		if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
+			return { ...event, output_index: 0 };
+		}
+		return event;
+	});
+	const update = (effort: string) => ({ type: "configuration_update", reasoning: { effort } });
+	const updates = (body: Wire) => items(body, "input").filter((item) => item.type === "configuration_update");
+	const send = (model: ReturnType<typeof makeModel>, messages: Message.Message[], options: RuntimeOptions = {}) =>
+		answered(model, messages, options, events);
+
+	it("keeps reasoning.effort fixed and only appends input when the level changes", async () => {
+		const model = gpt();
+		const history: Message.Message[] = [makeUserMessage("one")];
+		const first = await send(model, history, { reasoning: "high" });
+		history.push(first.message, makeUserMessage("two"));
+		const second = await send(model, history, { reasoning: "high" });
+		history.push(second.message, makeUserMessage("three"));
+		const third = await send(model, history, { reasoning: "low" });
+
+		expect(items(first.body, "input")).toEqual([
+			{ role: "user", content: [{ type: "input_text", text: "one" }] },
+			update("high"),
+		]);
+		for (const { body } of [first, second, third]) expect(path(body, "reasoning", "effort")).toBe("medium");
+		expect(items(second.body, "input").slice(0, items(first.body, "input").length)).toEqual(
+			items(first.body, "input"),
+		);
+		expect(items(third.body, "input").slice(0, items(second.body, "input").length)).toEqual(
+			items(second.body, "input"),
+		);
+		expect(updates(third.body)).toEqual([update("high"), update("high"), update("low")]);
+		expect(items(third.body, "input").at(-1)).toEqual(update("low"));
+		expect([first, second, third].map(({ message }) => message.providerThinkingLevel)).toEqual([
+			"high",
+			"high",
+			"low",
+		]);
+	});
+
+	it("applies a level change made during a tool loop to the next reply", async () => {
+		const model = gpt();
+		const toolCall = makeAssistantMessage(model, {
+			parts: [makeCompletedToolCall("call_1", "lookup")],
+			thinkingLevel: "high",
+			providerThinkingLevel: "high",
+			stopReason: "toolUse",
+		});
+		const before = await send(model, [makeUserMessage("one")], { reasoning: "high" });
+		const after = await send(model, [makeUserMessage("one"), toolCall], { reasoning: "low" });
+
+		const prefix = items(before.body, "input");
+		expect(items(after.body, "input").slice(0, prefix.length)).toEqual(prefix);
+		expect(items(after.body, "input").slice(-2)).toEqual([
+			expect.objectContaining({ type: "function_call_output", call_id: "call_1" }),
+			update("low"),
+		]);
+		expect(after.message.providerThinkingLevel).toBe("low");
+	});
+
+	it("adds updates only before replies this model recorded with thinking on", async () => {
+		const model = gpt();
+		const recorded = (level: string, overrides: Partial<Message.AssistantMessage> = {}) =>
+			makeAssistantMessage(model, {
+				parts: [{ type: "text", text: "answer" }],
+				thinkingLevel: "high",
+				providerThinkingLevel: level,
+				...overrides,
+			});
+		const { body } = await send(
+			model,
+			[
+				makeUserMessage("one"),
+				makeAssistantMessage(model, { parts: [{ type: "text", text: "answer" }], thinkingLevel: "high" }),
+				makeUserMessage("two"),
+				recorded("high", { provider: { ...model.provider, id: "other-provider" } }),
+				makeUserMessage("three"),
+				recorded("high", { model: "gpt-6-sol" }),
+				makeUserMessage("four"),
+				recorded("none", { thinkingLevel: "off" }),
+				makeUserMessage("five"),
+				recorded("xhigh"),
+				makeUserMessage("six"),
+			],
+			{ reasoning: "low" },
+		);
+
+		expect(items(body, "input").map((item) => item.type ?? item.role)).toEqual([
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+			"user",
+			"assistant",
+			"user",
+			"configuration_update",
+			"assistant",
+			"user",
+			"configuration_update",
+		]);
+		expect(updates(body)).toEqual([update("xhigh"), update("low")]);
+	});
+
+	it.each([
+		["the flag off", gpt({ compat: {} }), "low", "low"],
+		["thinking off", gpt(), undefined, "none"],
+	] as const)("sends the level as reasoning.effort with %s", async (_name, model, reasoning, effort) => {
+		const first = await send(model, [makeUserMessage("one")], { reasoning: "high" });
+		const { body, message } = await send(
+			model,
+			[makeUserMessage("one"), first.message, makeUserMessage("two")],
+			reasoning === undefined ? {} : { reasoning },
+		);
+		expect(path(body, "reasoning", "effort")).toBe(effort);
+		expect(updates(body)).toEqual([]);
+		expect(message.providerThinkingLevel).toBe(effort);
+	});
+
+	// ChatGPT sign-in rejects configuration_update items.
+	it("sends no updates to Codex", async () => {
+		const codex = { ...openAICodexModels()["gpt-6-luna"]!, compat: { supportsMidConvoEffort: true } };
+		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const message = await stream(
+			codex,
+			{ messages: [makeUserMessage("one")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, reasoning: "high", factoryOptions: { fetch } },
+		).result();
+		expect(message.stopReason, message.errorMessage).toBe("stop");
+		expect(path(body(), "reasoning", "effort")).toBe("high");
+		expect(updates(body())).toEqual([]);
 	});
 });
