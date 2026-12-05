@@ -5,7 +5,7 @@
 	},
 	"connect": {
 		"exitCode": 0,
-		"output": "Approve this machine in the CodeWork app with code <code>\nConnected machine <machine>\nIt shows online once its server runs: codework service start --home <home>\n",
+		"output": "Approve this machine in the CodeWork app with code <code>\nRegistered machine <machine>\nIt shows online once its server runs: codework service start --home <home>\n",
 		"approveStatus": 200,
 		"approved": {
 			"idIsChosen": true,
@@ -47,7 +47,7 @@
 	"linkedCount": 1,
 	"disconnect": {
 		"exitCode": 0,
-		"output": "Disconnected from Relay\n",
+		"output": "Unregistered from Relay\n",
 		"machineFileHasRelay": false,
 		"ownedAfter": 0,
 		"linkedAfter": 0,

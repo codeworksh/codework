@@ -90,7 +90,6 @@ const checkAccess = async (
 		iat: Date.now(),
 		endpoint,
 		actor,
-		action: "view",
 	};
 	return fetch(`${relay.base}/v1/machines/check`, {
 		method: "POST",
@@ -230,7 +229,12 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 			await (await checkAccess(machineLinked, ownerEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
 		);
 		const personalScope = decodeCheck(
-			await (await checkAccess(machineLinked, ownerEp, { id: ownerMe.account.id, scope: personalWs.id })).json(),
+			await (
+				await checkAccess(machineLinked, memberEp, {
+					id: memberMe.account.id,
+					scope: memberMe.workspaces.find(Relay.isPersonalWorkspace)!.id,
+				})
+			).json(),
 		);
 		const rootClaim = decodeCheck(
 			await (await checkAccess(machineLinked, ownerEp, { id: "local", scope: "local" })).json(),
@@ -241,6 +245,37 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 		const unlinkedMachine = decodeCheck(
 			await (await checkAccess(machineUnlinked, memberEp, { id: memberMe.account.id, scope: teamWs.id })).json(),
 		);
+
+		// The owner's bound key gets owner access with no link and whatever the scope names.
+		const ownerAsOwner = async (machine: typeof machineLinked, scope: string) =>
+			decodeCheck(await (await checkAccess(machine, ownerEp, { id: ownerMe.account.id, scope })).json());
+		const ownerChecks = {
+			unlinkedPersonalScope: await ownerAsOwner(machineUnlinked, personalWs.id),
+			unlinkedSharedScope: await ownerAsOwner(machineUnlinked, teamWs.id),
+			unlinkedUnrelatedScope: await ownerAsOwner(machineUnlinked, randomUUID()),
+			unlinkedNonUuidScope: await ownerAsOwner(machineUnlinked, "anything"),
+			linkedSharedScope: await ownerAsOwner(machineLinked, teamWs.id),
+			// A key bound to the member, naming the owner as its actor.
+			otherAccountsKey: decodeCheck(
+				await (
+					await checkAccess(machineUnlinked, memberEp, { id: ownerMe.account.id, scope: personalWs.id })
+				).json(),
+			),
+			// The owner of one machine is no one on another account's machine.
+			outsiderOnOwnersMachine: decodeCheck(
+				await (
+					await checkAccess(machineUnlinked, outsiderEp, { id: outsiderMe.account.id, scope: personalWs.id })
+				).json(),
+			),
+		};
+		relay.query(
+			`UPDATE devkey SET expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute') WHERE endpoint_id = '${ownerEp}'`,
+		);
+		const ownerExpiredKey = await ownerAsOwner(machineUnlinked, personalWs.id);
+		expect((await bindKey(owner, ownerKey, ownerMe.account.id)).status).toBe(200);
+		expect((await asPerson(owner, `/v1/endpoints/${ownerEp}`, { method: "DELETE" })).status).toBe(204);
+		const ownerUnboundKey = await ownerAsOwner(machineUnlinked, personalWs.id);
+		expect((await bindKey(owner, ownerKey, ownerMe.account.id)).status).toBe(200);
 
 		// Member removed from workspace -> denied immediately.
 		relay.query(`DELETE FROM member WHERE workspace_id = '${teamWs.id}' AND account_id = '${memberMe.account.id}'`);
@@ -301,6 +336,10 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 			id: memberMe.account.id,
 			scope: teamWs.id,
 		});
+		const ownerAfterRevokeCheck = await checkAccess(machineLinked, ownerEp, {
+			id: ownerMe.account.id,
+			scope: personalWs.id,
+		});
 		const irohAfterRevoke = await irohCallout(machineLinked.endpointId, irohToken);
 
 		const artifact = {
@@ -332,12 +371,17 @@ describe.skipIf(secretKey === undefined)("relay authorization, endpoints, and ir
 				rootClaim,
 				nonMember,
 				unlinkedMachine,
+				owner: { ...ownerChecks, expiredKey: ownerExpiredKey, unboundKey: ownerUnboundKey },
 				afterMemberRemoved,
 				afterUnbind,
 				nonAdminUnlink: { status: nonAdminUnlink.status, tag: decodeError(await nonAdminUnlink.json())._tag },
 				ownerUnlinkStatus: ownerUnlink.status,
 				afterUnlink,
 				afterRevoke: { status: afterRevokeCheck.status, tag: decodeError(await afterRevokeCheck.json())._tag },
+				ownerAfterRevoke: {
+					status: ownerAfterRevokeCheck.status,
+					tag: decodeError(await ownerAfterRevokeCheck.json())._tag,
+				},
 				remainingLinksForRevokedMachine: Number(
 					relay.query(`SELECT count(*) FROM link WHERE machine_id = '${machineLinked.id}'`),
 				),

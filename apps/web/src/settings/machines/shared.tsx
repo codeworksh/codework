@@ -37,8 +37,9 @@ export const THIS_MACHINE = "localhost";
 
 const shortId = (id: string) => (id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id);
 
-/** Whether a paired machine answers as itself, so what it says about its links holds. */
-export const isReachable = (server: RemoteServerStatus) => server.paired && server.mismatch === null && server.online;
+/** Whether a paired or owned machine answers as itself, so what it says about its links holds. */
+export const isReachable = (server: RemoteServerStatus) =>
+	(server.paired || server.accessMode === "owner") && server.mismatch === null && server.online;
 
 type Machines = Atom.Type<ReturnType<typeof machinesAtom>>;
 

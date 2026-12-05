@@ -5,7 +5,7 @@ import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
 import { NodeServices } from "@effect/platform-node";
 import type { Endpoint } from "@number0/iroh";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import { RpcClient, RpcSerialization, RpcTest } from "effect/rpc";
 import { Socket } from "effect/socket";
 import { SqlClient } from "effect/sql";
@@ -65,7 +65,7 @@ const waitFor = async <A>(read: () => A | undefined | Promise<A | undefined>, wh
 
 const startMockRelay = async (
 	machinePublicKey: Jws.PublicKey,
-	decide: (claims: Relay.CheckClaims) => { readonly allowed: boolean; readonly name: string | null },
+	decide: (claims: Relay.CheckClaims) => Relay.CheckResult,
 ) => {
 	const checks: Array<Relay.CheckClaims> = [];
 	const decodeBody = Schema.decodeUnknownEffect(Schema.fromJsonString(Relay.SignedRequest));
@@ -146,20 +146,30 @@ const appLayer = (dbPath: string, directAddrsOf: (endpointId: string) => Readonl
 	);
 };
 
-it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, rotates scopes, upgrades in place, and cleans up on sign-out", async () => {
+it("pairs over Iroh, falls back from dead direct URLs, reconciles owner and member rows, rotates scopes, upgrades in place, and cleans up on sign-out", async () => {
 	// Two remote host machines: A (paired over Iroh + fallback test) and B (workspace member -> upgraded in place to paired).
 	const homeA = tempDir("host-a");
 	const homeB = tempDir("host-b");
+	const homeC = tempDir("host-c");
 	const appDir = tempDir("app");
 
 	const idB = await Effect.runPromise(MachineFile.identity(homeB).pipe(Effect.provide(NodeServices.layer)));
 	let allowedScopes = new Set(["ws_team"]);
-	const relay = await startMockRelay(Jws.publicOf(idB.key), (claims) => ({
-		allowed: allowedScopes.has(claims.actor.scope),
-		name: "Teammate",
-	}));
+	const relay = await startMockRelay(Jws.publicOf(idB.key), (claims) =>
+		allowedScopes.has(claims.actor.scope) ? { allowed: true, access: "view", name: "Teammate" } : { allowed: false },
+	);
 	await Effect.runPromise(
 		MachineFile.update(homeB, {}, (m) => Effect.succeed({ ...m, relay: { url: relay.url } })).pipe(
+			Effect.provide(NodeServices.layer),
+		),
+	);
+	// Machine C is registered to the signed-in account: Relay answers owner whatever the scope.
+	const idC = await Effect.runPromise(MachineFile.identity(homeC).pipe(Effect.provide(NodeServices.layer)));
+	const ownerRelay = await startMockRelay(Jws.publicOf(idC.key), (claims) =>
+		claims.actor.id === "acct_member" ? { allowed: true, access: "owner", name: "Me" } : { allowed: false },
+	);
+	await Effect.runPromise(
+		MachineFile.update(homeC, {}, (m) => Effect.succeed({ ...m, relay: { url: ownerRelay.url } })).pipe(
 			Effect.provide(NodeServices.layer),
 		),
 	);
@@ -170,12 +180,14 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 	const result = await Effect.gen(function* () {
 		yield* Layer.build(hostLayer(homeA, (ep) => void endpoints.set(ep.id().toString(), ep)));
 		yield* Layer.build(hostLayer(homeB, (ep) => void endpoints.set(ep.id().toString(), ep)));
+		yield* Layer.build(hostLayer(homeC, (ep) => void endpoints.set(ep.id().toString(), ep)));
 		const appCtx = yield* Layer.build(appLayer(join(appDir, "app.db"), directAddrsOf));
 
 		return yield* Effect.scoped(
 			Effect.gen(function* () {
 				const hostA = yield* connectHost(homeA);
 				const hostB = yield* connectHost(homeB);
+				const hostC = yield* connectHost(homeC);
 				const sessionA = yield* hostA["session.create"]({});
 				const sessionB = yield* hostB["session.create"]({});
 				const pairInfoA = yield* hostA["device.pair"]({});
@@ -251,10 +263,11 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 				// 4. Member reconciliation:
 				//    - machine B listed in TWO shared workspaces collapses to ONE member row
 				//    - machine A (already paired) is skipped (no duplicate member row)
-				yield* rpc["servers.reconcileMembers"]({
+				yield* rpc["servers.reconcileRelay"]({
 					accountId: "acct_member",
 					entries: [
 						{
+							access: "member",
 							workspaceId: "ws_team",
 							machineId: machineInfoB.id!,
 							name: "Build Box B",
@@ -262,6 +275,7 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 							irohRelayUrl: null,
 						},
 						{
+							access: "member",
 							workspaceId: "ws_backup",
 							machineId: machineInfoB.id!,
 							name: "Build Box B",
@@ -269,6 +283,7 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 							irohRelayUrl: null,
 						},
 						{
+							access: "member",
 							workspaceId: "ws_team",
 							machineId: (yield* hostA["machine.info"]({})).id!,
 							name: "Already Paired A",
@@ -325,7 +340,7 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 				);
 
 				// 6. Unlink cleanup: reconciling without machine B deletes the member row and cascades its mirror.
-				yield* rpc["servers.reconcileMembers"]({ accountId: "acct_member", entries: [] });
+				yield* rpc["servers.reconcileRelay"]({ accountId: "acct_member", entries: [] });
 				const memberRowsAfterUnlink = yield* sql<{
 					id: string;
 				}>`SELECT id FROM machine WHERE access_mode = 'member'`;
@@ -334,10 +349,11 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 				}>`SELECT id FROM session WHERE machine_id = ${memberRowId}`;
 
 				// 7. Re-add as member, then pair in place -> upgrades member row in place to paired (same row id, no store_id collision).
-				yield* rpc["servers.reconcileMembers"]({
+				yield* rpc["servers.reconcileRelay"]({
 					accountId: "acct_member",
 					entries: [
 						{
+							access: "member",
 							workspaceId: "ws_backup",
 							machineId: machineInfoB.id!,
 							name: "Build Box B",
@@ -367,26 +383,102 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 			SELECT access_mode, scope, device FROM machine WHERE id = ${upgradedId}
 		`;
 
-				// 8. Sign-out clears all member rows immediately while leaving paired rows intact.
-				yield* rpc["servers.reconcileMembers"]({
+				// 8. An owned machine needs no pairing: owning it outranks viewing it through a shared workspace,
+				//    and a machine already paired stays paired with no owner row beside it.
+				const sessionC = yield* hostC["session.create"]({});
+				const pairInfoC = yield* hostC["device.pair"]({});
+				const machineIdC = (yield* hostC["machine.info"]({})).id!;
+				const machineIdA = (yield* hostA["machine.info"]({})).id!;
+				const ownedEntries = [
+					{
+						access: "owner",
+						workspaceId: "ws_personal",
+						machineId: machineIdC,
+						name: "My Box C",
+						endpointId: pairInfoC.endpointId,
+						irohRelayUrl: null,
+					},
+					{
+						access: "member",
+						workspaceId: "ws_team",
+						machineId: machineIdC,
+						name: "My Box C",
+						endpointId: pairInfoC.endpointId,
+						irohRelayUrl: null,
+					},
+					{
+						access: "owner",
+						workspaceId: "ws_personal",
+						machineId: machineIdA,
+						name: "Already Paired A",
+						endpointId: pairInfoA.endpointId,
+						irohRelayUrl: null,
+					},
+				] as const;
+				yield* rpc["servers.reconcileRelay"]({ accountId: "acct_member", entries: ownedEntries });
+				const ownerRows = yield* sql<{ id: string; scope: string | null; identity: string | null }>`
+					SELECT id, scope, identity FROM machine WHERE access_mode = 'owner'
+				`;
+				const ownerRowId = ownerRows[0]!.id;
+				yield* Effect.promise(() =>
+					waitFor(async () => {
+						const rows = await Effect.runPromise(
+							sql<{
+								id: string;
+							}>`SELECT id FROM session WHERE id = ${sessionC.session.id} AND machine_id = ${ownerRowId}`,
+						);
+						return rows.length === 1 ? true : undefined;
+					}, "owned machine C session synced as owner"),
+				);
+				// Like a paired row: its own record is read, a write lands, and host calls answer.
+				const [ownerFacts] = yield* sql<{ workspaces: string | null }>`
+					SELECT workspaces FROM machine WHERE id = ${ownerRowId}
+				`;
+				yield* rpc["servers.label"]({ id: ownerRowId, label: "Renamed C" });
+				const labelOnMachine = (yield* hostC["machine.info"]({})).givenName;
+				const ownerHostInfo = yield* rpc["host.info"]({ machineId: ownerRowId }).pipe(
+					Effect.match({ onSuccess: () => "ok", onFailure: (err) => err._tag }),
+				);
+				const statuses = yield* rpc["servers.watch"](undefined).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+				const ownerStatus = statuses.find((status) => status.id === ownerRowId);
+				const pairedA = statuses.find((status) => status.id === rowIdA);
+				// Leaving the inventory removes the owner row and its mirror.
+				yield* rpc["servers.reconcileRelay"]({ accountId: "acct_member", entries: [] });
+				const ownerRowsAfterLeaving = (yield* sql<{
+					id: string;
+				}>`SELECT id FROM machine WHERE access_mode = 'owner'`).length;
+				const sessionsCAfterLeaving = (yield* sql<{
+					id: string;
+				}>`SELECT id FROM session WHERE machine_id = ${ownerRowId}`).length;
+
+				// 9. Sign-out clears all owner and member rows immediately while leaving paired rows intact.
+				yield* rpc["servers.reconcileRelay"]({
 					accountId: "acct_member",
 					entries: [
 						{
+							access: "member",
 							workspaceId: "ws_team",
 							machineId: "0196f3a0-0000-7000-8000-000000000099",
 							name: "Ghost Box",
 							endpointId: "a".repeat(64),
 							irohRelayUrl: null,
 						},
+						...ownedEntries,
 					],
 				});
 				const ghostCountBeforeSignOut = (yield* sql<{
 					id: string;
 				}>`SELECT id FROM machine WHERE access_mode = 'member'`).length;
-				yield* rpc["servers.reconcileMembers"]({ accountId: null, entries: [] });
+				const ownerCountBeforeSignOut = (yield* sql<{
+					id: string;
+				}>`SELECT id FROM machine WHERE access_mode = 'owner'`).length;
+				yield* rpc["servers.reconcileRelay"]({ accountId: null, entries: [] });
 				const memberCountAfterSignOut = (yield* sql<{
 					id: string;
 				}>`SELECT id FROM machine WHERE access_mode = 'member'`).length;
+				const ownerCountAfterSignOut = (yield* sql<{
+					id: string;
+				}>`SELECT id FROM machine WHERE access_mode = 'owner'`).length;
 				const pairedCountAfterSignOut = (yield* sql<{
 					id: string;
 				}>`SELECT id FROM machine WHERE kind = 'remote' AND access_mode = 'paired'`).length;
@@ -406,8 +498,26 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles member rows, r
 					upgradedMode: upgradedRow?.accessMode,
 					upgradedScope: upgradedRow?.scope,
 					upgradedHasDevice: upgradedRow?.device !== null,
+					owner: {
+						rowCount: ownerRows.length,
+						scope: ownerRows[0]!.scope,
+						identityIsC: ownerRows[0]!.identity === machineIdC,
+						synced: true,
+						readItsRecord: ownerFacts?.workspaces !== null,
+						labelOnMachine,
+						hostInfo: ownerHostInfo,
+						status:
+							ownerStatus?.kind === "remote"
+								? { accessMode: ownerStatus.accessMode, paired: ownerStatus.paired, online: ownerStatus.online }
+								: null,
+						pairedAStays: pairedA?.kind === "remote" ? pairedA.accessMode : null,
+						rowsAfterLeaving: ownerRowsAfterLeaving,
+						sessionsAfterLeaving: sessionsCAfterLeaving,
+					},
 					ghostCountBeforeSignOut,
 					memberCountAfterSignOut,
+					ownerCountBeforeSignOut,
+					ownerCountAfterSignOut,
 					pairedCountAfterSignOut,
 				};
 			}),

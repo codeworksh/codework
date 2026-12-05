@@ -1,17 +1,17 @@
 import { Machine } from "@codeworksh/schema/machine";
 import { shellQuoted } from "@codeworksh/schema/shell";
 import { Effect, Option } from "effect";
-import * as Runtime from "../../../framework/runtime.ts";
-import * as MachineRelay from "../../../machine/relay.ts";
-import * as Discovery from "../../../server/discovery.ts";
-import { reportFailure } from "../../error.ts";
-import { writeOut } from "../../output.ts";
-import * as Service from "../../service.ts";
-import { Cmd } from "../cmd.ts";
+import * as Runtime from "../../../../framework/runtime.ts";
+import * as MachineRelay from "../../../../machine/relay.ts";
+import * as Discovery from "../../../../server/discovery.ts";
+import { reportFailure } from "../../../error.ts";
+import { writeOut } from "../../../output.ts";
+import * as Service from "../../../service.ts";
+import { Cmd } from "../../cmd.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect,
-	Effect.fn("CLI.connect")(
+	Cmd.commands.machine.commands.register,
+	Effect.fn("CLI.machine.register")(
 		function* ({ machineId }) {
 			const spec = yield* Cmd.spec;
 			const paths = yield* Service.home(spec);
@@ -20,7 +20,7 @@ export default Runtime.handler(
 				machineId: Option.getOrUndefined(machineId),
 				onCode: (code) => writeOut(`Approve this machine in the CodeWork app with code ${code}\n`),
 			});
-			yield* writeOut(`Connected machine ${connected.machineId}\n`);
+			yield* writeOut(`Registered machine ${connected.machineId}\n`);
 			// Relay sees a machine online while its server runs; say how when it doesn't yet.
 			if ((yield* Discovery.discover(paths.home)) === undefined) {
 				const home = Option.match(spec.home, {
@@ -33,7 +33,7 @@ export default Runtime.handler(
 		Effect.catchReason("HttpClientError", "TransportError", (reason) =>
 			Effect.fail(
 				new Machine.ConnectError({
-					message: `Can't reach Relay servers at ${new URL(reason.request.url).origin}; check your connection, then run connect again`,
+					message: `Can't reach Relay servers at ${new URL(reason.request.url).origin}; check your connection, then run codework machine register again`,
 				}),
 			),
 		),

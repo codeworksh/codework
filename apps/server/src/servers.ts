@@ -16,13 +16,13 @@ import { SqlClient } from "effect/sql";
 import os from "node:os";
 import path from "node:path";
 import {
-	type AccessMode,
+	AccessMode,
 	type CliEnvVar,
 	type EndpointProof,
 	LOCAL_SERVER,
-	type MemberMachineEntry,
 	type Mismatch,
 	PairingRefused,
+	type RelayMachineEntry,
 	RemoteServerStatus,
 	type ServerAdd,
 	ServersError,
@@ -89,14 +89,17 @@ export interface LocalRow {
 	readonly isDefault: boolean;
 }
 
-/** A remote server as stored: paired (direct URL and/or Iroh) or workspace member (Iroh-only, read-only). */
+/**
+ * A remote server as stored: paired (direct URL and/or Iroh), owned by the signed-in account (Iroh-only),
+ * or workspace member (Iroh-only, read-only).
+ */
 export interface RemoteRow {
 	readonly id: string;
 	readonly kind: "remote";
 	/** As shown: {@link nameOf}. */
 	readonly name: string;
 	readonly host: string | null;
-	/** The label stored on the machine (or listed by Relay for member rows). */
+	/** The label stored on the machine (or listed by Relay for owner and member rows). */
 	readonly label: string | null;
 	readonly version: string | null;
 	readonly seenAt: number | null;
@@ -106,17 +109,17 @@ export interface RemoteRow {
 	readonly machineId: string | null;
 	/** The Relay registration it last reported, or null when unregistered. */
 	readonly relay: RemoteServerStatus["relay"];
-	/** Direct WebSocket URL; null for Iroh-only paired or member rows. */
+	/** Direct WebSocket URL; null for Iroh-only paired, owner and member rows. */
 	readonly url: string | null;
 	/** The machine's Iroh endpoint id (64-char lowercase hex); derived from `machineKey` if paired over WS. */
 	readonly irohEndpointId: string | null;
 	/** The machine's home iroh-relay URL, when known. */
 	readonly irohRelayUrl: string | null;
-	/** `paired` for full device access, `member` for read-only workspace access over Iroh. */
+	/** `paired` or `owner` for full access, `member` for read-only workspace access over Iroh. */
 	readonly accessMode: AccessMode;
-	/** The shared workspace id a `member` row connects as; null for `paired` rows. */
+	/** The workspace id an `owner` or `member` row connects as; null for `paired` rows. */
 	readonly scope: string | null;
-	/** The id the machine gave this app's key; none once the machine refused it, or for member rows. */
+	/** The id the machine gave this app's key; none once the machine refused it, or for owner and member rows. */
 	readonly device: string | null;
 	/** The machine's identity key, as it paired: every ticket it grants is signed with it. */
 	readonly machineKey: Jws.PublicKey | null;
@@ -155,8 +158,14 @@ const encodeMachineKey = Schema.encodeSync(MachineKey);
 const DeviceKey = Schema.fromJsonString(Jws.PrivateKey);
 
 const isEndpointId = Schema.is(Relay.EndpointId);
+const isAccessMode = Schema.is(AccessMode);
 
 const fail = (message: string) => new ServersError({ message });
+
+const managedByRelay = (mode: Exclude<AccessMode, "paired">) =>
+	mode === "owner"
+		? "A machine your account owns is managed by Relay."
+		: "A workspace member machine is managed by Relay.";
 
 /** A path typed in Settings: `~` is the user's home; blank means none; anything else must be absolute. */
 const chosenPath = (input: string | null) =>
@@ -240,8 +249,8 @@ const nextEnv = (chosen: ReadonlyArray<CliEnvVar>, saved: StoredEnv) =>
 		return next;
 	});
 
-/** Mirror rows removed when a member machine disappears from Relay's lists. */
-export interface RemovedMember {
+/** Mirror rows removed when an owner or member machine disappears from Relay's lists. */
+export interface Removed {
 	readonly id: string;
 	readonly projects: ReadonlyArray<string>;
 	readonly spaces: ReadonlyArray<string>;
@@ -287,18 +296,18 @@ export class Service extends Context.Service<
 		readonly deviceKey: Jws.PrivateKey;
 		/** This app's shared Iroh client endpoint bound to {@link deviceKey}. */
 		readonly iroh: typeof Iroh.Service.Service;
-		/** The currently signed-in Relay account id, used as actor id for `member` rows. */
+		/** The currently signed-in Relay account id, used as actor id for `owner` and `member` rows. */
 		readonly accountId: Effect.Effect<string | null>;
 		/** Signs an `endpoint.bind` proof for `accountId` and collects paired endpoints to vouch for. */
 		readonly endpointProof: (accountId: string, extraVouch?: ReadonlyArray<string>) => Effect.Effect<EndpointProof>;
 		/**
-		 * Reconciles read-only `member` rows against Relay's shared workspace listings. Returns mirror
-		 * metadata of removed `member` rows so callers can emit mirror-cascade notices.
+		 * Reconciles `owner` and `member` rows against the machines Relay lists for the account. Returns
+		 * mirror metadata of removed rows so callers can emit mirror-cascade notices.
 		 */
-		readonly reconcileMembers: (
+		readonly reconcileRelay: (
 			accountId: string | null,
-			entries: ReadonlyArray<MemberMachineEntry>,
-		) => Effect.Effect<ReadonlyArray<RemovedMember>>;
+			entries: ReadonlyArray<RelayMachineEntry>,
+		) => Effect.Effect<ReadonlyArray<Removed>>;
 		/**
 		 * If a `member` row's current `scope` stops working, rotates it to another shared workspace that
 		 * lists the same machine and announces the route change. Returns true when rotated.
@@ -391,7 +400,7 @@ export const layer = Layer.effect(
 									: yield* Jws.irohEndpointId(decodedKey).pipe(Effect.orElseSucceed(() => null)));
 							const name = nameOf({ kind, url, label, irohEndpointId: endpointId, ...row });
 							if (kind === "remote" && (url !== null || endpointId !== null)) {
-								const mode: AccessMode = accessMode === "member" ? "member" : "paired";
+								const mode: AccessMode = isAccessMode(accessMode) ? accessMode : "paired";
 								return {
 									id: row.id,
 									kind,
@@ -407,10 +416,10 @@ export const layer = Layer.effect(
 									irohEndpointId: endpointId,
 									irohRelayUrl,
 									accessMode: mode,
-									scope: mode === "member" ? scope : null,
-									device: mode === "member" ? null : device,
-									machineKey: mode === "member" ? null : decodedKey,
-									mismatch: mode === "member" ? null : (mismatches.get(row.id) ?? null),
+									scope: mode === "paired" ? null : scope,
+									device: mode === "paired" ? device : null,
+									machineKey: mode === "paired" ? decodedKey : null,
+									mismatch: mode === "paired" ? (mismatches.get(row.id) ?? null) : null,
 									isDefault: isDefault === 1,
 								} satisfies Row;
 							}
@@ -501,7 +510,7 @@ export const layer = Layer.effect(
 					if (device === undefined)
 						return yield* new PairingRefused({
 							message:
-								"That pairing code was not accepted. Run codework service pair on the machine for a new one.",
+								"That pairing code was not accepted. Run codework machine pair on the machine for a new one.",
 						});
 					const derivedEndpointId = yield* Jws.irohEndpointId(device.machine).pipe(Effect.orDie);
 					return {
@@ -528,7 +537,7 @@ export const layer = Layer.effect(
 								error.reason === "invalid_code"
 									? new PairingRefused({
 											message:
-												"That pairing code was not accepted. Run codework service pair on the machine for a new one.",
+												"That pairing code was not accepted. Run codework machine pair on the machine for a new one.",
 										})
 									: fail("No Machine answered at that endpoint ID. Check it, then try again."),
 							),
@@ -563,14 +572,15 @@ export const layer = Layer.effect(
 					seenAt,
 				};
 				yield* sql`UPDATE machine SET ${sql.update(fields)} WHERE id = ${id}`.pipe(Effect.orDie);
-				// If a local or paired row just learned its machine identity, drop any member row for the same machine.
+				// If a local or paired row just learned its machine identity, drop any Relay row for the same machine.
 				if (machineId !== undefined && machineId !== null) {
 					const [self] = yield* sql<{ accessMode: string }>`
 						SELECT access_mode FROM machine WHERE id = ${id}
 					`.pipe(Effect.orDie);
-					if (self !== undefined && self.accessMode !== "member") {
+					if (self !== undefined && self.accessMode === "paired") {
 						yield* sql`
-							DELETE FROM machine WHERE access_mode = 'member' AND identity = ${machineId} AND id <> ${id}
+							DELETE FROM machine
+							WHERE access_mode IN ('owner', 'member') AND identity = ${machineId} AND id <> ${id}
 						`.pipe(Effect.orDie);
 					}
 				}
@@ -598,11 +608,11 @@ export const layer = Layer.effect(
 				const paired = yield* pair({ url, irohEndpointId, irohRelayUrl, code: input.code });
 				const assignedId = yield* transaction(
 					Effect.gen(function* () {
-						// Pairing with a machine that already exists as a `member` row upgrades that row in place
-						// so it preserves its mirror and never collides on `store_id`.
+						// Pairing with a machine that already exists as an `owner` or `member` row upgrades that row
+						// in place so it preserves its mirror and never collides on `store_id`.
 						const [existingMember] = yield* sql<{ id: string; irohRelayUrl: string | null }>`
 							SELECT id, iroh_relay_url FROM machine
-							WHERE access_mode = 'member' AND iroh_endpoint_id = ${paired.irohEndpointId}
+							WHERE access_mode IN ('owner', 'member') AND iroh_endpoint_id = ${paired.irohEndpointId}
 							LIMIT 1
 						`;
 						if (existingMember !== undefined) {
@@ -656,8 +666,7 @@ export const layer = Layer.effect(
 								Effect.flatMap((row) =>
 									Effect.gen(function* () {
 										if (row.kind !== "remote") return yield* fail("Only a remote server has a pairing code.");
-										if (row.accessMode === "member")
-											return yield* fail("A workspace member machine is managed by Relay.");
+										if (row.accessMode !== "paired") return yield* fail(managedByRelay(row.accessMode));
 										const nextUrl =
 											patch.url === undefined
 												? row.url
@@ -686,8 +695,7 @@ export const layer = Layer.effect(
 						const row = yield* get(id);
 						const fields: Record<string, string | null> = {};
 						if (row.kind === "remote") {
-							if (row.accessMode === "member")
-								return yield* fail("A workspace member machine is managed by Relay.");
+							if (row.accessMode !== "paired") return yield* fail(managedByRelay(row.accessMode));
 							if (patch.name !== undefined) return yield* fail("A paired Machine is renamed with its Label.");
 							if ([patch.executable, patch.home, patch.args, patch.env].some((value) => value !== undefined))
 								return yield* fail("A remote server has no executable, home, arguments or variables.");
@@ -772,7 +780,7 @@ export const layer = Layer.effect(
 				} satisfies EndpointProof;
 			}),
 
-			reconcileMembers: Effect.fn("Servers.reconcileMembers")(function* (accountId, entries) {
+			reconcileRelay: Effect.fn("Servers.reconcileRelay")(function* (accountId, entries) {
 				const accountChanged = activeAccountId !== accountId;
 				activeAccountId = accountId;
 
@@ -792,15 +800,17 @@ export const layer = Layer.effect(
 							spaces: ids(spaces),
 							sessions: ids(sessions),
 							threads: ids(threads),
-						} satisfies RemovedMember;
+						} satisfies Removed;
 					});
 
 				const deleted = yield* transaction(
 					Effect.gen(function* () {
 						if (accountId === null) {
-							const members = yield* sql<{ id: string }>`SELECT id FROM machine WHERE access_mode = 'member'`;
-							const removed: Array<RemovedMember> = [];
-							for (const { id } of members) {
+							const relayed = yield* sql<{ id: string }>`
+								SELECT id FROM machine WHERE access_mode IN ('owner', 'member')
+							`;
+							const removed: Array<Removed> = [];
+							for (const { id } of relayed) {
 								removed.push(yield* snapshotRemoved(id));
 								yield* sql`DELETE FROM machine WHERE id = ${id}`;
 								online.delete(id);
@@ -826,21 +836,22 @@ export const layer = Layer.effect(
 							FROM machine
 						`;
 
-						// Skip machines already owned locally or paired directly on this desktop.
+						// Skip machines already local or paired directly on this desktop: the pairing wins.
 						const ownedIdentities = new Set<string>();
 						const ownedEndpoints = new Set<string>();
-						const existingMembers: Array<{
+						const existingRelayed: Array<{
 							readonly id: string;
 							readonly identity: string | null;
 							readonly irohEndpointId: string | null;
 							readonly irohRelayUrl: string | null;
+							readonly accessMode: string;
 							readonly scope: string | null;
 							readonly label: string | null;
 						}> = [];
 
 						for (const row of existingRows) {
-							if (row.accessMode === "member") {
-								existingMembers.push(row);
+							if (row.accessMode === "member" || row.accessMode === "owner") {
+								existingRelayed.push(row);
 								continue;
 							}
 							if (row.identity !== null) ownedIdentities.add(row.identity);
@@ -852,15 +863,17 @@ export const layer = Layer.effect(
 							}
 						}
 
-						// Collapse entries across shared workspaces into one entry per unique machine.
+						// One entry per machine. Owning it outranks viewing it through a shared workspace, and a
+						// machine listed in several shared workspaces keeps every one as a scope to fall back on.
 						const grouped = new Map<
 							string,
 							{
+								access: RelayMachineEntry["access"];
 								readonly machineId: string;
-								readonly name: string;
-								readonly endpointId: string;
-								readonly irohRelayUrl: string | null;
-								readonly scopes: Array<string>;
+								name: string;
+								endpointId: string;
+								irohRelayUrl: string | null;
+								scopes: Array<string>;
 							}
 						>();
 						for (const entry of entries) {
@@ -869,15 +882,20 @@ export const layer = Layer.effect(
 							if (!isEndpointId(endpointId)) continue;
 							if (ownedIdentities.has(entry.machineId) || ownedEndpoints.has(endpointId)) continue;
 							const current = grouped.get(entry.machineId);
-							if (current === undefined) {
+							if (current === undefined || (entry.access === "owner" && current.access === "member")) {
 								grouped.set(entry.machineId, {
+									access: entry.access,
 									machineId: entry.machineId,
 									name: entry.name,
 									endpointId,
 									irohRelayUrl: entry.irohRelayUrl,
 									scopes: [entry.workspaceId],
 								});
-							} else if (!current.scopes.includes(entry.workspaceId)) {
+							} else if (
+								entry.access === "member" &&
+								current.access === "member" &&
+								!current.scopes.includes(entry.workspaceId)
+							) {
 								current.scopes.push(entry.workspaceId);
 							}
 						}
@@ -888,23 +906,30 @@ export const layer = Layer.effect(
 						const now = yield* Clock.currentTimeMillis;
 
 						for (const target of grouped.values()) {
-							const match = existingMembers.find(
+							const match = existingRelayed.find(
 								(m) =>
 									!keptIds.has(m.id) &&
 									(m.identity === target.machineId || m.irohEndpointId === target.endpointId),
 							);
+							// Only a member row falls back to another workspace; an owner's answer ignores its scope.
+							const keepScopes = (id: string) => {
+								if (target.access === "member") memberScopes.set(id, target.scopes);
+								else memberScopes.delete(id);
+								scopeRefusals.delete(id);
+							};
 							if (match !== undefined) {
 								keptIds.add(match.id);
 								const nextScope =
 									match.scope !== null && target.scopes.includes(match.scope)
 										? match.scope
 										: target.scopes[0]!;
-								memberScopes.set(match.id, target.scopes);
+								keepScopes(match.id);
 								const nextLabel = target.name.trim() === "" ? match.label : target.name;
 								if (
 									match.identity !== target.machineId ||
 									match.irohEndpointId !== target.endpointId ||
 									match.irohRelayUrl !== target.irohRelayUrl ||
+									match.accessMode !== target.access ||
 									match.scope !== nextScope ||
 									match.label !== nextLabel
 								) {
@@ -913,6 +938,7 @@ export const layer = Layer.effect(
 											identity: target.machineId,
 											irohEndpointId: target.endpointId,
 											irohRelayUrl: target.irohRelayUrl,
+											accessMode: target.access,
 											scope: nextScope,
 											label: nextLabel,
 										})}
@@ -922,7 +948,7 @@ export const layer = Layer.effect(
 							} else {
 								const id = crypto.randomUUID().slice(0, 8);
 								keptIds.add(id);
-								memberScopes.set(id, target.scopes);
+								keepScopes(id);
 								yield* sql`INSERT INTO machine ${sql.insert({
 									id,
 									kind: "remote",
@@ -932,7 +958,7 @@ export const layer = Layer.effect(
 									url: null,
 									irohEndpointId: target.endpointId,
 									irohRelayUrl: target.irohRelayUrl,
-									accessMode: "member",
+									accessMode: target.access,
 									scope: target.scopes[0]!,
 									device: null,
 									machineKey: null,
@@ -943,15 +969,15 @@ export const layer = Layer.effect(
 							}
 						}
 
-						const removed: Array<RemovedMember> = [];
-						for (const member of existingMembers) {
-							if (keptIds.has(member.id)) continue;
-							removed.push(yield* snapshotRemoved(member.id));
-							yield* sql`DELETE FROM machine WHERE id = ${member.id}`;
-							memberScopes.delete(member.id);
-							scopeRefusals.delete(member.id);
-							online.delete(member.id);
-							mismatches.delete(member.id);
+						const removed: Array<Removed> = [];
+						for (const row of existingRelayed) {
+							if (keptIds.has(row.id)) continue;
+							removed.push(yield* snapshotRemoved(row.id));
+							yield* sql`DELETE FROM machine WHERE id = ${row.id}`;
+							memberScopes.delete(row.id);
+							scopeRefusals.delete(row.id);
+							online.delete(row.id);
+							mismatches.delete(row.id);
 						}
 						return removed;
 					}),

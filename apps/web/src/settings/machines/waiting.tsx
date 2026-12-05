@@ -12,14 +12,14 @@ import { approveAtom, machinesAtom, machinesKey, relayFailure } from "../../kern
 import { Group, Section } from "../blocks";
 import { Done } from "../controls";
 
-/** Register a remote machine with Relay by running `codework connect` on it and entering its code. */
+/** Register a remote machine with Relay by running `codework machine register` on it and entering its code. */
 export function Waiting({ workspace }: { readonly workspace: Relay.Workspace }) {
 	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	return (
 		<Section title="Register a Machine" description="Run this on a machine, then approve its code here">
 			<Group>
 				<div className="flex flex-col gap-2 px-4 py-3.5">
-					<CopyCommand command="codework connect" />
+					<CopyCommand command="codework machine register" />
 					<ManualCode onAdded={refreshMachines} />
 				</div>
 			</Group>
@@ -27,7 +27,7 @@ export function Waiting({ workspace }: { readonly workspace: Relay.Workspace }) 
 	);
 }
 
-/** Enter the code printed by `codework connect` to approve and register that machine under this account. */
+/** Enter the code printed by `codework machine register` to approve and register that machine under this account. */
 function ManualCode({ onAdded }: { readonly onAdded: () => void }) {
 	const input = useRef<HTMLInputElement>(null);
 	const approve = useAtomSet(approveAtom, { mode: "promise" });
@@ -85,7 +85,7 @@ function ManualCode({ onAdded }: { readonly onAdded: () => void }) {
 							ref={input}
 							value={code}
 							placeholder="ABCD-EFGH"
-							aria-label="Code from codework connect"
+							aria-label="Code from codework machine register"
 							aria-invalid={error !== null}
 							autoComplete="off"
 							spellCheck={false}

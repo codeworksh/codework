@@ -290,32 +290,50 @@ export const unbindEndpointAtom = runtime.fn((endpointId: string) =>
 	}),
 );
 
-/** Fetches all shared workspaces' linked machines in parallel for local member row reconciliation. */
-export const fetchSharedMachinesAtom = runtime.fn((workspaceIds: ReadonlyArray<string>) =>
-	Effect.gen(function* () {
-		const client = yield* Client;
-		const lists = yield* Effect.forEach(
-			workspaceIds,
-			(workspaceId) =>
-				client.workspace.machines({ params: { workspaceId } }).pipe(
-					Effect.map((machines) =>
-						machines.map((machine) => ({
-							workspaceId,
-							machineId: machine.id,
-							name: machine.givenName ?? machine.localHostName ?? "",
-							endpointId: machine.endpointId,
-							irohRelayUrl: machine.irohRelayUrl,
-						})),
-					),
-					// Only Relay's own refusal means no machines; out of reach, the fetch fails and the
-					// rows already here stay.
-					Effect.catchTags({
-						"Relay.Forbidden": () => Effect.succeed([]),
-						"Relay.BadRequest": () => Effect.succeed([]),
-					}),
+/**
+ * Fetches the account's own machines and every shared workspace's linked machines in parallel, for the
+ * app server's owner and member rows. An owned machine names the personal workspace as its scope.
+ */
+export const fetchRelayMachinesAtom = runtime.fn(
+	(input: { readonly personalWorkspaceId: string; readonly sharedWorkspaceIds: ReadonlyArray<string> }) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const owned = client.me.machines().pipe(
+				Effect.map((machines) =>
+					machines.map((machine) => ({
+						access: "owner" as const,
+						workspaceId: input.personalWorkspaceId,
+						machineId: machine.id,
+						name: machine.givenName ?? machine.localHostName ?? "",
+						endpointId: machine.endpointId,
+						irohRelayUrl: machine.irohRelayUrl,
+					})),
 				),
-			{ concurrency: 4 },
-		);
-		return lists.flat();
-	}),
+			);
+			const shared = Effect.forEach(
+				input.sharedWorkspaceIds,
+				(workspaceId) =>
+					client.workspace.machines({ params: { workspaceId } }).pipe(
+						Effect.map((machines) =>
+							machines.map((machine) => ({
+								access: "member" as const,
+								workspaceId,
+								machineId: machine.id,
+								name: machine.givenName ?? machine.localHostName ?? "",
+								endpointId: machine.endpointId,
+								irohRelayUrl: machine.irohRelayUrl,
+							})),
+						),
+						// Only Relay's own refusal means no machines; out of reach, the fetch fails and the
+						// rows already here stay.
+						Effect.catchTags({
+							"Relay.Forbidden": () => Effect.succeed([]),
+							"Relay.BadRequest": () => Effect.succeed([]),
+						}),
+					),
+				{ concurrency: 4 },
+			);
+			const [mine, lists] = yield* Effect.all([owned, shared], { concurrency: 2 });
+			return [...mine, ...lists.flat()];
+		}),
 );

@@ -24,11 +24,13 @@ import { available, ensure, machine } from "./machines/orb.ts";
  *   continuing seamlessly when all non-DNS UDP is dropped (forcing the relayed path through iroh-relay 1.6.0).
  * - Registered machines linked to shared workspaces: non-owner member reads live over Iroh, while writes
  *   (`thread.prompt`), cross-account impersonation, reserved `local` claims, and unbound attacker keys fail.
- * - All four revocation paths (unlink machine, remove member, delete workspace, CLI `codework disconnect`)
+ * - All four revocation paths (unlink machine, remove member, delete workspace, CLI `codework machine unregister`)
  *   drop the member within the authority window, and `machine.json` keeps zero workspace state.
  * - Home backup restore preserves machine id & links; rebuilt home takes the id back via `--machine-id`
  *   only on owner approval (non-owner refused), while the old machine gets `MachineRevoked` and drops actors.
- * - Relay outage fails closed for members within answer life while paired root traffic continues uninterrupted.
+ * - The owner's signed-in desktop controls its registered, unpaired machines without pairing (owner rows,
+ *   full sync, writes), keeps a paired machine paired, and loses the owner connection on unregister.
+ * - Relay outage fails closed for members and owners within answer life while paired root traffic continues.
  */
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -181,7 +183,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 	) => {
 		const flag = machineIdFlag === undefined ? "" : ` --machine-id ${machineIdFlag}`;
 		const out = await m.sh(
-			`CODEWORK_RELAY_URL=${vmRelayUrl} ${cliBin(m)} connect${flag} > ${m.cwHome}/connect.log 2>&1 &
+			`CODEWORK_RELAY_URL=${vmRelayUrl} ${cliBin(m)} machine register${flag} > ${m.cwHome}/connect.log 2>&1 &
 			PID=$!
 			for _ in $(seq 1 100); do
 				CODE=$(grep -oE 'code [A-Z0-9-]+' ${m.cwHome}/connect.log | awk '{print $2}' | head -n1 || true)
@@ -199,7 +201,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		if (approveRes.status !== 200) return { approveStatus: approveRes.status, machineId: null as string | null };
 		await waitFor(async () => {
 			const log = await m.sh(`cat ${m.cwHome}/connect.log 2>/dev/null || true`);
-			return log.includes("Connected machine") ? true : undefined;
+			return log.includes("Registered machine") ? true : undefined;
 		}, `${m.name} connect completion`);
 		const info = (await m.drive([["machine.info", {}]]))[0] as { id: string; relay: { url: string } | null };
 		return { approveStatus: approveRes.status, machineId: info.id };
@@ -301,7 +303,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		relay?.stop();
 	}, 120_000);
 
-	it("exercises P2P direct/relayed paths, unregistered pairing, view-only access, all revocations, backup/rebuild, and Relay outage across three machines", async () => {
+	it("exercises P2P direct/relayed paths, unregistered pairing, owner and view-only access, all revocations, backup/rebuild, and Relay outage across three machines", async () => {
 		const ownerHome = tempDir("orb-owner-desk");
 		const memberHome = tempDir("orb-member-desk");
 		const ownerDesk = await app(ownerHome, { CODEWORK_IROH_RELAYS: macIrohRelayUrl });
@@ -375,9 +377,10 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		// Bind member desktop + reconcile Team 1 machines as read-only member rows.
 		await bindDesk(memberDesk, member, memberAccountId);
 		await memberDesk.run((rpc) =>
-			rpc["servers.reconcileMembers"]({
+			rpc["servers.reconcileRelay"]({
 				accountId: memberAccountId,
 				entries: team1Machines.map((m) => ({
+					access: "member" as const,
 					workspaceId: team1.id,
 					machineId: m.id,
 					name: m.givenName ?? m.localHostName,
@@ -433,7 +436,11 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		});
 
 		// Helper: open a live actor stream and wait for it to close once revoked.
-		const openWatchedActor = async (endpointId: string, scope: string) => {
+		const openWatchedActor = async (
+			endpointId: string,
+			scope: string,
+			who: { readonly key: Jws.PrivateKey; readonly id: string } = { key: memberDirectKey, id: memberAccountId },
+		) => {
 			let closed = false;
 			const provider = ConfigProvider.fromEnv({ env: { CODEWORK_IROH_RELAYS: macIrohRelayUrl } });
 			const controller = new AbortController();
@@ -443,7 +450,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 						const iroh = yield* Iroh.Service;
 						const { socket } = yield* iroh.connect({
 							target: { endpointId, relayUrl: macIrohRelayUrl },
-							hello: { type: "hello", protocol: 1, kind: "actor", actor: { id: memberAccountId, scope } },
+							hello: { type: "hello", protocol: 1, kind: "actor", actor: { id: who.id, scope } },
 						});
 						const reader = yield* socket.reader;
 						while (true) {
@@ -454,7 +461,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 							}
 						}
 					}),
-				).pipe(Effect.provide(Iroh.layer(memberDirectKey)), Effect.provide(ConfigProvider.layer(provider))),
+				).pipe(Effect.provide(Iroh.layer(who.key)), Effect.provide(ConfigProvider.layer(provider))),
 				{ signal: controller.signal },
 			).catch(() => {
 				closed = true;
@@ -469,6 +476,75 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 					await running;
 				},
 			};
+		};
+
+		// 3b. The owner's desktop reconciles its own inventory: cw-b and cw-c become owner rows without pairing
+		//     and sync like paired ones; cw-a, already paired, stays paired with no owner row beside it.
+		const ownerPersonal = ((await (await asUser(owner, "/v1/me")).json()) as Relay.Me).workspaces.find(
+			Relay.isPersonalWorkspace,
+		)!;
+		const reconcileOwned = async () => {
+			const owned = decodeMachines(await (await asUser(owner, "/v1/machines")).json());
+			await ownerDesk.run((rpc) =>
+				rpc["servers.reconcileRelay"]({
+					accountId: ownerAccountId,
+					entries: owned.map((m) => ({
+						access: "owner" as const,
+						workspaceId: ownerPersonal.id,
+						machineId: m.id,
+						name: m.givenName ?? m.localHostName,
+						endpointId: m.endpointId,
+						irohRelayUrl: macIrohRelayUrl,
+					})),
+				}),
+			);
+			return owned;
+		};
+		const ownedList = await reconcileOwned();
+		const ownerRowOf = (machineId: string) =>
+			query(ownerHome, "SELECT id FROM machine WHERE access_mode = 'owner' AND identity = ?", machineId)[0]?.id as
+				| string
+				| undefined;
+		const ownerCRowId = ownerRowOf(cMachineId)!;
+		const cOwnerSes = (
+			await cwC.drive([["session.create", { directory: cwC.cwHome, title: "cw-c-owner-session" }]])
+		)[0] as { session: { id: string } };
+		await waitFor(
+			() =>
+				query(
+					ownerHome,
+					"SELECT id FROM session WHERE id = ? AND machine_id = ?",
+					cOwnerSes.session.id,
+					ownerCRowId,
+				)[0]
+					? true
+					: undefined,
+			"owner synced cw-c over an owner row without pairing",
+			25_000,
+		);
+		const ownerDirectKey = await Effect.runPromise(Jws.generate());
+		await bindKey(ownerDirectKey, owner, ownerAccountId);
+		const ownedCEndpoint = ownedList.find((m) => m.id === cMachineId)!.endpointId;
+		const ownerWriteExit = await dialActor(
+			ownerDirectKey,
+			ownedCEndpoint,
+			{ id: ownerAccountId, scope: ownerPersonal.id },
+			(rpc) => rpc["session.create"]({}),
+		);
+		const ownerDeviceListExit = await dialActor(
+			ownerDirectKey,
+			ownedCEndpoint,
+			{ id: ownerAccountId, scope: ownerPersonal.id },
+			(rpc) => rpc["device.list"]({}),
+		);
+		const ownerAccess = {
+			ownerRowForB: ownerRowOf(bMachineId) !== undefined,
+			ownerRowForC: true,
+			noOwnerRowForPairedA: ownerRowOf(aMachineId) === undefined,
+			pairedAStays: query(ownerHome, "SELECT access_mode FROM machine WHERE id = ?", ownerAId)[0]?.access_mode,
+			cSynced: true,
+			write: failureTag(ownerWriteExit),
+			deviceList: failureTag(ownerDeviceListExit),
 		};
 
 		// 4a. Unlink cw-a -> active member drops within answer life.
@@ -492,16 +568,25 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		await connDeleteWs.waitClosed("member dropped after workspace delete");
 		await connDeleteWs.abort();
 
-		// 4d. Deregister cw-c via CLI `codework disconnect` -> active member drops immediately and machine.json clears relay.
+		// 4d. Unregister cw-c via CLI `codework machine unregister` -> active member drops immediately and machine.json clears relay.
 		const team3 = await createWorkspace("Orb Team 3");
 		addMemberToWorkspace(team3.id, memberAccountId);
 		await linkMachine(team3.id, cMachineId);
 		const team3Machines = decodeMachines(await (await asUser(member, `/v1/workspaces/${team3.id}/machines`)).json());
 		const cEndpointId = team3Machines.find((m) => m.id === cMachineId)!.endpointId;
 		const connDeregister = await openWatchedActor(cEndpointId, team3.id);
-		await cwC.sh(`CODEWORK_RELAY_URL=${vmRelayUrl} ${cliBin(cwC)} disconnect`);
-		await connDeregister.waitClosed("member dropped after CLI disconnect");
+		const ownerDeregister = await openWatchedActor(cEndpointId, ownerPersonal.id, {
+			key: ownerDirectKey,
+			id: ownerAccountId,
+		});
+		await cwC.sh(`CODEWORK_RELAY_URL=${vmRelayUrl} ${cliBin(cwC)} machine unregister`);
+		await connDeregister.waitClosed("member dropped after CLI unregister");
 		await connDeregister.abort();
+		await ownerDeregister.waitClosed("owner dropped after CLI unregister");
+		await ownerDeregister.abort();
+		// Unregistered, cw-c leaves the owner's inventory, and its owner row goes with it.
+		await reconcileOwned();
+		const ownerRowAfterUnregister = ownerRowOf(cMachineId) !== undefined;
 		const cInfoAfterDisconnect = (await cwC.drive([["machine.info", {}]]))[0] as { relay: unknown };
 
 		// 5. Backup & restore cw-b preserves machineId & links; rebuilt cw-c takes cw-b's machineId on owner approval (member refused),
@@ -542,9 +627,15 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 		// 6. Relay down: member drops fail-closed within answer life while owner's paired root connection carries on.
 		await linkMachine(team3.id, aMachineId);
 		const connRelayOutage = await openWatchedActor(aEndpointId, team3.id);
+		const ownerRelayOutage = await openWatchedActor(aEndpointId, ownerPersonal.id, {
+			key: ownerDirectKey,
+			id: ownerAccountId,
+		});
 		await relay.down();
 		await connRelayOutage.waitClosed("member failed closed while Relay down");
 		await connRelayOutage.abort();
+		await ownerRelayOutage.waitClosed("owner failed closed while Relay down");
+		await ownerRelayOutage.abort();
 
 		// Owner's paired root connection on cw-a continues syncing while Relay is down.
 		const aSesOutage = (
@@ -578,12 +669,15 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 				claimLocal: failureTag(claimLocalExit),
 				unboundAttacker: failureTag(attackerExit),
 			},
+			ownerAccess,
 			revocations: {
 				unlinkDropped: true,
 				removeMemberDropped: true,
 				deleteWorkspaceDropped: true,
 				cliDisconnectDropped: true,
 				cRelayAfterDisconnect: cInfoAfterDisconnect.relay,
+				ownerDroppedOnUnregister: true,
+				ownerRowAfterUnregister,
 			},
 			backupAndRebuild: {
 				restorePreservedId: bInfoAfterRestore.id === bMachineId,
@@ -596,6 +690,7 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 			},
 			relayOutage: {
 				memberFailedClosed: true,
+				ownerFailedClosed: true,
 				rootContinued: true,
 			},
 		});

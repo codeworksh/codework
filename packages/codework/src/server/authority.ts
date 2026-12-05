@@ -28,15 +28,18 @@ export const Config = Context.Reference<Timings>("@codeworksh/cli/server/authori
 	defaultValue: () => defaultTimings,
 });
 
-export type Decision = { readonly allowed: true; readonly name: string | null } | { readonly allowed: false };
+export type Decision =
+	| { readonly allowed: true; readonly access: Relay.Access; readonly name: string | null }
+	| { readonly allowed: false };
 
 type ProbeResult =
-	| { readonly _tag: "Allowed"; readonly name: string | null }
+	| { readonly _tag: "Allowed"; readonly access: Relay.Access; readonly name: string | null }
 	| { readonly _tag: "Denied"; readonly cache: boolean }
 	| { readonly _tag: "Unavailable" };
 
 /**
- * The single service on a machine that asks Relay whether an incoming actor may view this machine.
+ * The single service on a machine that asks Relay whether an incoming actor may reach this machine, as
+ * its owner or as a viewing workspace member.
  * Enforces local enrollment (`EnrolledOnly`), reserves root id/scope (`NoRootOverRelay`), caches
  * recent denials for 10s on admission, refreshes standing answers every 15s, fails closed at 30s,
  * and drops local Relay config + all open actor connections immediately on `MachineRevoked`.
@@ -48,10 +51,15 @@ export class Service extends Context.Service<
 		readonly admit: (endpoint: string, actor: Actor.ActorRef) => Effect.Effect<Decision>;
 		/**
 		 * Keeps an admitted actor connection valid by refreshing with Relay at half-life. Ends `key`
-		 * via {@link Door.Connections.end} immediately on denial, unenrollment, `MachineRevoked`, or
-		 * if no fresh `allowed: true` arrives before `answerLife` elapses.
+		 * via {@link Door.Connections.end} immediately on denial, unenrollment, `MachineRevoked`, an
+		 * answer granting other than `access`, or if no fresh answer arrives before `answerLife` elapses.
 		 */
-		readonly watch: (key: string, endpoint: string, actor: Actor.ActorRef) => Effect.Effect<void>;
+		readonly watch: (
+			key: string,
+			endpoint: string,
+			actor: Actor.ActorRef,
+			access: Relay.Access,
+		) => Effect.Effect<void>;
 	}
 >()("@codeworksh/cli/server/authority/Service") {}
 
@@ -104,7 +112,6 @@ export const layer = Layer.effect(
 				iat: yield* Clock.currentTimeMillis,
 				endpoint,
 				actor,
-				action: "view",
 			};
 
 			return yield* Effect.gen(function* () {
@@ -114,7 +121,7 @@ export const layer = Layer.effect(
 				const jws = yield* Jws.sign(claims, identity.key, { kid: identity.keyId });
 				const answer = yield* api.machine.check({ payload: { jws } });
 				return answer.allowed
-					? ({ _tag: "Allowed", name: answer.name } as const)
+					? ({ _tag: "Allowed", access: answer.access, name: answer.name } as const)
 					: ({ _tag: "Denied", cache: true } as const);
 			}).pipe(
 				Effect.timeout(timeout),
@@ -156,7 +163,7 @@ export const layer = Layer.effect(
 				const result = yield* probe(endpoint, actor);
 				if (result._tag === "Allowed") {
 					deniedUntil.delete(key);
-					return { allowed: true, name: result.name };
+					return { allowed: true, access: result.access, name: result.name };
 				}
 				if (result._tag === "Denied") {
 					if (result.cache) rememberDenied(key, yield* monotonicMillis);
@@ -164,7 +171,7 @@ export const layer = Layer.effect(
 				return { allowed: false };
 			}),
 
-			watch: Effect.fn("Authority.watch")(function* (connKey, endpoint, actor) {
+			watch: Effect.fn("Authority.watch")(function* (connKey, endpoint, actor, access) {
 				const requestTimeoutMs = Duration.toMillis(timings.requestTimeout);
 				const retryGapMs = Math.max(50, Math.floor(refreshMs / 4));
 				const start = yield* monotonicMillis;
@@ -187,6 +194,11 @@ export const layer = Layer.effect(
 					}
 					const result = yield* probe(endpoint, actor, Duration.millis(Math.min(requestTimeoutMs, remaining)));
 					const after = yield* monotonicMillis;
+					// A changed grant ends the connection rather than changing what it may do under it.
+					if (result._tag === "Allowed" && result.access !== access) {
+						yield* connections.end(connKey);
+						return;
+					}
 					if (result._tag === "Allowed") {
 						expiresAt = after + lifeMs;
 						nextCheckAt = after + refreshMs;

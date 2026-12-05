@@ -385,8 +385,8 @@ export const layer = Contract.Api.toLayer(
 		return Contract.Api.of({
 			"server.info": Effect.fnUntraced(function* () {
 				const head = yield* store.head;
-				// Read per call, so a `codework connect` made while the server runs shows without a restart. An
-				// unreadable file reads as none: this is the health probe, and must still answer.
+				// Read per call, so a `codework machine register` made while the server runs shows without a
+				// restart. An unreadable file reads as none: this is the health probe, and must still answer.
 				const machine = yield* MachineFile.read(global.home).pipe(
 					Effect.provide(NodeServices.layer),
 					Effect.orElseSucceed(() => Option.none<MachineFile.Machine>()),

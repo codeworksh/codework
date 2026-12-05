@@ -13,7 +13,7 @@ import type { DeviceInfo } from "./contract.ts";
 
 /**
  * How another computer becomes a device of this machine, as a key pairs over SSH. A person reads it a
- * pairing code from `codework service pair`, which it exchanges at `POST /api/v1/devices` with its public
+ * pairing code from `codework machine pair`, which it exchanges at `POST /api/v1/devices` with its public
  * key, and gets back this machine's identity key. For each socket it opens it then signs a proof with its
  * key at `POST /api/v1/tickets`, and gets back a ticket signed with the identity key, which it offers where
  * a local client offers the home's token. Codes, tickets and spent nonces live in memory; devices persist in

@@ -6,8 +6,8 @@ import * as Relay from "./relay.ts";
 
 /**
  * While the server runs, a registered machine sends one heartbeat to its Relay every 30 seconds;
- * Relay shows it online for 90. `machine.json` is read on every beat, so a `codework connect` or
- * offline `codework disconnect` made while the server runs is picked up without a restart.
+ * Relay shows it online for 90. `machine.json` is read on every beat, so a `codework machine register`
+ * or offline `codework machine unregister` made while the server runs is picked up without a restart.
  * Nothing here is fatal: local work never waits on Relay.
  */
 export const layer = Layer.effectDiscard(

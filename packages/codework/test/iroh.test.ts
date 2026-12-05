@@ -33,7 +33,7 @@ const home = (name: string) => {
 };
 
 type RelayMode =
-	| { readonly kind: "allow"; readonly name?: string | null }
+	| { readonly kind: "allow"; readonly access?: Relay.Access; readonly name?: string | null }
 	| { readonly kind: "deny" }
 	| { readonly kind: "revoked" }
 	| { readonly kind: "error" };
@@ -100,8 +100,8 @@ const startMockRelay = async (machinePublicKey: Jws.PublicKey): Promise<MockRela
 				res.end(
 					JSON.stringify(
 						mode.kind === "allow"
-							? { allowed: true, name: mode.name ?? "Alice" }
-							: { allowed: false, name: null },
+							? { allowed: true, access: mode.access ?? "view", name: mode.name ?? "Alice" }
+							: { allowed: false },
 					),
 				);
 				return;
@@ -321,6 +321,7 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 
 	// 2. Actor admission, read allowlist, Byzantine Relay invariants, refresh/fail-closed/revocation.
 	const dirB = home("actor");
+	writeFileSync(join(dirB, "settings.jsonc"), JSON.stringify({ model: testModel }));
 	let epB: Endpoint | undefined;
 	const preIdentity = await Effect.runPromise(MachineFile.identity(dirB).pipe(Effect.provide(NodeServices.layer)));
 	const relay = await startMockRelay(Jws.publicOf(preIdentity.key));
@@ -335,13 +336,14 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 		const aliceClient = yield* Iroh.bindClient({ seed: yield* Jws.seedOf(aliceKey), offline: true });
 		const bobKey = yield* Jws.generate();
 		const bobClient = yield* Iroh.bindClient({ seed: yield* Jws.seedOf(bobKey), offline: true });
+		const carolClient = yield* Iroh.bindClient({ seed: yield* Jws.seedOf(yield* Jws.generate()), offline: true });
 		const pairedDevKey = yield* Jws.generate();
 		const pairedDevClient = yield* Iroh.bindClient({ seed: yield* Jws.seedOf(pairedDevKey), offline: true });
 		const pairCode = (yield* local["device.pair"]({})).code;
 		const pairedDev = yield* Iroh.pair({ client: pairedDevClient, target, code: pairCode, label: "Phone" });
 
-		// Invariant EnrolledOnly: unregistered machine refuses actors WITHOUT contacting Relay (even Byzantine allow).
-		relay.setMode({ kind: "allow", name: "Alice" });
+		// Invariant EnrolledOnly: unregistered machine refuses actors WITHOUT contacting Relay, even one granting owner.
+		relay.setMode({ kind: "allow", access: "owner", name: "Alice" });
 		const checksBeforeUnenrolled = relay.checks.length;
 		const unenrolled = yield* failureTag(
 			Iroh.connect({
@@ -412,8 +414,7 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			lastCheck.op === "machine.check" &&
 			lastCheck.endpoint === aliceClient.endpointId &&
 			lastCheck.actor.id === "acct_alice" &&
-			lastCheck.actor.scope === "ws_team" &&
-			lastCheck.action === "view";
+			lastCheck.actor.scope === "ws_team";
 
 		// Allowlisted reads succeed.
 		const readServerInfo = (yield* aliceRpc["server.info"]({})).storeId.length > 0;
@@ -445,6 +446,21 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			"device.pair": yield* failureTag(aliceRpc["device.pair"]({})),
 			"host.info": yield* failureTag(aliceRpc["host.info"]({})),
 		};
+
+		// The owner's signed-in computer: Relay grants owner, whatever the scope, and it may do what a paired
+		// device may, managing devices aside. The welcome names the grant.
+		const ownerHello = {
+			type: "hello",
+			protocol: 1,
+			kind: "actor",
+			actor: { id: "acct_carol", scope: "ws_carol_personal" },
+		} as const;
+		const welcomeOf = (client: Iroh.ClientEndpoint, hello: Extract<IrohWire.Hello, { readonly kind: "actor" }>) =>
+			Effect.scoped(Iroh.connect({ client, target, hello }).pipe(Effect.map(({ principal }) => principal)));
+		const memberWelcome = yield* welcomeOf(aliceClient, {
+			...ownerHello,
+			actor: { id: "acct_alice", scope: "ws_team" },
+		});
 
 		// Header spoofing over raw NDJSON RPC frame cannot elevate an actor connection.
 		const spoofedResult = yield* Effect.scoped(
@@ -491,6 +507,35 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 		relay.setMode({ kind: "deny" });
 		const endedOnDeny = exitOutcome(yield* Fiber.await(aliceStream1).pipe(Effect.timeout("5 seconds")));
 
+		relay.setMode({ kind: "allow", access: "owner", name: "Carol" });
+		const ownerWelcome = yield* welcomeOf(carolClient, ownerHello);
+		const carolRpc = yield* irohRpc(carolClient, target, ownerHello);
+		const ownerCreated = yield* carolRpc["session.create"]({});
+		const ownerCalls = {
+			"session.create": ownerCreated.session.id.startsWith("ses_") ? "ok" : "failed",
+			"thread.prompt": yield* failureTag(
+				carolRpc["thread.prompt"]({ sessionId: ownerCreated.session.id, text: "hi" }),
+			),
+			"machine.info": yield* failureTag(carolRpc["machine.info"]({})),
+			"host.info": yield* failureTag(carolRpc["host.info"]({})),
+			"device.list": yield* failureTag(carolRpc["device.list"]({})),
+			"device.pair": yield* failureTag(carolRpc["device.pair"]({})),
+			"device.revoke": yield* failureTag(carolRpc["device.revoke"]({ id: pairedDev.id })),
+			"device.leave": yield* failureTag(carolRpc["device.leave"]({})),
+		};
+
+		// A grant that changes on refresh ends the connection instead of downgrading it.
+		const carolStream1 = yield* followIndex(carolRpc);
+		relay.setMode({ kind: "allow", access: "view", name: "Carol" });
+		const ownerEndedOnDowngrade = exitOutcome(yield* Fiber.await(carolStream1).pipe(Effect.timeout("5 seconds")));
+
+		// Relay stops allowing the owner: the connection ends on the next refresh.
+		relay.setMode({ kind: "allow", access: "owner", name: "Carol" });
+		const carolRpc2 = yield* irohRpc(carolClient, target, ownerHello);
+		const carolStream2 = yield* followIndex(carolRpc2);
+		relay.setMode({ kind: "deny" });
+		const ownerEndedOnDeny = exitOutcome(yield* Fiber.await(carolStream2).pipe(Effect.timeout("5 seconds")));
+
 		// Fail-closed when Relay goes down (StaleBound): actor ends after answerLife, paired device stays live.
 		yield* Effect.sleep("350 millis"); // let negative cache expire
 		relay.setMode({ kind: "allow", name: "Alice" });
@@ -508,8 +553,11 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 		});
 		const aliceStream2 = yield* followIndex(aliceRpc2);
 		const deviceStream = yield* followIndex(deviceRpc);
+		relay.setMode({ kind: "allow", access: "owner", name: "Carol" });
+		const carolStream3 = yield* followIndex(yield* irohRpc(carolClient, target, ownerHello));
 		relay.setMode({ kind: "error" });
 		const endedOnRelayDown = exitOutcome(yield* Fiber.await(aliceStream2).pipe(Effect.timeout("5 seconds")));
+		const ownerEndedOnRelayDown = exitOutcome(yield* Fiber.await(carolStream3).pipe(Effect.timeout("5 seconds")));
 		const deviceStillLive = deviceStream.pollUnsafe() === undefined;
 		const deviceStillCalls = (yield* deviceRpc["server.info"]({})).storeId.length > 0;
 
@@ -522,8 +570,11 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			actor: { id: "acct_alice", scope: "ws_team" },
 		});
 		const aliceStream3 = yield* followIndex(aliceRpc3);
+		relay.setMode({ kind: "allow", access: "owner", name: "Carol" });
+		const carolStream4 = yield* followIndex(yield* irohRpc(carolClient, target, ownerHello));
 		relay.setMode({ kind: "revoked" });
 		const endedOnRevoked = exitOutcome(yield* Fiber.await(aliceStream3).pipe(Effect.timeout("5 seconds")));
+		const ownerEndedOnRevoked = exitOutcome(yield* Fiber.await(carolStream4).pipe(Effect.timeout("5 seconds")));
 		const relayAfterRevoked = yield* MachineFile.read(dirB).pipe(
 			Effect.provide(NodeServices.layer),
 			Effect.map((opt) => (opt._tag === "Some" ? (opt.value.relay ?? null) : null)),
@@ -543,8 +594,11 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			actor: { id: "acct_alice", scope: "ws_team" },
 		});
 		const aliceStream4 = yield* followIndex(aliceRpc4);
+		relay.setMode({ kind: "allow", access: "owner", name: "Carol" });
+		const carolStream5 = yield* followIndex(yield* irohRpc(carolClient, target, ownerHello));
 		yield* local["machine.disconnect"]({});
 		const endedOnDisconnect = exitOutcome(yield* Fiber.await(aliceStream4).pipe(Effect.timeout("5 seconds")));
+		const ownerEndedOnDisconnect = exitOutcome(yield* Fiber.await(carolStream5).pipe(Effect.timeout("5 seconds")));
 		const leavingState = yield* MachineFile.read(dirB).pipe(
 			Effect.provide(NodeServices.layer),
 			Effect.map((opt) => (opt._tag === "Some" ? opt.value.relay?.leaving === true : false)),
@@ -561,6 +615,9 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 					actor: { id: "acct_alice", scope: "ws_team" },
 				},
 			}),
+		);
+		const ownerRefusedWhileLeaving = yield* failureTag(
+			Iroh.connect({ client: carolClient, target, hello: ownerHello }),
 		);
 		const checksWhileLeaving = relay.checks.length - checksBeforeLeaving;
 
@@ -604,6 +661,16 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			readThreadSync: readThreadSync >= 1,
 			readThreadPage,
 			forbiddenCalls,
+			owner: {
+				memberWelcome,
+				ownerWelcome,
+				ownerCalls,
+				ownerEndedOnDowngrade,
+				ownerEndedOnDeny,
+				ownerEndedOnRelayDown,
+				ownerEndedOnRevoked,
+				ownerEndedOnDisconnect,
+			},
 			spoofedBlocked: spoofedResult,
 			endedOnDeny,
 			endedOnRelayDown,
@@ -614,6 +681,7 @@ it("serves pairing, device admission, actor authorization, invariants, and grace
 			endedOnDisconnect,
 			leavingState,
 			refusedWhileLeaving,
+			ownerRefusedWhileLeaving,
 			checksWhileLeaving,
 			oversizedRefused,
 		};

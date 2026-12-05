@@ -620,12 +620,23 @@ export class Machines extends Context.Service<
 				check: Effect.fn("Machines.check")(
 					function* (jws) {
 						const { row, claims } = yield* signed(jws, Relay.CheckClaims);
-						if (!isUuid(claims.actor.id) || !isUuid(claims.actor.scope)) {
-							return { allowed: false, name: null };
-						}
+						if (!isUuid(claims.actor.id)) return { allowed: false } as const;
+						// Ownership is a fact about the account and the machine alone, so the owner's answer
+						// ignores the scope: no membership and no link are asked for.
+						const [owner] = yield* sql<{ readonly name: string | null }>`
+							SELECT a.name
+							FROM devkey dk
+							JOIN account a ON a.id = dk.account_id
+							JOIN machine m ON m.account_id = a.id AND m.id = ${row.id} AND m.revoked_at IS NULL
+							WHERE dk.endpoint_id = ${claims.endpoint}
+								AND dk.account_id = ${uuid(claims.actor.id)}
+								AND dk.expires_at > ${now(sql)}
+						`;
+						if (owner !== undefined) return { allowed: true, access: "owner", name: owner.name } as const;
+						if (!isUuid(claims.actor.scope)) return { allowed: false } as const;
 						// Permitted(m, k, a, w): shared workspace, live registered machine, linked to workspace,
 						// actor is a member of workspace, and devkey binds endpoint k to actor a.
-						const [allowed] = yield* sql<{ readonly name: string | null }>`
+						const [member] = yield* sql<{ readonly name: string | null }>`
 							SELECT a.name
 							FROM devkey dk
 							JOIN account a ON a.id = dk.account_id
@@ -637,7 +648,9 @@ export class Machines extends Context.Service<
 								AND dk.account_id = ${uuid(claims.actor.id)}
 								AND dk.expires_at > ${now(sql)}
 						`;
-						return allowed === undefined ? { allowed: false, name: null } : { allowed: true, name: allowed.name };
+						return member === undefined
+							? ({ allowed: false } as const)
+							: ({ allowed: true, access: "view", name: member.name } as const);
 					},
 					Effect.catchTag("SqlError", Effect.die),
 				),

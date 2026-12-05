@@ -42,7 +42,7 @@ const descriptionOf = ({ workspace, via }: Target) => {
 				return "It disconnects from Relay and leaves any linked workspaces. This computer stays paired with it.";
 			case "relay":
 				return via.serverId === undefined
-					? "It disconnects from Relay and leaves any linked workspaces. It can register again with codework connect."
+					? "It disconnects from Relay and leaves any linked workspaces. It can register again with codework machine register."
 					: "It disconnects from Relay and leaves any linked workspaces.";
 		}
 	}
@@ -53,7 +53,7 @@ const descriptionOf = ({ workspace, via }: Target) => {
 			return `It leaves ${workspace.name}. This computer stays paired with it.`;
 		case "relay":
 			return via.serverId === undefined
-				? `It leaves ${workspace.name}. It can join again with codework connect.`
+				? `It leaves ${workspace.name}. It can join again with codework machine register.`
 				: `It leaves ${workspace.name}.`;
 	}
 };

@@ -22,13 +22,13 @@ export type HostActor =
 /** RPCs a read-only workspace member (`actor` principal) may call. Everything else fails with Forbidden. */
 export const actorAllowlist: ReadonlySet<string> = new Set(["server.info", "index.sync", "thread.sync", "thread.page"]);
 
-/** Local callers and paired devices act as root; Relay-admitted members act as read-only user actors. */
+/** Local callers, paired devices and owners act as root; Relay-admitted members act as read-only user actors. */
 export const actorOf = (principal: Principal): HostActor =>
 	principal.kind === "actor"
 		? { kind: "user", ref: principal.actor, name: principal.name }
 		: { kind: "root", ref: Actor.root };
 
-/** `effect`, for a local caller only; devices and actors are refused. */
+/** `effect`, for a local caller only; devices, owners and actors are refused. */
 export const local = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		if ((yield* Current).kind !== "local")

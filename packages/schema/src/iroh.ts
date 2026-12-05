@@ -37,7 +37,8 @@ export type Hello = typeof Hello.Type;
 /** Machine -> client, second frame on the bidirectional QUIC stream. */
 export const Reply = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("paired"), id: Schema.String }),
-	Schema.Struct({ type: Schema.Literal("welcome"), principal: Schema.Literals(["device", "actor"]) }),
+	/** `owner` and `actor` both answer an `actor` hello: Relay granted control, or view only. */
+	Schema.Struct({ type: Schema.Literal("welcome"), principal: Schema.Literals(["device", "owner", "actor"]) }),
 	Schema.Struct({ type: Schema.Literal("refused"), reason: Schema.String }),
 ]);
 export type Reply = typeof Reply.Type;

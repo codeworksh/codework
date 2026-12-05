@@ -454,19 +454,8 @@ export const Cmd = Spec.make("codework", {
 			],
 		}),
 		Spec.make("connect", {
-			description: "Register this machine with Relay, or manage external Connectors & Connections",
-			params: {
-				machineId: Flag.String("machine-id").pipe(
-					Flag.withDescription("Reclaim an existing machine UUID instead of generating one"),
-					Flag.optional,
-				),
-			},
+			description: "Manage external Connectors & Connections",
 			examples: [
-				{ command: "codework connect", description: "Show a code to approve in the CodeWork app" },
-				{
-					command: "codework connect --machine-id 0196f3a0-0000-7000-8000-000000000001",
-					description: "Register a rebuilt machine under its previous UUID",
-				},
 				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
 				{
 					command: "codework connect create app.linear",
@@ -662,10 +651,40 @@ export const Cmd = Spec.make("codework", {
 				}),
 			],
 		}),
-		Spec.make("disconnect", {
-			description: "Deregister this machine from Relay",
-			params: {},
-			examples: [{ command: "codework disconnect", description: "Deregister this machine from Relay" }],
+		Spec.make("machine", {
+			description: "Register this machine with Relay and manage paired devices",
+			commands: [
+				Spec.make("register", {
+					description: "Register this machine with Relay",
+					params: {
+						machineId: Flag.String("machine-id").pipe(
+							Flag.withDescription("Reclaim an existing machine UUID instead of generating one"),
+							Flag.optional,
+						),
+					},
+					examples: [
+						{ command: "codework machine register", description: "Show a code to approve in the CodeWork app" },
+						{
+							command: "codework machine register --machine-id 0196f3a0-0000-7000-8000-000000000001",
+							description: "Register a rebuilt machine under its previous UUID",
+						},
+					],
+				}),
+				Spec.make("unregister", {
+					description: "Unregister this machine from Relay",
+					examples: [
+						{ command: "codework machine unregister", description: "Unregister this machine from Relay" },
+					],
+				}),
+				Spec.make("pair", {
+					description: "Print a one-time code another computer pairs with, valid 10 minutes",
+				}),
+				Spec.make("devices", { description: "List paired devices" }),
+				Spec.make("revoke", {
+					description: "Unpair a device and end its connections",
+					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
+				}),
+			],
 		}),
 		Spec.make("serve", {
 			description: "Start the CodeWork RPC server",
@@ -708,14 +727,6 @@ export const Cmd = Spec.make("codework", {
 				Spec.make("restart", { description: "Restart the background server", params: ServerAddress }),
 				Spec.make("status", { description: "Show background server status" }),
 				Spec.make("stop", { description: "Stop the background server" }),
-				Spec.make("pair", {
-					description: "Print a one-time code another computer pairs with, valid 10 minutes",
-				}),
-				Spec.make("devices", { description: "List paired devices" }),
-				Spec.make("revoke", {
-					description: "Unpair a device and end its connections",
-					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
-				}),
 			],
 		}),
 		Spec.make("session", {

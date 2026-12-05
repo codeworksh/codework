@@ -93,8 +93,8 @@ const duplicated = () =>
 /** The route a connection is made from: a change reconnects the machine. */
 const routeOf = (row: Servers.Row, accountId: string | null) =>
 	row.kind === "remote"
-		? row.accessMode === "member"
-			? `member ${row.irohEndpointId ?? ""} ${row.irohRelayUrl ?? ""} ${row.scope ?? ""} ${accountId ?? ""}`
+		? row.accessMode !== "paired"
+			? `${row.accessMode} ${row.irohEndpointId ?? ""} ${row.irohRelayUrl ?? ""} ${row.scope ?? ""} ${accountId ?? ""}`
 			: `paired ${row.url ?? ""} ${row.irohEndpointId ?? ""} ${row.irohRelayUrl ?? ""} ${row.device} ${row.machineKey?.x}`
 		: `local ${row.home ?? ""} ${row.executable ?? ""}`;
 
@@ -530,10 +530,11 @@ export const layer = Layer.effect(
 		const follow = (row: Servers.Row) =>
 			Effect.gen(function* () {
 				const isMember = row.kind === "remote" && row.accessMode === "member";
-				// Nothing to connect with until a paired row is paired, or a member row has an account + scope.
-				if (row.kind === "remote" && !isMember && row.device === null) return yield* Effect.never;
+				// Nothing to connect with until a paired row is paired, or an owner or member row has an account + scope.
+				if (row.kind === "remote" && row.accessMode === "paired" && row.device === null) return yield* Effect.never;
 				if (
-					isMember &&
+					row.kind === "remote" &&
+					row.accessMode !== "paired" &&
 					((yield* servers.accountId) === null || row.scope === null || row.irohEndpointId === null)
 				) {
 					return yield* Effect.never;

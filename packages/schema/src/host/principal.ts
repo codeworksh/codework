@@ -6,8 +6,10 @@ import type { ActorRef } from "../actor.ts";
 export type Principal =
 	/** Holds the home's token, from this computer: nothing stored about who. */
 	| { readonly kind: "local" }
-	/** A paired device, by the id `codework service devices` lists. */
+	/** A paired device, by the id `codework machine devices` lists. */
 	| { readonly kind: "device"; readonly id: string }
+	/** The machine's owner, admitted via Relay: what a paired device may do. */
+	| { readonly kind: "owner"; readonly actor: ActorRef; readonly name: string | null }
 	/** A workspace member admitted via Relay: read-only allowlisted RPCs only. */
 	| { readonly kind: "actor"; readonly actor: ActorRef; readonly name: string | null };
 
@@ -17,7 +19,7 @@ export class Unauthorized extends Schema.TaggedError<Unauthorized>()("Server.Una
 	message: Schema.String,
 }) {}
 
-/** A call this caller may not make: read-only actor on a write RPC, device managing devices, or local leaving. */
+/** A call this caller may not make: read-only actor on a write RPC, device or owner managing devices, or local leaving. */
 export class Forbidden extends Schema.TaggedError<Forbidden>()("Server.Forbidden", {
 	message: Schema.String,
 }) {}

@@ -212,8 +212,9 @@ export const layer = Contract.Api.toLayer(
 				Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))),
 			);
 		/**
-		 * The connection to a paired machine, in the app's own words when there is none: refused once it is
-		 * not paired any more, its address answers as another machine or its clock is apart, or not answering.
+		 * The connection to a machine this app controls, paired or owned, in the app's own words when there
+		 * is none: refused once it is not paired any more, its address answers as another machine or its
+		 * clock is apart, or not answering.
 		 */
 		const paired = Effect.fn("paired")(function* (id: string) {
 			const row = yield* servers.get(id);
@@ -221,7 +222,7 @@ export const layer = Contract.Api.toLayer(
 				return yield* new ServersError({ message: "Only a paired Machine is reached here." });
 			if (row.accessMode === "member")
 				return yield* new ServersError({ message: `${row.name} is view-only through a shared workspace.` });
-			if (row.device === null)
+			if (row.accessMode === "paired" && row.device === null)
 				return yield* new ServersError({ message: `${row.name} is not paired any more. Pair it again.` });
 			if (row.mismatch?.kind === "machine")
 				return yield* new ServersError({ message: "This address answers as a different Machine. Pair it again." });
@@ -271,7 +272,7 @@ export const layer = Contract.Api.toLayer(
 			"machine.rename": Effect.fn("machine.rename")(function* ({ givenName }) {
 				return yield* call((client) => client("machine.rename", { givenName }));
 			}),
-			// The CLI's own failure (not connected to Relay) keeps its message.
+			// The CLI's own failure (not registered with Relay) keeps its message.
 			"machine.disconnect": Effect.fn("machine.disconnect")(function* ({ serverId }) {
 				const disconnect = (client: typeof Client.Service) =>
 					client("machine.disconnect", {}).pipe(
@@ -508,8 +509,8 @@ export const layer = Contract.Api.toLayer(
 			"servers.endpointProof": Effect.fn("servers.endpointProof")(function* ({ accountId, extraVouch }) {
 				return yield* servers.endpointProof(accountId, extraVouch);
 			}),
-			"servers.reconcileMembers": Effect.fn("servers.reconcileMembers")(function* ({ accountId, entries }) {
-				const removed = yield* servers.reconcileMembers(accountId, entries);
+			"servers.reconcileRelay": Effect.fn("servers.reconcileRelay")(function* ({ accountId, entries }) {
+				const removed = yield* servers.reconcileRelay(accountId, entries);
 				for (const item of removed) {
 					yield* events.publish({
 						topic: syncTopics.changed,

@@ -9,8 +9,8 @@ import { Cmd } from "../../cmd.ts";
 const time = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis)).replace(/\.\d+Z$/, "Z");
 
 export default Runtime.handler(
-	Cmd.commands.service.commands.devices,
-	Effect.fn("CLI.service.devices")(function* () {
+	Cmd.commands.machine.commands.devices,
+	Effect.fn("CLI.machine.devices")(function* () {
 		const devices = yield* Effect.flatMap(Client.make, (rpc) => rpc["device.list"]({})).pipe(Service.connect());
 		if (devices.length === 0) return yield* writeOut("No paired devices.\n");
 		yield* writeOut(

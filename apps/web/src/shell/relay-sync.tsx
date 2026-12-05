@@ -4,12 +4,12 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo } from "react";
 
-import { bindEndpointAtom, fetchSharedMachinesAtom, meAtom, reachAtom, unbindEndpointAtom } from "../kernel/relay";
+import { bindEndpointAtom, fetchRelayMachinesAtom, meAtom, reachAtom, unbindEndpointAtom } from "../kernel/relay";
 import { Server } from "../kernel/rpc";
 import { serversAtom } from "../kernel/servers";
 
 const endpointProofAtom = Server.mutation("servers.endpointProof");
-const reconcileMembersAtom = Server.mutation("servers.reconcileMembers");
+const reconcileRelayAtom = Server.mutation("servers.reconcileRelay");
 
 const BIND_REFRESH_MS = 5 * 60_000;
 const DIRECTORY_REFRESH_MS = 30_000;
@@ -42,8 +42,9 @@ export function useSignOut() {
 /**
  * Keeps Relay and the local app server synchronized for the signed-in account:
  * - binds this desktop's Iroh device key + paired-machine vouches via `POST /v1/endpoints`
- * - reconciles shared workspaces' linked machines into read-only `member` rows in `app.db`
- * - clears all `member` rows whenever signed out; {@link useSignOut} unbinds the device key first
+ * - reconciles the account's own machines into `owner` rows, and shared workspaces' linked machines into
+ *   read-only `member` rows, in `app.db`
+ * - clears all `owner` and `member` rows whenever signed out; {@link useSignOut} unbinds the device key first
  */
 export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; readonly signedIn: boolean }) {
 	const me = useAtomValue(meAtom);
@@ -51,10 +52,12 @@ export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; read
 	const servers = useAtomValue(serversAtom);
 	const getProof = useAtomSet(endpointProofAtom, { mode: "promise" });
 	const bindEndpoint = useAtomSet(bindEndpointAtom, { mode: "promise" });
-	const fetchShared = useAtomSet(fetchSharedMachinesAtom, { mode: "promise" });
-	const reconcile = useAtomSet(reconcileMembersAtom, { mode: "promise" });
+	const fetchMachines = useAtomSet(fetchRelayMachinesAtom, { mode: "promise" });
+	const reconcile = useAtomSet(reconcileRelayAtom, { mode: "promise" });
 
 	const accountId = signedIn && AsyncResult.isSuccess(me) ? me.value.account.id : null;
+	const personalWorkspaceId =
+		signedIn && AsyncResult.isSuccess(me) ? (me.value.workspaces.find(Relay.isPersonalWorkspace)?.id ?? null) : null;
 	const sharedWorkspaceIds = useMemo(() => {
 		if (!signedIn || !AsyncResult.isSuccess(me)) return [];
 		return me.value.workspaces.filter((ws) => !Relay.isPersonalWorkspace(ws)).map((ws) => ws.id);
@@ -103,17 +106,13 @@ export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; read
 		};
 	}, [accountId, pairedEndpointsKey, reachable, getProof, bindEndpoint]);
 
-	// Reconcile shared workspace machines into read-only member rows.
+	// Reconcile owned machines into owner rows and shared workspace machines into read-only member rows.
 	useEffect(() => {
-		if (accountId === null || !reachable) return;
+		if (accountId === null || personalWorkspaceId === null || !reachable) return;
 		let cancelled = false;
-		const workspaceIds = sharedKey === "" ? [] : sharedKey.split(",");
+		const shared = sharedKey === "" ? [] : sharedKey.split(",");
 		const run = () => {
-			if (workspaceIds.length === 0) {
-				void reconcile({ payload: { accountId, entries: [] } }).catch(() => undefined);
-				return;
-			}
-			void fetchShared(workspaceIds)
+			void fetchMachines({ personalWorkspaceId, sharedWorkspaceIds: shared })
 				.then((entries) => {
 					if (cancelled) return;
 					return reconcile({ payload: { accountId, entries } });
@@ -126,7 +125,7 @@ export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; read
 			cancelled = true;
 			clearInterval(timer);
 		};
-	}, [accountId, sharedKey, pairedEndpointsKey, reachable, fetchShared, reconcile]);
+	}, [accountId, personalWorkspaceId, sharedKey, pairedEndpointsKey, reachable, fetchMachines, reconcile]);
 
 	return null;
 }

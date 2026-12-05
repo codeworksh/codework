@@ -7,8 +7,8 @@ import * as Service from "../../../service.ts";
 import { Cmd } from "../../cmd.ts";
 
 export default Runtime.handler(
-	Cmd.commands.service.commands.pair,
-	Effect.fn("CLI.service.pair")(function* () {
+	Cmd.commands.machine.commands.pair,
+	Effect.fn("CLI.machine.pair")(function* () {
 		const { code, fingerprint, endpointId, irohRelayUrl } = yield* Effect.flatMap(Client.make, (rpc) =>
 			rpc["device.pair"]({}),
 		).pipe(Service.connect());

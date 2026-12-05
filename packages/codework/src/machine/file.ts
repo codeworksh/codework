@@ -9,7 +9,7 @@ import * as Private from "../framework/private.ts";
  *
  * It survives restarts (unlike `service.json`, which a server writes and removes) and holds the
  * identity private key, so it is written 0600, atomically, and under a lock shared by `serve`
- * and `codework connect`.
+ * and `codework machine register`.
  */
 const RelayRegistration = Schema.Struct({
 	/** The relay this machine is registered with; heartbeats, checks and disconnect go there. */

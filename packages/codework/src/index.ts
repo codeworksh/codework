@@ -32,7 +32,6 @@ const Handlers = Runtime.handlers(Cmd, {
 		reset: () => import("./cli/cmd/handlers/mcp/reset.ts"),
 	},
 	connect: {
-		$: () => import("./cli/cmd/handlers/connect.ts"),
 		discover: () => import("./cli/cmd/handlers/connect/discover.ts"),
 		categories: () => import("./cli/cmd/handlers/connect/categories.ts"),
 		create: () => import("./cli/cmd/handlers/connect/create.ts"),
@@ -42,7 +41,13 @@ const Handlers = Runtime.handlers(Cmd, {
 		disconnect: () => import("./cli/cmd/handlers/connect/disconnect.ts"),
 		remove: () => import("./cli/cmd/handlers/connect/remove.ts"),
 	},
-	disconnect: () => import("./cli/cmd/handlers/disconnect.ts"),
+	machine: {
+		register: () => import("./cli/cmd/handlers/machine/register.ts"),
+		unregister: () => import("./cli/cmd/handlers/machine/unregister.ts"),
+		pair: () => import("./cli/cmd/handlers/machine/pair.ts"),
+		devices: () => import("./cli/cmd/handlers/machine/devices.ts"),
+		revoke: () => import("./cli/cmd/handlers/machine/revoke.ts"),
+	},
 	run: () => import("./cli/cmd/handlers/run.ts"),
 	serve: () => import("./cli/cmd/handlers/serve.ts"),
 	service: {
@@ -50,9 +55,6 @@ const Handlers = Runtime.handlers(Cmd, {
 		restart: () => import("./cli/cmd/handlers/service/restart.ts"),
 		status: () => import("./cli/cmd/handlers/service/status.ts"),
 		stop: () => import("./cli/cmd/handlers/service/stop.ts"),
-		pair: () => import("./cli/cmd/handlers/service/pair.ts"),
-		devices: () => import("./cli/cmd/handlers/service/devices.ts"),
-		revoke: () => import("./cli/cmd/handlers/service/revoke.ts"),
 	},
 	session: {
 		link: () => import("./cli/cmd/handlers/session/link.ts"),

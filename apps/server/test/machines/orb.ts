@@ -60,7 +60,7 @@ export const machine = (name: string) => {
 		);
 		return JSON.parse(out.trim().split("\n").at(-1)!) as Array<unknown>;
 	};
-	/** A fresh pairing code, as `codework service pair` prints it there. */
+	/** A fresh pairing code, as `codework machine pair` prints it there. */
 	const pair = async () => ((await drive([["device.pair", {}]]))[0] as { code: string }).code;
 	// The suite's own device, which its calls from the Mac take tickets with; paired again once refused.
 	const key = Effect.runPromise(Jws.generate());

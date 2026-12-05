@@ -67,7 +67,7 @@ const noLinked: Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<Relay.Machine>, 
 
 export const availabilityOf = (status: ServerStatus): Availability => {
 	if (status.kind === "local") return status.server._tag === "Running" ? { kind: "ready" } : { kind: "stopped" };
-	if (!status.paired) return { kind: "unpaired" };
+	if (status.accessMode === "paired" && !status.paired) return { kind: "unpaired" };
 	if (status.mismatch !== null) return { kind: "mismatch", what: status.mismatch.kind };
 	return status.online ? { kind: "ready" } : { kind: "offline", seenAt: status.seenAt };
 };
@@ -93,7 +93,7 @@ function useMachines() {
 	const linked = useAtomValue(workspace === undefined ? noLinked : machinesAtom(machinesKey(workspace)));
 	const local = useAtomValue(useMachineAtom());
 	const statuses = AsyncResult.isSuccess(servers)
-		? servers.value.filter((status) => status.kind === "local" || status.accessMode === "paired")
+		? servers.value.filter((status) => status.kind === "local" || status.accessMode !== "member")
 		: [];
 	// Relay's list is the membership.
 	const members = AsyncResult.isSuccess(linked) ? new Set(linked.value.map((machine) => machine.id)) : undefined;

@@ -296,8 +296,11 @@ const pairedSocket = (row: Servers.RemoteRow) =>
 		);
 	});
 
-/** Dials a shared workspace member machine (read-only) over Iroh only. */
-const memberSocket = (row: Servers.RemoteRow) =>
+/**
+ * Dials a machine Relay vouches for, over Iroh only, as the signed-in account. An owner row must be
+ * welcomed as the owner: everything the app does with it assumes full control.
+ */
+const actorSocket = (row: Servers.RemoteRow) =>
 	Effect.gen(function* () {
 		const servers = yield* Servers.Service;
 		return reconnectingSocket(
@@ -307,7 +310,7 @@ const memberSocket = (row: Servers.RemoteRow) =>
 				if (accountId === null || scope === null || irohEndpointId === null || !servers.iroh.available) {
 					return yield* Effect.never;
 				}
-				const { socket } = yield* servers.iroh
+				const { principal, socket } = yield* servers.iroh
 					.connect({
 						target: { endpointId: irohEndpointId, relayUrl: irohRelayUrl },
 						hello: {
@@ -319,12 +322,14 @@ const memberSocket = (row: Servers.RemoteRow) =>
 					})
 					.pipe(
 						Effect.tapError((error) =>
-							error.reason === "forbidden"
+							error.reason === "forbidden" && row.accessMode === "member"
 								? servers.rotateScope(row.id, scope).pipe(Effect.asVoid)
 								: Effect.void,
 						),
 						Effect.mapError(openError),
 					);
+				if (row.accessMode === "owner" && principal !== "owner")
+					return yield* Effect.fail(openError("The machine did not grant this account owner access"));
 				const writer = yield* socket.writer;
 				const reader = yield* socket.reader;
 				return { reader, writer };
@@ -333,12 +338,12 @@ const memberSocket = (row: Servers.RemoteRow) =>
 	});
 
 /**
- * A connection to one machine's server: a paired remote one tries its direct URL then Iroh, a
- * member remote one uses Iroh only, and a local one reads its home's `service.json`.
+ * A connection to one machine's server: a paired remote one tries its direct URL then Iroh, an
+ * owner or member remote one uses Iroh only, and a local one reads its home's `service.json`.
  */
 export const machine = (row: Servers.Row) =>
 	row.kind === "remote"
-		? connect(Layer.effect(Socket.Socket, row.accessMode === "member" ? memberSocket(row) : pairedSocket(row)))
+		? connect(Layer.effect(Socket.Socket, row.accessMode === "paired" ? pairedSocket(row) : actorSocket(row)))
 		: local(
 				Effect.gen(function* () {
 					return yield* registrationAt((yield* Servers.Service).homeOf(row).path);

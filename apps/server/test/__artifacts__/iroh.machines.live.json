@@ -10,12 +10,23 @@
 		"claimLocal": "Server.IrohError:forbidden",
 		"unboundAttacker": "Server.IrohError:forbidden"
 	},
+	"ownerAccess": {
+		"ownerRowForB": true,
+		"ownerRowForC": true,
+		"noOwnerRowForPairedA": true,
+		"pairedAStays": "paired",
+		"cSynced": true,
+		"write": "ok",
+		"deviceList": "Server.Forbidden"
+	},
 	"revocations": {
 		"unlinkDropped": true,
 		"removeMemberDropped": true,
 		"deleteWorkspaceDropped": true,
 		"cliDisconnectDropped": true,
-		"cRelayAfterDisconnect": null
+		"cRelayAfterDisconnect": null,
+		"ownerDroppedOnUnregister": true,
+		"ownerRowAfterUnregister": false
 	},
 	"backupAndRebuild": {
 		"restorePreservedId": true,
@@ -28,6 +39,7 @@
 	},
 	"relayOutage": {
 		"memberFailedClosed": true,
+		"ownerFailedClosed": true,
 		"rootContinued": true
 	}
 }

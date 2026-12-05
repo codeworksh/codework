@@ -2,7 +2,7 @@
 	"typedCode": {
 		"status": 200,
 		"exitCode": 0,
-		"output": "Approve this machine in the CodeWork app with code <code>\nConnected machine <machine>\nIt shows online once its server runs: codework service start --home <home>\n"
+		"output": "Approve this machine in the CodeWork app with code <code>\nRegistered machine <machine>\nIt shows online once its server runs: codework service start --home <home>\n"
 	},
 	"remove": {
 		"nonOwnerStatus": 403,

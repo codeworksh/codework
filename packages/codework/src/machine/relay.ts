@@ -166,7 +166,9 @@ export const connect = Effect.fn("Machine.connect")(function* (options: {
 		yield* File.update(options.home, {}, (current) => Effect.succeed({ ...current, relay: { url: client.url } }));
 		return state.connected;
 	}
-	return yield* new Machine.ConnectError({ message: "The code expired before it was approved; run connect again" });
+	return yield* new Machine.ConnectError({
+		message: "The code expired before it was approved; run codework machine register again",
+	});
 });
 
 /**
@@ -257,7 +259,7 @@ export const heartbeat = Effect.fn("Machine.heartbeat")(function* (
 export const disconnect = Effect.fn("Machine.disconnect")(function* (home: string) {
 	const stored = yield* File.read(home);
 	if (stored._tag === "None" || stored.value.relay === undefined || stored.value.identity === undefined) {
-		return yield* new Machine.ConnectError({ message: "This machine is not connected to Relay" });
+		return yield* new Machine.ConnectError({ message: "This machine is not registered with Relay" });
 	}
 	const machine = { ...stored.value, identity: stored.value.identity };
 	const relayUrl = stored.value.relay.url;

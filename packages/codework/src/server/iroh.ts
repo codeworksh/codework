@@ -467,13 +467,14 @@ export const layer = Layer.effect(
 										yield* writer.flush;
 										return undefined;
 									}
-									yield* sendReply(writer, { type: "welcome", principal: "actor" });
+									const kind = decision.access === "owner" ? "owner" : "actor";
+									yield* sendReply(writer, { type: "welcome", principal: kind });
 									return {
-										principal: { kind: "actor", actor: hello.actor, name: decision.name },
+										principal: { kind, actor: hello.actor, name: decision.name },
 										connection,
 										reader,
 										writer,
-										actor: { endpoint: remoteId, ref: hello.actor },
+										actor: { endpoint: remoteId, ref: hello.actor, access: decision.access },
 									} as const;
 								}
 							}
@@ -507,7 +508,7 @@ export const layer = Layer.effect(
 					Effect.gen(function* () {
 						if (admitted.actor !== undefined) {
 							yield* Effect.forkScoped(
-								authority.watch(key, admitted.actor.endpoint, admitted.actor.ref).pipe(
+								authority.watch(key, admitted.actor.endpoint, admitted.actor.ref, admitted.actor.access).pipe(
 									// However the watch ends, a defect included, the connection never stays open unwatched.
 									Effect.ensuring(connections.end(key)),
 								),

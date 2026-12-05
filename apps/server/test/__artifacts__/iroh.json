@@ -13,7 +13,26 @@
 	"upgradedMode": "paired",
 	"upgradedScope": null,
 	"upgradedHasDevice": true,
+	"owner": {
+		"rowCount": 1,
+		"scope": "ws_personal",
+		"identityIsC": true,
+		"synced": true,
+		"readItsRecord": true,
+		"labelOnMachine": "Renamed C",
+		"hostInfo": "ok",
+		"status": {
+			"accessMode": "owner",
+			"paired": false,
+			"online": true
+		},
+		"pairedAStays": "paired",
+		"rowsAfterLeaving": 0,
+		"sessionsAfterLeaving": 0
+	},
 	"ghostCountBeforeSignOut": 1,
 	"memberCountAfterSignOut": 0,
+	"ownerCountBeforeSignOut": 1,
+	"ownerCountAfterSignOut": 0,
 	"pairedCountAfterSignOut": 2
 }

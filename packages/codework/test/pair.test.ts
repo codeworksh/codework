@@ -241,7 +241,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 	});
 	/** A device paired through the CLI's code, named `name` in the artifact, and its key's fingerprint. */
 	const pairDevice = Effect.fn(function* (base: string, name: string) {
-		const code = (yield* cli("service", "pair")).stdout.trim();
+		const code = (yield* cli("machine", "pair")).stdout.trim();
 		const paired = yield* routes(base).pair(code, name);
 		secrets.push(paired.key.d);
 		names.set(paired.id, `<${name}>`);
@@ -265,7 +265,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			names.set(endpointId, "<endpoint id>");
 
 			// Codes: a person types one back in any case, with or without its dash; each works once.
-			const printed = yield* cli("service", "pair");
+			const printed = yield* cli("machine", "pair");
 			const code = printed.stdout.trim();
 			const exchange = {
 				"pair prints": scrubbed(printed),
@@ -280,7 +280,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			names.set(yield* Jws.fingerprint(Jws.publicOf(laptop.key)).pipe(Effect.orDie), "<Laptop key>");
 			const printedKey = (yield* Jws.fingerprint(laptop.machine).pipe(Effect.orDie)) === fingerprint;
 			const used = yield* http.pairStatus({ code, label: "Again" });
-			const stale = (yield* cli("service", "pair")).stdout.trim();
+			const stale = (yield* cli("machine", "pair")).stdout.trim();
 			yield* forward("10 minutes");
 			const expired = yield* http.pairStatus({ code: stale, label: "Late" });
 
@@ -340,7 +340,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			yield* forward("1 day");
 			yield* forward("1 second");
 			const idleTicket = yield* http.refusal(idle, yield* http.prove(idle));
-			const devices = yield* cli("service", "devices");
+			const devices = yield* cli("machine", "devices");
 			// Another paired device's key is no proof for this one.
 			const borrowed = yield* http.refusal(laptop, yield* http.prove(laptop, { key: tablet.key }));
 
@@ -350,7 +350,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			const desktopFeed = yield* follow(desktopRpc);
 			const tabletFeed = yield* follow(tabletRpc);
 			const queued = yield* http.ticket(desktop);
-			const revoked = yield* cli("service", "revoke", desktop.id);
+			const revoked = yield* cli("machine", "revoke", desktop.id);
 			const ended = yield* Fiber.await(desktopFeed.fiber).pipe(Effect.timeout("5 seconds"));
 			const after = yield* rpc["session.create"]({});
 			yield* Effect.gen(function* () {
@@ -364,12 +364,12 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 					tabletFeed.fiber.pollUnsafe() === undefined ? "live" : "ended",
 				"a ticket it took before": yield* upgrade(listening, queued),
 				"a new ticket": yield* http.refusal(desktop, yield* http.prove(desktop)),
-				"revoke again": scrubbed(yield* cli("service", "revoke", desktop.id)),
-				devices: scrubbed(yield* cli("service", "devices")),
+				"revoke again": scrubbed(yield* cli("machine", "revoke", desktop.id)),
+				devices: scrubbed(yield* cli("machine", "devices")),
 			};
 
 			// What a restart must forget.
-			const pending = (yield* cli("service", "pair")).stdout.trim();
+			const pending = (yield* cli("machine", "pair")).stdout.trim();
 			const unspent = yield* http.ticket(tablet);
 			const proof = yield* http.prove(tablet);
 
@@ -454,7 +454,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 				"a ticket from before": yield* upgrade(listening, first.unspent),
 				// Spent nonces live in memory: a proof from before the restart, still in its window, is good once.
 				"an unspent proof from before": yield* http.ticketStatus(first.proof),
-				"a device paired before keys": (yield* cli("service", "devices")).stdout.includes("dev_old")
+				"a device paired before keys": (yield* cli("machine", "devices")).stdout.includes("dev_old")
 					? "listed"
 					: "dropped",
 			};
@@ -467,7 +467,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			),
 		);
 	}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
-	const noServer = await Effect.runPromise(cli("service", "pair"));
+	const noServer = await Effect.runPromise(cli("machine", "pair"));
 
 	const text = `${JSON.stringify({ ...first.artifact, restart: restarted, "pair with no server": scrubbed(noServer) }, null, "\t")}\n`;
 	for (const secret of secrets) expect(text).not.toContain(secret);
@@ -593,10 +593,10 @@ it.skipIf(lan === undefined)(
 	60_000,
 );
 
-/** `codework service devices` of `dir`'s server, with each device id named and each time scrubbed. */
+/** `codework machine devices` of `dir`'s server, with each device id named and each time scrubbed. */
 const devicesOf = (dir: string, names: ReadonlyMap<string, string>) =>
 	Effect.promise(() =>
-		runCli(["--home", dir, "service", "devices"], {
+		runCli(["--home", dir, "machine", "devices"], {
 			cwd: dir,
 			env: { ...process.env, HOME: dir, CODEWORK_MODELS_FILE: models },
 		}),
@@ -721,14 +721,14 @@ it.skipIf(lan === undefined)(
 				env,
 				serve: ["--host", "0.0.0.0", ...(options.flags ?? [])],
 			});
-			const code = (await runCli(["--home", dir, "service", "pair"], { cwd, env })).stdout.trim();
+			const code = (await runCli(["--home", dir, "machine", "pair"], { cwd, env })).stdout.trim();
 			const response = await fetch(`http://${lan}:${new URL(served.url).port}${Wire.devicesPath}`, {
 				method: "POST",
 				headers: { "content-type": "application/json", "x-forwarded-proto": "https" },
 				body: JSON.stringify({ code, label: "Laptop", key: Jws.publicOf(await Effect.runPromise(Jws.generate())) }),
 			});
 			expect(response.status).toBe(201);
-			const listed = (await runCli(["--home", dir, "service", "devices"], { cwd, env })).stdout;
+			const listed = (await runCli(["--home", dir, "machine", "devices"], { cwd, env })).stdout;
 			await served.stop();
 			return listed.trim().split("\n").at(-1)?.split(/\s+/).at(-1);
 		};
@@ -786,7 +786,7 @@ it("a server announces itself only once it answers: pairing right after the line
 	};
 	delete env["CODEWORK_IROH_RELAYS"];
 	const served = await serveCli(["--home", dir], { cwd: dir, env });
-	const done = await runCli(["--home", dir, "service", "pair"], { cwd: dir, env });
+	const done = await runCli(["--home", dir, "machine", "pair"], { cwd: dir, env });
 	await served.stop();
 	const artifact = {
 		"pair right after the line": {

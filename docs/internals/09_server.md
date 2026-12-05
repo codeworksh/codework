@@ -14,17 +14,18 @@ Handlers in [handlers.ts](../../packages/codework/src/server/handlers.ts) stay t
 
 ## Who Is Calling
 
-Every connection is judged once at admission in [door.ts](../../packages/codework/src/server/door.ts) (for WebSocket upgrades) or [iroh.ts](../../packages/codework/src/server/iroh.ts) (for Iroh streams). Both transports attach admitted sockets into one shared `RpcServer.Protocol`. There are three kinds of caller ([principal.ts](../../packages/schema/src/host/principal.ts)):
+Every connection is judged once at admission in [door.ts](../../packages/codework/src/server/door.ts) (for WebSocket upgrades) or [iroh.ts](../../packages/codework/src/server/iroh.ts) (for Iroh streams). Both transports attach admitted sockets into one shared `RpcServer.Protocol`. There are four kinds of caller ([principal.ts](../../packages/schema/src/host/principal.ts)):
 
-| Caller | Credential                                                     | May                                                                             |
-| ------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| local  | the home's token, from a loopback WebSocket only               | everything                                                                      |
-| device | a one-time ticket (WebSocket) or a paired endpoint key (Iroh)  | everything except manage devices                                                |
-| actor  | an Iroh peer key verified by Relay's `POST /v1/machines/check` | read allowlist only (`server.info`, `index.sync`, `thread.sync`, `thread.page`) |
+| Caller | Credential                                                                             | May                                                                             |
+| ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| local  | the home's token, from a loopback WebSocket only                                       | everything                                                                      |
+| device | a one-time ticket (WebSocket) or a paired endpoint key (Iroh)                          | everything except manage devices                                                |
+| owner  | an Iroh peer key Relay vouches for as the machine owner's signed-in computer           | everything except manage devices                                                |
+| actor  | an Iroh peer key Relay vouches for as a member of a workspace the machine is linked to | read allowlist only (`server.info`, `index.sync`, `thread.sync`, `thread.page`) |
 
-One call runs the other way: only a device may call `device.leave`, to unpair itself.
+Devices and owners act as root in the harness; a workspace member acts as a user actor. One call runs the other way: only a device may call `device.leave`, to unpair itself.
 
-The home token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any WebSocket request with an `Origin` header is refused, and the home token is never accepted over Iroh or from a non-loopback peer. Binding to `0.0.0.0` does not open the server to the network; another computer must pair or connect as a Relay-authorized workspace actor over Iroh.
+The home token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any WebSocket request with an `Origin` header is refused, and the home token is never accepted over Iroh or from a non-loopback peer. Binding to `0.0.0.0` does not open the server to the network; another computer must pair, or connect over Iroh as a caller Relay vouches for.
 
 After admission the door files the connection under a random key and injects it after the client's own request headers, so a client cannot spoof another connection's key. Ending a connection closes its socket and drops its in-flight calls.
 
@@ -38,13 +39,15 @@ Every incoming Iroh connection opens one bidirectional QUIC stream framed with a
 
 - **`pair`** exchanges a live pairing code, binding `remoteId()` as the new device's key without needing Relay.
 - **`device`** checks `remoteId()` against the stored device key and idle lifetime (`Pairing.admit`), granting root authority without Relay.
-- **`actor`** refuses reserved root claims (`local` / `local`) locally, then asks [authority.ts](../../packages/codework/src/server/authority.ts) to verify `(remoteId, actor, "view")` with Relay (`POST /v1/machines/check`). Unregistered or `leaving` machines refuse immediately. Admitted actor connections hold a standing answer refreshed at half-life and fail closed if Relay refuses or becomes unreachable within the answer's lifetime. Every RPC call from an actor passes through the door's read allowlist before any handler runs, failing with `Server.Forbidden` for anything else.
+- **`actor`** refuses reserved root claims (`local` / `local`) locally, then asks [authority.ts](../../packages/codework/src/server/authority.ts) to check `(remoteId, actor)` with Relay (`POST /v1/machines/check`). Unregistered or `leaving` machines refuse immediately. Relay answers which access it grants, and the `welcome` names it: `owner` admits the connection as an owner, `view` as a workspace member, whose every call passes the door's read allowlist before any handler runs and fails with `Server.Forbidden` otherwise. Both hold a standing answer refreshed at half-life and fail closed if Relay refuses or becomes unreachable within the answer's lifetime. An answer that grants a different access than at admission ends the connection, so a connection never changes what it may do under it. Unregistering, `leaving` and `MachineRevoked` end every owner and member connection at once.
+
+The machine trusts Relay to say who owns it. That is a deliberate trade: whoever can sign in as a machine's owner controls every machine that account registered, with no pairing and no step on the machine. Pairing stays the way to grant control that needs neither Relay nor an account. A computer that is both paired and signed in as the owner keeps using its pairing, which keeps working while Relay is down.
 
 ## Pairing Is Full Authority
 
 Pairing ([pairing.ts](../../packages/codework/src/server/pairing.ts), wire in [schema/pairing.ts](../../packages/schema/src/pairing.ts)) works like SSH keys. Each side holds a key and keeps the other's public half. Only signatures cross the wire.
 
-1. A local caller asks for a code (`codework service pair`). The code is short-lived, single use and held in memory.
+1. A local caller asks for a code (`codework machine pair`). The code is short-lived, single use and held in memory.
 2. The other computer posts the code, a label and its public key to the devices route. It gets back its device id and this machine's identity key.
 3. For each socket, the device signs a proof naming this machine's key, with a fresh nonce. The tickets route answers with a single-use ticket signed by the machine key. The device offers the ticket where a local client offers the token.
 

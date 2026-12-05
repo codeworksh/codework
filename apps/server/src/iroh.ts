@@ -283,7 +283,10 @@ export class Service extends Context.Service<
 			readonly target: DialTarget;
 			readonly hello: Extract<Wire.Hello, { readonly kind: "device" | "actor" }>;
 		}) => Effect.Effect<
-			{ readonly principal: "device" | "actor"; readonly socket: Socket.Socket },
+			{
+				readonly principal: Extract<Wire.Reply, { readonly type: "welcome" }>["principal"];
+				readonly socket: Socket.Socket;
+			},
 			IrohError,
 			Scope.Scope
 		>;

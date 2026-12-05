@@ -9,7 +9,7 @@
 	},
 	"machine.disconnect while unregistered": {
 		"_tag": "Machine.ConnectError",
-		"message": "This machine is not connected to Relay"
+		"message": "This machine is not registered with Relay"
 	},
 	"machine.connect on the local server by id": {
 		"_tag": "Server.ServersError",

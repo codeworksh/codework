@@ -54,43 +54,74 @@
 	"checks": {
 		"validMember": {
 			"allowed": true,
+			"access": "view",
 			"name": "Ada Lovelace"
 		},
 		"unboundAttacker": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"vouchedAsActor": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"crossAccountKey": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"personalScope": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"rootClaim": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"nonMember": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"unlinkedMachine": {
-			"allowed": false,
-			"name": null
+			"allowed": false
+		},
+		"owner": {
+			"unlinkedPersonalScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedSharedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedUnrelatedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedNonUuidScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"linkedSharedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"otherAccountsKey": {
+				"allowed": false
+			},
+			"outsiderOnOwnersMachine": {
+				"allowed": false
+			},
+			"expiredKey": {
+				"allowed": false
+			},
+			"unboundKey": {
+				"allowed": false
+			}
 		},
 		"afterMemberRemoved": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"afterUnbind": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"nonAdminUnlink": {
 			"status": 403,
@@ -98,10 +129,13 @@
 		},
 		"ownerUnlinkStatus": 204,
 		"afterUnlink": {
-			"allowed": false,
-			"name": null
+			"allowed": false
 		},
 		"afterRevoke": {
+			"status": 401,
+			"tag": "Relay.MachineRevoked"
+		},
+		"ownerAfterRevoke": {
 			"status": 401,
 			"tag": "Relay.MachineRevoked"
 		},

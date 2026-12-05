@@ -206,7 +206,7 @@ function Detail({
 						</Row>
 					)}
 					{server.paired && server.fingerprint !== null && (
-						<Row title="Machine Key" description="Printed by codework service pair">
+						<Row title="Machine Key" description="Printed by codework machine pair">
 							<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
 								<CopyCommand command={server.fingerprint} label="Copy Machine Key" />
 							</div>

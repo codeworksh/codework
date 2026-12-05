@@ -210,6 +210,35 @@ describe("codework CLI", () => {
 		expect(result.stdout).toContain("--port");
 	});
 
+	it("keeps machine commands under machine, and connect for Connectors only", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-machine-"));
+		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+		const section = (text: string, name: string) =>
+			(`\n${text}`.split(`\n${name}\n`)[1] ?? "")
+				.split(/\n[A-Z]+\n/)[0]!
+				.split("\n")
+				.map((line) => line.trim())
+				.filter((line) => line !== "");
+		const shown = (...args: ReadonlyArray<string>) => {
+			const result = runIn(home, {}, ...args);
+			return {
+				status: result.status,
+				description: section(result.stdout, "DESCRIPTION"),
+				subcommands: section(result.stdout, "SUBCOMMANDS").map((line) => line.split(/\s+/)[0]),
+				errors: ["ERRORS", "ERROR"].flatMap((name) => section(result.stdout + result.stderr, name)),
+			};
+		};
+		const result = {
+			machine: shown("machine"),
+			connect: shown("connect"),
+			"connect --machine-id": shown("connect", "--machine-id", "0196f3a0-0000-7000-8000-000000000001"),
+			disconnect: shown("disconnect"),
+			service: shown("service"),
+			"machine.json written": existsSync(join(home, "machine.json")),
+		};
+		await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/cli.machine.json");
+	});
+
 	it("documents models --provider and subcommands", () => {
 		const result = run("models", "--help");
 

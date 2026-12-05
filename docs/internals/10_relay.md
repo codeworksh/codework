@@ -1,27 +1,27 @@
 # Relay
 
-Relay ([infra/relay](../../infra/relay)) is the cloud API and authorization server for accounts, workspaces, machines and endpoint keys. It records who belongs to a workspace, which registered machines are linked to shared workspaces, and whether each machine is online. It answers access checks for read-only workspace members and admits endpoints to managed `iroh-relay` hosts ([infra/iroh](../../infra/iroh)). It never runs an agent and never carries RPC payloads. This page holds the trust model and the rules that span Relay, the CLI and the desktop app.
+Relay ([infra/relay](../../infra/relay)) is the cloud API and authorization server for accounts, workspaces, machines and endpoint keys. It records who belongs to a workspace, which registered machines are linked to shared workspaces, and whether each machine is online. It answers access checks for machine owners and read-only workspace members, and admits endpoints to managed `iroh-relay` hosts ([infra/iroh](../../infra/iroh)). It never runs an agent and never carries RPC payloads. This page holds the trust model and the rules that span Relay, the CLI and the desktop app.
 
 ## Registered, Linked and Paired
 
 Three relationships stay distinct:
 
-| Relationship | Made with                                                  | Grants                                                                              |
-| ------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Paired       | a one-time code from the machine's server                  | full root authority over that server, offline and without Relay                     |
-| Registered   | `codework connect`, approved by a person                   | ownership of a machine UUID in Relay (personal inventory across devices)            |
-| Linked       | `POST /v1/workspaces/:wid/machines` by the machine's owner | read-only view access (`view`) to that machine for members of that shared workspace |
+| Relationship | Made with                                                  | Grants                                                                                       |
+| ------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Paired       | a one-time code from the machine's server                  | full root authority over that server, offline and without Relay                              |
+| Registered   | `codework machine register`, approved by a person          | ownership: the owner's signed-in computers get `owner` access, as a paired device, over Iroh |
+| Linked       | `POST /v1/workspaces/:wid/machines` by the machine's owner | read-only view access (`view`) to that machine for members of that shared workspace          |
 
 The machine holds no workspace state. `<home>/machine.json` stores only its UUID, its Ed25519 identity key, its optional given name, and the single Relay URL it registered with (`relay: { url, leaving? }`). Linking and unlinking happen solely in Relay; the machine is never told.
 
 ## Trust Model
 
-Relay decides who may view a registered machine over Iroh:
+Relay decides who may reach a registered machine over Iroh, and with which access:
 
-- A compromised Relay or a stolen member account can read sessions on registered machines that are online.
-- The machine enforces two invariants without trusting Relay: any actor Relay admits can call only the read allowlist (`server.info`, `index.sync`, `thread.sync`, `thread.page`), and no actor can claim root (`local` / `local`).
-- An unregistered machine, or one whose owner deregisters it (`codework disconnect`), refuses all actor connections and stays reachable by root (loopback and paired devices) only.
-- Authorization fails closed: each actor connection refreshes its answer from Relay at half-life and closes if Relay refuses or cannot be reached within the answer's lifetime. While Relay is down, member connections end and root carries on unaffected.
+- Relay can grant control. Registering a machine trusts Relay to say who its owner is, so a compromised Relay, or anyone who can sign in as the owner, controls every machine that account registered and that is online. We accept this so an owner never has to pair with their own machines. Pairing remains the way to grant control without Relay or an account.
+- A compromised Relay or a stolen member account can read sessions on machines linked to that member's workspaces.
+- The machine still holds two invariants without trusting Relay: no actor can claim root (`local` / `local`), and an unregistered machine, or one whose owner unregisters it (`codework machine unregister`), refuses every actor and stays reachable by root (loopback and paired devices) only.
+- Authorization fails closed: each owner and member connection refreshes its answer from Relay at half-life and closes if Relay refuses, cannot be reached within the answer's lifetime, or grants a different access than before. While Relay is down, owner and member connections end and paired devices carry on unaffected.
 
 ## One Contract, Three Kinds of Caller
 
@@ -32,29 +32,29 @@ The API is declared once in [packages/schema/src/relay.ts](../../packages/schema
 - **Managed `iroh-relay` hosts** call `POST /v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`) and `X-Iroh-Endpoint-Id`. Relay answers `200` with body `true` for a live registered machine, a live `devkey`, or a live `vouch`.
 - **Anyone** may read `GET /v1/iroh/relays`, the `iroh-relay` hosts Relay's operator runs: a code default, replaced by `IROH_RELAYS`. The list is public because admission is per endpoint. Machines and the desktop app server read it from their Relay before binding their Iroh endpoint and keep the last answer (`<home>/relays.json`, the app server's `kv`), so clients name no relay host and a new region is a Relay deploy, not a client release. `CODEWORK_IROH_RELAYS` overrides it on a client; a changed list applies at the next start.
 
-A person's first call to `/v1/me` creates their account and a permanent personal workspace (`slug = 'local'`). `local` holds no `link` rows: personal inventory comes directly from `GET /v1/machines`, and Relay refuses linking to or checking against `local`. Team workspaces get a unique slug (`slug.ts`) and hold shared `link` rows.
+A person's first call to `/v1/me` creates their account and a permanent personal workspace (`slug = 'local'`). `local` holds no `link` rows: personal inventory comes directly from `GET /v1/machines`, and Relay refuses linking to `local` or granting `view` through it. Team workspaces get a unique slug (`slug.ts`) and hold shared `link` rows.
 
 ## Machine Identity, Registration and Rebuilds
 
 One Ed25519 identity key in `<home>/machine.json` ([file.ts](../../packages/codework/src/machine/file.ts)) serves every purpose: signing pairing tickets, deriving the Iroh endpoint id (lowercase hex of the 32-byte public key), and signing Relay requests. `serve` creates `machine.json` with a generated UUID and key on first start.
 
-- **Register (`codework connect`):** [machine/relay.ts](../../packages/codework/src/machine/relay.ts) submits the machine UUID and identity key to Relay, gets a short user code, and polls with that key. A signed-in person approves the code and becomes the machine's owner; the machine's next signed poll activates the row and saves `relay.url`.
+- **Register (`codework machine register`):** [machine/relay.ts](../../packages/codework/src/machine/relay.ts) submits the machine UUID and identity key to Relay, gets a short user code, and polls with that key. A signed-in person approves the code and becomes the machine's owner; the machine's next signed poll activates the row and saves `relay.url`.
 - **Rebuilt machines (`--machine-id <uuid>`):** A home that has not registered yet may claim an existing UUID with `--machine-id <uuid>` (UUIDs only). Only that machine's existing owner may approve the replacement, which swaps the identity key and endpoint id on the existing `machine` row while keeping its workspace links intact. Relay refuses a known key under a different UUID.
-- **Deregister (`codework disconnect`):** Revokes the machine (`revoked_at` set) and deletes all of its `link` rows so the machine's UUID keeps its owner for future re-registration while members lose access immediately. If Relay is unreachable, the machine writes `leaving: true`, drops all open actor connections immediately, and retries `revoke` on each heartbeat until confirmed.
+- **Unregister (`codework machine unregister`):** Revokes the machine (`revoked_at` set) and deletes all of its `link` rows so the machine's UUID keeps its owner for future re-registration while owners' computers and members lose access immediately. If Relay is unreachable, the machine writes `leaving: true`, drops every owner and member connection immediately, and retries `revoke` on each heartbeat until confirmed.
 
 ## Access Check and Endpoint Keys
 
 - **`devkey` (`POST /v1/endpoints`):** On sign-in, the desktop app server signs `{ op: "endpoint.bind", sub: accountId, iat }` with its install's `deviceKey` (embedding its public JWK) and posts it under the signed-in person's Clerk token. Relay verifies the signature, freshness, and `sub === caller.accountId` before binding that Iroh endpoint id to the account. Sign-out calls `DELETE /v1/endpoints/:endpointId`.
-- **`vouch` (`POST /v1/endpoints`):** A signed-in account may vouch for paired peers' endpoint ids (capped per account) so unlinked machines can still use the managed `iroh-relay` for owner-only pairing and root access. Vouches admit to `iroh-relay` only and never authorize `check`.
-- **`POST /v1/machines/check`:** The single place workspace read authorization lives. Given a machine's signed `{ endpoint, actor, action }`, Relay returns `{ allowed: true, name }` only when the machine is registered (not revoked), `endpoint` is bound in `devkey` to `actor.id`, `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to, and the machine is linked to that workspace. A `MachineRevoked` response tells an outdated or replaced machine to clear its local `relay` state and drop open actor connections.
+- **`vouch` (`POST /v1/endpoints`):** A signed-in account may vouch for paired peers' endpoint ids (capped per account) so unregistered machines can still use the managed `iroh-relay` for pairing and root access. Vouches admit to `iroh-relay` only and never authorize `check`.
+- **`POST /v1/machines/check`:** The single place Relay authorizes access to a machine. The machine signs `{ endpoint, actor }`, and `endpoint` must be bound in a live `devkey` to `actor.id`. If that account owns the machine, Relay answers `owner` and asks nothing of `actor.scope`: ownership is a fact about the account and the machine, so no workspace membership or link is involved. Otherwise it answers `view` only when `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to and the machine is linked to it, and refuses anything else. A revoked or replaced machine gets `MachineRevoked`, which tells it to clear its local `relay` state and drop every owner and member connection.
 
 ## Roles
 
-Owners, admins and members belong to shared workspaces. Only a machine's owner may register a replacement for its UUID, deregister it, or link it to a shared workspace. Both the machine's owner and a workspace owner or admin may unlink it from that workspace.
+Owners, admins and members belong to shared workspaces. Only a machine's owner may register a replacement for its UUID, unregister it, or link it to a shared workspace. Both the machine's owner and a workspace owner or admin may unlink it from that workspace.
 
 ## Heartbeats
 
-The heartbeat runs in the RPC server ([heartbeat.ts](../../packages/codework/src/machine/heartbeat.ts)), sending one signed request per machine (carrying its current host facts and home `iroh-relay` URL). A heartbeat failure is never fatal; local work never waits on Relay. If Relay answers `MachineRevoked`, the server clears `relay` from `machine.json` and drops open actor connections.
+The heartbeat runs in the RPC server ([heartbeat.ts](../../packages/codework/src/machine/heartbeat.ts)), sending one signed request per machine (carrying its current host facts and home `iroh-relay` URL). A heartbeat failure is never fatal; local work never waits on Relay. If Relay answers `MachineRevoked`, the server clears `relay` from `machine.json` and drops every owner and member connection.
 
 ## Running Relay
 

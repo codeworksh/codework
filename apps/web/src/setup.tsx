@@ -286,7 +286,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 								workspace !== undefined &&
 								!Relay.isPersonalWorkspace(workspace)
 									? null
-									: `codework connect${home}`
+									: `codework machine register${home}`
 							}
 							error={linkError}
 						>

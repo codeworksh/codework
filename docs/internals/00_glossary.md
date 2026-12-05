@@ -12,7 +12,7 @@ What users get and the words they see.
 | Harness       | The agent itself: the loop, tools, sandboxes and plugins. Open source, MIT licensed.                                    |
 | Surface       | A way users reach CodeWork: the RPC server, the CLI or the desktop app.                                                 |
 | CLI           | `codework`, on npm and as a single binary. `run` works in-process, or against the home's server with `--server`.        |
-| Desktop app   | The Electron app. A client of one or more RPC servers (local, paired and read-only workspace member).                   |
+| Desktop app   | The Electron app. A client of one or more RPC servers (local, paired, owned and read-only workspace member).            |
 | ACP           | `codework acp`: the harness for editors over stdio, always in-process. A best-effort add-on, not a surface.             |
 | Relay         | The cloud API and authorization server for accounts, workspaces, machines and endpoint keys, at relay.codework.sh.      |
 | Model catalog | The models CodeWork knows and their limits, generated from models.dev and OpenRouter's listing, at catalog.codework.sh. |
@@ -34,7 +34,8 @@ The domains and the processes that make up CodeWork.
 | Home           | The user-wide data directory (`--home`, else `CODEWORK_HOME_DIR`, else `~/.codework`): settings, credentials, plugin cache, data.                                                           |
 | Machine        | A computer with a CodeWork home. Its UUID and identity key (which doubles as its Iroh endpoint id) live in `<home>/machine.json`. The desktop app gives each machine row its own id.        |
 | Sandbox driver | Code that provisions remote sandboxes. Its contract is in `packages/plugin`, but the embedder supplies it, not settings.                                                                    |
-| Paired         | A device given full root access to a server with a one-time code (`codework service pair`), over WebSocket or Iroh, like an SSH key. It cannot manage devices.                              |
+| Paired         | A device given full root access to a server with a one-time code (`codework machine pair`), over WebSocket or Iroh, like an SSH key. It cannot manage devices.                              |
+| Owner          | The account that registered a machine in Relay. Its signed-in desktop apps reach the machine over Iroh with what a paired device may do, without pairing, while Relay vouches for them.     |
 | Linked machine | A registered machine linked to a shared workspace in Relay, granting members of that workspace read-only view access over Iroh.                                                             |
 | Actor          | Who is acting in the runtime (`ActorRef = { id, scope }`). Defaults to root (`local` / `local`), like Unix `uid 0` / `gid 0`.                                                               |
 | Workspace      | A virtual permission boundary in Relay: either an account's personal workspace (`slug = local`, named `Personal Workspace` by default) or a team workspace with owners, admins and members. |

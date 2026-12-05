@@ -33,11 +33,11 @@ export class Connections extends Context.Service<
 		readonly find: (key: string | undefined) => Principal.Principal | undefined;
 		/** The keys of a device's open connections. */
 		readonly device: (id: string) => ReadonlyArray<string>;
-		/** The keys of all open actor (workspace member) connections. */
+		/** The keys of all open Relay-admitted connections: owners and workspace members. */
 		readonly actors: () => ReadonlyArray<string>;
 		/** Ends a connection: its calls stop, and its socket closes. */
 		readonly end: (key: string) => Effect.Effect<void>;
-		/** Ends every open actor connection immediately. */
+		/** Ends every open Relay-admitted connection immediately. */
 		readonly endAllActors: Effect.Effect<void>;
 		/** Runs an admitted connection's effect until it finishes or the connection is ended. */
 		readonly run: <E, R>(key: string, effect: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>;
@@ -57,7 +57,10 @@ export const layerConnections = Layer.sync(Connections, () => {
 			held.delete(key);
 			return connection === undefined ? Effect.void : Deferred.succeed(connection.ended, undefined);
 		});
-	const actors = () => [...held].flatMap(([key, { principal }]) => (principal.kind === "actor" ? [key] : []));
+	const actors = () =>
+		[...held].flatMap(([key, { principal }]) =>
+			principal.kind === "actor" || principal.kind === "owner" ? [key] : [],
+		);
 	return Connections.of({
 		open: (principal) =>
 			Effect.gen(function* () {

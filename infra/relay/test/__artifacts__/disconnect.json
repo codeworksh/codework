@@ -8,7 +8,7 @@
 	},
 	"retry": {
 		"exitCode": 0,
-		"output": "Disconnected from Relay\n",
+		"output": "Unregistered from Relay\n",
 		"localRelayCleared": true
 	}
 }

@@ -492,13 +492,17 @@ export const Mismatch = Schema.Union([
 ]);
 export type Mismatch = typeof Mismatch.Type;
 
-/** How this computer accesses a remote machine: full paired control, or read-only via a shared workspace. */
-export const AccessMode = Schema.Literals(["paired", "member"]);
+/**
+ * How this computer accesses a remote machine: full control as a paired device or as the signed-in
+ * account that owns it, or read-only through a shared workspace.
+ */
+export const AccessMode = Schema.Literals(["paired", "owner", "member"]);
 export type AccessMode = typeof AccessMode.Type;
 
 /**
- * A remote machine: either a paired machine reached with a pairing code (full control, via direct URL
- * and/or Iroh) or a shared workspace member machine reached read-only over Iroh.
+ * A remote machine: a paired machine reached with a pairing code (full control, via direct URL and/or
+ * Iroh), a machine the signed-in account owns (full control over Iroh), or a shared workspace member
+ * machine reached read-only over Iroh.
  */
 export const RemoteServerStatus = Schema.Struct({
 	id: Schema.String,
@@ -517,9 +521,9 @@ export const RemoteServerStatus = Schema.Struct({
 	irohEndpointId: Schema.NullOr(Schema.String),
 	/** The machine's home iroh-relay URL, when known. */
 	irohRelayUrl: Schema.NullOr(Schema.String),
-	/** `paired` for full device access, `member` for read-only workspace access over Iroh. */
+	/** `paired` or `owner` for full access, `member` for read-only workspace access over Iroh. */
 	accessMode: AccessMode,
-	/** The shared workspace id a `member` row connects as; null for `paired` rows. */
+	/** The workspace id an `owner` or `member` row connects as; null for `paired` rows. */
 	scope: Schema.NullOr(Schema.String),
 	/** Whether this app's key is paired on it; false once the server refuses it (revoked or lapsed): pair again. */
 	paired: Schema.Boolean,
@@ -557,7 +561,7 @@ export type CliAction = typeof CliAction.Type;
 
 /**
  * A paired machine: a direct WebSocket URL and/or an Iroh endpoint id, plus a pairing code from
- * `codework service pair` on that machine; it is named by its own label.
+ * `codework machine pair` on that machine; it is named by its own label.
  */
 export const ServerAdd = Schema.Struct({
 	kind: Schema.Literal("remote"),
@@ -588,15 +592,19 @@ export const ServerUpdate = Schema.Struct({
 });
 export type ServerUpdate = typeof ServerUpdate.Type;
 
-/** One shared-workspace machine listing from Relay, reconciled into local read-only `member` rows. */
-export const MemberMachineEntry = Schema.Struct({
+/**
+ * One machine Relay lists for the signed-in account: `owner` from its own inventory, with its personal
+ * workspace as `workspaceId`, or `member` from a shared workspace it belongs to.
+ */
+export const RelayMachineEntry = Schema.Struct({
+	access: Schema.Literals(["owner", "member"]),
 	workspaceId: Schema.String,
 	machineId: Schema.String,
 	name: Schema.String,
 	endpointId: Schema.String,
 	irohRelayUrl: Schema.NullOr(Schema.String),
 });
-export type MemberMachineEntry = typeof MemberMachineEntry.Type;
+export type RelayMachineEntry = typeof RelayMachineEntry.Type;
 
 /** Proof binding this desktop's Iroh device key to the signed-in account, plus paired endpoints to vouch for. */
 export const EndpointProof = Schema.Struct({
@@ -1214,11 +1222,11 @@ export const Api = RpcGroup.make(
 		},
 		success: EndpointProof,
 	}),
-	/** Reconciles read-only `member` rows against Relay's shared workspace machine listings (null accountId clears all). */
-	Rpc.make("servers.reconcileMembers", {
+	/** Reconciles `owner` and `member` rows against the machines Relay lists for the account (null accountId clears all). */
+	Rpc.make("servers.reconcileRelay", {
 		payload: {
 			accountId: Schema.NullOr(Schema.String),
-			entries: Schema.Array(MemberMachineEntry),
+			entries: Schema.Array(RelayMachineEntry),
 		},
 		success: Schema.Void,
 	}),

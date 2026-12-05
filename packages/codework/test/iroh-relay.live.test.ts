@@ -156,7 +156,9 @@ it.skipIf(irohRelayBin === undefined)(
 					const allowed =
 						endpoint === memberEndpointId && actor.id === "acct_member" && actor.scope === "ws_shared";
 					res.writeHead(200, { "content-type": "application/json" });
-					res.end(JSON.stringify(allowed ? { allowed: true, name: "Member" } : { allowed: false, name: null }));
+					res.end(
+						JSON.stringify(allowed ? { allowed: true, access: "view", name: "Member" } : { allowed: false }),
+					);
 					return;
 				}
 				res.writeHead(404);

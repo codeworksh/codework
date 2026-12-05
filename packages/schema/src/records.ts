@@ -106,22 +106,22 @@ export const RevokeClaims = Schema.Struct({
 });
 export type RevokeClaims = typeof RevokeClaims.Type;
 
-export const CheckAction = Schema.Literals(["view"]);
-export type CheckAction = typeof CheckAction.Type;
+/** What Relay grants on a machine: `owner` for the account that registered it, `view` for a member of a workspace it is linked to. */
+export const Access = Schema.Literals(["owner", "view"]);
+export type Access = typeof Access.Type;
 
 export const CheckClaims = Schema.Struct({
 	op: Schema.Literal("machine.check"),
 	iat: Schema.Number,
 	endpoint: EndpointId,
 	actor: ActorRef,
-	action: CheckAction,
 });
 export type CheckClaims = typeof CheckClaims.Type;
 
-export const CheckResult = Schema.Struct({
-	allowed: Schema.Boolean,
-	name: Schema.NullOr(Schema.String),
-});
+export const CheckResult = Schema.Union([
+	Schema.Struct({ allowed: Schema.Literal(true), access: Access, name: Schema.NullOr(Schema.String) }),
+	Schema.Struct({ allowed: Schema.Literal(false) }),
+]);
 export type CheckResult = typeof CheckResult.Type;
 
 /** Proof that a signed-in person holds a desktop device key, preventing cross-account replay via `sub`. */

@@ -136,9 +136,9 @@ export const codework = async (
 		/** The oldest held reply takes its next step. */
 		release: () => proc.stdin!.write("release\n"),
 		run,
-		/** A fresh pairing code, as `codework service pair` prints it. */
+		/** A fresh pairing code, as `codework machine pair` prints it. */
 		pair: () => run((rpc) => rpc["device.pair"]({})).then(({ code }) => code),
-		/** The fingerprint of its machine key, as `codework service pair` prints it. */
+		/** The fingerprint of its machine key, as `codework machine pair` prints it. */
 		fingerprint: () => run((rpc) => rpc["device.pair"]({})).then(({ fingerprint }) => fingerprint),
 	};
 };

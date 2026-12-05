@@ -34,14 +34,15 @@ codework run --server ws://127.0.0.1:7433/rpc/v1 "Inspect the failing tests"
 | ------------------------ | -------------------------------------------------------------------------------- |
 | `run`                    | Start or continue a session, in-process or on the server with `--server`         |
 | `serve`                  | Run the RPC server in the foreground (default `127.0.0.1:7433`)                  |
-| `service`                | Start, stop or check the background server; pair, list and revoke devices        |
+| `service`                | Start, stop or check the background server                                       |
 | `session link`, `relink` | Anchor a session to a host directory, or move a session or thread somewhere else |
 | `thread list`, `fork`    | List a session's threads, or start a new one from a point in a thread's history  |
 | `auth`                   | Log in to, inspect, refresh or log out of `openai-codex` and `github-copilot`    |
 | `mcp`                    | Add, remove, list, sign in to and reconnect MCP servers in `mcp.json`            |
 | `plugin`                 | Add, install, list, update, reload and remove plugins in `settings.jsonc`        |
 | `models`                 | List catalog models and providers, or refresh the catalog                        |
-| `connect`, `disconnect`  | Link this machine to a Relay workspace, or leave one                             |
+| `machine`                | Register this machine with Relay or unregister it; pair, list and revoke devices |
+| `connect`                | Find, create, sign in to and remove Connectors and their Connections             |
 | `acp`                    | Serve the Agent Client Protocol on stdio for editors, always in-process          |
 
 Every command takes `--home` (default `~/.codework`, or `CODEWORK_HOME_DIR`): the user settings, credentials, catalog, database and machine identity it works with. `--user-config-dir` replaces the user settings file, and `--database` picks the SQLite file.
@@ -53,7 +54,7 @@ This package is the host: the only place an agent runs. It owns the CLI, the RPC
 Two rules shape the CLI:
 
 - **In-process and `--server` both stay supported.** They share the home and database, so a session made by one is readable by the other. With `--server`, harness flags like `--database` belong on `serve`.
-- **The CLI only talks to its own home's server.** `--server` must be the server `<home>/service.json` names. Other machines are reached by the desktop app as a paired device.
+- **The CLI only talks to its own home's server.** `--server` must be the server `<home>/service.json` names. Other machines are reached by the desktop app, as a paired device or as their owner's signed-in computer.
 
 See [docs/internals/09_server.md](https://github.com/codeworksh/codework/blob/main/docs/internals/09_server.md) for the contract, admission, pairing and shutdown rules.
 

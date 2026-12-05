@@ -78,7 +78,7 @@ const until = async <A>(probe: () => Promise<A | undefined>, timeout = 20_000): 
 
 const machineFile = (dir = home) => JSON.parse(readFileSync(join(dir, "machine.json"), "utf8"));
 
-describe.skipIf(secretKey === undefined)("codework connect", () => {
+describe.skipIf(secretKey === undefined)("codework machine register", () => {
 	beforeAll(async () => {
 		relay = await startRelay(run);
 		user = await clerkUser(`${run}-a`);
@@ -100,11 +100,11 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 		const chosenId = randomUUID();
 
 		// Non-UUID --machine-id is refused before any network request.
-		const badId = await finished(codework(["connect", "--machine-id", "not-a-uuid"], { stderr: true }));
+		const badId = await finished(codework(["machine", "register", "--machine-id", "not-a-uuid"], { stderr: true }));
 		expect(badId.code).toBe(1);
 
 		// Connect: the CLI registers its identity key under chosenId and shows a code; owner approves it.
-		const connect = codework(["connect", "--machine-id", chosenId]);
+		const connect = codework(["machine", "register", "--machine-id", chosenId]);
 		const connectDone = finished(connect);
 		const code = await waitForLine(connect, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 		const approve = await asPerson("/v1/machines/approve", {
@@ -144,8 +144,8 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 		expect(linkRes.status).toBe(200);
 		const linkedList = await workspaceMachines(team.id);
 
-		// Disconnect: Relay sets revoked_at AND deletes link rows; machine.json drops relay.
-		const disconnected = await finished(codework(["disconnect"]));
+		// Unregister: Relay sets revoked_at AND deletes link rows; machine.json drops relay.
+		const disconnected = await finished(codework(["machine", "unregister"]));
 		const afterDisconnectOwned = await ownedMachines();
 		const afterDisconnectLinked = await workspaceMachines(team.id);
 
@@ -196,7 +196,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 
 	it("accepts a code typed without its dash, handles owner removal, and drops stale registration on heartbeat", async () => {
 		// Connect with code typed lowercase, no dash.
-		const connect = codework(["connect"]);
+		const connect = codework(["machine", "register"]);
 		const connectDone = finished(connect);
 		const code = await waitForLine(connect, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 		const approve = await asPerson("/v1/machines/approve", {
@@ -244,7 +244,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 				body: JSON.stringify({ userCode }),
 			});
 		const started = async () => {
-			const child = codework(["connect"], { stderr: true });
+			const child = codework(["machine", "register"], { stderr: true });
 			const done = finished(child);
 			const code = await waitForLine(child, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 			return { child, done, code };
@@ -326,7 +326,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 		});
 		await new Promise<void>((ready) => gateway.listen(0, "127.0.0.1", ready));
 		try {
-			const connect = codework(["connect"], {
+			const connect = codework(["machine", "register"], {
 				relayUrl: `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`,
 			});
 			const done = finished(connect);
@@ -341,13 +341,13 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 			).toBe(200);
 			expect((await done).code).toBe(0);
 
-			const lost = await finished(codework(["disconnect"]));
+			const lost = await finished(codework(["machine", "unregister"]));
 			const kept = machineFile().relay;
 			const relayMachineGone = (await ownedMachines()).length === 0;
 
-			// Once the network recovers, disconnect (or serve's heartbeat) gets MachineRevoked and clears relay.
+			// Once the network recovers, unregister (or serve's heartbeat) gets MachineRevoked and clears relay.
 			dropping = false;
-			const retried = await finished(codework(["disconnect"]));
+			const retried = await finished(codework(["machine", "unregister"]));
 			const artifact = {
 				revokeStatus,
 				lostReply: {
@@ -389,7 +389,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 			serve.kill("SIGTERM");
 			const started = machineFile(originalHome);
 
-			const c1 = codework(["connect"], { home: originalHome });
+			const c1 = codework(["machine", "register"], { home: originalHome });
 			const d1 = finished(c1);
 			const code1 = await waitForLine(c1, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 			expect(
@@ -431,7 +431,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 			});
 
 			// 3. Rebuilt home (fresh identity key) reclaims the original UUID with --machine-id.
-			const c2 = codework(["connect", "--machine-id", started.id], { home: rebuiltHome });
+			const c2 = codework(["machine", "register", "--machine-id", started.id], { home: rebuiltHome });
 			const d2 = finished(c2);
 			const code2 = await waitForLine(c2, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 
@@ -484,7 +484,7 @@ describe.skipIf(secretKey === undefined)("codework connect", () => {
 
 			// Once registered, --machine-id cannot change the home's id locally.
 			const changeAfter = await finished(
-				codework(["connect", "--machine-id", randomUUID()], { home: rebuiltHome, stderr: true }),
+				codework(["machine", "register", "--machine-id", randomUUID()], { home: rebuiltHome, stderr: true }),
 			);
 
 			const artifact = {

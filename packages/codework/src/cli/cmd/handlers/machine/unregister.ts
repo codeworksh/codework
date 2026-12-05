@@ -1,26 +1,26 @@
 import { Effect, Option } from "effect";
-import * as Runtime from "../../../framework/runtime.ts";
-import * as File from "../../../machine/file.ts";
-import * as Relay from "../../../machine/relay.ts";
-import * as Client from "../../../server/client.ts";
-import * as Discovery from "../../../server/discovery.ts";
-import { InvalidInputError, reportFailure } from "../../error.ts";
-import { writeOut } from "../../output.ts";
-import * as Service from "../../service.ts";
-import { Cmd } from "../cmd.ts";
+import * as Runtime from "../../../../framework/runtime.ts";
+import * as File from "../../../../machine/file.ts";
+import * as Relay from "../../../../machine/relay.ts";
+import * as Client from "../../../../server/client.ts";
+import * as Discovery from "../../../../server/discovery.ts";
+import { InvalidInputError, reportFailure } from "../../../error.ts";
+import { writeOut } from "../../../output.ts";
+import * as Service from "../../../service.ts";
+import { Cmd } from "../../cmd.ts";
 
 export default Runtime.handler(
-	Cmd.commands.disconnect,
-	Effect.fn("CLI.disconnect")(function* () {
+	Cmd.commands.machine.commands.unregister,
+	Effect.fn("CLI.machine.unregister")(function* () {
 		const paths = yield* Service.home(yield* Cmd.spec);
 		const registered = Option.match(yield* File.read(paths.home), {
 			onNone: () => false,
 			onSome: (machine) => machine.relay !== undefined,
 		});
 		if (!registered) {
-			return yield* new InvalidInputError({ message: "This machine is not connected to Relay" });
+			return yield* new InvalidInputError({ message: "This machine is not registered with Relay" });
 		}
-		// When the home's server is running, disconnect through it so open actor connections close immediately.
+		// When the home's server is running, unregister through it so open actor connections close immediately.
 		const live = yield* Discovery.discover(paths.home);
 		const result =
 			live === undefined
@@ -32,7 +32,7 @@ export default Runtime.handler(
 					).pipe(Effect.catch(() => Relay.disconnect(paths.home)));
 		yield* writeOut(
 			result.revoked
-				? "Disconnected from Relay\n"
+				? "Unregistered from Relay\n"
 				: "Leaving Relay: Relay didn’t confirm, so this machine will retry while its server runs.\n",
 		);
 	}, Effect.catch(reportFailure)),

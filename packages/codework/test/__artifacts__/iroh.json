@@ -35,6 +35,25 @@
 			"device.pair": "Server.Forbidden",
 			"host.info": "Server.Forbidden"
 		},
+		"owner": {
+			"memberWelcome": "actor",
+			"ownerWelcome": "owner",
+			"ownerCalls": {
+				"session.create": "ok",
+				"thread.prompt": "ok",
+				"machine.info": "ok",
+				"host.info": "ok",
+				"device.list": "Server.Forbidden",
+				"device.pair": "Server.Forbidden",
+				"device.revoke": "Server.Forbidden",
+				"device.leave": "Server.Forbidden"
+			},
+			"ownerEndedOnDowngrade": "ended:SocketCloseError",
+			"ownerEndedOnDeny": "ended:SocketCloseError",
+			"ownerEndedOnRelayDown": "ended:SocketCloseError",
+			"ownerEndedOnRevoked": "ended:SocketCloseError",
+			"ownerEndedOnDisconnect": "ended:SocketCloseError"
+		},
 		"spoofedBlocked": true,
 		"endedOnDeny": "ended:SocketCloseError",
 		"endedOnRelayDown": "ended:SocketCloseError",
@@ -45,6 +64,7 @@
 		"endedOnDisconnect": "ended:SocketCloseError",
 		"leavingState": true,
 		"refusedWhileLeaving": "Iroh.IrohError:forbidden",
+		"ownerRefusedWhileLeaving": "Iroh.IrohError:forbidden",
 		"checksWhileLeaving": 0,
 		"oversizedRefused": true
 	},

@@ -27,7 +27,7 @@ const endpointProofAtom = Server.mutation("servers.endpointProof");
 const ENDPOINT_ID = /^[0-9a-f]{64}$/i;
 const isEndpointId = (typed: string) => ENDPOINT_ID.test(typed.trim());
 
-const PAIR_COMMAND = "codework service pair";
+const PAIR_COMMAND = "codework machine pair";
 
 const PORT = 7433;
 
@@ -254,7 +254,7 @@ export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaire
 						<DialogRow
 							top
 							title="Address or Endpoint ID"
-							description="Direct address (host:port) or endpoint ID from codework service pair"
+							description="Direct address (host:port) or endpoint ID from codework machine pair"
 							htmlFor={form.field("address").id}
 						>
 							<Input

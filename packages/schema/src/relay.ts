@@ -39,7 +39,7 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()(
 	{ httpApiStatus: 503 },
 ) {}
 
-/** The machine's registration is gone: deregistered or its key was replaced. Reconnect to restore it. */
+/** The machine's registration is gone: deregistered or its key was replaced. Register it again to restore it. */
 export class MachineRevoked extends Schema.TaggedError<MachineRevoked>()(
 	"Relay.MachineRevoked",
 	{ message: Schema.String },

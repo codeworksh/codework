@@ -87,7 +87,7 @@ it("the loopback server opens its socket only to a caller with its home's token"
 			Stream.runCollect,
 		);
 		const before = yield* rpc["server.info"]({});
-		// The server made a machine at startup; `codework connect --machine-id` replaces its generated id
+		// The server made a machine at startup; `codework machine register --machine-id` replaces its generated id
 		// while the server runs, and the next call names it.
 		yield* MachineFile.update(local, { machineId: "0196f3a0-0000-7000-8000-000000000001" }, Effect.succeed).pipe(
 			Effect.provide(NodeServices.layer),

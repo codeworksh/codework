@@ -6,8 +6,8 @@ import * as Service from "../../../service.ts";
 import { Cmd } from "../../cmd.ts";
 
 export default Runtime.handler(
-	Cmd.commands.service.commands.revoke,
-	Effect.fn("CLI.service.revoke")(function* ({ id }) {
+	Cmd.commands.machine.commands.revoke,
+	Effect.fn("CLI.machine.revoke")(function* ({ id }) {
 		const { applied } = yield* Effect.flatMap(Client.make, (rpc) => rpc["device.revoke"]({ id })).pipe(
 			Service.connect(),
 		);
