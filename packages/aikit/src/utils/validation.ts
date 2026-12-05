@@ -123,6 +123,9 @@ export function validateToolArguments<T extends Message.Tool>(
 	tool: T,
 	toolExecution: Message.ToolCallInFlight,
 ): Message.ToolArguments<T> {
+	if (toolExecution.argumentsError) {
+		throw new Error(`Invalid arguments for tool "${toolExecution.name}": ${toolExecution.argumentsError}`);
+	}
 	const args = structuredClone(toolExecution.rawArgs);
 	normalizeOptionalNulls(args, tool.parameters);
 	return validateSchema(tool.parameters, args, `Tool "${toolExecution.name}"`) as Message.ToolArguments<T>;

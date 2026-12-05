@@ -25,6 +25,8 @@ const cases: ReadonlyArray<{
 	readonly name: string;
 	readonly before?: readonly [string, string];
 	readonly args: Record<string, unknown>;
+	/** How aikit reports final arguments text that is not a JSON object; `args` is then `{}`. */
+	readonly argumentsError?: string;
 }> = [
 	{ name: "new", args: { path: "new.txt", content: "hello\n" } },
 	{ name: "parents", args: { path: "nested/dir/file.txt", content: "deep\n" } },
@@ -36,6 +38,11 @@ const cases: ReadonlyArray<{
 	{ name: "parent-is-file", before: ["blocker", "a file\n"], args: { path: "blocker/child.txt", content: "x" } },
 	{ name: "directory", before: ["dir/inside.txt", "x"], args: { path: "dir", content: "x" } },
 	{ name: "invalid-arguments", args: { path: "missing-content.txt" } },
+	{
+		name: "malformed-arguments",
+		args: {},
+		argumentsError: `Unexpected token '.', ..."t":"hi","mode":.5}" is not valid JSON\n\nReceived arguments:\n{"path":"malformed.txt","content":"hi","mode":.5}`,
+	},
 ];
 
 const writeAll = (root: string, custom: string) =>
@@ -57,7 +64,12 @@ const writeAll = (root: string, custom: string) =>
 				userConfigDir: custom,
 				database: ":memory:",
 				plugins: [writePlugin, defaultPromptPlugin],
-				llm: toolTurn(...cases.map((entry) => pendingCall("write", entry.args, entry.name))),
+				llm: toolTurn(
+					...cases.map((entry) => ({
+						...pendingCall("write", entry.args, entry.name),
+						...(entry.argumentsError === undefined ? {} : { argumentsError: entry.argumentsError }),
+					})),
+				),
 			}),
 		),
 		Effect.scoped,

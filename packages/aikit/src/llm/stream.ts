@@ -1,9 +1,17 @@
 import { APICallError } from "@ai-sdk/provider";
-import { type FinishReason, RetryError, streamText, type TextStreamPart, type ToolSet } from "ai";
+import {
+	type FinishReason,
+	InvalidToolInputError,
+	RetryError,
+	streamText,
+	type TextStreamPart,
+	type ToolSet,
+} from "ai";
 import * as Message from "../message/message.ts";
 import * as Model from "../model/model.ts";
 import { AssistantMessageEventStream } from "../utils/eventstream.ts";
 import { compact } from "../utils/helpers.ts";
+import { parseToolCallArguments } from "../utils/jsonparse.ts";
 import * as Failure from "./failure.ts";
 import { Options, type ProviderOptionBag, type RuntimeOptions } from "./options.ts";
 import * as Pricing from "./pricing.ts";
@@ -230,9 +238,28 @@ function finishToolInput(output: Message.AssistantMessage, id: string, stream: A
 	stream.push({ type: "toolcall.end", partIndex: index, toolCall: block, partial: output });
 }
 
+type ToolCallPart = Extract<TextStreamPart<ToolSet>, { type: "tool-call" }>;
+
+/**
+ * The SDK parses the finished text strictly. When that fails it marks the call invalid and keeps the
+ * text on the error, so it is parsed again here with string repair, and reported if that fails too.
+ */
+function finalArguments(part: ToolCallPart): Pick<Message.ToolCallPendingPart, "arguments" | "argumentsError"> {
+	if (part.invalid && InvalidToolInputError.isInstance(part.error)) {
+		return parseToolCallArguments(part.error.toolInput);
+	}
+	const input: unknown = part.input;
+	if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+		return { arguments: input as Record<string, unknown> };
+	}
+	// A call to an unknown tool is reported by the tool lookup.
+	if (part.invalid) return { arguments: {} };
+	return parseToolCallArguments(JSON.stringify(input));
+}
+
 function finalizeToolCall(
 	output: Message.AssistantMessage,
-	part: Extract<TextStreamPart<ToolSet>, { type: "tool-call" }>,
+	part: ToolCallPart,
 	model: Model.Info,
 	stream: AssistantMessageEventStream,
 ): void {
@@ -242,8 +269,7 @@ function finalizeToolCall(
 	const block = existing ?? toolCallFromPart(part);
 	block.callID = part.toolCallId;
 	block.name = part.toolName;
-	block.arguments =
-		typeof part.input === "object" && part.input !== null ? (part.input as Record<string, unknown>) : {};
+	Object.assign(block, finalArguments(part));
 	const namespace = responsesMetadata(part.providerMetadata, model)?.namespace;
 	const thoughtSignature = googleThoughtSignature(part.providerMetadata);
 	if (thoughtSignature) block.thoughtSignature = thoughtSignature;

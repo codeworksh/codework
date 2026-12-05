@@ -507,6 +507,41 @@ describe("codework CLI", () => {
 		).toMatchFileSnapshot("./__artifacts__/cli.run-failed.json");
 	}, 60_000);
 
+	it("tells the model when its tool call arguments are not valid JSON", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-malformed-"));
+		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+		const malformed = '{"path":"notes.txt","content":"hi","mode":.5}';
+		const fake = await streaming((body, response) => {
+			const result = body.messages.find((message) => message.role === "tool");
+			if (result !== undefined) {
+				response.send({ role: "assistant", content: "Noted." });
+				response.finish("stop");
+				return;
+			}
+			response.send({
+				role: "assistant",
+				tool_calls: [
+					{ index: 0, id: "call_0", type: "function", function: { name: "write", arguments: malformed } },
+				],
+			});
+			response.finish("tool_calls");
+		});
+		writeSettings(home, fake.url);
+
+		const result = await runCli(
+			["--home", home, "--database", ":memory:", "--user-config-dir", home, "run", "Write notes.txt."],
+			{ cwd: home, env: { ...process.env, HOME: home, CODEWORK_MODELS_FILE: models } },
+		);
+
+		expect(result.status, result.stderr).toBe(0);
+		expect(fake.requests).toHaveLength(2);
+		expect(existsSync(join(home, "notes.txt"))).toBe(false);
+		const toolResult = fake.requests[1]?.messages.find((message) => message.role === "tool")?.content;
+		await expect(`${JSON.stringify({ toolResult, stdout: result.stdout }, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/cli.malformed-arguments.json",
+		);
+	}, 60_000);
+
 	// `head` and `tail` were folded into the applied `init` migration, so the migrator never adds them.
 	it("refuses a database created before folded columns, naming the file, and exits 1", async () => {
 		const home = mkdtempSync(join(tmpdir(), "codework-cli-old-database-"));
