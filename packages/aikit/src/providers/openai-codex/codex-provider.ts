@@ -28,12 +28,8 @@ export type OpenAICodexModelId =
 
 export type OpenAICodexCompatibility = ResponsesCompatibility;
 
-/**
- * The ChatGPT Codex backend requires `instructions`, rejects `max_output_tokens`, and
- * takes a zstd-compressed body.
- */
+/** The ChatGPT Codex backend rejects `max_output_tokens` and takes a zstd-compressed body. */
 const CODEX_REQUEST: ResponsesRequestProfile = {
-	systemPrompt: "instructions",
 	maxOutputTokens: false,
 	encryptedReasoning: "always",
 	compress: true,
