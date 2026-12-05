@@ -125,7 +125,7 @@ async function pullOpenRouterData(): Promise<unknown> {
 }
 
 const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
-	// models.dev lists this OpenAI alias, but the API does not accept it (pi).
+	// models.dev lists this OpenAI alias, but the API does not accept it.
 	"openai/gpt-5.6",
 	// Copilot answers 400 model_deprecated; drop once models.dev marks it deprecated (2026-12-04).
 	"github-copilot/claude-sonnet-4.6",
@@ -285,7 +285,7 @@ function applyEffortThinkingLevels(model: Model.Info, source: ModelsDevModel | u
 }
 
 //
-// OpenAI (pi).
+// OpenAI.
 const OPENAI_LONG_CONTEXT_INPUT_THRESHOLD = 272_000;
 const OPENAI_MAX_TOKENS = 128_000;
 
@@ -443,7 +443,7 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 }
 
 //
-// Anthropic (pi).
+// Anthropic.
 function isAnthropicMessages(model: Model.Info): boolean {
 	return (
 		model.protocol === Model.KnownProviderEnum.anthropic ||
@@ -465,7 +465,7 @@ const ANTHROPIC_MID_CONVO_EFFORT =
 function applyAnthropicMetadata(model: Model.Info): void {
 	const id = model.id;
 	if (/sonnet-4[-.]5/.test(id)) model.contextWindow = 200_000;
-	// Not models.dev's efforts: Anthropic disables thinking by a toggle, not an effort of "none" (pi).
+	// Not models.dev's efforts: Anthropic disables thinking by a toggle, not an effort of "none".
 	if (Model.isAnthropicAdaptiveThinkingModel(id)) mergeCompat(model, { forceAdaptiveThinking: true });
 	if (/(opus|sonnet)-4[-.]6/.test(id)) {
 		mergeThinkingLevelMap(model, { max: "max" });
@@ -602,7 +602,7 @@ function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefine
 		mergeThinkingLevelMap(model, { xhigh: "xhigh" });
 	}
 	if (isOpenAiResponses(model)) applyOpenAiMetadata(model, source);
-	// By id, for every provider serving these GPT models (pi).
+	// By id, for every provider serving these GPT models.
 	if (supportsOpenAiXhigh(model)) mergeThinkingLevelMap(model, { xhigh: "xhigh" });
 	if (isAnthropicMessages(model)) applyAnthropicMetadata(model);
 }
@@ -645,7 +645,7 @@ const OPENAI_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
 ]);
-// These Responses models accept developer messages after the conversation has started (pi).
+// These Responses models accept developer messages after the conversation has started.
 const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 	"gpt-5.4",
 	"gpt-5.4-mini",
@@ -684,7 +684,7 @@ function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<st
 				...base.thinkingLevelMap,
 				// Codex models reason unless verified to accept "none".
 				off: OPENAI_CODEX_NONE_REASONING_MODEL_IDS.has(seed.id) ? "none" : null,
-				// The backend takes "low" where the API would reject "minimal" (pi).
+				// The backend takes "low" where the API would reject "minimal".
 				...(supportsOpenAiXhigh(base) ? { minimal: "low" } : {}),
 			},
 			contextWindow: seed.contextWindow ?? OPENAI_CODEX_CONTEXT,
@@ -722,7 +722,7 @@ const GITHUB_COPILOT_BASE_URL = "https://api.githubcopilot.com";
 const GITHUB_COPILOT_EXTENDED_CONTEXT = 1_000_000;
 
 // GitHub's "Models with extended capabilities" table lists these Copilot
-// models as supporting the extended 1 million token context window (pi).
+// models as supporting the extended 1 million token context window.
 const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 	"claude-fable-5",
 	"claude-opus-4.8",
@@ -735,15 +735,15 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 	"gpt-6-sol",
 ]);
 
-// Checked manually against the authenticated GitHub Copilot /models endpoint
-// (pi). Narrow corrections over models.dev metadata, not a catalog snapshot.
+// Checked manually against the authenticated GitHub Copilot /models endpoint.
+// Narrow corrections over models.dev metadata, not a catalog snapshot.
 const GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES: Record<string, ThinkingLevelMap> = {
 	"claude-opus-4.8": { minimal: "low" },
 	"claude-opus-5": { minimal: "low" },
 };
 
 /**
- * The offline routing approximation (pi). The live `/models` response's
+ * The offline routing approximation. The live `/models` response's
  * `supported_endpoints` is authoritative at runtime.
  *
  * - `claude-(haiku|sonnet|opus|fable)-[45]` → Anthropic Messages
