@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { mapValues, pick, pickBy, pipe } from "remeda";
 import type { CommandModule } from "yargs";
-import { DEFAULT_AI_SDK_FALLBACK, isAISDKPackage, protocolForPackage } from "../llm/registry.ts";
+import { isAISDKPackage, protocolForPackage } from "../llm/registry.ts";
 import * as ModelCatalog from "../model/catalog.ts";
 import * as Model from "../model/model.ts";
 import * as OpenRouter from "../model/openrouter.ts";
@@ -15,68 +15,67 @@ const DEFAULT_PROVIDER_BASE_URLS: Partial<Record<Model.KnownProviderEnum, string
 	[Model.KnownProviderEnum.xai]: "https://api.x.ai/v1",
 };
 
-interface ModelsDevCost {
-	input?: number;
-	output?: number;
-	cache_read?: number;
-	cache_write?: number;
+interface ModelsDevCachePrices {
+	read?: number;
+	/** One price, or one per cache TTL. */
+	write?: number | Record<string, number>;
+	explicit?: { read?: number; write?: number | Record<string, number> };
 }
 
+interface ModelsDevPrice {
+	/** Per million tokens when absent or `token`. */
+	unit?: string;
+	price: number;
+	cache?: ModelsDevCachePrices;
+	overrides?: Array<{ when: Record<string, unknown>; price?: number; cache?: ModelsDevCachePrices }>;
+}
+
+interface ModelsDevApi {
+	base_url: string;
+	sdk?: { aisdk?: string };
+}
+
+/** A models.dev v2 model; the schema is published as experimental. */
 interface ModelsDevModel {
 	id: string;
 	/** The lab's own `<provider>/<id>`, such as `anthropic/claude-sonnet-5-5`; the lab's own entries often omit it. */
-	canonical_model_id?: string;
+	canonical_id?: string;
+	/** `chat`, `image`, `realtime`, `embedding`, ... */
+	type: string;
 	name: string;
-	family: string;
-	attachment: boolean;
-	reasoning?: boolean;
-	tool_call?: boolean;
-	temperature?: boolean;
-	knowledge?: string | boolean;
-	release_date: string;
-	last_updated: string;
+	status?: string;
 	modalities: {
-		input?: string[];
+		/** MIME types for media, such as `image/png`. */
+		input: string[];
 		output: string[];
 	};
-	open_weights: boolean;
-	baseUrl?: string;
-	headers?: Record<string, string>;
-	cost?: ModelsDevCost & {
-		tiers?: Array<ModelsDevCost & { tier?: { type?: string; size?: number } }>;
+	capabilities: {
+		tools: { supported: boolean };
+		reasoning: {
+			supported: boolean;
+			toggle?: boolean;
+			effort?: Array<string | null>;
+		};
 	};
-	reasoning_options?: Array<{
-		type?: string;
-		values?: Array<string | null>;
-		min?: number;
-		max?: number;
-	}>;
-	status?: string;
 	limit?: {
 		context?: number;
 		output?: number;
 	};
-	structured_output?: boolean;
-	provider?: {
-		npm?: string;
-		api?: string;
-		headers?: Record<string, string>;
+	cost?: {
+		text?: { input?: ModelsDevPrice; output?: ModelsDevPrice };
+		/** Price factors per request variant, such as OpenAI's `service_tier: "priority"`. */
+		multipliers?: Array<{ when: Record<string, unknown>; factor: { text?: number } }>;
 	};
-	/** Request variants such as OpenAI's `service_tier: "priority"`, each with its own price. */
-	experimental?: {
-		modes?: Record<string, { cost?: ModelsDevCost; provider?: { body?: Record<string, unknown> } }>;
-	};
+	/** Each API the model is served on, keyed by protocol (`chat-completions`, `responses`, `messages`, ...). */
+	api: Record<string, ModelsDevApi>;
+	recommended_api: string;
 }
 
 interface ModelsDevProvider {
 	id: string;
 	env: string[];
-	npm?: string;
-	api?: string;
 	name: string;
 	doc?: string; // reference documentation link
-	key?: string; // runtime placeholder for api/oauth key
-	headers?: Record<string, string>; // custom overrides at provider level
 	models: Record<string, ModelsDevModel>;
 }
 
@@ -110,7 +109,7 @@ async function pullModelsDevData(): Promise<ModelsDevCatalog> {
 		if (result) return result;
 	}
 
-	const response = await fetch(`${modelsDevURL()}/api.json`);
+	const response = await fetch(`${modelsDevURL()}/experimental/v2.0/api.json`);
 	if (!response.ok) throw new Error(`models.dev responded ${response.status} ${response.statusText}`);
 	return (await response.json()) as ModelsDevCatalog;
 }
@@ -125,10 +124,6 @@ async function pullOpenRouterData(): Promise<unknown> {
 	}
 }
 
-function toModelValue(providerId: string, provider: ModelsDevProvider, model: ModelsDevModel): Model.Info | undefined {
-	return applyModification(providerId, provider, model);
-}
-
 const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 	// models.dev lists this OpenAI alias, but the API does not accept it (pi).
 	"openai/gpt-5.6",
@@ -140,29 +135,28 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 // Anthropic retires a deprecated Claude model about two months after announcing it.
 const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex"]);
 
-function usable(providerId: string, provider: ModelsDevProvider, model: ModelsDevModel): boolean {
+/** Only chat models for now; image, realtime and other model types are not served as chat. */
+function usable(providerId: string, model: ModelsDevModel): boolean {
+	const npm = recommendedApi(model)?.sdk?.aisdk;
 	return (
-		Boolean(model.tool_call) &&
+		model.type === "chat" &&
+		model.capabilities?.tools?.supported === true &&
 		!MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${providerId}/${model.id}`) &&
 		!(DROPS_DEPRECATED_MODELS.has(providerId) && model.status === "deprecated") &&
-		// If `resolveModelNpm` fallbacks to `@ai-sdk/openai-compatible`
-		// isAISDKPakage will be truthy, modify resolveModelNpm for custom logic if needed.
-		// Keep `isAISDKPackage` as readonly for supported implemenatations key check
-		isAISDKPackage(resolveModelNpm(provider, model))
+		npm !== undefined &&
+		isAISDKPackage(npm)
 	);
 }
 
 function loadBuiltInFromModelsDev(catalog: ModelsDevCatalog) {
 	return pipe(
 		catalog,
-		pickBy((provider, providerId) =>
-			Object.values(provider.models).some((model) => usable(providerId, provider, model)),
-		),
+		pickBy((provider, providerId) => Object.values(provider.models).some((model) => usable(providerId, model))),
 		mapValues((provider, providerId) =>
 			pipe(
 				provider.models,
-				pickBy((model) => usable(providerId, provider, model)),
-				mapValues((model) => toModelValue(providerId, provider, model)),
+				pickBy((model) => usable(providerId, model)),
+				mapValues((model) => applyModification(providerId, provider, model)),
 				pickBy((model): model is Model.Info => model !== undefined),
 			),
 		),
@@ -171,14 +165,20 @@ function loadBuiltInFromModelsDev(catalog: ModelsDevCatalog) {
 
 type ThinkingLevelMap = NonNullable<Model.Info["thinkingLevelMap"]>;
 
-function resolveModelNpm(provider: ModelsDevProvider, model: ModelsDevModel): string {
-	return model.provider?.npm ?? provider.npm ?? DEFAULT_AI_SDK_FALLBACK;
+/** The API models.dev recommends for the model; its AI SDK package decides the protocol. */
+function recommendedApi(model: ModelsDevModel): ModelsDevApi | undefined {
+	return model.api?.[model.recommended_api];
 }
 
-function resolveModelBaseUrl(provider: ModelsDevProvider, model: ModelsDevModel): string {
-	const npm = resolveModelNpm(provider, model);
-	const protocol = protocolForPackage(npm);
-	return model.baseUrl ?? model.provider?.api ?? provider.api ?? DEFAULT_PROVIDER_BASE_URLS[protocol] ?? "";
+// The Vertex SDKs build their URL from the GOOGLE_VERTEX_* settings; models.dev lists it as a template.
+const SDK_BUILT_URL_PROTOCOLS = new Set<Model.KnownProviderEnum>([
+	Model.KnownProviderEnum.googleVertex,
+	Model.KnownProviderEnum.googleVertexAnthropic,
+]);
+
+function resolveModelBaseUrl(api: ModelsDevApi, protocol: Model.KnownProviderEnum): string {
+	if (SDK_BUILT_URL_PROTOCOLS.has(protocol)) return "";
+	return api.base_url || DEFAULT_PROVIDER_BASE_URLS[protocol] || "";
 }
 
 function resolveModelAPIMethod(npm: string): Model.APIMethodEnum {
@@ -203,35 +203,69 @@ function roundCost(value: number): number {
 	return Number(value.toFixed(6));
 }
 
-/** models.dev prices, with its context tiers; a rate a tier does not list keeps the base price (pi). */
+function firstPrice(write: ModelsDevCachePrices["write"]): number | undefined {
+	return typeof write === "object" ? Object.values(write)[0] : write;
+}
+
+// models.dev lists one cache write price per TTL; the first is the host's default.
+function cacheWritePrice(cache: ModelsDevCachePrices | undefined): number | undefined {
+	return firstPrice(cache?.write) ?? firstPrice(cache?.explicit?.write);
+}
+
+function contextThreshold(when: Record<string, unknown>): number | undefined {
+	const keys = Object.keys(when);
+	if (keys.length !== 1 || keys[0] !== "context") return undefined;
+	const context = when.context as { gt?: unknown; gte?: unknown };
+	const size = context.gt ?? context.gte;
+	return typeof size === "number" ? size : undefined;
+}
+
+/**
+ * models.dev text prices per million tokens, with its context tiers; a rate a tier does not list keeps
+ * the base price. Prices in other units, and other overrides (region, service tier, time), are left out.
+ */
 function modelsDevCost(cost: ModelsDevModel["cost"]): Model.Info["cost"] {
+	const input = cost?.text?.input;
+	const output = cost?.text?.output;
+	const perToken = (unit: string | undefined) => unit === undefined || unit === "token";
+	if (!input || !output || !perToken(input.unit) || !perToken(output.unit)) {
+		return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+	}
 	const base = {
-		input: cost?.input ?? 0,
-		output: cost?.output ?? 0,
-		cacheRead: cost?.cache_read ?? 0,
-		cacheWrite: cost?.cache_write ?? 0,
+		input: input.price || 0,
+		output: output.price || 0,
+		cacheRead: input.cache?.read || 0,
+		cacheWrite: cacheWritePrice(input.cache) || 0,
 	};
-	const tiers = cost?.tiers?.flatMap((tier) => {
-		const context = tier.tier;
-		if (context?.type !== "context" || context.size === undefined) return [];
-		return [
-			{
-				inputTokensAbove: context.size,
-				input: tier.input ?? base.input,
-				output: tier.output ?? base.output,
-				cacheRead: tier.cache_read ?? base.cacheRead,
-				cacheWrite: tier.cache_write ?? base.cacheWrite,
-			},
-		];
-	});
-	return tiers && tiers.length > 0 ? { ...base, tiers } : base;
+	const tiers = new Map<number, NonNullable<Model.Info["cost"]["tiers"]>[number]>();
+	const tier = (above: number) => {
+		let entry = tiers.get(above);
+		if (!entry) {
+			entry = { ...base, inputTokensAbove: above };
+			tiers.set(above, entry);
+		}
+		return entry;
+	};
+	for (const override of input.overrides ?? []) {
+		const above = contextThreshold(override.when);
+		if (above === undefined) continue;
+		const entry = tier(above);
+		if (override.price !== undefined) entry.input = override.price;
+		if (override.cache?.read !== undefined) entry.cacheRead = override.cache.read;
+		const cacheWrite = cacheWritePrice(override.cache);
+		if (cacheWrite !== undefined) entry.cacheWrite = cacheWrite;
+	}
+	for (const override of output.overrides ?? []) {
+		const above = contextThreshold(override.when);
+		if (above !== undefined && override.price !== undefined) tier(above).output = override.price;
+	}
+	return tiers.size > 0 ? { ...base, tiers: [...tiers.values()] } : base;
 }
 
 /** The efforts models.dev verified for a model, or undefined when it lists none. */
 function modelsDevEfforts(model: ModelsDevModel | undefined): Array<string | null> | undefined {
-	const efforts = model?.reasoning_options?.flatMap((option) =>
-		option.type === "effort" && Array.isArray(option.values) ? option.values : [],
-	);
+	const reasoning = model?.capabilities?.reasoning;
+	const efforts = reasoning?.supported ? reasoning.effort : undefined;
 	return efforts && efforts.length > 0 ? efforts : undefined;
 }
 
@@ -349,16 +383,15 @@ function withOpenAiLongContextPricing(cost: Model.Info["cost"]): Model.Info["cos
 }
 
 /**
- * Price multipliers per service tier: models.dev's modes that set `service_tier` (fast is
- * `priority`), over OpenAI's flex 0.5x / priority 2x list defaults.
+ * Price multipliers per service tier: models.dev's text factors for a `service_tier` alone, over
+ * OpenAI's flex 0.5x / priority 2x list defaults.
  */
-function serviceTierMultipliers(model: Model.Info, source: ModelsDevModel | undefined): Record<string, number> {
+function serviceTierMultipliers(source: ModelsDevModel | undefined): Record<string, number> {
 	const multipliers: Record<string, number> = { flex: 0.5, priority: 2 };
-	for (const mode of Object.values(source?.experimental?.modes ?? {})) {
-		const tier = mode.provider?.body?.service_tier;
-		const input = mode.cost?.input;
-		if (typeof tier !== "string" || input === undefined || model.cost.input <= 0) continue;
-		multipliers[tier] = roundCost(input / model.cost.input);
+	for (const { when, factor } of source?.cost?.multipliers ?? []) {
+		const tier = (when.service_tier as { equals?: unknown } | undefined)?.equals;
+		if (Object.keys(when).length !== 1 || typeof tier !== "string" || factor.text === undefined) continue;
+		multipliers[tier] = roundCost(factor.text);
 	}
 	return multipliers;
 }
@@ -383,7 +416,7 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 			mergeCompat(model, { supportsMidConvoEffort: true });
 		}
 	}
-	model.cost.serviceTierMultipliers = serviceTierMultipliers(model, source);
+	model.cost.serviceTierMultipliers = serviceTierMultipliers(source);
 
 	// models.dev's verified efforts first, then the corrections checked against the API.
 	applyEffortThinkingLevels(model, source);
@@ -474,17 +507,17 @@ function anthropicModelId(id: string): string {
  * Whether Anthropic's own models.dev entry for a Claude model lists no thinking toggle. Such
  * models reject `thinking: {type: "disabled"}` on every host, but hosts list no toggle on any
  * Claude model, so the host's entry cannot decide it. A host names Anthropic's entry in
- * `canonical_model_id`; OpenRouter's listing has none, so its spelling of Anthropic's id stands in.
+ * `canonical_id`; OpenRouter's listing has none, so its spelling of Anthropic's id stands in.
  */
 function claudeCannotTurnThinkingOff(
 	id: string,
 	source: ModelsDevModel | undefined,
 	anthropic: ModelsDevProvider | undefined,
 ): boolean {
-	const canonical = source?.canonical_model_id ?? `anthropic/${anthropicModelId(id)}`;
+	const canonical = source?.canonical_id ?? `anthropic/${anthropicModelId(id)}`;
 	if (!canonical.startsWith("anthropic/")) return false;
-	const options = anthropic?.models[canonical.slice("anthropic/".length)]?.reasoning_options;
-	return options !== undefined && !options.some((option) => option.type === "toggle");
+	const reasoning = anthropic?.models[canonical.slice("anthropic/".length)]?.capabilities?.reasoning;
+	return reasoning?.supported === true && !reasoning.toggle;
 }
 
 /** Anthropic Messages, Copilot's Messages route and OpenRouter; OpenAI-compatible hosts send nothing for off. */
@@ -673,7 +706,6 @@ function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<st
 			},
 			protocol: Model.KnownProviderEnum.openaiCodex,
 		};
-		delete info.headers;
 		models[seed.id] = info;
 	}
 	return models;
@@ -735,7 +767,7 @@ export function githubCopilotApiMethod(modelId: string): Model.APIMethodEnum {
 }
 
 /**
- * Derive the level map from models.dev `reasoning_options`: a level maps to
+ * Derive the level map from models.dev's listed efforts: a level maps to
  * itself only when the endpoint actually advertises it. `minimal` degrades to
  * `low` — the lowest effort every reasoning model accepts.
  */
@@ -761,7 +793,7 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 	const models: Record<string, Model.Info> = {};
 	if (!provider) return models;
 	for (const [id, source] of Object.entries(provider.models)) {
-		if (source.tool_call !== true) continue;
+		if (source.type !== "chat" || source.capabilities?.tools?.supported !== true) continue;
 		if (source.status === "deprecated") continue;
 		if (MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${GITHUB_COPILOT_PROVIDER_ID}/${id}`)) continue;
 		// The chat-latest alias races the Responses route for gpt-5 models.
@@ -928,18 +960,18 @@ export function applyModification(
 	provider: ModelsDevProvider,
 	model: ModelsDevModel,
 ): Model.Info | undefined {
-	const npm = resolveModelNpm(provider, model);
-	if (!isAISDKPackage(npm)) return;
+	const modelApi = recommendedApi(model);
+	const npm = modelApi?.sdk?.aisdk;
+	if (!modelApi || !npm || !isAISDKPackage(npm)) return;
 
 	const protocol = protocolForPackage(npm);
-	const baseUrl = resolveModelBaseUrl(provider, model);
+	const baseUrl = resolveModelBaseUrl(modelApi, protocol);
 	const providerInfo: Model.ProviderInfo = {
 		id: providerId,
 		name: provider.name,
 		source: "api",
 		env: provider.env,
 	};
-	if (provider.key) providerInfo.key = provider.key;
 	const api: Model.APIMetadata = {
 		id: model.id,
 		method: resolveModelAPIMethod(npm),
@@ -951,22 +983,18 @@ export function applyModification(
 		name: model.name,
 		provider: providerInfo,
 		baseUrl,
-		reasoning: Boolean(model.reasoning),
-		input: Model.normalizeInput(model.modalities.input),
+		reasoning: model.capabilities?.reasoning?.supported === true,
+		input: Model.normalizeInput(
+			model.modalities?.input.map((modality) => (modality.startsWith("image/") ? "image" : modality)),
+		),
 		cost: modelsDevCost(model.cost),
 		contextWindow: model.limit?.context ?? 4096,
 		maxTokens: model.limit?.output ?? 4096,
-		headers: {
-			...provider.headers,
-			...model.provider?.headers,
-			...model.headers,
-		},
 		npm,
 		api,
 		providerOptionsKey: resolveProviderOptionsKey(protocol),
 		protocol,
 	};
-	if (Object.keys(info.headers ?? {}).length === 0) delete info.headers;
 	applyModelMetadata(info, model);
 	return info;
 }

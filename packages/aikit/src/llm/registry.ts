@@ -1,7 +1,7 @@
 import type { LanguageModel } from "ai";
 import * as Model from "../model/model.ts";
 
-export const DEFAULT_AI_SDK_FALLBACK = "@ai-sdk/openai-compatible";
+const DEFAULT_AI_SDK_FALLBACK = "@ai-sdk/openai-compatible";
 
 const AI_SDK_PACKAGE_TO_PROTOCOL = {
 	"@ai-sdk/anthropic": Model.KnownProviderEnum.anthropic,

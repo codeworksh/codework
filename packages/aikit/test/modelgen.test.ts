@@ -8,134 +8,73 @@ import * as Model from "../src/model/model.ts";
 import * as ModelCatalog from "../src/model/catalog.ts";
 import * as Thinking from "../src/llm/thinking.ts";
 import { generateModels } from "../src/modelgen.ts";
+import { type ModelsDevSpec, modelsDevModel, modelsDevProvider } from "./utils/modelsdev.ts";
 
 function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModels>[0] {
-	const base = {
-		family: "test",
-		attachment: true,
-		tool_call: true,
-		temperature: true,
-		release_date: "2026-01-01",
-		last_updated: "2026-01-01",
-		modalities: { input: ["text", "image"], output: ["text"] },
-		open_weights: false,
-		cost: { input: 1, output: 4 },
-		limit: { context: 400_000, output: 128_000 },
-	};
-	return {
-		id: "github-copilot",
-		name: "GitHub Copilot",
-		env: ["GITHUB_TOKEN"],
-		npm: "@ai-sdk/openai-compatible",
-		api: "https://api.githubcopilot.com",
-		models: {
-			"claude-opus-4.8": {
-				...base,
-				id: "claude-opus-4.8",
-				name: "Claude Opus 4.8",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
-			"claude-fable-5.2": {
-				...base,
-				id: "claude-fable-5.2",
-				name: "Claude Fable 5.2",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
-			"claude-sonnet-5": {
-				...base,
-				id: "claude-sonnet-5",
-				name: "Claude Sonnet 5",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
+	const model = (id: string, name: string, extra: Partial<ModelsDevSpec> = {}) =>
+		modelsDevModel(id, {
+			name,
+			...(id.startsWith("claude-")
+				? { sdk: "@ai-sdk/anthropic", baseUrl: "https://api.githubcopilot.com/v1" }
+				: id.startsWith("gpt-")
+					? { sdk: "@ai-sdk/openai", baseUrl: "https://api.githubcopilot.com" }
+					: { sdk: "@ai-sdk/openai-compatible", baseUrl: "https://api.githubcopilot.com" }),
+			cost: { input: 1, output: 4 },
+			limit: { context: 400_000, output: 128_000 },
+			...extra,
+		});
+	const effort = ["low", "medium", "high", "xhigh", "max"];
+	return modelsDevProvider(
+		"github-copilot",
+		[
+			model("claude-opus-4.8", "Claude Opus 4.8", { effort }),
+			model("claude-fable-5.2", "Claude Fable 5.2", { effort }),
+			model("claude-sonnet-5", "Claude Sonnet 5", { effort }),
 			// Copilot rejects it as deprecated; models.dev does not mark it.
-			"claude-sonnet-4.6": {
-				...base,
-				id: "claude-sonnet-4.6",
-				name: "Claude Sonnet 4.6",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "max"] }],
-			},
-			"gpt-5.4": {
-				...base,
-				id: "gpt-5.4",
-				name: "GPT-5.4",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["none", "low", "medium", "high", "xhigh"] }],
-			},
-			"gpt-5.6-luna": {
-				...base,
-				id: "gpt-5.6-luna",
-				name: "GPT-5.6 Luna",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["none", "low", "medium", "high", "xhigh", "max"] }],
-			},
-			"gpt-6.1-terra": {
-				...base,
-				id: "gpt-6.1-terra",
-				name: "GPT-6.1 Terra",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
-			"gpt-6.2-sol": {
-				...base,
-				id: "gpt-6.2-sol",
-				name: "GPT-6.2 Sol",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
-			"gemini-3.6-flash": {
-				...base,
-				id: "gemini-3.6-flash",
-				name: "Gemini 3.6 Flash",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["minimal", "low", "medium", "high"] }],
-			},
-			"gemini-4-argon": {
-				...base,
-				id: "gemini-4-argon",
-				name: "Gemini 4 Argon",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high"] }],
-			},
-			"kimi-k3": {
-				...base,
-				id: "kimi-k3",
-				name: "Kimi K3",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["none", "low", "high", "max"] }],
-			},
-			"mai-code-2": {
-				...base,
-				id: "mai-code-2",
-				name: "MAI-Code-2",
-				reasoning: true,
-				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
-			},
-			"chat-without-efforts": {
-				...base,
-				id: "chat-without-efforts",
-				name: "Chat Without Efforts",
-				reasoning: true,
-			},
-			"gpt-5-chat-latest": {
-				...base,
-				id: "gpt-5-chat-latest",
-				name: "GPT-5 Chat Latest",
-				reasoning: false,
-			},
-			deprecated: {
-				...base,
-				id: "gpt-4o",
-				name: "GPT-4o",
-				reasoning: false,
-				status: "deprecated",
-			},
-		},
-	};
+			model("claude-sonnet-4.6", "Claude Sonnet 4.6", { effort: ["low", "medium", "high", "max"] }),
+			model("gpt-5.4", "GPT-5.4", { effort: ["none", "low", "medium", "high", "xhigh"] }),
+			model("gpt-5.6-luna", "GPT-5.6 Luna", { effort: ["none", ...effort] }),
+			model("gpt-6.1-terra", "GPT-6.1 Terra", { effort }),
+			model("gpt-6.2-sol", "GPT-6.2 Sol", { effort }),
+			model("gemini-3.6-flash", "Gemini 3.6 Flash", { effort: ["minimal", "low", "medium", "high"] }),
+			model("gemini-4-argon", "Gemini 4 Argon", { effort: ["low", "medium", "high"] }),
+			model("kimi-k3", "Kimi K3", { effort: ["none", "low", "high", "max"] }),
+			model("mai-code-2", "MAI-Code-2", { effort }),
+			model("chat-without-efforts", "Chat Without Efforts"),
+			model("gpt-5-chat-latest", "GPT-5 Chat Latest", { reasoning: false }),
+			model("gpt-4o", "GPT-4o", { reasoning: false, status: "deprecated" }),
+			model("gpt-realtime-2", "GPT Realtime 2", { reasoning: false, type: "realtime" }),
+		],
+		{ name: "GitHub Copilot", env: ["GITHUB_TOKEN"] },
+	);
 }
+
+const claude = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+	modelsDevModel(id, {
+		sdk: "@ai-sdk/anthropic",
+		baseUrl: "https://api.anthropic.com/v1",
+		cost: { input: 3, output: 15 },
+		limit: { context: 1_000_000, output: 128_000 },
+		...extra,
+	});
+
+const gpt = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+	modelsDevModel(id, {
+		sdk: "@ai-sdk/openai",
+		baseUrl: "https://api.openai.com/v1",
+		cost: { input: 2, output: 10 },
+		limit: { context: 1_050_000, output: 128_000 },
+		...extra,
+	});
+
+const VERTEX_ANTHROPIC_URL =
+	"https://${GOOGLE_VERTEX_ENDPOINT}/v1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}/publishers/anthropic/models";
+
+const anthropicProvider = (models: Array<ReturnType<typeof modelsDevModel>>) =>
+	modelsDevProvider("anthropic", models, { name: "Anthropic", env: ["ANTHROPIC_API_KEY"] });
+
+const openAIProvider = (models: Array<ReturnType<typeof modelsDevModel>>) =>
+	modelsDevProvider("openai", models, { name: "OpenAI", env: ["OPENAI_API_KEY"] });
 
 describe("generateModels", () => {
 	it("generates supported provider models and merges explicit Codex models", async () => {
@@ -143,21 +82,15 @@ describe("generateModels", () => {
 		const modelsDevPath = join(directory, "modelsdev.json");
 		const outputPath = join(directory, "models.gen.json");
 		const configuredModelsDevPath = process.env.CODEWORK_MODELS_DEV_FILE;
-		const supportedModel = {
-			id: "claude-test",
-			name: "Claude Test",
-			family: "claude",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			temperature: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image", "audio"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 3, output: 15, cache_read: 0.3, cache_write: 3.75 },
-			limit: { context: 200_000, output: 8_192 },
-		};
+		const supported = (id: string, sdk: string, baseUrl: string, extra: Partial<ModelsDevSpec> = {}) =>
+			modelsDevModel(id, {
+				sdk,
+				baseUrl,
+				input: ["text", "image", "audio"],
+				cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+				limit: { context: 200_000, output: 8_192 },
+				...extra,
+			});
 		const googleIds = [
 			"gemini-3.5-flash",
 			"gemini-3.5-flash-lite",
@@ -173,67 +106,43 @@ describe("generateModels", () => {
 		};
 		// models.dev lists only a thinking toggle for Gemma 4; hosts spell it with or without the dash.
 		const gemma4Ids = ["gemma-4-26b-a4b-it", "gemma4-26b"];
+		const googleBaseUrls: Record<string, string> = {
+			google: "https://generativelanguage.googleapis.com/v1beta",
+			"google-vertex":
+				"https://${GOOGLE_VERTEX_ENDPOINT}/v1beta1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}",
+		};
 		const googleProviders = Object.fromEntries(
-			["google", "google-vertex"].map((id) => [
-				id,
-				{
+			Object.entries(googleBaseUrls).map(([id, baseUrl]) => {
+				const google = (modelId: string, extra: Partial<ModelsDevSpec> = {}) =>
+					supported(modelId, `@ai-sdk/${id}`, baseUrl, extra);
+				return [
 					id,
-					name: id,
-					env: [],
-					npm: `@ai-sdk/${id}`,
-					models: {
-						...Object.fromEntries(
-							googleIds.map((modelId) => [modelId, { ...supportedModel, id: modelId, name: modelId }]),
-						),
-						"gemini-2.5-pro": {
-							...supportedModel,
-							id: "gemini-2.5-pro",
-							name: "gemini-2.5-pro",
-							status: "deprecated",
-						},
-						...Object.fromEntries(
-							Object.entries(gemini4Efforts).map(([modelId, values]) => [
-								modelId,
-								{
-									...supportedModel,
-									id: modelId,
-									name: modelId,
-									reasoning_options: [{ type: "effort", values }],
-								},
-							]),
-						),
-						...Object.fromEntries(
-							gemma4Ids.map((modelId) => [
-								modelId,
-								{ ...supportedModel, id: modelId, name: modelId, reasoning_options: [{ type: "toggle" }] },
-							]),
-						),
-					},
-				},
-			]),
+					modelsDevProvider(id, [
+						...googleIds.map((modelId) => google(modelId)),
+						google("gemini-2.5-pro", { status: "deprecated" }),
+						...Object.entries(gemini4Efforts).map(([modelId, effort]) => google(modelId, { effort })),
+						...gemma4Ids.map((modelId) => google(modelId, { toggle: true })),
+						google("gemini-3.1-flash-image", { type: "image" }),
+					]),
+				];
+			}),
 		);
 
 		try {
+			const anthropic = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+				supported(id, "@ai-sdk/anthropic", "https://api.anthropic.com/v1", extra);
 			await writeFile(
 				modelsDevPath,
 				JSON.stringify({
 					...googleProviders,
-					anthropic: {
-						id: "anthropic",
-						name: "Anthropic",
-						env: ["ANTHROPIC_API_KEY"],
-						npm: "@ai-sdk/anthropic",
-						api: "https://api.anthropic.com/v1",
-						models: {
-							"claude-test": supportedModel,
-							"claude-without-tools": {
-								...supportedModel,
-								id: "claude-without-tools",
-								name: "Claude Without Tools",
-								tool_call: false,
-							},
-						},
-					},
+					anthropic: modelsDevProvider(
+						"anthropic",
+						[
+							anthropic("claude-test", { name: "Claude Test" }),
+							anthropic("claude-without-tools", { name: "Claude Without Tools", tools: false }),
+						],
+						{ name: "Anthropic", env: ["ANTHROPIC_API_KEY"] },
+					),
 				}),
 			);
 			process.env.CODEWORK_MODELS_DEV_FILE = modelsDevPath;
@@ -246,6 +155,11 @@ describe("generateModels", () => {
 			expect(catalog.google?.["gemini-2.5-pro"]).toBeUndefined();
 			expect(catalog["google-vertex"]?.["gemini-2.5-pro"]).toBeUndefined();
 			expect(catalog.google?.["gemini-3.8-flash"]).toBeDefined();
+			// So are models.dev's models that are not chat models.
+			expect(catalog.google?.["gemini-3.1-flash-image"]).toBeUndefined();
+			expect(catalog["google-vertex"]?.["gemini-3.1-flash-image"]).toBeUndefined();
+			// Vertex builds its URL from the GOOGLE_VERTEX_* settings.
+			expect(catalog["google-vertex"]?.["gemini-3.8-flash"]?.baseUrl).toBe("");
 
 			expect(Value.Check(Model.Info, model)).toBe(true);
 			expect(model).toMatchObject({
@@ -367,9 +281,9 @@ describe("generateModels", () => {
 });
 
 describe("buildCatalog from recorded sources", () => {
-	// models.dev's OpenAI and Anthropic providers and a slice of OpenRouter's listing, recorded
-	// 2026-10-18, with Anthropic's reasoning options as of 2026-12-04, when models.dev added the
-	// thinking toggle. The artifact is the catalog those sources produce: re-run with -u after a
+	// models.dev's OpenAI and Anthropic providers from its v2 API, recorded 2026-12-05 in its key
+	// order (the first cache write price is the default TTL), and a slice of OpenRouter's listing
+	// recorded 2026-10-18. The artifact is the catalog those sources produce: re-run with -u after a
 	// deliberate generator change and review its diff.
 	it("builds OpenAI, Codex, Anthropic, and OpenRouter", async () => {
 		const fixture = (name: string) => readFile(new URL(`./fixtures/modelgen/${name}`, import.meta.url), "utf8");
@@ -386,31 +300,9 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("marks the Anthropic models that take system messages and tools mid-conversation", () => {
-		const claude = (id: string) => ({
-			id,
-			name: id,
-			family: "claude",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 10, output: 50 },
-			limit: { context: 1_000_000, output: 128_000 },
-		});
 		const ids = ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-4-6"];
 		const catalog = buildCatalog({
-			modelsDev: {
-				anthropic: {
-					id: "anthropic",
-					name: "Anthropic",
-					env: ["ANTHROPIC_API_KEY"],
-					npm: "@ai-sdk/anthropic",
-					models: Object.fromEntries(ids.map((id) => [id, claude(id)])),
-				},
-			},
+			modelsDev: { anthropic: anthropicProvider(ids.map((id) => claude(id, { cost: { input: 10, output: 50 } }))) },
 		});
 		for (const id of ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2"]) {
 			expect(catalog.anthropic?.[id]?.compat).toMatchObject({
@@ -422,27 +314,6 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("marks the models that take thinking level changes in the conversation", () => {
-		const model = (id: string, family: string) => ({
-			id,
-			name: id,
-			family,
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 2, output: 10 },
-			limit: { context: 1_000_000, output: 128_000 },
-		});
-		const provider = (id: string, npm: string, ids: string[], family: string) => ({
-			id,
-			name: id,
-			env: [],
-			npm,
-			models: Object.fromEntries(ids.map((modelId) => [modelId, model(modelId, family)])),
-		});
 		const marked = [
 			"claude-opus-5",
 			"claude-opus-5-5",
@@ -465,14 +336,14 @@ describe("buildCatalog from recorded sources", () => {
 		];
 		const catalog = buildCatalog({
 			modelsDev: {
-				anthropic: provider("anthropic", "@ai-sdk/anthropic", [...marked, ...unmarked], "claude"),
-				"google-vertex-anthropic": provider(
-					"google-vertex-anthropic",
-					"@ai-sdk/google-vertex/anthropic",
-					["claude-fable-5-1@default"],
-					"claude",
-				),
-				openai: provider("openai", "@ai-sdk/openai", [...gpt6, "gpt-6.2-sol-healthcare", "gpt-5.6-luna"], "gpt"),
+				anthropic: anthropicProvider([...marked, ...unmarked].map((id) => claude(id))),
+				"google-vertex": modelsDevProvider("google-vertex", [
+					claude("claude-fable-5-1@default", {
+						sdk: "@ai-sdk/google-vertex/anthropic",
+						baseUrl: VERTEX_ANTHROPIC_URL,
+					}),
+				]),
+				openai: openAIProvider([...gpt6, "gpt-6.2-sol-healthcare", "gpt-5.6-luna"].map((id) => gpt(id))),
 			},
 		});
 
@@ -482,9 +353,7 @@ describe("buildCatalog from recorded sources", () => {
 		// Temperature goes out with the flag, Fable included.
 		for (const id of marked) expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
 		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBeUndefined();
-		expect(catalog["google-vertex-anthropic"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(
-			undefined,
-		);
+		expect(catalog["google-vertex"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(undefined);
 		for (const id of gpt6) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
 			expect(catalog["openai-codex"]?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
@@ -495,31 +364,10 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("forces adaptive thinking on Mythos and leaves temperature out on every Sonnet 5", () => {
-		const claude = (id: string) => ({
-			id,
-			name: id,
-			family: "claude",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			temperature: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 3, output: 15 },
-			limit: { context: 1_000_000, output: 128_000 },
-		});
 		const ids = ["claude-mythos-5-2", "claude-sonnet-5", "claude-sonnet-5-20260801", "claude-sonnet-4-6"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				anthropic: {
-					id: "anthropic",
-					name: "Anthropic",
-					env: ["ANTHROPIC_API_KEY"],
-					npm: "@ai-sdk/anthropic",
-					models: Object.fromEntries(ids.map((id) => [id, claude(id)])),
-				},
+				anthropic: anthropicProvider(ids.map((id) => claude(id))),
 			},
 		});
 		expect(catalog.anthropic?.["claude-mythos-5-2"]?.compat?.forceAdaptiveThinking).toBe(true);
@@ -530,30 +378,10 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("marks GPT-6.2 as taking mid-conversation developer messages on OpenAI", () => {
-		const gpt = (id: string) => ({
-			id,
-			name: id,
-			family: "gpt",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 2, output: 10 },
-			limit: { context: 1_050_000, output: 128_000 },
-		});
 		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-sol-healthcare"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				openai: {
-					id: "openai",
-					name: "OpenAI",
-					env: ["OPENAI_API_KEY"],
-					npm: "@ai-sdk/openai",
-					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
-				},
+				openai: openAIProvider(ids.map((id) => gpt(id))),
 			},
 		});
 		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
@@ -563,30 +391,10 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("gives GPT-6.1 Terra and GPT-6.2 the GPT-6 levels without models.dev's efforts", () => {
-		const gpt = (id: string) => ({
-			id,
-			name: id,
-			family: "gpt",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 2, output: 10 },
-			limit: { context: 1_050_000, output: 128_000 },
-		});
 		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				openai: {
-					id: "openai",
-					name: "OpenAI",
-					env: ["OPENAI_API_KEY"],
-					npm: "@ai-sdk/openai",
-					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
-				},
+				openai: openAIProvider(ids.map((id) => gpt(id))),
 			},
 		});
 		for (const id of ids) {
@@ -603,30 +411,17 @@ describe("buildCatalog from recorded sources", () => {
 	});
 
 	it("caps GPT-6.1 Terra and GPT-6.2 at the short context on OpenAI and serves them on Codex", () => {
-		const gpt = (id: string) => ({
-			id,
-			name: id,
-			family: "gpt",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 2, output: 10, cache_read: 0.1 },
-			limit: { context: 1_050_000, output: 200_000 },
-		});
 		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				openai: {
-					id: "openai",
-					name: "OpenAI",
-					env: ["OPENAI_API_KEY"],
-					npm: "@ai-sdk/openai",
-					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
-				},
+				openai: openAIProvider(
+					ids.map((id) =>
+						gpt(id, {
+							cost: { input: 2, output: 10, cacheRead: 0.1 },
+							limit: { context: 1_050_000, output: 200_000 },
+						}),
+					),
+				),
 			},
 		});
 		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"]) {
@@ -671,49 +466,36 @@ describe("buildCatalog from recorded sources", () => {
 
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
 	it("takes Claude thinking off support from Anthropic's own models.dev entry on every host", () => {
-		const effort = { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] };
-		const claude = (id: string, toggle: boolean, canonical?: string) => ({
-			id,
-			name: id,
-			family: "claude",
-			attachment: true,
-			reasoning: true,
-			tool_call: true,
-			release_date: "2026-01-01",
-			last_updated: "2026-01-01",
-			modalities: { input: ["text", "image"], output: ["text"] },
-			open_weights: false,
-			cost: { input: 5, output: 25 },
-			limit: { context: 1_000_000, output: 128_000 },
-			reasoning_options: toggle ? [{ type: "toggle" }, effort] : [effort],
-			provider: { npm: "@ai-sdk/anthropic" },
-			...(canonical ? { canonical_model_id: canonical } : {}),
-		});
-		const host = (id: string, models: Array<ReturnType<typeof claude>>) => ({
-			id,
-			name: id,
-			env: [],
-			npm: "@ai-sdk/openai-compatible",
-			api: "https://example.com/v1",
-			models: Object.fromEntries(models.map((model) => [model.id, model])),
-		});
+		const effort = ["low", "medium", "high", "xhigh", "max"];
+		const host = (sdk: string, baseUrl: string) => (id: string, toggle: boolean, canonical?: string) =>
+			claude(id, {
+				sdk,
+				baseUrl,
+				effort,
+				toggle,
+				cost: { input: 5, output: 25 },
+				...(canonical ? { canonical } : {}),
+			});
+		const onAnthropic = host("@ai-sdk/anthropic", "https://api.anthropic.com/v1");
+		const onCopilot = host("@ai-sdk/anthropic", "https://api.githubcopilot.com/v1");
+		const onVertex = host("@ai-sdk/google-vertex/anthropic", VERTEX_ANTHROPIC_URL);
 		const catalog = buildCatalog({
 			modelsDev: {
-				anthropic: host("anthropic", [
-					claude("claude-opus-5-5", false),
-					claude("claude-fable-5-2", false),
-					claude("claude-haiku-5-5", true),
-					claude("claude-sonnet-5", true),
+				anthropic: anthropicProvider([
+					onAnthropic("claude-opus-5-5", false),
+					onAnthropic("claude-fable-5-2", false),
+					onAnthropic("claude-haiku-5-5", true),
+					onAnthropic("claude-sonnet-5", true),
 				]),
-				"github-copilot": host("github-copilot", [
-					claude("claude-opus-5.5", false, "anthropic/claude-opus-5-5"),
-					claude("claude-fable-5.2", false, "anthropic/claude-fable-5-2"),
-					claude("claude-haiku-5.5", false, "anthropic/claude-haiku-5-5"),
-					claude("claude-sonnet-5", false),
+				"github-copilot": modelsDevProvider("github-copilot", [
+					onCopilot("claude-opus-5.5", false, "anthropic/claude-opus-5-5"),
+					onCopilot("claude-fable-5.2", false, "anthropic/claude-fable-5-2"),
+					onCopilot("claude-haiku-5.5", false, "anthropic/claude-haiku-5-5"),
+					onCopilot("claude-sonnet-5", false),
 				]),
-				"google-vertex-anthropic": host("google-vertex-anthropic", [
-					claude("claude-opus-5-5@default", false, "anthropic/claude-opus-5-5"),
-					claude("claude-haiku-5-5@default", false, "anthropic/claude-haiku-5-5"),
+				"google-vertex": modelsDevProvider("google-vertex", [
+					onVertex("claude-opus-5-5@default", false, "anthropic/claude-opus-5-5"),
+					onVertex("claude-haiku-5-5@default", false, "anthropic/claude-haiku-5-5"),
 				]),
 			},
 			openRouter: {
@@ -735,7 +517,7 @@ describe("buildCatalog from recorded sources", () => {
 			["anthropic", "claude-fable-5-2"],
 			["github-copilot", "claude-opus-5.5"],
 			["github-copilot", "claude-fable-5.2"],
-			["google-vertex-anthropic", "claude-opus-5-5@default"],
+			["google-vertex", "claude-opus-5-5@default"],
 			["openrouter", "anthropic/claude-opus-5.5"],
 		] as const) {
 			expect(offers(provider, id), `${provider}/${id}`).toBe(false);
@@ -745,7 +527,7 @@ describe("buildCatalog from recorded sources", () => {
 			["anthropic", "claude-sonnet-5"],
 			["github-copilot", "claude-haiku-5.5"],
 			["github-copilot", "claude-sonnet-5"],
-			["google-vertex-anthropic", "claude-haiku-5-5@default"],
+			["google-vertex", "claude-haiku-5-5@default"],
 			["openrouter", "anthropic/claude-haiku-5.5"],
 		] as const) {
 			expect(offers(provider, id), `${provider}/${id}`).toBe(true);
@@ -759,25 +541,8 @@ describe("generateModels refetch", () => {
 		const modelsDevPath = join(directory, "modelsdev.json");
 		const outputPath = join(directory, "models.gen.json");
 		const configuredModelsDevPath = process.env.CODEWORK_MODELS_DEV_FILE;
-		const provider = (id: string) => ({
-			id,
-			name: id,
-			env: [],
-			npm: "@ai-sdk/anthropic",
-			models: {
-				"claude-test": {
-					id: "claude-test",
-					name: "Claude Test",
-					family: "claude",
-					attachment: true,
-					tool_call: true,
-					release_date: "2026-01-01",
-					last_updated: "2026-01-01",
-					modalities: { input: ["text"], output: ["text"] },
-					open_weights: false,
-				},
-			},
-		});
+		const provider = (id: string) =>
+			modelsDevProvider(id, [claude("claude-test", { name: "Claude Test", reasoning: false, input: ["text"] })]);
 		try {
 			process.env.CODEWORK_MODELS_DEV_FILE = modelsDevPath;
 			await writeFile(modelsDevPath, JSON.stringify({ first: provider("first") }));
@@ -898,9 +663,10 @@ describe("githubCopilotBuiltInModels", () => {
 		}
 	});
 
-	it("leaves out deprecated models, including those only Copilot reports deprecated", () => {
+	it("leaves out deprecated models, including those only Copilot reports deprecated, and non-chat models", () => {
 		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
 		expect(models["gpt-4o"]).toBeUndefined();
+		expect(models["gpt-realtime-2"]).toBeUndefined();
 		expect(models["claude-sonnet-4.6"]).toBeUndefined();
 		expect(models["claude-sonnet-5"]).toBeDefined();
 	});
