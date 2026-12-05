@@ -87,8 +87,6 @@ export type ResponsesLanguageModelOptions = {
 
 /** How one Responses backend takes a request. */
 export type ResponsesRequestProfile = {
-	/** Where system prompt text goes: the `instructions` field, or a developer message in place. */
-	systemPrompt: "instructions" | "developer";
 	/** Whether `max_output_tokens` is sent; the ChatGPT Codex backend rejects it. */
 	maxOutputTokens: boolean;
 	/** Whether `reasoning.encrypted_content` is requested on every call or only with an effort. */
@@ -188,9 +186,8 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			toolChoice: options.toolChoice,
 			inPlaceToolNames: collectInPlaceToolNames(options.prompt, provider),
 		});
-		const { instructions, input, effort } = convertToResponsesPrompt(options.prompt, {
+		const { input, effort } = convertToResponsesPrompt(options.prompt, {
 			provider,
-			systemPrompt: request.systemPrompt,
 			...(request.effortBaseline !== undefined && { effortBaseline: request.effortBaseline }),
 			grammarToolInputProperties: new Map([
 				...Object.entries(callOptions.grammarToolInputProperties ?? {}),
@@ -217,7 +214,6 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			model: this.modelId,
 			// Reasoning replays from encrypted content, so nothing is stored server-side.
 			store: false,
-			...(instructions !== undefined && { instructions }),
 			input,
 			...(request.toolDefaults
 				? { tool_choice: tools.toolChoiceValue ?? "auto", parallel_tool_calls: true }

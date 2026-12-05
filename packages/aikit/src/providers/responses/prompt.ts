@@ -90,23 +90,14 @@ export type ResponsesInputItem =
 	  };
 
 export type ResponsesPrompt = {
-	/** The system prompt, when it travels in the `instructions` field. */
-	instructions?: string;
 	input: ResponsesInputItem[];
 	/** The request's effort, taken from the first effort update when `effortBaseline` is "initial". */
 	effort?: string;
 };
 
-const DEFAULT_INSTRUCTIONS = "You are a helpful assistant.";
-
 export type ResponsesPromptOptions = {
 	/** The providerOptions key this transport reads, e.g. `openai-codex`. */
 	provider: string;
-	/**
-	 * Where the leading system prompt goes: the `instructions` field (the Codex backend
-	 * requires one), or a developer message in place.
-	 */
-	systemPrompt: "instructions" | "developer";
 	grammarToolInputProperties?: ReadonlyMap<string, string>;
 	supportsImages?: boolean;
 	/** `strict` for a tool declared in place without a strict schema (see `defaultToolStrict`). */
@@ -297,16 +288,17 @@ function toolRemovalNotice(names: readonly string[]): string {
 }
 
 /**
- * Convert an AI SDK V3 prompt into the Responses request shape. The leading system
- * message goes where `options.systemPrompt` says, later ones (prompt updates and tool
- * changes) go in place, and everything else maps to `input` items.
+ * Convert an AI SDK V3 prompt into the Responses request shape. System messages (the
+ * leading prompt, prompt updates and tool changes) go in place as developer items, never in
+ * the top-level `instructions` field: from GPT-6.2 on the backend appends that field after
+ * `input`, so each new turn would change the text before it and miss the prompt cache.
+ * Everything else maps to `input` items.
  */
 export function convertToResponsesPrompt(
 	prompt: LanguageModelV3Prompt | LanguageModelV4Prompt,
 	options: ResponsesPromptOptions,
 ): ResponsesPrompt {
 	const { provider } = options;
-	let instructions: string | undefined;
 	const input: ResponsesInputItem[] = [];
 	let syntheticMessageCounter = 0;
 	let toolChangeCounter = 0;
@@ -374,11 +366,6 @@ export function convertToResponsesPrompt(
 					break;
 				}
 				const change = toolChange(message.providerOptions, provider);
-				// The first plain system message is the leading prompt; every later one is an update in place.
-				if (!change && options.systemPrompt === "instructions" && instructions === undefined) {
-					instructions = message.content;
-					break;
-				}
 				const removal = change ? appendToolChange(change) : undefined;
 				const text = [message.content, removal ?? ""].filter((part) => part.length > 0).join("\n\n");
 				if (text.length > 0) input.push({ role: "developer", content: text });
@@ -475,7 +462,5 @@ export function convertToResponsesPrompt(
 		}
 	}
 
-	const converted = effort === undefined ? { input } : { input, effort };
-	if (options.systemPrompt === "developer") return converted;
-	return { instructions: instructions || DEFAULT_INSTRUCTIONS, ...converted };
+	return effort === undefined ? { input } : { input, effort };
 }

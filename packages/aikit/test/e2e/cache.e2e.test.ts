@@ -70,6 +70,54 @@ describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex prompt caching
 	});
 });
 
+/*
+ * The system prompt must stay ahead of the conversation in the cached prefix: a second turn,
+ * which only appends messages, has to read it back. Repeating one request cannot show this.
+ */
+const OPENAI_CODEX_CACHE_MODELS = [
+	"gpt-5.6-luna",
+	"gpt-5.6-sol",
+	"gpt-5.6-terra",
+	"gpt-6-astra",
+	"gpt-6-luna",
+	"gpt-6-sol",
+	"gpt-6.1-sol",
+	"gpt-6.1-terra",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+] as const;
+
+describeIfOpenAICodex.each(OPENAI_CODEX_CACHE_MODELS)("OpenAI Codex system prompt caching (%s)", (modelId) => {
+	it.each(["low", "medium"] as const)(
+		"reads the cached system prompt on the next turn at %s reasoning",
+		{ retry: 2, timeout: 240_000 },
+		async (reasoning) => {
+			const model = await getOpenAICodexModel(modelId);
+			const sessionId = randomUUID();
+			const options = { ...openaiCodexOptions({ reasoning }), sessionId };
+			const user = (text: string) =>
+				Message.createUserMessage({ role: "user", time: { created: Date.now() }, parts: [{ type: "text", text }] });
+			const context: Message.Context = {
+				systemPrompt: `Reply exactly as requested. Session ${sessionId}.\n\n${"Reference notes: caching keeps a long, stable prefix warm between turns. ".repeat(500)}`,
+				messages: [user("Reply with exactly: one")],
+			};
+
+			const first = await stream.complete(model, context, options);
+			expect(first.stopReason, first.errorMessage).toBe("stop");
+
+			// Hits are best-effort: a follow-up can land on a cold replica, so allow a few.
+			const turns = [first];
+			for (let attempt = 0; attempt < 3 && turns.at(-1)!.usage.cacheRead < 4096; attempt++) {
+				context.messages.push(turns.at(-1)!, user("Reply with exactly: next"));
+				const next = await stream.complete(model, context, options);
+				expect(next.stopReason, next.errorMessage).toBe("stop");
+				turns.push(next);
+			}
+			expect(turns.at(-1)!.usage.cacheRead).toBeGreaterThanOrEqual(4096);
+		},
+	);
+});
+
 // Claude caches only on request; short is the 5-minute TTL, long the 1-hour one.
 describeIfAnthropic.each(ANTHROPIC_E2E_MODELS)("Anthropic prompt caching (%s)", (modelId) => {
 	it.each(["short", "long"] as const)(

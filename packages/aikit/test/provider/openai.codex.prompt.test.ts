@@ -4,14 +4,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { convertToResponsesPrompt, type ResponsesPromptOptions } from "../../src/providers/responses/prompt.ts";
 import { appendGrammarInputJsonDelta } from "../../src/providers/responses/tools.ts";
 
-/** Codex's prompt shape: system text in `instructions`, options under `openai-codex`. */
+/** Codex's prompt shape: options under `openai-codex`. */
 function codexPrompt(
 	prompt: Parameters<typeof convertToResponsesPrompt>[0],
 	options: Partial<ResponsesPromptOptions> = {},
 ) {
 	return convertToResponsesPrompt(prompt, {
 		provider: "openai-codex",
-		systemPrompt: "instructions",
 		defaultToolStrict: null,
 		...options,
 	});
