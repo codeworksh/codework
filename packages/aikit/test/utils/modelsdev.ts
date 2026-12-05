@@ -16,6 +16,8 @@ const MIME: Record<string, string[]> = { image: ["image/jpeg", "image/png"], aud
 export interface ModelsDevSpec {
 	/** The recommended API's AI SDK package. */
 	sdk: string;
+	/** The API the model is served on; defaults to the SDK package's own. */
+	protocol?: string;
 	baseUrl?: string;
 	name?: string;
 	type?: string;
@@ -34,7 +36,7 @@ export interface ModelsDevSpec {
 
 /** A models.dev v2 model entry served on one API. */
 export function modelsDevModel(id: string, spec: ModelsDevSpec): Source {
-	const protocol = PROTOCOLS[spec.sdk] ?? "chat-completions";
+	const protocol = spec.protocol ?? PROTOCOLS[spec.sdk] ?? "chat-completions";
 	const cache = {
 		...(spec.cost?.cacheRead === undefined ? {} : { read: spec.cost.cacheRead }),
 		...(spec.cost?.cacheWrite === undefined ? {} : { write: spec.cost.cacheWrite }),
