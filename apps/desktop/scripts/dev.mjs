@@ -30,12 +30,12 @@ function stop(child) {
 	} catch {}
 }
 
-function shutdown() {
+function shutdown(code = 0) {
 	for (const child of children) stop(child);
-	process.exit(0);
+	process.exit(code);
 }
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => shutdown());
+process.on("SIGTERM", () => shutdown());
 
 // Electron is useless without any of them, so losing one ends the session (this
 // also catches Vite refusing an occupied port).
@@ -44,7 +44,7 @@ for (const [args, cwd] of [
 	[["exec", "vp", "pack", "--watch"], desktopDir],
 	[["exec", "vp", "pack", "--watch"], serverDir],
 ]) {
-	run("pnpm", args, { cwd }).on("exit", shutdown);
+	run("pnpm", args, { cwd }).on("exit", (code) => shutdown(code || 1));
 }
 
 // Wait for fresh bundles and a reachable web server, so Electron
