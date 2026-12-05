@@ -30,12 +30,12 @@ function stop(child) {
 	} catch {}
 }
 
-function shutdown(code) {
+function shutdown(code = 0) {
 	for (const child of children) stop(child);
 	process.exit(code);
 }
-process.on("SIGINT", () => shutdown(0));
-process.on("SIGTERM", () => shutdown(0));
+process.on("SIGINT", () => shutdown());
+process.on("SIGTERM", () => shutdown());
 
 // Electron is useless without any of them, so losing one ends the session (this
 // also catches Vite refusing an occupied port).
@@ -74,8 +74,8 @@ function startElectron() {
 	});
 	// Quitting the app window ends the dev session; restarts are not quits.
 	const current = electron;
-	current.on("exit", (code) => {
-		if (electron === current) shutdown(code ?? 1);
+	current.on("exit", () => {
+		if (electron === current) shutdown();
 	});
 }
 
