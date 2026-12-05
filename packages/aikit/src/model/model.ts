@@ -325,12 +325,6 @@ export const registry = lazy(async () => {
 });
 
 /**
- * The key a provider's own option bag is filed under.
- *
- * Providers that speak another provider's protocol still carry their own option
- * namespace, so this is not always the protocol.
- */
-/**
  * The request-body field a model takes its thinking-token budget in, if any.
  *
  * OpenAI-compatible endpoints have no standard place for this, so each one names
@@ -341,8 +335,25 @@ export function thinkingTokenBudgetField(model: Info): string | undefined {
 	return model.compat?.supportsThinkingTokenBudget ? "thinking_token_budget" : undefined;
 }
 
+/**
+ * The key a provider's own option bag is filed under.
+ *
+ * Providers that speak another provider's protocol still carry their own option
+ * namespace, so this is not always the protocol.
+ */
 export function optionsKey(model: Info): string {
 	return model.providerOptionsKey ?? model.protocol;
+}
+
+/**
+ * The key the AI SDK package reads this model's options under, on the request and on
+ * replayed parts. Vertex's packages ignore the protocol name: Gemini reads `googleVertex`
+ * and Claude reads `anthropic`.
+ */
+export function sdkOptionsKey(model: Info): string {
+	if (model.protocol === KnownProviderEnum.googleVertex) return "googleVertex";
+	if (model.protocol === KnownProviderEnum.googleVertexAnthropic) return "anthropic";
+	return optionsKey(model);
 }
 
 export function supportsProtocol(model: Info, protocol: KnownProviderEnum): boolean {
