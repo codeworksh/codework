@@ -1,7 +1,9 @@
+import { zstdDecompressSync } from "node:zlib";
 import { describe, expect, it } from "vite-plus/test";
 import { stream } from "../src/llm/stream.ts";
 import type { RuntimeOptions } from "../src/llm/options.ts";
 import type * as Message from "../src/message/message.ts";
+import type * as Model from "../src/model/model.ts";
 import { fakeAnthropic, textReply } from "./utils/anthropic.ts";
 import {
 	makeAssistantMessage,
@@ -10,13 +12,7 @@ import {
 	makeModel,
 	makeUserMessage,
 } from "./utils/fixtures.ts";
-import {
-	createOpenAICodexMockFetch,
-	OPENAI_CODEX_TEST_API_KEY,
-	openAICodexModels,
-	openAICodexSSEResponse,
-	openAICodexTextEvents,
-} from "./utils/openai-codex.ts";
+import { OPENAI_CODEX_TEST_API_KEY, openAICodexModels, openAICodexTextEvents } from "./utils/openai-codex.ts";
 
 async function capture(model: ReturnType<typeof makeModel>, options: RuntimeOptions) {
 	let body: unknown;
@@ -362,18 +358,20 @@ describe("thinking options on Vertex", () => {
 type Captured = { body: Wire; headers: Headers; message: Message.AssistantMessage };
 
 async function answered(
-	model: ReturnType<typeof makeModel>,
+	model: Parameters<typeof stream>[0],
 	messages: Message.Message[],
 	options: RuntimeOptions,
 	events: ReadonlyArray<Record<string, unknown>>,
 ): Promise<Captured> {
 	let body: Wire | undefined;
 	let headers = new Headers();
-	const anthropic = model.protocol !== "openai";
+	const anthropic = model.npm === "@ai-sdk/anthropic" || model.api?.method === "messages";
 	const fetch: typeof globalThis.fetch = async (_input, init) => {
-		if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
-		body = JSON.parse(init.body) as Wire;
-		headers = new Headers(init.headers);
+		// Codex zstd-compresses its body.
+		const raw = init?.body instanceof Uint8Array ? zstdDecompressSync(init.body).toString() : init?.body;
+		if (typeof raw !== "string") throw new Error("Expected a JSON request body");
+		body = JSON.parse(raw) as Wire;
+		headers = new Headers(init?.headers);
 		const sse = events
 			.map((event) => `${anthropic ? `event: ${String(event.type)}\n` : ""}data: ${JSON.stringify(event)}\n\n`)
 			.join("");
@@ -390,6 +388,16 @@ async function answered(
 }
 
 const items = (body: Wire, key: "messages" | "input") => (body[key] ?? []) as Wire[];
+
+// The fields @ai-sdk/openai requires and the Codex backend's events leave out.
+const events = openAICodexTextEvents.map((event) => {
+	if (event.type === "response.created")
+		return { ...event, response: { ...(event.response as object), created_at: 1 } };
+	if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
+		return { ...event, output_index: 0 };
+	}
+	return event;
+});
 
 describe("mid-conversation effort on Anthropic Messages", () => {
 	const claude = (overrides: Parameters<typeof makeModel>[0] = {}) =>
@@ -568,15 +576,6 @@ describe("mid-conversation effort on OpenAI Responses", () => {
 			compat: { supportsMidConvoEffort: true },
 			...overrides,
 		});
-	// The fields @ai-sdk/openai requires and the Codex backend's events leave out.
-	const events = openAICodexTextEvents.map((event) => {
-		if (event.type === "response.created")
-			return { ...event, response: { ...(event.response as object), created_at: 1 } };
-		if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
-			return { ...event, output_index: 0 };
-		}
-		return event;
-	});
 	const update = (effort: string) => ({ type: "configuration_update", reasoning: { effort } });
 	const updates = (body: Wire) => items(body, "input").filter((item) => item.type === "configuration_update");
 	const send = (model: ReturnType<typeof makeModel>, messages: Message.Message[], options: RuntimeOptions = {}) =>
@@ -690,18 +689,125 @@ describe("mid-conversation effort on OpenAI Responses", () => {
 		expect(updates(body)).toEqual([]);
 		expect(message.providerThinkingLevel).toBe(effort);
 	});
+});
 
-	// ChatGPT sign-in rejects configuration_update items.
-	it("sends no updates to Codex", async () => {
-		const codex = { ...openAICodexModels()["gpt-6-luna"]!, compat: { supportsMidConvoEffort: true } };
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		const message = await stream(
-			codex,
-			{ messages: [makeUserMessage("one")] },
-			{ apiKey: OPENAI_CODEX_TEST_API_KEY, reasoning: "high", factoryOptions: { fetch } },
-		).result();
-		expect(message.stopReason, message.errorMessage).toBe("stop");
-		expect(path(body(), "reasoning", "effort")).toBe("high");
-		expect(updates(body())).toEqual([]);
+describe("mid-conversation effort on Codex", () => {
+	const codex = (overrides: Partial<Model.Info> = {}) => ({ ...openAICodexModels()["gpt-6-luna"]!, ...overrides });
+	const update = (effort: string) => ({ type: "configuration_update", reasoning: { effort } });
+	const updates = (body: Wire) => items(body, "input").filter((item) => item.type === "configuration_update");
+	const send = (model: Model.Info, messages: Message.Message[], options: RuntimeOptions = {}) =>
+		answered(model, messages, { apiKey: OPENAI_CODEX_TEST_API_KEY, ...options }, events);
+
+	it("is flagged for GPT-6", () => {
+		expect(codex().compat?.supportsMidConvoEffort).toBe(true);
+	});
+
+	it("takes the first level as the request effort and adds an update only when it changes", async () => {
+		const model = codex();
+		const history: Message.Message[] = [makeUserMessage("one")];
+		const turns: Captured[] = [];
+		for (const reasoning of ["high", "high", "low", undefined] as const) {
+			const turn = await send(model, history, reasoning === undefined ? {} : { reasoning });
+			turns.push(turn);
+			history.push(turn.message, makeUserMessage(`after ${turns.length}`));
+		}
+
+		for (const { body } of turns) expect(path(body, "reasoning", "effort")).toBe("high");
+		expect(turns.map(({ body }) => updates(body))).toEqual([
+			[],
+			[],
+			[update("low")],
+			[update("low"), update("none")],
+		]);
+		for (let index = 1; index < turns.length; index++) {
+			const prefix = items(turns[index - 1]!.body, "input");
+			expect(items(turns[index]!.body, "input").slice(0, prefix.length)).toEqual(prefix);
+		}
+		expect(items(turns[3]!.body, "input").at(-1)).toEqual(update("none"));
+		expect(turns.map(({ message }) => message.providerThinkingLevel)).toEqual(["high", "high", "low", "none"]);
+	});
+
+	it("starts from the level the first recorded reply ran at", async () => {
+		const model = codex();
+		const earlier = makeAssistantMessage(model, {
+			parts: [{ type: "text", text: "answer" }],
+			thinkingLevel: "off",
+			providerThinkingLevel: "none",
+		});
+		const { body } = await send(model, [makeUserMessage("one"), earlier, makeUserMessage("two")], {
+			reasoning: "medium",
+		});
+		expect(path(body, "reasoning", "effort")).toBe("none");
+		expect(updates(body)).toEqual([update("medium")]);
+	});
+
+	it("sends no updates and no effort when the model cannot turn reasoning off", async () => {
+		const model = codex({ thinkingLevelMap: { ...codex().thinkingLevelMap, off: null } });
+		const { body, message } = await send(model, [makeUserMessage("one")]);
+		expect(body.reasoning).toBeUndefined();
+		expect(updates(body)).toEqual([]);
+		expect(message.providerThinkingLevel).toBeUndefined();
+	});
+});
+
+describe("mid-conversation effort on Copilot", () => {
+	const copilot = { id: "github-copilot", name: "GitHub Copilot", source: "custom" as const, env: [] };
+	const gpt = makeModel({
+		id: "gpt-6-luna",
+		provider: copilot,
+		npm: "@codeworksh/ai-sdk-github-copilot",
+		api: { id: "gpt-6-luna", method: "responses" },
+		protocol: "github-copilot",
+		providerOptionsKey: "github-copilot",
+		reasoning: true,
+		thinkingLevelMap: { off: "none", minimal: "low", xhigh: "xhigh", max: "max" },
+		compat: { supportsMidConvoEffort: true },
+	});
+	const update = (effort: string) => ({ type: "configuration_update", reasoning: { effort } });
+	const updates = (body: Wire) => items(body, "input").filter((item) => item.type === "configuration_update");
+	const send = (model: Model.Info, messages: Message.Message[], options: RuntimeOptions = {}) =>
+		answered(model, messages, { apiKey: "ghu_test", ...options }, events);
+
+	it("keeps reasoning.effort fixed on the Responses route", async () => {
+		const first = await send(gpt, [makeUserMessage("one")], { reasoning: "high" });
+		const second = await send(gpt, [makeUserMessage("one"), first.message, makeUserMessage("two")], {
+			reasoning: "low",
+		});
+		for (const { body } of [first, second]) expect(path(body, "reasoning", "effort")).toBe("medium");
+		const prefix = items(first.body, "input");
+		expect(items(second.body, "input").slice(0, prefix.length)).toEqual(prefix);
+		expect(updates(second.body)).toEqual([update("high"), update("low")]);
+		expect(second.message.providerThinkingLevel).toBe("low");
+	});
+
+	it("sends no updates with thinking off", async () => {
+		const { body } = await send(gpt, [makeUserMessage("one")]);
+		expect(updates(body)).toEqual([]);
+	});
+
+	// The trailing marker is not a turn: a user prompt stays user-initiated.
+	it.each([
+		["Responses", gpt, "configuration_update"],
+		[
+			"Messages",
+			makeModel({
+				id: "claude-fable-5.1",
+				provider: copilot,
+				npm: "@codeworksh/ai-sdk-github-copilot",
+				api: { id: "claude-fable-5.1", method: "messages" },
+				protocol: "github-copilot",
+				providerOptionsKey: "github-copilot",
+				reasoning: true,
+				maxTokens: 32_000,
+				compat: { forceAdaptiveThinking: true, supportsMidConvoEffort: true },
+			}),
+			"system",
+		],
+	] as const)("keeps a user prompt user-initiated on the %s route", async (_route, model, trailing) => {
+		const reply = model.api?.method === "messages" ? textReply : events;
+		const turn = await answered(model, [makeUserMessage("one")], { apiKey: "ghu_test", reasoning: "low" }, reply);
+		const last = items(turn.body, model.api?.method === "messages" ? "messages" : "input").at(-1);
+		expect(last?.type ?? last?.role).toBe(trailing);
+		expect(turn.headers.get("x-initiator")).toBe("user");
 	});
 });

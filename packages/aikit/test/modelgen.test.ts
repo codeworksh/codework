@@ -479,13 +479,15 @@ describe("buildCatalog from recorded sources", () => {
 		for (const id of [...marked, ...unmarked]) {
 			expect(catalog.anthropic?.[id]?.compat?.supportsMidConvoEffort, id).toBe(marked.includes(id) || undefined);
 		}
+		// Temperature goes out with the flag, Fable included.
+		for (const id of marked) expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
+		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBeUndefined();
 		expect(catalog["google-vertex-anthropic"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(
 			undefined,
 		);
 		for (const id of gpt6) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
-			// ChatGPT sign-in rejects `configuration_update` items.
-			expect(catalog["openai-codex"]?.[id]?.compat?.supportsMidConvoEffort, id).toBeUndefined();
+			expect(catalog["openai-codex"]?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
 		}
 		for (const id of ["gpt-6.2-sol-healthcare", "gpt-5.6-luna"]) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBeUndefined();
@@ -653,6 +655,7 @@ describe("buildCatalog from recorded sources", () => {
 				supportsMidConvoSystemMessages: true,
 				supportsToolSearch: true,
 				supportsAdditionalTools: true,
+				supportsMidConvoEffort: true,
 			});
 			expect(model?.thinkingLevelMap, id).toEqual({
 				off: id === "gpt-6.1-terra" ? "none" : null,
@@ -880,10 +883,17 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(models["claude-sonnet-5"]?.compat?.supportsAdditionalTools).toBeUndefined();
 	});
 
-	it("marks the Claude models that take thinking level changes in the conversation on /v1/messages", () => {
+	it("marks the models that take thinking level changes in the conversation", () => {
 		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
-		expect(models["claude-fable-5.2"]?.compat?.supportsMidConvoEffort).toBe(true);
-		for (const id of ["claude-opus-4.8", "claude-sonnet-5", "gpt-6.1-terra", "gpt-6.2-sol"]) {
+		expect(models["claude-fable-5.2"]?.compat).toMatchObject({
+			supportsMidConvoEffort: true,
+			supportsTemperature: false,
+		});
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol"]) {
+			expect(models[id]?.api?.method).toBe("responses");
+			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
+		}
+		for (const id of ["claude-opus-4.8", "claude-sonnet-5"]) {
 			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBeUndefined();
 		}
 	});

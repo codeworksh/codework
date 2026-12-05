@@ -1,0 +1,26 @@
+{
+	"first": {
+		"topLevel": {
+			"effort": "low",
+			"summary": "auto"
+		},
+		"items": [
+			"user"
+		],
+		"providerThinkingLevel": "low"
+	},
+	"follow": {
+		"topLevel": {
+			"effort": "low",
+			"summary": "auto"
+		},
+		"items": [
+			"user",
+			"assistant",
+			"user",
+			"effort high"
+		],
+		"providerThinkingLevel": "high",
+		"cacheRead": true
+	}
+}
