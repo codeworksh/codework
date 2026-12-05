@@ -8,6 +8,7 @@ import type { ResponsesToolChange } from "../../src/providers/responses/tools.ts
 import { zstdDecompressSync } from "node:zlib";
 import { buildCatalog } from "../../src/cli/modelgen.ts";
 import type * as Model from "../../src/model/model.ts";
+import { modelsDevModel, modelsDevProvider } from "./modelsdev.ts";
 
 function makeJwt(payload: Record<string, unknown>): string {
 	const encode = (value: Record<string, unknown>) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -21,35 +22,22 @@ export const OPENAI_CODEX_TEST_API_KEY = makeJwt({
 
 /** The generated Codex entries, from a models.dev snapshot of the OpenAI models they build on. */
 export function openAICodexModels(): Record<string, Model.Info> {
-	const model = (id: string, input: string[]) => ({
-		id,
-		name: id,
-		family: "gpt",
-		attachment: true,
-		reasoning: true,
-		tool_call: true,
-		release_date: "2026-01-01",
-		last_updated: "2026-01-01",
-		modalities: { input, output: ["text"] },
-		open_weights: false,
-		cost: { input: 1, output: 4, cache_read: 0.1 },
-		limit: { context: 1_050_000, output: 128_000 },
-	});
 	const ids: Array<[string, string[]]> = [
 		["gpt-5.6-sol", ["text"]],
 		["gpt-5.6-luna", ["text", "image"]],
 		["gpt-6-luna", ["text", "image"]],
 	];
+	const models = ids.map(([id, input]) =>
+		modelsDevModel(id, {
+			sdk: "@ai-sdk/openai",
+			baseUrl: "https://api.openai.com/v1",
+			input,
+			cost: { input: 1, output: 4, cacheRead: 0.1 },
+			limit: { context: 1_050_000, output: 128_000 },
+		}),
+	);
 	const catalog = buildCatalog({
-		modelsDev: {
-			openai: {
-				id: "openai",
-				name: "OpenAI",
-				env: ["OPENAI_API_KEY"],
-				npm: "@ai-sdk/openai",
-				models: Object.fromEntries(ids.map(([id, input]) => [id, model(id, input)])),
-			},
-		},
+		modelsDev: { openai: modelsDevProvider("openai", models, { name: "OpenAI", env: ["OPENAI_API_KEY"] }) },
 	});
 	return catalog["openai-codex"] ?? {};
 }
