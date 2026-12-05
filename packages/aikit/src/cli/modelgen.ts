@@ -135,11 +135,15 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 // Anthropic retires a deprecated Claude model about two months after announcing it.
 const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex"]);
 
-/** Only chat models for now; image, realtime and other model types are not served as chat. */
+/**
+ * Only chat models for now; image, realtime and other model types are not served as chat. OpenAI's
+ * audio models are typed chat but served on Chat Completions only, and aikit calls OpenAI on Responses.
+ */
 function usable(providerId: string, model: ModelsDevModel): boolean {
 	const npm = recommendedApi(model)?.sdk?.aisdk;
 	return (
 		model.type === "chat" &&
+		(providerId !== Model.KnownProviderEnum.openai || model.api?.responses !== undefined) &&
 		model.capabilities?.tools?.supported === true &&
 		!MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${providerId}/${model.id}`) &&
 		!(DROPS_DEPRECATED_MODELS.has(providerId) && model.status === "deprecated") &&

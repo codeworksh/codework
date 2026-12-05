@@ -299,6 +299,19 @@ describe("buildCatalog from recorded sources", () => {
 		await expect(`${JSON.stringify(catalog, null, 2)}\n`).toMatchFileSnapshot("./__artifacts__/modelgen.json");
 	});
 
+	it("leaves out OpenAI chat models that are not served on Responses", () => {
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: modelsDevProvider("openai", [
+					gpt("gpt-6-luna"),
+					gpt("gpt-audio", { protocol: "chat-completions" }),
+				]),
+			},
+		});
+
+		expect(Object.keys(catalog.openai ?? {})).toEqual(["gpt-6-luna"]);
+	});
+
 	it("marks the Anthropic models that take system messages and tools mid-conversation", () => {
 		const ids = ["claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-sonnet-4-6"];
 		const catalog = buildCatalog({

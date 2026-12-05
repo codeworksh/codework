@@ -2516,117 +2516,6 @@
         "xhigh": "xhigh"
       }
     },
-    "gpt-audio": {
-      "api": {
-        "id": "gpt-audio",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-audio",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-Audio",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-audio-1.5": {
-      "api": {
-        "id": "gpt-audio-1.5",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-audio-1.5",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-Audio-1.5",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-audio-mini": {
-      "api": {
-        "id": "gpt-audio-mini",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0.6,
-        "output": 2.4,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-audio-mini",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-Audio Mini",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
     "gpt-daybreak-blue-latest": {
       "api": {
         "id": "gpt-daybreak-blue-latest",
@@ -4782,7 +4671,7 @@
       "cost": {
         "cacheRead": 0.23,
         "cacheWrite": 0,
-        "input": 0.45306,
+        "input": 0.44292,
         "output": 1.5356
       },
       "id": "deepseek/deepseek-v4-pro",
@@ -11968,10 +11857,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.075,
+        "cacheRead": 0.071,
         "cacheWrite": 0,
-        "input": 0.083,
-        "output": 0.122
+        "input": 0.079,
+        "output": 0.116
       },
       "id": "qwen/qwen3.5-9b",
       "input": [
@@ -12156,10 +12045,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.092,
+        "cacheRead": 0.098,
         "cacheWrite": 0,
-        "input": 0.102,
-        "output": 0.765
+        "input": 0.109,
+        "output": 0.815
       },
       "id": "qwen/qwen3.6-35b-a3b",
       "input": [
