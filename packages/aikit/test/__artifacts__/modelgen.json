@@ -55,7 +55,8 @@
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsTemperature": false
       },
       "contextWindow": 1000000,
       "cost": {
@@ -2839,6 +2840,7 @@
       "baseUrl": "https://chatgpt.com/backend-api",
       "compat": {
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true,
         "supportsToolSearch": true
@@ -2902,6 +2904,7 @@
       "baseUrl": "https://chatgpt.com/backend-api",
       "compat": {
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true,
         "supportsToolSearch": true
@@ -2964,6 +2967,7 @@
       "baseUrl": "https://chatgpt.com/backend-api",
       "compat": {
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true,
         "supportsToolSearch": true
@@ -3026,6 +3030,7 @@
       "baseUrl": "https://chatgpt.com/backend-api",
       "compat": {
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsOpenAIGrammarTools": true,
         "supportsToolSearch": true

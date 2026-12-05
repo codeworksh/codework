@@ -215,7 +215,15 @@ function anthropicEffort(model: Model.Info, level: Model.ActiveThinkingLevel): A
 export interface EffortMarkers {
 	readonly wire: "anthropic" | "openai";
 	readonly effort: string;
+	/** Thinking off is sent as a level too (Codex), so a reply that ran with it off carries one. */
+	readonly off: boolean;
 }
+
+const RESPONSES_MARKER_PROTOCOLS = new Set<string>([
+	Model.KnownProviderEnum.openai,
+	Model.KnownProviderEnum.openaiCodex,
+	Model.KnownProviderEnum.githubCopilot,
+]);
 
 export function effortMarkers(model: Model.Info, plan: Plan, method: Model.APIMethodEnum): EffortMarkers | undefined {
 	if (model.compat?.supportsMidConvoEffort !== true) return;
@@ -228,13 +236,19 @@ export function effortMarkers(model: Model.Info, plan: Plan, method: Model.APIMe
 		return {
 			wire: "anthropic",
 			effort: plan.level === "off" ? ANTHROPIC_DEFAULT_EFFORT : anthropicEffort(model, plan.level),
+			off: false,
 		};
 	}
-	// ChatGPT sign-in (the openai-codex provider) rejects `configuration_update` items.
-	if (model.protocol !== Model.KnownProviderEnum.openai || method !== Model.APIMethodEnum.responses) return;
-	if (plan.level === "off") return;
+	if (!RESPONSES_MARKER_PROTOCOLS.has(model.protocol) || method !== Model.APIMethodEnum.responses) return;
+	const codex = model.protocol === Model.KnownProviderEnum.openaiCodex;
+	if (plan.level === "off") {
+		// Codex sends off as effort "none", so switching to off keeps the cache too.
+		if (!codex || !model.reasoning) return;
+		const off = model.thinkingLevelMap?.off === undefined ? "none" : model.thinkingLevelMap.off;
+		return off ? { wire: "openai", effort: off, off: true } : undefined;
+	}
 	const effort = model.thinkingLevelMap?.[plan.level] ?? plan.level;
-	return effort ? { wire: "openai", effort } : undefined;
+	return effort ? { wire: "openai", effort, off: codex } : undefined;
 }
 
 /**
@@ -243,7 +257,10 @@ export function effortMarkers(model: Model.Info, plan: Plan, method: Model.APIMe
  */
 function markedProviderOptions(model: Model.Info, markers: EffortMarkers): ProviderOptionBag {
 	const key = Model.optionsKey(model);
-	if (markers.wire === "openai") return { [key]: { reasoningEffort: "medium" } };
+	if (markers.wire === "openai") {
+		// Codex's transport takes the first marker as the request's effort instead.
+		return model.protocol === Model.KnownProviderEnum.openaiCodex ? {} : { [key]: { reasoningEffort: "medium" } };
+	}
 	return {
 		[key]: {
 			// A thinking block bound to a different prefix is dropped instead of failing the request.

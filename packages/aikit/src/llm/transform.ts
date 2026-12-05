@@ -690,8 +690,8 @@ const ANTHROPIC_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 
 /**
  * The level an earlier reply ran at, to replay before it. Anthropic takes any reply from this
- * provider; Responses only this model's replies that ran with thinking on, which are the ones that
- * carried an update.
+ * provider; Responses only this model's replies that carried an update, so with thinking on unless
+ * off is a level too.
  */
 function recordedEffort(
 	message: Message.AssistantMessage,
@@ -701,7 +701,7 @@ function recordedEffort(
 	const level = message.providerThinkingLevel;
 	if (level === undefined || message.protocol !== model.protocol || message.provider.id !== model.provider.id) return;
 	if (markers.wire === "anthropic") return ANTHROPIC_EFFORTS.has(level) ? level : undefined;
-	return message.model === model.id && message.thinkingLevel !== "off" ? level : undefined;
+	return message.model === model.id && (markers.off || message.thinkingLevel !== "off") ? level : undefined;
 }
 
 /** An empty system message the adapter sends as an effort marker. */

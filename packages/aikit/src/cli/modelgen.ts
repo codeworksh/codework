@@ -455,8 +455,9 @@ function applyAnthropicMetadata(model: Model.Info): void {
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
 	}
+	// With effort markers the request leaves temperature out, as it does with thinking on.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_EFFORT.test(id)) {
-		mergeCompat(model, { supportsMidConvoEffort: true });
+		mergeCompat(model, { supportsMidConvoEffort: true, supportsTemperature: false });
 	}
 }
 
@@ -668,6 +669,7 @@ function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<st
 				...(OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(seed.id)
 					? { supportsToolSearch: true, supportsAdditionalTools: true }
 					: {}),
+				...(OPENAI_GPT6_MODELS.has(seed.id) ? { supportsMidConvoEffort: true } : {}),
 			},
 			protocol: Model.KnownProviderEnum.openaiCodex,
 		};
@@ -813,6 +815,10 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		}
 		// Copilot forwards effort-only system messages and `thinking.block_binding` with their betas.
 		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_EFFORT.test(id)) {
+			mergeCompat(info, { supportsMidConvoEffort: true, supportsTemperature: false });
+		}
+		// Copilot applies `configuration_update` items and keeps the cache across effort changes.
+		if (method === Model.APIMethodEnum.responses && OPENAI_GPT6_MODELS.has(id)) {
 			mergeCompat(info, { supportsMidConvoEffort: true });
 		}
 		if (method === Model.APIMethodEnum.responses && OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {

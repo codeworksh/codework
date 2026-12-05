@@ -39,6 +39,8 @@ const CODEX_REQUEST: ResponsesRequestProfile = {
 	compress: true,
 	toolDefaults: true,
 	textVerbosity: "low",
+	// On Codex, a medium request effort with a high update can reason less than a high request.
+	effortBaseline: "initial",
 };
 
 /**

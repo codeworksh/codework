@@ -1,15 +1,25 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vite-plus/test";
+import { zstdDecompressSync } from "node:zlib";
+import { describe, expect, it } from "vite-plus/test";
+import { llm } from "../../src/llm.ts";
 import * as Message from "../../src/message/message.ts";
 import type * as Model from "../../src/model/model.ts";
+import {
+	getGitHubCopilotApiKey,
+	GitHubCopilotOAuthClient,
+	gitHubCopilotBaseUrl,
+} from "../../src/oauth/github/copilot.ts";
 import { stream } from "../../src/stream.ts";
 import {
 	anthropicOptions,
 	describeIfAnthropic,
 	describeIfOpenAI,
+	describeIfOpenAICodex,
 	getAnthropicModel,
+	getOpenAICodexModel,
 	getOpenAIModel,
 	getText,
+	openaiCodexOptions,
 	openaiOptions,
 	type StreamableModel,
 } from "../utils/llm.ts";
@@ -24,7 +34,10 @@ type Wire = Record<string, unknown>;
 function recordBodies() {
 	const bodies: Wire[] = [];
 	const record: typeof fetch = (input, init) => {
-		if (typeof init?.body === "string") bodies.push(JSON.parse(init.body) as Wire);
+		const body = init?.body;
+		if (typeof body === "string") bodies.push(JSON.parse(body) as Wire);
+		// Codex zstd-compresses its body.
+		else if (body instanceof Uint8Array) bodies.push(JSON.parse(zstdDecompressSync(body).toString()) as Wire);
 		return fetch(input, init);
 	};
 	return { bodies, fetch: record };
@@ -125,5 +138,22 @@ describeIfAnthropic("Anthropic thinking level change (claude-haiku-5-5)", () => 
 			await getAnthropicModel("claude-haiku-5-5"),
 			anthropicOptions({ cacheRetention: "short" }),
 		);
+	});
+});
+
+describeIfOpenAICodex("OpenAI Codex thinking level change (gpt-6-luna)", () => {
+	it("keeps the initial reasoning.effort and the cached prefix", { retry: 2, timeout: 180_000 }, async () => {
+		await expectCacheKept("openai-codex", await getOpenAICodexModel("gpt-6-luna"), openaiCodexOptions());
+	});
+});
+
+const copilotApiKey = await getGitHubCopilotApiKey();
+const copilotBaseUrl = gitHubCopilotBaseUrl((await new GitHubCopilotOAuthClient().getCredentials()) ?? undefined);
+
+(copilotApiKey ? describe : describe.skip)("GitHub Copilot thinking level change (gpt-6-luna)", () => {
+	it("keeps reasoning.effort and the cached prefix on /responses", { retry: 2, timeout: 180_000 }, async () => {
+		const model = await llm("github-copilot", "gpt-6-luna");
+		if (!model) throw new Error("expected github-copilot model gpt-6-luna");
+		await expectCacheKept("github-copilot", model, { apiKey: copilotApiKey!, baseURL: copilotBaseUrl });
 	});
 });
