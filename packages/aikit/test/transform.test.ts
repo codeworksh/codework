@@ -17,6 +17,7 @@ import { stream } from "../src/llm/stream.ts";
 import { fakeAnthropic, textReply } from "./utils/anthropic.ts";
 import {
 	makeAssistantMessage,
+	makeGeneratedModel,
 	makeLanguageModelUsage,
 	makeCompletedToolCall,
 	makeModel,
@@ -27,8 +28,12 @@ import {
 const PNG = "aGVsbG8=";
 
 describe("Google thought signature replay", () => {
-	it.each(["google", "google-vertex"] as const)("retains signatures in the %s namespace", (protocol) => {
-		const model = makeModel({ protocol });
+	// The key each SDK package reads part options under, and writes response metadata under.
+	it.each([
+		["google", "@ai-sdk/google", "google"],
+		["google-vertex", "@ai-sdk/google-vertex", "googleVertex"],
+	] as const)("retains signatures in the %s namespace", (protocol, npm, key) => {
+		const model = makeModel({ protocol, npm });
 		const message = makeAssistantMessage(model, {
 			parts: [
 				{ type: "text", text: "Answer", textSignature: "text-signature" },
@@ -39,14 +44,79 @@ describe("Google thought signature replay", () => {
 		const converted = convertMessages({ messages: [message] }, model);
 		expect(converted[0]).toMatchObject({
 			content: [
-				{ type: "text", providerOptions: { [protocol]: { thoughtSignature: "text-signature" } } },
-				{ type: "reasoning", providerOptions: { [protocol]: { thoughtSignature: "thinking-signature" } } },
-				{ type: "tool-call", providerOptions: { [protocol]: { thoughtSignature: "tool-signature" } } },
+				{ type: "text", providerOptions: { [key]: { thoughtSignature: "text-signature" } } },
+				{ type: "reasoning", providerOptions: { [key]: { thoughtSignature: "thinking-signature" } } },
+				{ type: "tool-call", providerOptions: { [key]: { thoughtSignature: "tool-signature" } } },
 			],
 		});
-		expect(googleThoughtSignature({ [protocol]: { thoughtSignature: "tool-signature" } })).toBe("tool-signature");
 		const switched = convertMessages({ messages: [message] }, { ...model, id: "another-model" });
 		expect(JSON.stringify(switched)).not.toContain("-signature");
+	});
+
+	it.each(["google", "googleVertex", "vertex"])("reads a signature from %s metadata", (key) => {
+		expect(googleThoughtSignature({ [key]: { thoughtSignature: "tool-signature" } })).toBe("tool-signature");
+	});
+
+	const sse = (...chunks: unknown[]) =>
+		new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(""), {
+			headers: { "content-type": "text/event-stream" },
+		});
+	const signedTurn = {
+		candidates: [
+			{
+				content: {
+					role: "model",
+					parts: [
+						{ text: "Thinking it over", thought: true, thoughtSignature: "thinking-signature" },
+						{ text: "Let me look.", thoughtSignature: "text-signature" },
+						{ functionCall: { name: "lookup", args: { q: "x" } }, thoughtSignature: "tool-signature" },
+					],
+				},
+				finishReason: "STOP",
+			},
+		],
+	};
+
+	it.each([
+		["google", "@ai-sdk/google"],
+		["google-vertex", "@ai-sdk/google-vertex"],
+	] as const)("captures %s signatures from the stream and replays them on the next request", async (_, npm) => {
+		const model = makeGeneratedModel("gemini-3.5-flash", npm);
+		const bodies: Array<{ contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> }> = [];
+		const fetch: typeof globalThis.fetch = async (_input, init) => {
+			bodies.push(JSON.parse(init?.body as string));
+			return sse(
+				bodies.length === 1
+					? signedTurn
+					: { candidates: [{ content: { role: "model", parts: [{ text: "done" }] }, finishReason: "STOP" }] },
+			);
+		};
+		const options = { apiKey: "test-key", maxRetries: 0, factoryOptions: { fetch } };
+		const context: Message.Context = { messages: [makeUserMessage("look it up")] };
+		const first = await stream(model, context, options).result();
+		expect(first.stopReason, first.errorMessage).toBe("toolUse");
+		expect(first.parts).toMatchObject([
+			{ type: "thinking", thinkingSignature: "thinking-signature" },
+			{ type: "text", textSignature: "text-signature" },
+			{ type: "toolCall", name: "lookup", thoughtSignature: "tool-signature" },
+		]);
+
+		const replayed: Message.AssistantMessage = {
+			...first,
+			parts: first.parts.map((part) =>
+				part.type === "toolCall" ? { ...part, ...makeCompletedToolCall(part.callID, part.name) } : part,
+			),
+		};
+		const second = await stream(model, { messages: [...context.messages, replayed] }, options).result();
+		expect(second.stopReason, second.errorMessage).toBe("stop");
+		expect(bodies[1]?.contents[1]).toMatchObject({
+			role: "model",
+			parts: [
+				{ text: "Thinking it over", thought: true, thoughtSignature: "thinking-signature" },
+				{ text: "Let me look.", thoughtSignature: "text-signature" },
+				{ functionCall: { name: "lookup" }, thoughtSignature: "tool-signature" },
+			],
+		});
 	});
 });
 const unpairedSurrogate = String.fromCharCode(0xd83d);

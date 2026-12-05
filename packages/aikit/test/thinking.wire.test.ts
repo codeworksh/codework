@@ -20,7 +20,7 @@ async function capture(model: ReturnType<typeof makeModel>, options: RuntimeOpti
 		{
 			...options,
 			apiKey: "test-key",
-			factoryOptions: { fetch },
+			factoryOptions: { ...options.factoryOptions, fetch },
 		},
 	).result();
 	expect(body).toBeDefined();
@@ -295,5 +295,48 @@ describe("Gemini thinking levels on the wire", () => {
 		const { body, message } = await capture(hydrogen, {});
 		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: "low" });
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "low" });
+	});
+});
+
+/*
+ * Vertex reads request options under `googleVertex` (Gemini), or `anthropic` and `googleVertex`
+ * (Claude), never under the protocol's own `google-vertex` key.
+ */
+describe("thinking options on Vertex", () => {
+	const vertexAuth = {
+		factoryOptions: { project: "test-project", location: "us-central1", generateAuthToken: async () => "test-token" },
+	};
+
+	it.each([
+		["Gemini", "@ai-sdk/google"],
+		["Vertex Gemini", "@ai-sdk/google-vertex"],
+	] as const)("sends %s its thinking config", async (_, npm) => {
+		const { body, message } = await capture(makeGeneratedModel("gemini-3.5-flash", npm), {
+			reasoning: "high",
+			...vertexAuth,
+		});
+		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({
+			thinkingLevel: "high",
+			includeThoughts: true,
+		});
+		expect(message.providerThinkingLevel).toBe("high");
+	});
+
+	it.each([
+		["Claude", "@ai-sdk/anthropic", "anthropic"],
+		["Vertex Claude", "@ai-sdk/google-vertex/anthropic", "google-vertex-anthropic"],
+	] as const)("sends %s its thinking budget and cache control", async (_, npm, protocol) => {
+		const model = makeModel({ ...budgetClaude, protocol, npm });
+		const body = await captureBody(model, {
+			reasoning: "high",
+			maxTokens: 4_096,
+			cacheRetention: "short",
+			...vertexAuth,
+		});
+		expect(body).toMatchObject({
+			max_tokens: 20_480,
+			thinking: { type: "enabled", budget_tokens: 16_384 },
+			cache_control: { type: "ephemeral" },
+		});
 	});
 });
