@@ -780,7 +780,11 @@ export function grammarToolInputProperties(
 
 /** The parameter schema, strict flag and grammar a tool goes out with on this model. */
 function toolWire(tool: Message.Tool, model?: Model.Info, method?: Model.APIMethodEnum, preferNonStrict = false) {
-	const strictParameters = resolveStrictParameters(tool, model, preferNonStrict);
+	const strictParameters = resolveStrictParameters(tool, {
+		supportsStrictMode: model?.compat?.supportsStrictMode ?? true,
+		anthropicWire: model !== undefined && isAnthropicWire(model, resolveMethod(model, method)),
+		preferNonStrict,
+	});
 	const grammarConstraint =
 		model && isOwnResponses(model, method) ? resolveToolGrammar(tool, model.compat) : undefined;
 	return {
