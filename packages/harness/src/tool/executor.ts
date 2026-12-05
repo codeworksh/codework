@@ -352,6 +352,14 @@ export const make = (tools: ReadonlyArray<RegisteredTool | ToolRegistration>, op
 					name: call.name,
 				});
 			}
+			if (call.argumentsError !== undefined) {
+				const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+				const reason = `arguments are not a valid JSON object: ${call.argumentsError}`;
+				return errored(call, [text(`Invalid Arguments for ${call.name}: ${reason}`)], now, {
+					error: "invalid-arguments",
+					name: call.name,
+				});
+			}
 			const decoded = yield* Effect.result(decoders.get(call.name)!(prepared.success));
 			if (Result.isFailure(decoded)) {
 				const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);

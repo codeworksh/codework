@@ -101,6 +101,19 @@
 				"error": "invalid-arguments",
 				"name": "write"
 			}
+		},
+		"malformed-arguments": {
+			"status": "error",
+			"content": [
+				{
+					"type": "text",
+					"text": "Invalid Arguments for write: arguments are not a valid JSON object: Unexpected token '.', ...\"t\":\"hi\",\"mode\":.5}\" is not valid JSON\n\nReceived arguments:\n{\"path\":\"malformed.txt\",\"content\":\"hi\",\"mode\":.5}"
+				}
+			],
+			"details": {
+				"error": "invalid-arguments",
+				"name": "write"
+			}
 		}
 	},
 	"files": {
