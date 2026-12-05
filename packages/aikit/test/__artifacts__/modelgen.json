@@ -54,6 +54,7 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true
       },
       "contextWindow": 1000000,
@@ -166,6 +167,7 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsTemperature": false
       },
@@ -350,6 +352,7 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsTemperature": false
       },
@@ -394,6 +397,7 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsTemperature": false
       },
@@ -525,6 +529,7 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,
         "supportsTemperature": false
       },
@@ -1972,6 +1977,7 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true
       },
       "contextWindow": 272000,
@@ -2032,6 +2038,7 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true
       },
       "contextWindow": 272000,
@@ -2091,6 +2098,7 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true
       },
       "contextWindow": 272000,
@@ -2150,6 +2158,7 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
+        "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true
       },
       "contextWindow": 272000,

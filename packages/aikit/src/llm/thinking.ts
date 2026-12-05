@@ -206,7 +206,55 @@ function anthropicEffort(model: Model.Info, level: Model.ActiveThinkingLevel): A
 	}
 }
 
-export function reasoningProviderOptions(model: Model.Info, plan: Plan): ProviderOptionBag {
+/**
+ * The level of a request whose thinking level travels in the conversation instead of the top-level
+ * effort, so a change keeps the cached prefix: Anthropic effort-only system messages, or Responses
+ * `configuration_update` items. Each earlier reply is preceded by the level it ran at, and the
+ * request ends with this one.
+ */
+export interface EffortMarkers {
+	readonly wire: "anthropic" | "openai";
+	readonly effort: string;
+}
+
+export function effortMarkers(model: Model.Info, plan: Plan, method: Model.APIMethodEnum): EffortMarkers | undefined {
+	if (model.compat?.supportsMidConvoEffort !== true) return;
+	const key = Model.optionsKey(model);
+	const anthropic =
+		key === "github-copilot" ? method === Model.APIMethodEnum.messages : isAnthropicMessagesModel(model);
+	if (anthropic) {
+		// Anthropic rejects markers that change level while thinking is disabled.
+		if (plan.level === "off" && model.reasoning && model.thinkingLevelMap?.off !== null) return;
+		return {
+			wire: "anthropic",
+			effort: plan.level === "off" ? ANTHROPIC_DEFAULT_EFFORT : anthropicEffort(model, plan.level),
+		};
+	}
+	// ChatGPT sign-in (the openai-codex provider) rejects `configuration_update` items.
+	if (model.protocol !== Model.KnownProviderEnum.openai || method !== Model.APIMethodEnum.responses) return;
+	if (plan.level === "off") return;
+	const effort = model.thinkingLevelMap?.[plan.level] ?? plan.level;
+	return effort ? { wire: "openai", effort } : undefined;
+}
+
+/**
+ * The top-level effort is part of the cached prompt, so with markers it never changes. Claude's is
+ * "low" because organizations can cap effort and reject a request that names any level above it.
+ */
+function markedProviderOptions(model: Model.Info, markers: EffortMarkers): ProviderOptionBag {
+	const key = Model.optionsKey(model);
+	if (markers.wire === "openai") return { [key]: { reasoningEffort: "medium" } };
+	return {
+		[key]: {
+			// A thinking block bound to a different prefix is dropped instead of failing the request.
+			thinking: { type: "adaptive", display: "summarized", blockBinding: { prefixMismatchBehavior: "drop_block" } },
+			effort: "low",
+		},
+	};
+}
+
+export function reasoningProviderOptions(model: Model.Info, plan: Plan, markers?: EffortMarkers): ProviderOptionBag {
+	if (markers) return markedProviderOptions(model, markers);
 	const level = plan.level;
 	if (level === "off") return disabledProviderOptions(model);
 
@@ -309,12 +357,24 @@ export function reasoningProviderOptions(model: Model.Info, plan: Plan): Provide
  */
 export function providerThinkingLevel(body: unknown): string | undefined {
 	const value =
+		lastMarker(field(body, "messages"), (message) => field(message, "role") === "system", "output_config") ??
+		lastMarker(field(body, "input"), (item) => field(item, "type") === "configuration_update", "reasoning") ??
 		field(body, "reasoning", "effort") ??
 		field(body, "reasoning_effort") ??
 		field(body, "generationConfig", "thinkingConfig", "thinkingLevel") ??
 		// An effort sent alongside disabled thinking only shapes the answer; it is not a thinking level.
 		(field(body, "thinking", "type") === "disabled" ? undefined : field(body, "output_config", "effort"));
 	return typeof value === "string" ? value : undefined;
+}
+
+/** With effort markers the last one sets the level the reply runs at, not the fixed top-level effort. */
+function lastMarker(list: unknown, matches: (item: unknown) => boolean, key: string): unknown {
+	if (!Array.isArray(list)) return;
+	return field(
+		list.findLast((item: unknown) => matches(item) && typeof field(item, key, "effort") === "string"),
+		key,
+		"effort",
+	);
 }
 
 function field(value: unknown, ...keys: string[]): unknown {
