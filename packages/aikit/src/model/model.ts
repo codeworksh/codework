@@ -175,6 +175,12 @@ export const CompatibilitySchema = Type.Object({
 	supportsReasoningEffort: Type.Optional(Type.Boolean()),
 	/** Claude model that sizes its own thinking, driven by `effort` instead of a token budget. */
 	forceAdaptiveThinking: Type.Optional(Type.Boolean()),
+	/**
+	 * A thinking level change keeps the prompt cache: the top-level effort stays fixed and the level
+	 * travels in the conversation, as Anthropic effort-only system messages or Responses
+	 * `configuration_update` items.
+	 */
+	supportsMidConvoEffort: Type.Optional(Type.Boolean()),
 	/** False for a model that rejects a `temperature` field; the request then leaves it out. */
 	supportsTemperature: Type.Optional(Type.Boolean()),
 	/** Name of that field, when it is not the conventional `thinking_token_budget`. */

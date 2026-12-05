@@ -93,6 +93,7 @@ function resolveProviderOptions(
 	context: Message.Context,
 	options: RuntimeOptions,
 	plan: Thinking.Plan,
+	markers: Thinking.EffortMarkers | undefined,
 ): ProviderOptionBag {
 	const grammars = grammarToolInputProperties(context, model, options.method);
 	const key = Model.optionsKey(model);
@@ -100,7 +101,7 @@ function resolveProviderOptions(
 	const sources = [
 		model.providerOptions as ProviderOptionBag | undefined,
 		cacheProviderOptions(model, options),
-		Thinking.reasoningProviderOptions(model, plan),
+		Thinking.reasoningProviderOptions(model, plan, markers),
 		grammars === undefined ? undefined : { [key]: { grammarToolInputProperties: grammars } },
 		options.providerOptions as ProviderOptionBag | undefined,
 	];
@@ -470,11 +471,12 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 		const output = createAssistantMessage(model, runtimeOptions.reasoning ?? "off");
 		try {
 			const plan = Thinking.resolvePlan(model, context, runtimeOptions);
+			const markers = Thinking.effortMarkers(model, plan, resolveMethod(model, runtimeOptions.method));
 			const languageModel = await resolveAISDKLanguageModel(model, runtimeOptions, plan.budget);
 			// Every tool callable now, so calls to tools declared in place still parse.
 			const declared = requestTools(context, model, runtimeOptions.method, runtimeOptions.activeTools);
-			const messages = convertMessages(context, model, runtimeOptions.method, runtimeOptions.activeTools);
-			const providerOptions = resolveProviderOptions(model, context, runtimeOptions, plan) as Parameters<
+			const messages = convertMessages(context, model, runtimeOptions.method, runtimeOptions.activeTools, markers);
+			const providerOptions = resolveProviderOptions(model, context, runtimeOptions, plan, markers) as Parameters<
 				typeof streamText<ToolSet>
 			>[0]["providerOptions"];
 			const pricing: Pricing = {

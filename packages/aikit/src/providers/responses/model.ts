@@ -103,6 +103,8 @@ export type ResponsesRequestProfile = {
 	toolDefaults: boolean;
 	/** `text.verbosity` when the call sets none. */
 	textVerbosity?: ResponsesLanguageModelOptions["textVerbosity"];
+	/** How effort updates in the conversation apply (see `ResponsesPromptOptions`). */
+	effortBaseline?: "initial";
 };
 
 export type ResponsesLanguageModelConfig = {
@@ -186,9 +188,10 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			toolChoice: options.toolChoice,
 			inPlaceToolNames: collectInPlaceToolNames(options.prompt, provider),
 		});
-		const { instructions, input } = convertToResponsesPrompt(options.prompt, {
+		const { instructions, input, effort } = convertToResponsesPrompt(options.prompt, {
 			provider,
 			systemPrompt: request.systemPrompt,
+			...(request.effortBaseline !== undefined && { effortBaseline: request.effortBaseline }),
 			grammarToolInputProperties: new Map([
 				...Object.entries(callOptions.grammarToolInputProperties ?? {}),
 				...tools.grammarToolInputProperties,
@@ -197,6 +200,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			defaultToolStrict: defaultStrict,
 		});
 		warnings.push(...tools.warnings);
+		const reasoningEffort = effort ?? callOptions.reasoningEffort;
 
 		const verbosity = callOptions.textVerbosity ?? request.textVerbosity;
 		const text: Record<string, unknown> = verbosity ? { verbosity } : {};
@@ -218,7 +222,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			...(request.toolDefaults
 				? { tool_choice: tools.toolChoiceValue ?? "auto", parallel_tool_calls: true }
 				: tools.toolChoiceValue !== undefined && { tool_choice: tools.toolChoiceValue }),
-			...((request.encryptedReasoning === "always" || callOptions.reasoningEffort) && {
+			...((request.encryptedReasoning === "always" || reasoningEffort) && {
 				include: ["reasoning.encrypted_content"],
 			}),
 			...(Object.keys(text).length > 0 && { text }),
@@ -236,9 +240,9 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 		const serviceTier = callOptions.serviceTier ?? this.config.serviceTier;
 		if (serviceTier) args.service_tier = serviceTier;
 
-		if (callOptions.reasoningEffort) {
+		if (reasoningEffort) {
 			args.reasoning = {
-				effort: callOptions.reasoningEffort,
+				effort: reasoningEffort,
 				summary: callOptions.reasoningSummary ?? "auto",
 			};
 		}

@@ -22,7 +22,7 @@ import { parseStreamingJson } from "../utils/jsonparse.ts";
 import { sanitizeSurrogates } from "../utils/sanitize.ts";
 import { packageForModel, resolveMethod } from "./registry.ts";
 import { resolveStrictParameters } from "./strict.ts";
-import { isAnthropicMessagesModel } from "./thinking.ts";
+import { isAnthropicMessagesModel, type EffortMarkers } from "./thinking.ts";
 
 type ToolCallPart = Extract<Message.AssistantMessage["parts"][number], { type: "toolCall" }>;
 type TerminalToolCall = Exclude<ToolCallPart, Message.ToolCallPendingPart | Message.ToolCallRunningPart>;
@@ -686,11 +686,43 @@ function systemChangeMessage(
 	};
 }
 
+const ANTHROPIC_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+
+/**
+ * The level an earlier reply ran at, to replay before it. Anthropic takes any reply from this
+ * provider; Responses only this model's replies that carried an update, so with thinking on unless
+ * off is a level too.
+ */
+function recordedEffort(
+	message: Message.AssistantMessage,
+	model: Model.Info,
+	markers: EffortMarkers,
+): string | undefined {
+	const level = message.providerThinkingLevel;
+	if (level === undefined || message.protocol !== model.protocol || message.provider.id !== model.provider.id) return;
+	if (markers.wire === "anthropic") return ANTHROPIC_EFFORTS.has(level) ? level : undefined;
+	return message.model === model.id && (markers.off || message.thinkingLevel !== "off") ? level : undefined;
+}
+
+/** An empty system message the adapter sends as an effort marker. */
+function effortMessage(effort: string, model: Model.Info, markers: EffortMarkers): ModelMessage {
+	return {
+		role: "system",
+		content: "",
+		// @ai-sdk/anthropic reads a system message's options only under `anthropic` (Copilot too).
+		providerOptions:
+			markers.wire === "anthropic"
+				? { anthropic: { effort } }
+				: { [Model.sdkOptionsKey(model)]: { reasoningEffortUpdate: effort } },
+	};
+}
+
 export function convertMessages(
 	context: Message.Context,
 	model: Model.Info,
 	methodOverride?: Model.APIMethodEnum,
 	activeTools?: readonly string[],
+	markers?: EffortMarkers,
 ): ModelMessage[] {
 	const method = resolveMethod(model, methodOverride);
 	const messages: ModelMessage[] = [];
@@ -757,10 +789,13 @@ export function convertMessages(
 			replied = true;
 			messages.push(...held.splice(0));
 		}
+		const effort = markers && converted[0]?.role === "assistant" ? recordedEffort(msg, model, markers) : undefined;
+		if (markers && effort) messages.push(effortMessage(effort, model, markers));
 		messages.push(...converted);
 	}
 
-	return [...leading, ...messages, ...held];
+	const final = markers ? [effortMessage(markers.effort, model, markers)] : [];
+	return [...leading, ...messages, ...held, ...final];
 }
 
 /**

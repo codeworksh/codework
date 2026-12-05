@@ -5,8 +5,10 @@
 	"input": [
 		"developer: You complete tasks by calling tools. Never answer in text when a tool can do the step.",
 		"user",
+		"configuration_update",
 		"function_call: base_tool",
-		"function_call_output"
+		"function_call_output",
+		"configuration_update"
 	],
 	"called": "late_tool"
 }

@@ -83,12 +83,18 @@ export type ResponsesInputItem =
 			execution: "client";
 			status: "completed";
 			tools: ResponsesTool[];
+	  }
+	| {
+			type: "configuration_update";
+			reasoning: { effort: string };
 	  };
 
 export type ResponsesPrompt = {
 	/** The system prompt, when it travels in the `instructions` field. */
 	instructions?: string;
 	input: ResponsesInputItem[];
+	/** The request's effort, taken from the first effort update when `effortBaseline` is "initial". */
+	effort?: string;
 };
 
 const DEFAULT_INSTRUCTIONS = "You are a helpful assistant.";
@@ -105,6 +111,11 @@ export type ResponsesPromptOptions = {
 	supportsImages?: boolean;
 	/** `strict` for a tool declared in place without a strict schema (see `defaultToolStrict`). */
 	defaultToolStrict: false | null;
+	/**
+	 * "initial": the first effort update is the request's own effort, and a later one goes in only
+	 * when the effort changes. Otherwise every update goes in as a `configuration_update` item.
+	 */
+	effortBaseline?: "initial";
 };
 
 // Tool call ids round-trip through the AI SDK as `call_id|item_id` because the
@@ -302,6 +313,19 @@ export function convertToResponsesPrompt(
 	let declaredAdditionalTools = false;
 	/** Tools announced as removed and not declared again since. */
 	const unavailableTools = new Set<string>();
+	let effort: string | undefined;
+	let previousEffort: string | undefined;
+	const appendEffortUpdate = (update: string): void => {
+		if (options.effortBaseline === "initial") {
+			if (previousEffort === update) return;
+			previousEffort = update;
+			if (effort === undefined) {
+				effort = update;
+				return;
+			}
+		}
+		input.push({ type: "configuration_update", reasoning: { effort: update } });
+	};
 
 	/** Declares the change's tools; returns the removal notice, which goes with the message's text. */
 	const appendToolChange = (change: ResponsesToolChange): string | undefined => {
@@ -344,6 +368,11 @@ export function convertToResponsesPrompt(
 	for (const message of prompt) {
 		switch (message.role) {
 			case "system": {
+				const update = providerMetadata(message.providerOptions, provider)?.reasoningEffortUpdate;
+				if (typeof update === "string" && message.content.length === 0) {
+					appendEffortUpdate(update);
+					break;
+				}
 				const change = toolChange(message.providerOptions, provider);
 				// The first plain system message is the leading prompt; every later one is an update in place.
 				if (!change && options.systemPrompt === "instructions" && instructions === undefined) {
@@ -446,6 +475,7 @@ export function convertToResponsesPrompt(
 		}
 	}
 
-	if (options.systemPrompt === "developer") return { input };
-	return { instructions: instructions || DEFAULT_INSTRUCTIONS, input };
+	const converted = effort === undefined ? { input } : { input, effort };
+	if (options.systemPrompt === "developer") return converted;
+	return { instructions: instructions || DEFAULT_INSTRUCTIONS, ...converted };
 }
