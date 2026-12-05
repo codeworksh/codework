@@ -95,12 +95,21 @@ function resolveProviderOptions(
 	plan: Thinking.Plan,
 ): ProviderOptionBag {
 	const grammars = grammarToolInputProperties(context, model, options.method);
-	return mergeProviderOptions(
+	const key = Model.optionsKey(model);
+	const sdkKey = Model.sdkOptionsKey(model);
+	const sources = [
 		model.providerOptions as ProviderOptionBag | undefined,
 		cacheProviderOptions(model, options),
 		Thinking.reasoningProviderOptions(model, plan),
-		grammars === undefined ? undefined : { [Model.optionsKey(model)]: { grammarToolInputProperties: grammars } },
+		grammars === undefined ? undefined : { [key]: { grammarToolInputProperties: grammars } },
 		options.providerOptions as ProviderOptionBag | undefined,
+	];
+	return mergeProviderOptions(
+		...sources.map((source) =>
+			key === sdkKey || !source?.[key]
+				? source
+				: { ...source, [key]: undefined, [sdkKey]: { ...source[sdkKey], ...source[key] } },
+		),
 	);
 }
 
@@ -302,7 +311,6 @@ function handlePart(
 			// @ai-sdk/anthropic emits it as a reasoning-delta with empty text and providerMetadata.
 			const sig =
 				(part.providerMetadata?.anthropic as Record<string, unknown> | undefined)?.signature ??
-				(part.providerMetadata?.["google-vertex-anthropic"] as Record<string, unknown> | undefined)?.signature ??
 				googleThoughtSignature(part.providerMetadata);
 			if (typeof sig === "string") block.thinkingSignature = sig;
 			stream.push({

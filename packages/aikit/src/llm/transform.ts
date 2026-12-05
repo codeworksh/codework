@@ -354,9 +354,12 @@ function copilotChatReasoning(parts: Message.AssistantMessage["parts"]): Record<
 	};
 }
 
+/** The keys Google's packages file response metadata under: Gemini's, then Vertex's current and legacy ones. */
+const GOOGLE_METADATA_KEYS = ["google", "googleVertex", "vertex"] as const;
+
 export function googleThoughtSignature(metadata: unknown): string | undefined {
 	if (!isRecord(metadata)) return;
-	for (const key of ["google", "google-vertex"]) {
+	for (const key of GOOGLE_METADATA_KEYS) {
 		const provider = metadata[key];
 		if (isRecord(provider) && typeof provider.thoughtSignature === "string") return provider.thoughtSignature;
 	}
@@ -365,7 +368,7 @@ export function googleThoughtSignature(metadata: unknown): string | undefined {
 /** The prompt block Google reported in a finish's `promptFeedback`, under the Gemini or Vertex key. */
 export function googlePromptBlock(metadata: unknown): Failure.PromptBlock | undefined {
 	if (!isRecord(metadata)) return;
-	for (const key of ["google", "googleVertex", "vertex"]) {
+	for (const key of GOOGLE_METADATA_KEYS) {
 		const feedback = isRecord(metadata[key]) ? metadata[key].promptFeedback : undefined;
 		if (!isRecord(feedback)) continue;
 		const reason = feedback.blockReason;
@@ -399,7 +402,7 @@ function assistantMessages(
 		message.provider.id === model.provider.id &&
 		message.model === model.id;
 	const googleOptions = (signature: string | undefined) =>
-		googleReplay && signature ? { [Model.optionsKey(model)]: { thoughtSignature: signature } } : undefined;
+		googleReplay && signature ? { [Model.sdkOptionsKey(model)]: { thoughtSignature: signature } } : undefined;
 	// Copilot's chat endpoint takes reasoning as fields of the assistant message, which the adapter
 	// copies from its `openaiCompatible` options.
 	const chatReasoning =
