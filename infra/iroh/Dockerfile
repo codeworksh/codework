@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=builder /out/bin/iroh-relay /usr/local/bin/iroh-relay
 COPY relay.toml /etc/iroh-relay/relay.toml
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
 
 VOLUME ["/data"]
 EXPOSE 80/tcp 443/tcp 7842/udp

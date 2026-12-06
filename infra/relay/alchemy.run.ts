@@ -29,10 +29,18 @@ export default Alchemy.Stack(
 		}
 		const mailUrl = yield* Config.String("MAIL_URL").pipe(Config.option);
 		const mailToken = yield* Config.Redacted("MAIL_AUTH_TOKEN").pipe(Config.option);
+		const irohRelays = yield* Config.String("IROH_RELAYS").pipe(Config.option);
 		const worker = yield* Cloudflare.Worker("Relay", {
 			name: `relay-${stage}`,
 			main: "./src/worker.ts",
-			...(stage === "live" ? { domain: "relay.codework.sh" } : {}),
+			...(stage === "live"
+				? {
+						domain: "relay.codework.sh",
+						// Place the Worker close to the Turso primary so sequential SQL queries don't cross oceans.
+						placement: { mode: "smart" },
+						crons: ["0 * * * *"],
+					}
+				: {}),
 			env: {
 				DATABASE_URL: Config.Redacted("DATABASE_URL"),
 				DATABASE_AUTH_TOKEN: Config.Redacted("DATABASE_AUTH_TOKEN"),
@@ -45,6 +53,9 @@ export default Alchemy.Stack(
 				IROH_AUTH_TOKEN: Config.Redacted("IROH_AUTH_TOKEN"),
 				...(Option.isSome(mailUrl) && mailUrl.value.trim() !== "" ? { MAIL_URL: mailUrl.value.trim() } : {}),
 				...(Option.isSome(mailToken) ? { MAIL_AUTH_TOKEN: mailToken.value } : {}),
+				...(Option.isSome(irohRelays) && irohRelays.value.trim() !== ""
+					? { IROH_RELAYS: irohRelays.value.trim() }
+					: {}),
 			},
 			build: {
 				// `development` resolves workspace packages such as @codeworksh/schema to their sources, as

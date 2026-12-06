@@ -33,6 +33,11 @@ min_machines_running = 1
 [[services.ports]]
 port = 443
 
+[[services.tcp_checks]]
+interval = "30s"
+timeout = "5s"
+grace_period = "10s"
+
 # QUIC Address Discovery (UDP 7842). Requires a dedicated Fly IPv4 address.
 [[services]]
 protocol = "udp"
@@ -41,6 +46,10 @@ internal_port = 7842
 [[services.ports]]
 port = 7842
 
+[metrics]
+port = 9090
+path = "/metrics"
+
 [[vm]]
 size = "shared-cpu-1x"
-memory = "256mb"
+memory = "512mb"

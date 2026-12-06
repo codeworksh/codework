@@ -191,4 +191,18 @@ export const migrations = {
 		`;
 		yield* sql`CREATE INDEX rate_limit_reset ON rate_limit (reset_at)`;
 	}),
+	"2026120901_indexes_and_pairing_machine_id": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// Promote machine_id to a normalized indexed column so registration and activation never scan JSON.
+		yield* sql`ALTER TABLE pairing ADD COLUMN machine_id TEXT`;
+		yield* sql`UPDATE pairing SET machine_id = lower(machine->>'id') WHERE machine_id IS NULL`;
+		yield* sql`CREATE INDEX pairing_machine_status ON pairing (machine_id, status)`;
+		yield* sql`CREATE INDEX pairing_expires ON pairing (expires_at)`;
+		yield* sql`CREATE INDEX assertion_expires ON assertion (expires_at)`;
+		yield* sql`CREATE INDEX devkey_expires ON devkey (expires_at)`;
+		// Covering index for /v1/iroh/auth so expired vouches are filtered without table lookups.
+		yield* sql`DROP INDEX IF EXISTS vouch_endpoint`;
+		yield* sql`CREATE INDEX vouch_endpoint_expires ON vouch (endpoint_id, expires_at)`;
+	}),
 };

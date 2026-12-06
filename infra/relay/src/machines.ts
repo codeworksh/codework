@@ -8,7 +8,7 @@ import * as NetAddress from "effect/net/NetAddress";
 import { SqlClient } from "effect/sql";
 import { uuidv7 } from "uuidv7";
 import { Accounts } from "./accounts.ts";
-import { bool, fromNow, now, uuid } from "./sqlite.ts";
+import { bool, fromNow, now, retryTransient, uuid } from "./sqlite.ts";
 
 /** How far a signed request's `iat` may be from the relay's clock. */
 const freshness = 60_000;
@@ -213,6 +213,8 @@ export class Machines extends Context.Service<
 		) => Effect.Effect<Relay.EndpointsResult, Relay.BadRequest | Relay.Unauthorized | Relay.Unavailable>;
 		readonly unbind: (authId: string, endpointId: string) => Effect.Effect<void, Relay.Unavailable>;
 		readonly irohAuth: (endpointId: string) => Effect.Effect<boolean>;
+		/** Deletes expired pairing, devkey, vouch and assertion rows using their `expires_at` indexes. */
+		readonly prune: Effect.Effect<void>;
 	}
 >()("relay/Machines") {
 	static readonly layer = Layer.effect(
@@ -289,13 +291,15 @@ export class Machines extends Context.Service<
 				});
 
 			const sharedWorkspace = Effect.fn(function* (authId: string, workspaceId: string) {
-				const account = (yield* accounts.ensure(authId)).account;
-				const [row] = yield* sql<{ readonly role: typeof Relay.Role.Type; readonly slug: string }>`
-					SELECT m.role, w.slug
-					FROM member m
-					JOIN workspace w ON w.id = m.workspace_id
-					WHERE m.workspace_id = ${uuid(workspaceId)} AND m.account_id = ${account.id}
-				`.pipe(Effect.orDie);
+				const account = yield* accounts.ensureAccount(authId);
+				const [row] = yield* retryTransient(
+					sql<{ readonly role: typeof Relay.Role.Type; readonly slug: string }>`
+						SELECT m.role, w.slug
+						FROM member m
+						JOIN workspace w ON w.id = m.workspace_id
+						WHERE m.workspace_id = ${uuid(workspaceId)} AND m.account_id = ${account.id}
+					`,
+				).pipe(Effect.orDie);
 				if (row === undefined) {
 					return yield* new Relay.Forbidden({ message: "You are not a member of this workspace" });
 				}
@@ -319,19 +323,28 @@ export class Machines extends Context.Service<
 				coalesce(m.last_seen_at > ${fromNow(sql, -leaseSeconds)}, 0) AS online
 			`;
 
+			interface SignedMachineRecord {
+				readonly id: string;
+				readonly accountId: string;
+				readonly key: string;
+				readonly revokedAt: string | null;
+			}
+
 			// A machine request names its identity key by thumbprint; an unknown, replaced or revoked key
 			// returns MachineRevoked so the host drops its local relay config and closes actor connections.
+			// Selects only the columns needed for auth and authorization, not the full heartbeat facts.
 			const signed = Effect.fn("Machines.signed")(function* <A extends { readonly iat: number }>(
 				jws: string,
 				claims: Schema.Decoder<A>,
 			) {
 				const header = yield* Jws.peek(jws).pipe(Effect.mapError(() => invalid("Malformed signed request")));
 				if (header.kid === undefined) return yield* invalid("The request names no key");
-				const [record] =
-					yield* sql<MachineRecord>`SELECT ${machineColumns} FROM machine WHERE key_id = ${header.kid}`;
+				const [record] = yield* retryTransient(
+					sql<SignedMachineRecord>`SELECT id, account_id, key, revoked_at FROM machine WHERE key_id = ${header.kid}`,
+				);
 				if (record === undefined)
 					return yield* new Relay.MachineRevoked({ message: "This machine is not registered" });
-				const row = machineRow(record);
+				const row = { ...record, key: decodeKey(record.key) };
 				const decoded = yield* Jws.verify(jws, row.key).pipe(
 					Effect.flatMap(Schema.decodeUnknownEffect(claims)),
 					Effect.mapError(() => invalid("Invalid signed request")),
@@ -348,7 +361,7 @@ export class Machines extends Context.Service<
 				expires_at < ${now(sql)} AS expired,
 				CASE WHEN status = 'active' AND NOT EXISTS (
 					SELECT 1 FROM machine m
-					WHERE m.id = lower(pairing.machine->>'id') AND m.key_id = pairing.key_id AND m.revoked_at IS NULL
+					WHERE m.id = pairing.machine_id AND m.key_id = pairing.key_id AND m.revoked_at IS NULL
 				) THEN 'superseded' ELSE status END AS status
 			`;
 
@@ -357,91 +370,93 @@ export class Machines extends Context.Service<
 			// libSQL write transactions begin immediately and hold the database's one write lock, so every
 			// transaction here runs alone, across relay instances too; no row needs locking.
 			const activate = (pairingId: string) =>
-				sql.withTransaction(
-					Effect.gen(function* () {
-						const [record] = yield* sql<PairingRecord>`
-							SELECT ${pairingColumns} FROM pairing WHERE id = ${pairingId}
-						`;
-						if (record === undefined) return yield* Effect.die(new Error("Pairing vanished"));
-						const pairing = pairingRow(record);
-						if (pairing.status === "active" && pairing.connected !== null) return pairing.connected;
-						if (pairing.status !== "approved" || pairing.approvedBy === null) return undefined;
-						const info = pairing.machine;
-						const machineId = uuid(info.id);
-						// Never let a key already registered to another machine take over or duplicate.
-						const keyTaken = yield* sql`
-							SELECT 1 FROM machine
-							WHERE (key_id = ${pairing.keyId} OR endpoint_id = ${pairing.endpointId})
-								AND id <> ${machineId}
-						`;
-						if (keyTaken.length > 0) {
-							yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
-							return undefined;
-						}
-						// Defense in depth: a known machine id keeps its original owner.
-						const [existing] = yield* sql<{ readonly accountId: string }>`
-							SELECT account_id FROM machine WHERE id = ${machineId}
-						`;
-						if (existing !== undefined && existing.accountId !== pairing.approvedBy) {
-							yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
-							return undefined;
-						}
-						const [inserted] = yield* sql<MachineRecord>`
-							INSERT INTO machine (
-								id, source, local_host_name, given_name, os, arch, version, iroh_relay_url,
-								account_id, key, key_id, endpoint_id
-							) VALUES (
-								${machineId}, ${info.source}, ${info.localHostName}, ${info.givenName},
-								${info.os}, ${info.arch}, ${info.version}, ${info.irohRelayUrl},
-								${pairing.approvedBy}, ${JSON.stringify(pairing.key)},
-								${pairing.keyId}, ${pairing.endpointId}
-							)
-							ON CONFLICT (id) DO UPDATE SET
-								source = excluded.source,
-								local_host_name = excluded.local_host_name,
-								given_name = excluded.given_name,
-								os = excluded.os,
-								arch = excluded.arch,
-								version = excluded.version,
-								iroh_relay_url = excluded.iroh_relay_url,
-								key = excluded.key,
-								key_id = excluded.key_id,
-								endpoint_id = excluded.endpoint_id,
-								last_seen_at = NULL,
-								revoked_at = NULL
-							WHERE machine.account_id = excluded.account_id
-							RETURNING ${machineColumns}
-						`;
-						// Another account registered this id between the check above and the insert.
-						if (inserted === undefined) {
-							yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
-							return undefined;
-						}
-						const row = machineRow(inserted);
-						const [account] = yield* sql<{ readonly name: string | null }>`
-							SELECT name FROM account WHERE id = ${row.accountId}
-						`;
-						const connected: Relay.Connected = {
-							machineId: row.id,
-							account: { id: row.accountId, name: account?.name ?? null },
-						};
-						yield* sql`
-							UPDATE pairing SET status = 'active', connected = ${JSON.stringify(connected)}
-							WHERE id = ${pairing.id}
-						`;
-						yield* sql`
-							UPDATE pairing SET status = 'superseded'
-							WHERE machine->>'id' = ${info.id} AND id <> ${pairing.id}
-								AND status IN ('pending', 'approved')
-						`;
-						return connected;
-					}),
+				retryTransient(
+					sql.withTransaction(
+						Effect.gen(function* () {
+							const [record] = yield* sql<PairingRecord>`
+								SELECT ${pairingColumns} FROM pairing WHERE id = ${pairingId}
+							`;
+							if (record === undefined) return yield* Effect.die(new Error("Pairing vanished"));
+							const pairing = pairingRow(record);
+							if (pairing.status === "active" && pairing.connected !== null) return pairing.connected;
+							if (pairing.status !== "approved" || pairing.approvedBy === null) return undefined;
+							const info = pairing.machine;
+							const machineId = uuid(info.id);
+							// Never let a key already registered to another machine take over or duplicate.
+							const keyTaken = yield* sql`
+								SELECT 1 FROM machine
+								WHERE (key_id = ${pairing.keyId} OR endpoint_id = ${pairing.endpointId})
+									AND id <> ${machineId}
+							`;
+							if (keyTaken.length > 0) {
+								yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
+								return undefined;
+							}
+							// Defense in depth: a known machine id keeps its original owner.
+							const [existing] = yield* sql<{ readonly accountId: string }>`
+								SELECT account_id FROM machine WHERE id = ${machineId}
+							`;
+							if (existing !== undefined && existing.accountId !== pairing.approvedBy) {
+								yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
+								return undefined;
+							}
+							const [inserted] = yield* sql<MachineRecord>`
+								INSERT INTO machine (
+									id, source, local_host_name, given_name, os, arch, version, iroh_relay_url,
+									account_id, key, key_id, endpoint_id
+								) VALUES (
+									${machineId}, ${info.source}, ${info.localHostName}, ${info.givenName},
+									${info.os}, ${info.arch}, ${info.version}, ${info.irohRelayUrl},
+									${pairing.approvedBy}, ${JSON.stringify(pairing.key)},
+									${pairing.keyId}, ${pairing.endpointId}
+								)
+								ON CONFLICT (id) DO UPDATE SET
+									source = excluded.source,
+									local_host_name = excluded.local_host_name,
+									given_name = excluded.given_name,
+									os = excluded.os,
+									arch = excluded.arch,
+									version = excluded.version,
+									iroh_relay_url = excluded.iroh_relay_url,
+									key = excluded.key,
+									key_id = excluded.key_id,
+									endpoint_id = excluded.endpoint_id,
+									last_seen_at = NULL,
+									revoked_at = NULL
+								WHERE machine.account_id = excluded.account_id
+								RETURNING ${machineColumns}
+							`;
+							// Another account registered this id between the check above and the insert.
+							if (inserted === undefined) {
+								yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
+								return undefined;
+							}
+							const row = machineRow(inserted);
+							const [account] = yield* sql<{ readonly name: string | null }>`
+								SELECT name FROM account WHERE id = ${row.accountId}
+							`;
+							const connected: Relay.Connected = {
+								machineId: row.id,
+								account: { id: row.accountId, name: account?.name ?? null },
+							};
+							yield* sql`
+								UPDATE pairing SET status = 'active', connected = ${JSON.stringify(connected)}
+								WHERE id = ${pairing.id}
+							`;
+							yield* sql`
+								UPDATE pairing SET status = 'superseded'
+								WHERE machine_id = ${machineId} AND id <> ${pairing.id}
+									AND status IN ('pending', 'approved')
+							`;
+							return connected;
+						}),
+					),
 				);
 
 			return Machines.of({
 				challenge: Effect.fn("Machines.challenge")(
 					function* (authId) {
-						const account = (yield* accounts.ensure(authId)).account;
+						const account = yield* accounts.ensureAccount(authId);
 						yield* takeRate(
 							`challenge:acct:${account.id}`,
 							challengeAccountLimit,
@@ -486,61 +501,64 @@ export class Machines extends Context.Service<
 							rateWindowSeconds,
 							"Too many registration requests for this machine; try again later",
 						);
-						return yield* sql.withTransaction(
-							Effect.gen(function* () {
-								// Refuse a known identity key attempting to register under a different machine id.
-								const takenMachine = yield* sql`
-									SELECT 1 FROM machine
-									WHERE (key_id = ${keyId} OR endpoint_id = ${endpointId})
-										AND id <> ${uuid(claims.machine.id)}
-								`;
-								if (takenMachine.length > 0) {
-									return yield* invalid("This identity key is already registered to another machine");
-								}
-								const takenPairing = yield* sql`
-									SELECT 1 FROM pairing
-									WHERE (key_id = ${keyId} OR endpoint_id = ${endpointId})
-										AND machine->>'id' <> ${claims.machine.id}
-										AND status IN ('pending', 'approved')
-										AND expires_at > ${now(sql)}
-								`;
-								if (takenPairing.length > 0) {
-									return yield* invalid("This identity key is already registering another machine");
-								}
-								let requestedBy: string | null = null;
-								let boundChallenge: string | null = null;
-								if (claims.challenge !== undefined) {
-									const [consumed] = yield* sql<{ readonly accountId: string }>`
-										UPDATE registration_challenge
-										SET used_at = ${now(sql)}
-										WHERE challenge = ${claims.challenge}
-											AND used_at IS NULL
-											AND expires_at > ${now(sql)}
-										RETURNING account_id
+						const machineId = uuid(claims.machine.id);
+						return yield* retryTransient(
+							sql.withTransaction(
+								Effect.gen(function* () {
+									// Refuse a known identity key attempting to register under a different machine id.
+									const takenMachine = yield* sql`
+										SELECT 1 FROM machine
+										WHERE (key_id = ${keyId} OR endpoint_id = ${endpointId})
+											AND id <> ${machineId}
 									`;
-									if (consumed === undefined) {
-										return yield* invalid("Invalid, expired, or already used registration challenge");
+									if (takenMachine.length > 0) {
+										return yield* invalid("This identity key is already registered to another machine");
 									}
-									requestedBy = consumed.accountId;
-									boundChallenge = claims.challenge;
-								}
-								yield* sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`;
-								yield* sql`DELETE FROM registration_challenge WHERE expires_at < ${fromNow(sql, -86_400)}`;
-								const code = userCode();
-								yield* sql`
-									INSERT INTO pairing (
-										id, user_code, machine, key, key_id, endpoint_id, status,
-										requested_by, challenge, request_ip, expires_at
-									)
-									VALUES (
-										${uuidv7()}, ${code}, ${JSON.stringify(claims.machine)},
-										${JSON.stringify(header.jwk)}, ${keyId}, ${endpointId}, 'pending',
-										${requestedBy}, ${boundChallenge}, ${clientIp},
-										${fromNow(sql, pairingSeconds)}
-									)
-								`;
-								return { userCode: code, expiresIn: pairingSeconds, interval: pollSeconds };
-							}),
+									const takenPairing = yield* sql`
+										SELECT 1 FROM pairing
+										WHERE (key_id = ${keyId} OR endpoint_id = ${endpointId})
+											AND machine_id <> ${machineId}
+											AND status IN ('pending', 'approved')
+											AND expires_at > ${now(sql)}
+									`;
+									if (takenPairing.length > 0) {
+										return yield* invalid("This identity key is already registering another machine");
+									}
+									let requestedBy: string | null = null;
+									let boundChallenge: string | null = null;
+									if (claims.challenge !== undefined) {
+										const [consumed] = yield* sql<{ readonly accountId: string }>`
+											UPDATE registration_challenge
+											SET used_at = ${now(sql)}
+											WHERE challenge = ${claims.challenge}
+												AND used_at IS NULL
+												AND expires_at > ${now(sql)}
+											RETURNING account_id
+										`;
+										if (consumed === undefined) {
+											return yield* invalid("Invalid, expired, or already used registration challenge");
+										}
+										requestedBy = consumed.accountId;
+										boundChallenge = claims.challenge;
+									}
+									yield* sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`;
+									yield* sql`DELETE FROM registration_challenge WHERE expires_at < ${fromNow(sql, -86_400)}`;
+									const code = userCode();
+									yield* sql`
+										INSERT INTO pairing (
+											id, user_code, machine_id, machine, key, key_id, endpoint_id, status,
+											requested_by, challenge, request_ip, expires_at
+										)
+										VALUES (
+											${uuidv7()}, ${code}, ${machineId}, ${JSON.stringify(claims.machine)},
+											${JSON.stringify(header.jwk)}, ${keyId}, ${endpointId}, 'pending',
+											${requestedBy}, ${boundChallenge}, ${clientIp},
+											${fromNow(sql, pairingSeconds)}
+										)
+									`;
+									return { userCode: code, expiresIn: pairingSeconds, interval: pollSeconds };
+								}),
+							),
 						);
 					},
 					Effect.catchTag("SqlError", Effect.die),
@@ -554,10 +572,12 @@ export class Machines extends Context.Service<
 							Effect.flatMap(decodePollHint),
 							Effect.mapError(() => invalid("Invalid signed request")),
 						);
-						const [record] = yield* sql<PairingRecord>`
-							SELECT ${pairingColumns} FROM pairing
-							WHERE user_code = ${hint.userCode} AND key_id = ${header.kid}
-						`;
+						const [record] = yield* retryTransient(
+							sql<PairingRecord>`
+								SELECT ${pairingColumns} FROM pairing
+								WHERE user_code = ${hint.userCode} AND key_id = ${header.kid}
+							`,
+						);
 						if (record === undefined) return yield* new Relay.NotFound({ message: "Unknown registration" });
 						const pairing = pairingRow(record);
 						const claims = yield* Jws.verify(jws, pairing.key).pipe(
@@ -581,7 +601,7 @@ export class Machines extends Context.Service<
 							}
 							case "pending":
 								if (pairing.expired) return { status: "expired" } as const;
-								yield* sql`UPDATE pairing SET seen_at = ${now(sql)} WHERE id = ${pairing.id}`;
+								yield* retryTransient(sql`UPDATE pairing SET seen_at = ${now(sql)} WHERE id = ${pairing.id}`);
 								return { status: "pending" } as const;
 						}
 					},
@@ -590,24 +610,26 @@ export class Machines extends Context.Service<
 
 				inspect: Effect.fn("Machines.inspect")(
 					function* (authId, code, clientIp) {
-						const caller = (yield* accounts.ensure(authId)).account;
+						const caller = yield* accounts.ensureAccount(authId);
 						yield* enforceCodeRate(caller.id, clientIp);
 						return yield* Effect.gen(function* () {
-							const [pairing] = yield* sql<{
-								readonly machine: string;
-								readonly keyId: string;
-								readonly endpointId: string;
-								readonly requestedBy: string | null;
-								readonly requestIp: string | null;
-								readonly expiresAt: string;
-								readonly waiting: number;
-							}>`
-								SELECT
-									machine, key_id, endpoint_id, requested_by, request_ip, expires_at,
-									seen_at > ${fromNow(sql, -waitingSeconds)} AS waiting
-								FROM pairing
-								WHERE user_code = ${typed(code)} AND status = 'pending' AND expires_at > ${now(sql)}
-							`;
+							const [pairing] = yield* retryTransient(
+								sql<{
+									readonly machine: string;
+									readonly keyId: string;
+									readonly endpointId: string;
+									readonly requestedBy: string | null;
+									readonly requestIp: string | null;
+									readonly expiresAt: string;
+									readonly waiting: number;
+								}>`
+									SELECT
+										machine, key_id, endpoint_id, requested_by, request_ip, expires_at,
+										seen_at > ${fromNow(sql, -waitingSeconds)} AS waiting
+									FROM pairing
+									WHERE user_code = ${typed(code)} AND status = 'pending' AND expires_at > ${now(sql)}
+								`,
+							);
 							if (pairing === undefined) {
 								return yield* new Relay.NotFound({ message: "Unknown or expired code" });
 							}
@@ -621,12 +643,14 @@ export class Machines extends Context.Service<
 								});
 							}
 							const machine = decodeMachineInfo(pairing.machine);
-							const [existing] = yield* sql<{
-								readonly accountId: string;
-								readonly revokedAt: string | null;
-							}>`
-								SELECT account_id, revoked_at FROM machine WHERE id = ${uuid(machine.id)}
-							`;
+							const [existing] = yield* retryTransient(
+								sql<{
+									readonly accountId: string;
+									readonly revokedAt: string | null;
+								}>`
+									SELECT account_id, revoked_at FROM machine WHERE id = ${uuid(machine.id)}
+								`,
+							);
 							if (existing !== undefined && existing.accountId !== caller.id) {
 								return yield* new Relay.Forbidden({
 									message: "Only the machine's owner can approve a replacement for this machine",
@@ -654,15 +678,15 @@ export class Machines extends Context.Service<
 
 				approve: Effect.fn("Machines.approve")(
 					function* (authId, input, clientIp) {
-						const approver = (yield* accounts.ensure(authId)).account;
+						const approver = yield* accounts.ensureAccount(authId);
 						yield* enforceCodeRate(approver.id, clientIp);
 						if (input.challenge === undefined && input.keyId === undefined) {
 							return yield* new Relay.BadRequest({
 								message: "Approval requires either a registration challenge or the inspected keyId",
 							});
 						}
-						return yield* sql
-							.withTransaction(
+						return yield* retryTransient(
+							sql.withTransaction(
 								Effect.gen(function* () {
 									const [pairing] = yield* sql<{
 										readonly id: string;
@@ -731,32 +755,34 @@ export class Machines extends Context.Service<
 										replaces: existing !== undefined && existing.revokedAt === null,
 									};
 								}),
-							)
-							.pipe(
-								Effect.tapError((error) =>
-									error._tag === "SqlError"
-										? Effect.void
-										: recordRate(`code-fail:acct:${approver.id}`, rateWindowSeconds),
-								),
-							);
+							),
+						).pipe(
+							Effect.tapError((error) =>
+								error._tag === "SqlError"
+									? Effect.void
+									: recordRate(`code-fail:acct:${approver.id}`, rateWindowSeconds),
+							),
+						);
 					},
 					Effect.catchTag("SqlError", Effect.die),
 				),
 
 				listOwned: Effect.fn("Machines.listOwned")(function* (authId) {
-					const account = (yield* accounts.ensure(authId)).account;
-					const rows = yield* sql<MachineRecord>`
-						SELECT ${machineColumns} FROM machine
-						WHERE account_id = ${account.id} AND revoked_at IS NULL
-						ORDER BY created_at, id
-					`.pipe(Effect.orDie);
+					const account = yield* accounts.ensureAccount(authId);
+					const rows = yield* retryTransient(
+						sql<MachineRecord>`
+							SELECT ${machineColumns} FROM machine
+							WHERE account_id = ${account.id} AND revoked_at IS NULL
+							ORDER BY created_at, id
+						`,
+					).pipe(Effect.orDie);
 					return rows.map((row) => toMachine(machineRow(row)));
 				}),
 
 				removeOwned: Effect.fn("Machines.removeOwned")(function* (authId, machineId) {
-					const account = (yield* accounts.ensure(authId)).account;
-					yield* sql
-						.withTransaction(
+					const account = yield* accounts.ensureAccount(authId);
+					yield* retryTransient(
+						sql.withTransaction(
 							Effect.gen(function* () {
 								const [machine] = yield* sql<{ readonly accountId: string }>`
 									SELECT account_id FROM machine WHERE id = ${uuid(machineId)} AND revoked_at IS NULL
@@ -770,26 +796,28 @@ export class Machines extends Context.Service<
 								yield* sql`UPDATE machine SET revoked_at = ${now(sql)} WHERE id = ${uuid(machineId)}`;
 								yield* sql`DELETE FROM link WHERE machine_id = ${uuid(machineId)}`;
 							}),
-						)
-						.pipe(Effect.catchTag("SqlError", Effect.die));
+						),
+					).pipe(Effect.catchTag("SqlError", Effect.die));
 				}),
 
 				listWorkspace: Effect.fn("Machines.listWorkspace")(function* (authId, workspaceId) {
 					yield* sharedWorkspace(authId, workspaceId);
-					const rows = yield* sql<MachineRecord>`
-						SELECT ${machineColumnsOf}
-						FROM link l
-						JOIN machine m ON m.id = l.machine_id
-						WHERE l.workspace_id = ${uuid(workspaceId)} AND m.revoked_at IS NULL
-						ORDER BY l.created_at, m.id
-					`.pipe(Effect.orDie);
+					const rows = yield* retryTransient(
+						sql<MachineRecord>`
+							SELECT ${machineColumnsOf}
+							FROM link l
+							JOIN machine m ON m.id = l.machine_id
+							WHERE l.workspace_id = ${uuid(workspaceId)} AND m.revoked_at IS NULL
+							ORDER BY l.created_at, m.id
+						`,
+					).pipe(Effect.orDie);
 					return rows.map((row) => toMachine(machineRow(row)));
 				}),
 
 				link: Effect.fn("Machines.link")(function* (authId, workspaceId, machineId) {
 					const { account } = yield* sharedWorkspace(authId, workspaceId);
-					return yield* sql
-						.withTransaction(
+					return yield* retryTransient(
+						sql.withTransaction(
 							Effect.gen(function* () {
 								// In the write transaction, so a deregistration can't run between this read and the insert.
 								const [record] = yield* sql<MachineRecord>`
@@ -812,27 +840,31 @@ export class Machines extends Context.Service<
 								`;
 								return toMachine(machine);
 							}),
-						)
-						.pipe(Effect.catchTag("SqlError", Effect.die));
+						),
+					).pipe(Effect.catchTag("SqlError", Effect.die));
 				}),
 
 				unlink: Effect.fn("Machines.unlink")(function* (authId, workspaceId, machineId) {
 					// The owner's way out needs no membership: they may have left the workspace since linking.
-					const owner = (yield* accounts.ensure(authId)).account;
-					const own = yield* sql`
-						DELETE FROM link
-						WHERE workspace_id = ${uuid(workspaceId)} AND machine_id = ${uuid(machineId)}
-							AND machine_id IN (SELECT id FROM machine WHERE account_id = ${owner.id})
-						RETURNING machine_id
-					`.pipe(Effect.orDie);
+					const owner = yield* accounts.ensureAccount(authId);
+					const own = yield* retryTransient(
+						sql`
+							DELETE FROM link
+							WHERE workspace_id = ${uuid(workspaceId)} AND machine_id = ${uuid(machineId)}
+								AND machine_id IN (SELECT id FROM machine WHERE account_id = ${owner.id})
+							RETURNING machine_id
+						`,
+					).pipe(Effect.orDie);
 					if (own.length > 0) return;
 					const { account, role } = yield* sharedWorkspace(authId, workspaceId);
-					const [existing] = yield* sql<{ readonly accountId: string }>`
-						SELECT m.account_id
-						FROM link l
-						JOIN machine m ON m.id = l.machine_id
-						WHERE l.workspace_id = ${uuid(workspaceId)} AND l.machine_id = ${uuid(machineId)}
-					`.pipe(Effect.orDie);
+					const [existing] = yield* retryTransient(
+						sql<{ readonly accountId: string }>`
+							SELECT m.account_id
+							FROM link l
+							JOIN machine m ON m.id = l.machine_id
+							WHERE l.workspace_id = ${uuid(workspaceId)} AND l.machine_id = ${uuid(machineId)}
+						`,
+					).pipe(Effect.orDie);
 					if (existing === undefined) {
 						return yield* new Relay.NotFound({ message: "This machine is not linked to this workspace" });
 					}
@@ -841,10 +873,12 @@ export class Machines extends Context.Service<
 							message: "Only the machine's owner or a workspace admin can unlink it",
 						});
 					}
-					yield* sql`
-						DELETE FROM link
-						WHERE workspace_id = ${uuid(workspaceId)} AND machine_id = ${uuid(machineId)}
-					`.pipe(Effect.orDie);
+					yield* retryTransient(
+						sql`
+							DELETE FROM link
+							WHERE workspace_id = ${uuid(workspaceId)} AND machine_id = ${uuid(machineId)}
+						`,
+					).pipe(Effect.orDie);
 				}),
 
 				heartbeat: Effect.fn("Machines.heartbeat")(
@@ -854,17 +888,19 @@ export class Machines extends Context.Service<
 							return yield* invalid("The request names another machine");
 						}
 						const info = claims.machine;
-						yield* sql`
-							UPDATE machine SET
-								last_seen_at = ${now(sql)},
-								local_host_name = ${info.localHostName},
-								given_name = ${info.givenName},
-								os = ${info.os},
-								arch = ${info.arch},
-								version = ${info.version},
-								iroh_relay_url = ${info.irohRelayUrl}
-							WHERE id = ${row.id}
-						`;
+						yield* retryTransient(
+							sql`
+								UPDATE machine SET
+									last_seen_at = ${now(sql)},
+									local_host_name = ${info.localHostName},
+									given_name = ${info.givenName},
+									os = ${info.os},
+									arch = ${info.arch},
+									version = ${info.version},
+									iroh_relay_url = ${info.irohRelayUrl}
+								WHERE id = ${row.id} AND revoked_at IS NULL
+							`,
+						);
 					},
 					Effect.catchTag("SqlError", Effect.die),
 				),
@@ -875,19 +911,21 @@ export class Machines extends Context.Service<
 						if (claims.machineId !== row.id) {
 							return yield* invalid("The request names another machine");
 						}
-						yield* sql.withTransaction(
-							Effect.gen(function* () {
-								// A jti is kept for twice the freshness window: past that, its iat already refuses a replay.
-								yield* sql`DELETE FROM assertion WHERE expires_at < ${now(sql)}`;
-								const accepted = yield* sql`
-									INSERT INTO assertion (jti, expires_at)
-									VALUES (${claims.jti}, ${fromNow(sql, (2 * freshness) / 1000)})
-									ON CONFLICT (jti) DO NOTHING RETURNING jti
-								`;
-								if (accepted.length === 0) return yield* invalid("This request was already used");
-								yield* sql`UPDATE machine SET revoked_at = ${now(sql)} WHERE id = ${row.id}`;
-								yield* sql`DELETE FROM link WHERE machine_id = ${row.id}`;
-							}),
+						yield* retryTransient(
+							sql.withTransaction(
+								Effect.gen(function* () {
+									// A jti is kept for twice the freshness window: past that, its iat already refuses a replay.
+									yield* sql`DELETE FROM assertion WHERE expires_at < ${now(sql)}`;
+									const accepted = yield* sql`
+										INSERT INTO assertion (jti, expires_at)
+										VALUES (${claims.jti}, ${fromNow(sql, (2 * freshness) / 1000)})
+										ON CONFLICT (jti) DO NOTHING RETURNING jti
+									`;
+									if (accepted.length === 0) return yield* invalid("This request was already used");
+									yield* sql`UPDATE machine SET revoked_at = ${now(sql)} WHERE id = ${row.id}`;
+									yield* sql`DELETE FROM link WHERE machine_id = ${row.id}`;
+								}),
+							),
 						);
 					},
 					Effect.catchTag("SqlError", Effect.die),
@@ -897,33 +935,43 @@ export class Machines extends Context.Service<
 					function* (jws) {
 						const { row, claims } = yield* signed(jws, Relay.CheckClaims);
 						if (!isUuid(claims.actor.id)) return { allowed: false } as const;
+						const actorId = uuid(claims.actor.id);
 						// Ownership is a fact about the account and the machine alone, so the owner's answer
-						// ignores the scope: no membership and no link are asked for.
-						const [owner] = yield* sql<{ readonly name: string | null }>`
-							SELECT a.name
-							FROM devkey dk
-							JOIN account a ON a.id = dk.account_id
-							JOIN machine m ON m.account_id = a.id AND m.id = ${row.id} AND m.revoked_at IS NULL
-							WHERE dk.endpoint_id = ${claims.endpoint}
-								AND dk.account_id = ${uuid(claims.actor.id)}
-								AND dk.expires_at > ${now(sql)}
-						`;
-						if (owner !== undefined) return { allowed: true, access: "owner", name: owner.name } as const;
+						// ignores the scope: no membership and no link are asked for. Skip this query entirely
+						// when the actor is not the machine's owner.
+						if (actorId === row.accountId) {
+							const [owner] = yield* retryTransient(
+								sql<{ readonly name: string | null }>`
+									SELECT a.name
+									FROM devkey dk
+									JOIN account a ON a.id = dk.account_id
+									JOIN machine m ON m.account_id = a.id AND m.id = ${row.id} AND m.revoked_at IS NULL
+									WHERE dk.endpoint_id = ${claims.endpoint}
+										AND dk.account_id = ${actorId}
+										AND dk.expires_at > ${now(sql)}
+								`,
+							);
+							return owner === undefined
+								? ({ allowed: false } as const)
+								: ({ allowed: true, access: "owner", name: owner.name } as const);
+						}
 						if (!isUuid(claims.actor.scope)) return { allowed: false } as const;
 						// Permitted(m, k, a, w): shared workspace, live registered machine, linked to workspace,
 						// actor is a member of workspace, and devkey binds endpoint k to actor a.
-						const [member] = yield* sql<{ readonly name: string | null }>`
-							SELECT a.name
-							FROM devkey dk
-							JOIN account a ON a.id = dk.account_id
-							JOIN member mem ON mem.account_id = a.id AND mem.workspace_id = ${uuid(claims.actor.scope)}
-							JOIN workspace w ON w.id = mem.workspace_id AND w.slug <> ${Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG}
-							JOIN link l ON l.workspace_id = w.id AND l.machine_id = ${row.id}
-							JOIN machine m ON m.id = l.machine_id AND m.revoked_at IS NULL
-							WHERE dk.endpoint_id = ${claims.endpoint}
-								AND dk.account_id = ${uuid(claims.actor.id)}
-								AND dk.expires_at > ${now(sql)}
-						`;
+						const [member] = yield* retryTransient(
+							sql<{ readonly name: string | null }>`
+								SELECT a.name
+								FROM devkey dk
+								JOIN account a ON a.id = dk.account_id
+								JOIN member mem ON mem.account_id = a.id AND mem.workspace_id = ${uuid(claims.actor.scope)}
+								JOIN workspace w ON w.id = mem.workspace_id AND w.slug <> ${Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG}
+								JOIN link l ON l.workspace_id = w.id AND l.machine_id = ${row.id}
+								JOIN machine m ON m.id = l.machine_id AND m.revoked_at IS NULL
+								WHERE dk.endpoint_id = ${claims.endpoint}
+									AND dk.account_id = ${actorId}
+									AND dk.expires_at > ${now(sql)}
+							`,
+						);
 						return member === undefined
 							? ({ allowed: false } as const)
 							: ({ allowed: true, access: "view", name: member.name } as const);
@@ -932,7 +980,7 @@ export class Machines extends Context.Service<
 				),
 
 				endpoints: Effect.fn("Machines.endpoints")(function* (authId, payload) {
-					const account = (yield* accounts.ensure(authId)).account;
+					const account = yield* accounts.ensureAccount(authId);
 					let endpointId: string | null = null;
 					if (payload.jws !== undefined) {
 						const header = yield* Jws.peek(payload.jws).pipe(
@@ -952,8 +1000,8 @@ export class Machines extends Context.Service<
 						);
 					}
 					const vouches = payload.vouch === undefined ? [] : [...new Set(payload.vouch)];
-					return yield* sql
-						.withTransaction(
+					return yield* retryTransient(
+						sql.withTransaction(
 							Effect.gen(function* () {
 								// The write transaction runs alone, so the caps below hold under concurrent requests.
 								let expiresAt = new Date(Date.now() + vouchSeconds * 1000).toISOString();
@@ -989,42 +1037,61 @@ export class Machines extends Context.Service<
 											message: `At most ${maxVouchesPerAccount} vouched endpoints are allowed per account`,
 										});
 									}
-									for (const vouched of vouches) {
-										const [row] = yield* sql<{ readonly expiresAt: string }>`
-											INSERT INTO vouch (account_id, endpoint_id, expires_at)
-											VALUES (${account.id}, ${vouched}, ${fromNow(sql, vouchSeconds)})
-											ON CONFLICT (account_id, endpoint_id) DO UPDATE SET
-												expires_at = excluded.expires_at
-											RETURNING expires_at
-										`;
-										if (endpointId === null && row !== undefined) expiresAt = row.expiresAt;
-									}
+									// Batch all vouches into a single INSERT so we hold the write lock for 1 round-trip, not N.
+									const values = sql.csv(
+										vouches.map((vouched) => sql`(${account.id}, ${vouched}, ${fromNow(sql, vouchSeconds)})`),
+									);
+									const [row] = yield* sql<{ readonly expiresAt: string }>`
+										INSERT INTO vouch (account_id, endpoint_id, expires_at)
+										VALUES ${values}
+										ON CONFLICT (account_id, endpoint_id) DO UPDATE SET
+											expires_at = excluded.expires_at
+										RETURNING expires_at
+									`;
+									if (endpointId === null && row !== undefined) expiresAt = row.expiresAt;
 								}
 								return { endpointId, expiresAt };
 							}),
-						)
-						.pipe(Effect.catchTag("SqlError", Effect.die));
+						),
+					).pipe(Effect.catchTag("SqlError", Effect.die));
 				}),
 
 				unbind: Effect.fn("Machines.unbind")(function* (authId, endpointId) {
-					const account = (yield* accounts.ensure(authId)).account;
-					yield* sql`
-						DELETE FROM devkey
-						WHERE endpoint_id = ${endpointId} AND account_id = ${account.id}
-					`.pipe(Effect.orDie);
+					const account = yield* accounts.ensureAccount(authId);
+					yield* retryTransient(
+						sql`
+							DELETE FROM devkey
+							WHERE endpoint_id = ${endpointId} AND account_id = ${account.id}
+						`,
+					).pipe(Effect.orDie);
 				}),
 
 				irohAuth: Effect.fn("Machines.irohAuth")(function* (endpointId) {
 					if (!isEndpointId(endpointId)) return false;
-					const [row] = yield* sql<{ readonly admitted: number }>`
-						SELECT (
-							EXISTS (SELECT 1 FROM machine WHERE endpoint_id = ${endpointId} AND revoked_at IS NULL)
-							OR EXISTS (SELECT 1 FROM devkey WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
-							OR EXISTS (SELECT 1 FROM vouch WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
-						) AS admitted
-					`.pipe(Effect.orDie);
+					const [row] = yield* retryTransient(
+						sql<{ readonly admitted: number }>`
+							SELECT (
+								EXISTS (SELECT 1 FROM machine WHERE endpoint_id = ${endpointId} AND revoked_at IS NULL)
+								OR EXISTS (SELECT 1 FROM devkey WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
+								OR EXISTS (SELECT 1 FROM vouch WHERE endpoint_id = ${endpointId} AND expires_at > ${now(sql)})
+							) AS admitted
+						`,
+					).pipe(Effect.orDie);
 					return bool(row?.admitted);
 				}),
+
+				prune: Effect.fn("Machines.prune")(function* () {
+					yield* retryTransient(sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`).pipe(
+						Effect.orDie,
+					);
+					yield* retryTransient(
+						sql`DELETE FROM registration_challenge WHERE expires_at < ${fromNow(sql, -86_400)}`,
+					).pipe(Effect.orDie);
+					yield* retryTransient(sql`DELETE FROM rate_limit WHERE reset_at < ${now(sql)}`).pipe(Effect.orDie);
+					yield* retryTransient(sql`DELETE FROM devkey WHERE expires_at <= ${now(sql)}`).pipe(Effect.orDie);
+					yield* retryTransient(sql`DELETE FROM vouch WHERE expires_at <= ${now(sql)}`).pipe(Effect.orDie);
+					yield* retryTransient(sql`DELETE FROM assertion WHERE expires_at < ${now(sql)}`).pipe(Effect.orDie);
+				})(),
 			});
 		}),
 	);

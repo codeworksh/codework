@@ -1,4 +1,5 @@
-import type { SqlClient } from "effect/sql";
+import { Effect, Schedule } from "effect";
+import type { SqlClient, SqlError } from "effect/sql";
 
 // SQLite has no timestamp type. Times are UTC ISO-8601 text with milliseconds, the format of
 // Date#toISOString, so comparing the text compares the times and a row's value is already the wire value.
@@ -22,3 +23,21 @@ export const uuid = (id: string) => id.toLowerCase();
 
 /** SQLite returns booleans as 0 and 1. */
 export const bool = (value: unknown) => value === 1 || value === true;
+
+const isTransientSqlError = (error: unknown): boolean => {
+	if (typeof error !== "object" || error === null || !("_tag" in error) || error._tag !== "SqlError") return false;
+	const reason = (error as SqlError.SqlError).reason;
+	return (
+		reason._tag === "LockTimeoutError" || reason._tag === "ConnectionError" || reason._tag === "StatementTimeoutError"
+	);
+};
+
+/** Retries transient SQLite write-lock contention (`SQLITE_BUSY`) and HTTP transport blips. */
+export const retryTransient = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+	effect.pipe(
+		Effect.retry({
+			times: 3,
+			schedule: Schedule.exponential("25 millis").pipe(Schedule.jittered),
+			while: isTransientSqlError,
+		}),
+	);

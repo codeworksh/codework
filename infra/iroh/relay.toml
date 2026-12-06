@@ -4,7 +4,8 @@ enable_relay = true
 enable_quic_addr_discovery = true
 http_bind_addr = "[::]:80"
 enable_metrics = true
-metrics_bind_addr = "127.0.0.1:9090"
+# Bound on private 6pn IPv6 for Fly's Prometheus scraper; port 9090 is not exposed in fly.toml services.
+metrics_bind_addr = "[::]:9090"
 
 [tls]
 https_bind_addr = "[::]:443"

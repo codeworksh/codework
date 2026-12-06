@@ -19,7 +19,7 @@ const PREFIXES = [
 	"servo",
 	"fusion",
 	"flux",
-	"sychro",
+	"synchro",
 	"static",
 ] as const;
 
