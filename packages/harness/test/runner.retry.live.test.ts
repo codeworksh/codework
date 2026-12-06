@@ -63,7 +63,8 @@ const proxy = async (upstream: string) => {
 			pending = events.pop() ?? "";
 			for (const event of events) {
 				await flushed(res, new TextEncoder().encode(`${event}\n\n`));
-				if (!event.includes("delta") || !content.test(event)) continue;
+				// Gemini streams whole candidates, not deltas.
+				if (!(event.includes("delta") || event.includes('"candidates"')) || !content.test(event)) continue;
 				await new Promise((resolve) => setTimeout(resolve, 100));
 				return res.socket?.destroy();
 			}
@@ -105,7 +106,11 @@ describe.each(cases)("loop retry against live $name", (live) => {
 			withSettings(async ({ root, custom }) => {
 				const catalog = await llm(live.provider, live.id);
 				if (catalog === undefined) throw new Error(`${live.provider}/${live.id} is not in the catalog`);
-				const upstream = await proxy(catalog.baseUrl.replace(/\/$/, ""));
+				// The catalog leaves Google's base URL to the AI SDK's default.
+				const base =
+					catalog.baseUrl ||
+					(live.provider === "google" ? "https://generativelanguage.googleapis.com/v1beta" : "");
+				const upstream = await proxy(base.replace(/\/$/, ""));
 				try {
 					await writeFile(
 						join(custom, "settings.jsonc"),

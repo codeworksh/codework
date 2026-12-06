@@ -26,11 +26,12 @@ export const describeIfOpenAICodex = process.env.OPENAI_CODEX_API_KEY ? describe
 export const describeIfOpenRouter = process.env.OPENROUTER_API_KEY ? describe : describe.skip;
 export const describeIfGoogle = process.env.GEMINI_API_KEY ? describe : describe.skip;
 
+/** Gemini suites run on gemini-4-hydrogen at low thinking; pass `reasoning: "medium"` to override. */
 export function googleOptions(extras: GoogleOptions = {}): GoogleOptions {
-	return { ...fromEnvApiKey(process.env.GEMINI_API_KEY), ...extras };
+	return { ...fromEnvApiKey(process.env.GEMINI_API_KEY), reasoning: "low", ...extras };
 }
 
-export async function getGoogleModel(modelId = "gemini-3.5-flash"): Promise<Model.TModel<"google">> {
+export async function getGoogleModel(modelId = "gemini-4-hydrogen"): Promise<Model.TModel<"google">> {
 	const model = await llm("google", modelId);
 	assertProtocol(model, Model.KnownProviderEnum.google);
 	return model;

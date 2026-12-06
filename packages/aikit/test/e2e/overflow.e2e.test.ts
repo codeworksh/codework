@@ -22,8 +22,32 @@ import {
 	openrouterOptions,
 } from "../utils/llm.ts";
 
-const LOREM_IPSUM =
-	"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum. ";
+const WORDS =
+	"Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua enim ad minim veniam quis nostrud exercitation ullamco laboris nisi aliquip ex ea commodo consequat".split(
+		" ",
+	);
+
+/*
+ * Words in a seeded shuffle, not one paragraph repeated: Codex bodies go out zstd-compressed, and
+ * the backend answers a body that compresses to almost nothing with a bare 400 before it counts
+ * tokens.
+ */
+function filler(chars: number): string {
+	let state = 0x9e3779b9;
+	const next = () => {
+		state = (state + 0x6d2b79f5) | 0;
+		let t = Math.imul(state ^ (state >>> 15), 1 | state);
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+	const words: string[] = [];
+	for (let length = 0; length < chars;) {
+		const word = WORDS[Math.floor(next() * WORDS.length)] ?? "lorem";
+		words.push(word);
+		length += word.length + 1;
+	}
+	return words.join(" ");
+}
 
 // The Responses API's hard input limit. Codex catalogs a smaller window on
 // purpose: input above 272k tokens is billed at long-context rates, yet the
@@ -45,7 +69,7 @@ async function expectContextOverflow(model: StreamableModel, options: object, na
 				Message.createUserMessage({
 					role: "user",
 					time: { created: Date.now() },
-					parts: [{ type: "text", text: LOREM_IPSUM.repeat(Math.ceil(targetChars / LOREM_IPSUM.length)) }],
+					parts: [{ type: "text", text: filler(targetChars) }],
 				}),
 			],
 		},

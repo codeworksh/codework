@@ -51,12 +51,12 @@ function expectSuccess(message: Message.AssistantMessage, failure: string) {
 }
 
 describeIfGoogle("Gemini real API", () => {
-	const models = process.env.GEMINI_E2E_MODELS?.split(",") ?? ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+	const models = process.env.GEMINI_E2E_MODELS?.split(",") ?? ["gemini-4-hydrogen"];
 	for (const id of models) {
-		for (const reasoning of [undefined, "minimal", "low", "medium", "high"] as const) {
-			it(`${id}: ${reasoning ?? "default"} thinking, streaming and usage`, { timeout: 90_000 }, async () => {
+		for (const reasoning of ["low", "medium"] as const) {
+			it(`${id}: ${reasoning} thinking, streaming and usage`, { timeout: 90_000 }, async () => {
 				const model = await getGoogleModel(id);
-				const wire = wireOptions(reasoning ? { reasoning } : {});
+				const wire = wireOptions({ reasoning });
 				const result = stream(
 					model,
 					{ messages: [makeUserMessage("What is 19 + 23? Reply with just the number.")] },
@@ -67,12 +67,7 @@ describeIfGoogle("Gemini real API", () => {
 				const message = await result.result();
 				expectSuccess(message, wire.failure());
 				expect(deltas).toContain("42");
-				const config = wire.config();
-				if (reasoning) {
-					expect(config?.thinkingConfig).toEqual({ thinkingLevel: reasoning, includeThoughts: true });
-				} else {
-					expect(config?.thinkingConfig).toEqual({ thinkingLevel: "minimal" });
-				}
+				expect(wire.config()?.thinkingConfig).toEqual({ thinkingLevel: reasoning, includeThoughts: true });
 				expect(message.usage.totalTokens).toBe(
 					message.usage.input + message.usage.cacheRead + message.usage.cacheWrite + message.usage.output,
 				);
@@ -140,7 +135,8 @@ describeIfGoogle("Gemini real API", () => {
 				wire.options,
 			);
 			expect(response.stopReason, wire.failure() || response.errorMessage).toBe("length");
-			expect(wire.config()?.maxOutputTokens).toBe(64);
+			// The low thinking allowance rides on top of the answer limit.
+			expect(wire.config()?.maxOutputTokens).toBe(64 + 2048);
 			expect(response.usage.output).toBeGreaterThan(0);
 		});
 

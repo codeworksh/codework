@@ -188,7 +188,7 @@ describe("Tools added mid-conversation", () => {
 	});
 
 	describeIfGoogle("Google provider", () => {
-		it("gemini-3.5-flash", { retry: 2, timeout: 120_000 }, async () => {
+		it("gemini-4-hydrogen", { retry: 2, timeout: 120_000 }, async () => {
 			const model = await getGoogleModel();
 			const artifact = await callToolAddedMidConversation(model, googleOptions(), "google");
 			expect(artifact.topLevelTools).toEqual(["late_tool"]);
