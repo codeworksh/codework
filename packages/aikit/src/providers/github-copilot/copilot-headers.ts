@@ -32,9 +32,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 type RequestMetadata = { agent: boolean; vision: boolean };
 
+/** An effort marker closes a request without being a turn, so the turn before it decides the initiator. */
+function isEffortMarker(item: unknown): boolean {
+	if (!isRecord(item)) return false;
+	if (item.type === "configuration_update") return true;
+	return item.role === "system" && Array.isArray(item.content) && item.content.length === 0 && "output_config" in item;
+}
+
+function lastTurn(list: unknown[]): unknown {
+	return list.findLast((item) => !isEffortMarker(item));
+}
+
 function responsesMetadata(input: unknown): RequestMetadata {
 	const list = Array.isArray(input) ? input : [];
-	const last = list[list.length - 1];
+	const last = lastTurn(list);
 	let vision = false;
 	for (const item of list) {
 		if (!isRecord(item) || !Array.isArray(item.content)) continue;
@@ -56,7 +67,7 @@ function completionsMetadata(messages: unknown): RequestMetadata {
 
 function messagesMetadata(messages: unknown): RequestMetadata {
 	const list = Array.isArray(messages) ? messages : [];
-	const last = list[list.length - 1];
+	const last = lastTurn(list);
 	let vision = false;
 	for (const message of list) {
 		if (!isRecord(message) || !Array.isArray(message.content)) continue;

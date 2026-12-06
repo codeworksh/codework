@@ -421,6 +421,79 @@ describe("buildCatalog from recorded sources", () => {
 		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 	});
 
+	it("marks the models that take thinking level changes in the conversation", () => {
+		const model = (id: string, family: string) => ({
+			id,
+			name: id,
+			family,
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 2, output: 10 },
+			limit: { context: 1_000_000, output: 128_000 },
+		});
+		const provider = (id: string, npm: string, ids: string[], family: string) => ({
+			id,
+			name: id,
+			env: [],
+			npm,
+			models: Object.fromEntries(ids.map((modelId) => [modelId, model(modelId, family)])),
+		});
+		const marked = [
+			"claude-opus-5",
+			"claude-opus-5-5",
+			"claude-sonnet-5-5",
+			"claude-haiku-5-5",
+			"claude-fable-5-1",
+			"claude-fable-5-2",
+			"claude-mythos-5-2",
+			"claude-opus-5-5-20261101",
+		];
+		const unmarked = ["claude-fable-5", "claude-opus-4-8", "claude-sonnet-5", "claude-sonnet-4-6"];
+		const gpt6 = [
+			"gpt-6-astra",
+			"gpt-6-luna",
+			"gpt-6-sol",
+			"gpt-6.1-sol",
+			"gpt-6.1-terra",
+			"gpt-6.2-astra",
+			"gpt-6.2-sol",
+		];
+		const catalog = buildCatalog({
+			modelsDev: {
+				anthropic: provider("anthropic", "@ai-sdk/anthropic", [...marked, ...unmarked], "claude"),
+				"google-vertex-anthropic": provider(
+					"google-vertex-anthropic",
+					"@ai-sdk/google-vertex/anthropic",
+					["claude-fable-5-1@default"],
+					"claude",
+				),
+				openai: provider("openai", "@ai-sdk/openai", [...gpt6, "gpt-6.2-sol-healthcare", "gpt-5.6-luna"], "gpt"),
+			},
+		});
+
+		for (const id of [...marked, ...unmarked]) {
+			expect(catalog.anthropic?.[id]?.compat?.supportsMidConvoEffort, id).toBe(marked.includes(id) || undefined);
+		}
+		// Temperature goes out with the flag, Fable included.
+		for (const id of marked) expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
+		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBeUndefined();
+		expect(catalog["google-vertex-anthropic"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(
+			undefined,
+		);
+		for (const id of gpt6) {
+			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
+			expect(catalog["openai-codex"]?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
+		}
+		for (const id of ["gpt-6.2-sol-healthcare", "gpt-5.6-luna"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBeUndefined();
+		}
+	});
+
 	it("forces adaptive thinking on Mythos and leaves temperature out on every Sonnet 5", () => {
 		const claude = (id: string) => ({
 			id,
@@ -582,6 +655,7 @@ describe("buildCatalog from recorded sources", () => {
 				supportsMidConvoSystemMessages: true,
 				supportsToolSearch: true,
 				supportsAdditionalTools: true,
+				supportsMidConvoEffort: true,
 			});
 			expect(model?.thinkingLevelMap, id).toEqual({
 				off: id === "gpt-6.1-terra" ? "none" : null,
@@ -807,6 +881,21 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(models["claude-sonnet-5"]?.api?.method).toBe("messages");
 		expect(models["claude-sonnet-5"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 		expect(models["claude-sonnet-5"]?.compat?.supportsAdditionalTools).toBeUndefined();
+	});
+
+	it("marks the models that take thinking level changes in the conversation", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		expect(models["claude-fable-5.2"]?.compat).toMatchObject({
+			supportsMidConvoEffort: true,
+			supportsTemperature: false,
+		});
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol"]) {
+			expect(models[id]?.api?.method).toBe("responses");
+			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
+		}
+		for (const id of ["claude-opus-4.8", "claude-sonnet-5"]) {
+			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBeUndefined();
+		}
 	});
 
 	it("leaves out deprecated models, including those only Copilot reports deprecated", () => {

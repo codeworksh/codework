@@ -12,5 +12,11 @@
 				"image_url": "data:image/png;base64,<red-circle.png>"
 			}
 		]
+	},
+	{
+		"type": "configuration_update",
+		"reasoning": {
+			"effort": "low"
+		}
 	}
 ]
