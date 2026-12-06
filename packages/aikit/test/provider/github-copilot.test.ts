@@ -101,7 +101,7 @@ describe("createCopilotFetch", () => {
 		await wrapped(MESSAGES_URL, {
 			method: "POST",
 			body: JSON.stringify({
-				model: "claude-sonnet-4.6",
+				model: "claude-sonnet-5",
 				messages: [{ role: "user", content: [{ type: "tool_result", content: "done" }] }],
 			}),
 		});
@@ -152,7 +152,7 @@ describe("createCopilotFetch", () => {
 		await wrapped(MESSAGES_URL, {
 			method: "POST",
 			body: JSON.stringify({
-				model: "claude-sonnet-4.6",
+				model: "claude-sonnet-5",
 				messages: [{ role: "user", content: [{ type: "tool_result", content: [{ type: "image" }] }] }],
 			}),
 		});

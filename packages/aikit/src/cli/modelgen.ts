@@ -129,8 +129,12 @@ function toModelValue(providerId: string, provider: ModelsDevProvider, model: Mo
 	return applyModification(providerId, provider, model);
 }
 
-// models.dev lists this OpenAI alias, but the API does not accept it (pi).
-const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set(["openai/gpt-5.6"]);
+const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
+	// models.dev lists this OpenAI alias, but the API does not accept it (pi).
+	"openai/gpt-5.6",
+	// Copilot answers 400 model_deprecated; drop once models.dev marks it deprecated (2026-12-04).
+	"github-copilot/claude-sonnet-4.6",
+]);
 
 // Google routes a deprecated Gemini model to its successor and then shuts it down within months;
 // Anthropic retires a deprecated Claude model about two months after announcing it.
@@ -266,9 +270,17 @@ const OPENAI_RESPONSES_NONE_REASONING_MODELS = new Set([
 	"gpt-6-sol",
 ]);
 
-// Every GPT-6 model takes low through max and rejects "minimal"; Astra and 6.1 Sol also reject "none".
-const OPENAI_GPT6_MODELS = new Set(["gpt-6-astra", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-sol"]);
-const OPENAI_GPT6_NO_NONE_MODELS = new Set(["gpt-6-astra", "gpt-6.1-sol"]);
+// Every GPT-6 model takes low through max and rejects "minimal"; Astra, 6.1 Sol and 6.2 also reject "none".
+const OPENAI_GPT6_MODELS = new Set([
+	"gpt-6-astra",
+	"gpt-6-luna",
+	"gpt-6-sol",
+	"gpt-6.1-sol",
+	"gpt-6.1-terra",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+]);
+const OPENAI_GPT6_NO_NONE_MODELS = new Set(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"]);
 
 // Checked live against the Responses and Codex APIs: these families reject
 // reasoning.effort "minimal".
@@ -513,12 +525,22 @@ function applyGoogleThinkingMetadata(model: Model.Info): void {
 	};
 }
 
+// Checked live on the Gemini API: Gemma 4 rejects thinking levels low and medium, and budgets.
+const GEMMA_4_THINKING_LEVELS: ThinkingLevelMap = {
+	off: null,
+	minimal: "minimal",
+	low: null,
+	medium: null,
+	high: "high",
+};
+
 function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const isGoogle =
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
 	if (isGoogle) {
 		applyGoogleThinkingMetadata(model);
-		applyEffortThinkingLevels(model, source);
+		if (modelsDevEfforts(source)) applyEffortThinkingLevels(model, source);
+		else if (/gemma-?4/.test(model.id.toLowerCase())) mergeThinkingLevelMap(model, GEMMA_4_THINKING_LEVELS);
 		if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(model.id.toLowerCase())) {
 			// These models cannot disable thinking or accept minimal. Expose supported
 			// levels to callers and let the shared clamp promote minimal to low.
@@ -656,7 +678,6 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 	"claude-opus-4.8",
 	"claude-opus-5",
 	"claude-opus-5.5",
-	"claude-sonnet-4.6",
 	"claude-sonnet-5",
 	"gpt-5.3-codex",
 	"gpt-6-astra",
@@ -669,7 +690,6 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 const GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES: Record<string, ThinkingLevelMap> = {
 	"claude-opus-4.8": { minimal: "low" },
 	"claude-opus-5": { minimal: "low" },
-	"claude-sonnet-4.6": { minimal: "low", max: "max" },
 };
 
 /**
@@ -725,6 +745,7 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 	for (const [id, source] of Object.entries(provider.models)) {
 		if (source.tool_call !== true) continue;
 		if (source.status === "deprecated") continue;
+		if (MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${GITHUB_COPILOT_PROVIDER_ID}/${id}`)) continue;
 		// The chat-latest alias races the Responses route for gpt-5 models.
 		if (id === "gpt-5-chat-latest") continue;
 

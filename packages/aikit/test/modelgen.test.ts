@@ -43,6 +43,14 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 				reasoning: true,
 				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
 			},
+			"claude-sonnet-5": {
+				...base,
+				id: "claude-sonnet-5",
+				name: "Claude Sonnet 5",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+			},
+			// Copilot rejects it as deprecated; models.dev does not mark it.
 			"claude-sonnet-4.6": {
 				...base,
 				id: "claude-sonnet-4.6",
@@ -163,6 +171,8 @@ describe("generateModels", () => {
 			"gemini-4-argon": ["low", "medium", "high"],
 			"google/gemini-4-neon": ["low", "medium", "high", "xhigh"],
 		};
+		// models.dev lists only a thinking toggle for Gemma 4; hosts spell it with or without the dash.
+		const gemma4Ids = ["gemma-4-26b-a4b-it", "gemma4-26b"];
 		const googleProviders = Object.fromEntries(
 			["google", "google-vertex"].map((id) => [
 				id,
@@ -190,6 +200,12 @@ describe("generateModels", () => {
 									name: modelId,
 									reasoning_options: [{ type: "effort", values }],
 								},
+							]),
+						),
+						...Object.fromEntries(
+							gemma4Ids.map((modelId) => [
+								modelId,
+								{ ...supportedModel, id: modelId, name: modelId, reasoning_options: [{ type: "toggle" }] },
 							]),
 						),
 					},
@@ -311,6 +327,35 @@ describe("generateModels", () => {
 						thinkingLevel: xhigh ? "xhigh" : "high",
 						includeThoughts: true,
 					});
+				}
+				for (const id of gemma4Ids) {
+					const generated = catalog[provider]?.[id];
+					expect(Value.Check(Model.Info, generated)).toBe(true);
+					if (!generated) throw new Error(`Missing generated model ${provider}/${id}`);
+					expect(generated.compat?.supportsThinkingLevel).toBe(true);
+					expect(generated.thinkingBudgets).toBeUndefined();
+					expect(generated.thinkingLevelMap).toEqual({
+						off: null,
+						minimal: "minimal",
+						low: null,
+						medium: null,
+						high: "high",
+					});
+					expect(Model.getSupportedThinkingLevels(generated)).toEqual(["minimal", "high"]);
+					const thinkingConfig = (options: Parameters<typeof Thinking.resolvePlan>[2]) =>
+						Thinking.reasoningProviderOptions(
+							generated,
+							Thinking.resolvePlan(generated, { messages: [] }, options),
+						)[provider]?.thinkingConfig;
+					// Gemma 4 rejects low and medium: the clamp walks up to high.
+					expect(thinkingConfig({})).toEqual({ thinkingLevel: "minimal" });
+					expect(thinkingConfig({ reasoning: "minimal" })).toEqual({
+						thinkingLevel: "minimal",
+						includeThoughts: true,
+					});
+					for (const reasoning of ["low", "medium", "high", "xhigh"] as const) {
+						expect(thinkingConfig({ reasoning })).toEqual({ thinkingLevel: "high", includeThoughts: true });
+					}
 				}
 			}
 		} finally {
@@ -444,6 +489,46 @@ describe("buildCatalog from recorded sources", () => {
 		expect(catalog.openai?.["gpt-6.2-sol-healthcare"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 	});
 
+	it("gives GPT-6.1 Terra and GPT-6.2 the GPT-6 levels without models.dev's efforts", () => {
+		const gpt = (id: string) => ({
+			id,
+			name: id,
+			family: "gpt",
+			attachment: true,
+			reasoning: true,
+			tool_call: true,
+			release_date: "2026-01-01",
+			last_updated: "2026-01-01",
+			modalities: { input: ["text", "image"], output: ["text"] },
+			open_weights: false,
+			cost: { input: 2, output: 10 },
+			limit: { context: 1_050_000, output: 128_000 },
+		});
+		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: {
+					id: "openai",
+					name: "OpenAI",
+					env: ["OPENAI_API_KEY"],
+					npm: "@ai-sdk/openai",
+					models: Object.fromEntries(ids.map((id) => [id, gpt(id)])),
+				},
+			},
+		});
+		for (const id of ids) {
+			expect(catalog.openai?.[id]?.thinkingLevelMap, id).toEqual({
+				off: id === "gpt-6.1-terra" ? "none" : null,
+				minimal: null,
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: "max",
+			});
+		}
+	});
+
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
 	it("takes Claude thinking off support from Anthropic's own models.dev entry on every host", () => {
 		const effort = { type: "effort", values: ["low", "medium", "high", "xhigh", "max"] };
@@ -574,7 +659,7 @@ describe("generateModels refetch", () => {
 
 describe("githubCopilotApiMethod", () => {
 	it("routes Claude 4.x/5.x to Anthropic Messages", () => {
-		for (const id of ["claude-haiku-4.5", "claude-sonnet-4.6", "claude-opus-4.8", "claude-opus-5"]) {
+		for (const id of ["claude-haiku-4.5", "claude-sonnet-5", "claude-opus-4.8", "claude-opus-5"]) {
 			expect(githubCopilotApiMethod(id)).toBe(Model.APIMethodEnum.messages);
 		}
 	});
@@ -644,8 +729,30 @@ describe("githubCopilotBuiltInModels", () => {
 				supportsAdditionalTools: true,
 			});
 		}
-		expect(models["claude-sonnet-4.6"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
-		expect(models["claude-sonnet-4.6"]?.compat?.supportsAdditionalTools).toBeUndefined();
+		expect(models["claude-sonnet-5"]?.api?.method).toBe("messages");
+		expect(models["claude-sonnet-5"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+		expect(models["claude-sonnet-5"]?.compat?.supportsAdditionalTools).toBeUndefined();
+	});
+
+	it("leaves out deprecated models, including those only Copilot reports deprecated", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		expect(models["gpt-4o"]).toBeUndefined();
+		expect(models["claude-sonnet-4.6"]).toBeUndefined();
+		expect(models["claude-sonnet-5"]).toBeDefined();
+	});
+
+	// Copilot forwards reasoning.effort to OpenAI unchanged, so it takes "none" exactly where OpenAI does.
+	it("turns reasoning off on the GPT-6 models OpenAI lets take none", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		expect(models["gpt-6.1-terra"]?.thinkingLevelMap).toMatchObject({
+			off: "none",
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		});
+		expect(models["gpt-6.2-sol"]?.thinkingLevelMap).toMatchObject({ off: null, xhigh: "xhigh", max: "max" });
 	});
 
 	it("marks Copilot Responses models outside OpenAI's list that take mid-conversation system messages", () => {
