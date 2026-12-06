@@ -111,6 +111,7 @@ export const codework = async (
 	const args = [fixture, home, String(port), ...(options.older === true ? ["127.0.0.1", "older"] : [])];
 	const proc = spawn(process.execPath, ["--conditions=development", ...args], {
 		env: {
+			CODEWORK_IROH_RELAYS: "",
 			...process.env,
 			...(options.host === undefined ? {} : { CODEWORK_FIXTURE_HOST: options.host ?? "" }),
 			...(options.relay === undefined ? {} : { CODEWORK_RELAY_URL: options.relay }),
@@ -169,7 +170,13 @@ export type AppRpc = Effect.Success<typeof appClient>;
 /** The app server with its database in `home`; its own CLI home names no CodeWork server. `env` is added to its own. */
 export const app = async (home: string, env: Record<string, string> = {}) => {
 	const proc = spawn(process.execPath, ["--conditions=development", appEntry], {
-		env: { ...process.env, CODEWORK_DATABASE: join(home, "app.db"), CODEWORK_HOME_DIR: join(home, "cli"), ...env },
+		env: {
+			CODEWORK_IROH_RELAYS: "",
+			...process.env,
+			CODEWORK_DATABASE: join(home, "app.db"),
+			CODEWORK_HOME_DIR: join(home, "cli"),
+			...env,
+		},
 		stdio: ["ignore", "pipe", "inherit"],
 	});
 	processes.add(proc);

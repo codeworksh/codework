@@ -13,6 +13,7 @@ const at = (url: string, path: string) => {
 /** `request`'s answer when 200; none for a refused credential (401); any other answer fails. */
 const send = (request: HttpClientRequest.HttpClientRequest) =>
 	HttpClient.execute(request).pipe(
+		Effect.timeout("10 seconds"),
 		Effect.flatMap((response) =>
 			response.status === 401 ? Effect.succeed(undefined) : HttpClientResponse.filterStatusOk(response),
 		),
@@ -64,7 +65,7 @@ export const ticket = Effect.fn("Pairing.ticket")(function* (
 	const jws = yield* Jws.sign(proof, key, { kid: yield* Jws.thumbprint(Jws.publicOf(key)) });
 	const response = yield* HttpClient.execute(
 		HttpClientRequest.post(at(url, Wire.ticketsPath)).pipe(HttpClientRequest.bodyJsonUnsafe({ jws })),
-	).pipe(Effect.provide(FetchHttpClient.layer));
+	).pipe(Effect.timeout("5 seconds"), Effect.provide(FetchHttpClient.layer));
 	if (response.status !== 201 && response.status !== 401)
 		return { _tag: "Stranger", fingerprint: null } satisfies Answer;
 	const reply = Option.getOrUndefined(
