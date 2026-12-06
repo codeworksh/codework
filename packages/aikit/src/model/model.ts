@@ -171,6 +171,8 @@ export const CompatibilitySchema = Type.Object({
 	supportsOpenAIGrammarTools: Type.Optional(Type.Boolean()),
 	/** The model takes a thinking-token budget as a top-level request field. */
 	supportsThinkingTokenBudget: Type.Optional(Type.Boolean()),
+	/** A Copilot Chat Completions model that takes `reasoning_effort`. */
+	supportsReasoningEffort: Type.Optional(Type.Boolean()),
 	/** Claude model that sizes its own thinking, driven by `effort` instead of a token budget. */
 	forceAdaptiveThinking: Type.Optional(Type.Boolean()),
 	/** False for a model that rejects a `temperature` field; the request then leaves it out. */

@@ -21,6 +21,7 @@ import {
 	convertTools,
 	requestTools,
 	createAssistantMessage,
+	encodeCopilotChatReasoningSignature,
 	encodeOpenAIReasoningSignature,
 	grammarToolInputProperties,
 	leadingSystemPrompt,
@@ -105,7 +106,7 @@ function partIndex(output: Message.AssistantMessage, block: StreamBlock): number
 	return output.parts.indexOf(block as Message.AssistantMessage["parts"][number]);
 }
 
-/** Metadata our Responses transport attaches under the model's provider key. */
+/** Metadata our own transports (Responses, Copilot's chat reasoning) attach under the model's provider key. */
 function responsesMetadata(value: unknown, model: Model.Info): Record<string, unknown> | undefined {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
 	const metadata = (value as Record<string, unknown>)[Model.optionsKey(model)];
@@ -310,13 +311,16 @@ function handlePart(
 			break;
 		}
 		case "reasoning-end": {
-			const reasoningItem = responsesMetadata(part.providerMetadata, model)?.reasoningItem;
-			const openAISignature = encodeOpenAIReasoningSignature(part.providerMetadata);
+			const metadata = responsesMetadata(part.providerMetadata, model);
+			const reasoningItem = metadata?.reasoningItem;
 			finishThinkingBlock(
 				output,
 				part.id,
 				stream,
-				typeof reasoningItem === "string" ? reasoningItem : openAISignature,
+				typeof reasoningItem === "string"
+					? reasoningItem
+					: (encodeOpenAIReasoningSignature(part.providerMetadata) ??
+							encodeCopilotChatReasoningSignature(metadata)),
 			);
 			break;
 		}

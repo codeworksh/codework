@@ -50,6 +50,33 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 				reasoning: true,
 				reasoning_options: [{ type: "effort", values: ["minimal", "low", "medium", "high"] }],
 			},
+			"gemini-4-argon": {
+				...base,
+				id: "gemini-4-argon",
+				name: "Gemini 4 Argon",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high"] }],
+			},
+			"kimi-k3": {
+				...base,
+				id: "kimi-k3",
+				name: "Kimi K3",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["none", "low", "high", "max"] }],
+			},
+			"mai-code-2": {
+				...base,
+				id: "mai-code-2",
+				name: "MAI-Code-2",
+				reasoning: true,
+				reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+			},
+			"chat-without-efforts": {
+				...base,
+				id: "chat-without-efforts",
+				name: "Chat Without Efforts",
+				reasoning: true,
+			},
 			"gpt-5-chat-latest": {
 				...base,
 				id: "gpt-5-chat-latest",
@@ -298,5 +325,38 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(gpt.providerOptions?.["github-copilot"]).toBeUndefined();
 		expect(gpt.compat).toMatchObject({ supportsOpenAIGrammarTools: true, supportsAdditionalTools: true });
 		expect(gpt.thinkingLevelMap).toMatchObject({ off: "none", minimal: "low", xhigh: "xhigh", max: null });
+	});
+
+	it("marks Copilot Responses models outside OpenAI's list that take mid-conversation system messages", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		expect(models["mai-code-2"]?.api?.method).toBe("responses");
+		expect(models["mai-code-2"]?.compat?.supportsMidConvoSystemMessages).toBe(true);
+		expect(models["mai-code-2"]?.compat?.supportsAdditionalTools).toBeUndefined();
+	});
+
+	it("marks Chat Completions models that list efforts as taking reasoning_effort", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		expect(models["gemini-4-argon"]).toMatchObject({
+			api: { method: "chat" },
+			compat: { supportsReasoningEffort: true },
+			thinkingLevelMap: {
+				off: null,
+				minimal: "low",
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: null,
+				max: null,
+			},
+		});
+		expect(models["kimi-k3"]).toMatchObject({
+			compat: { supportsReasoningEffort: true },
+			thinkingLevelMap: { off: "none", low: "low", medium: null, high: "high", xhigh: null, max: "max" },
+		});
+		expect(models["chat-without-efforts"]?.api?.method).toBe("chat");
+		expect(models["chat-without-efforts"]?.compat?.supportsReasoningEffort).toBeUndefined();
+		for (const id of ["claude-opus-4.8", "gpt-5.4"]) {
+			expect(models[id]?.compat?.supportsReasoningEffort).toBeUndefined();
+		}
 	});
 });

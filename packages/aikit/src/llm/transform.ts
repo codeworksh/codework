@@ -14,6 +14,7 @@ import * as Message from "../message/message.ts";
 import * as Transcript from "../message/transcript.ts";
 import * as Pricing from "./pricing.ts";
 import * as Model from "../model/model.ts";
+import { COPILOT_REASONING_FIELD } from "../providers/github-copilot/copilot-reasoning.ts";
 import { resolveToolGrammar, type ResponsesToolChange } from "../providers/responses/tools.ts";
 import { shortHash } from "../utils/hash.ts";
 import { parseStreamingJson } from "../utils/jsonparse.ts";
@@ -301,6 +302,57 @@ function responsesReasoningItem(signature: string): string | undefined {
 	}
 }
 
+/**
+ * Copilot's chat reasoning as a thinking signature: the bare field name when only text came,
+ * else `{ field?, reasoning_opaque }`, without `field` when the opaque state came alone.
+ */
+export function encodeCopilotChatReasoningSignature(metadata: Record<string, unknown> | undefined): string | undefined {
+	const field = metadata?.reasoningField === COPILOT_REASONING_FIELD ? COPILOT_REASONING_FIELD : undefined;
+	const opaque = metadata?.reasoningOpaque;
+	if (typeof opaque === "string" && opaque.length > 0) return JSON.stringify({ field, reasoning_opaque: opaque });
+	return field;
+}
+
+function decodeCopilotChatReasoningSignature(
+	signature: string | undefined,
+): { field?: typeof COPILOT_REASONING_FIELD; opaque?: string } | undefined {
+	if (signature === COPILOT_REASONING_FIELD) return { field: signature };
+	if (!signature?.startsWith("{")) return;
+	try {
+		const parsed: unknown = JSON.parse(signature);
+		if (!isRecord(parsed) || typeof parsed.reasoning_opaque !== "string" || parsed.reasoning_opaque.length === 0)
+			return;
+		if (parsed.field === undefined) return { opaque: parsed.reasoning_opaque };
+		return parsed.field === COPILOT_REASONING_FIELD
+			? { field: parsed.field, opaque: parsed.reasoning_opaque }
+			: undefined;
+	} catch {
+		return;
+	}
+}
+
+/**
+ * The reasoning a Copilot chat message replays beside its content: the latest opaque state with
+ * the text in its field, else the text in the field of the first thinking with text.
+ */
+function copilotChatReasoning(parts: Message.AssistantMessage["parts"]): Record<string, string> | undefined {
+	const thinking = parts.filter((part) => part.type === "thinking");
+	const signatures = thinking.map((part) => decodeCopilotChatReasoningSignature(part.thinkingSignature));
+	const latest = signatures.findLast((signature) => signature?.opaque !== undefined);
+	const opaque = latest?.opaque;
+	const withText = thinking.filter((part) => part.thinking.trim().length > 0);
+	const field = latest
+		? latest.field
+		: signatures[thinking.findIndex((part) => part.thinking.trim().length > 0)]?.field;
+	if (opaque === undefined && field === undefined) return;
+	return {
+		...(field && withText.length > 0
+			? { [field]: withText.map((part) => sanitizeSurrogates(part.thinking)).join("\n") }
+			: {}),
+		...(opaque !== undefined ? { reasoning_opaque: opaque } : {}),
+	};
+}
+
 export function googleThoughtSignature(metadata: unknown): string | undefined {
 	if (!isRecord(metadata)) return;
 	for (const key of ["google", "google-vertex"]) {
@@ -331,6 +383,12 @@ function assistantMessages(
 		message.model === model.id;
 	const googleOptions = (signature: string | undefined) =>
 		googleReplay && signature ? { [Model.optionsKey(model)]: { thoughtSignature: signature } } : undefined;
+	// Copilot's chat endpoint takes reasoning as fields of the assistant message, which the adapter
+	// copies from its `openaiCompatible` options.
+	const chatReasoning =
+		message.protocol === Model.KnownProviderEnum.githubCopilot && method === Model.APIMethodEnum.chat
+			? copilotChatReasoning(message.parts)
+			: undefined;
 
 	for (const part of message.parts) {
 		const google = googleOptions(
@@ -371,11 +429,11 @@ function assistantMessages(
 				continue;
 			}
 
+			if (chatReasoning) continue;
 			if (message.protocol === Model.KnownProviderEnum.githubCopilot) {
 				/*
-				 * Copilot Messages models carry Anthropic signatures, and the chat endpoint
-				 * cannot replay thinking at all. Thinking that cannot be replayed natively
-				 * survives as plain text instead of going out unsigned.
+				 * Copilot Messages models carry Anthropic signatures. Thinking that cannot be
+				 * replayed natively survives as plain text instead of going out unsigned.
 				 */
 				const openai = part.thinkingSignature ? decodeOpenAIReasoningSignature(part.thinkingSignature) : undefined;
 				if (method === Model.APIMethodEnum.messages && part.thinkingSignature && !openai) {
@@ -455,8 +513,12 @@ function assistantMessages(
 	}
 
 	const result: ModelMessage[] = [];
-	if (assistantContent.length > 0) {
-		result.push({ role: "assistant", content: assistantContent });
+	if (assistantContent.length > 0 || chatReasoning) {
+		result.push({
+			role: "assistant",
+			content: assistantContent,
+			...(chatReasoning ? { providerOptions: { openaiCompatible: chatReasoning } } : {}),
+		});
 	}
 	if (toolResults.length > 0) {
 		result.push({ role: "tool", content: toolResults });
