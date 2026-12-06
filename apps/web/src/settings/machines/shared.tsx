@@ -2,16 +2,18 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
-import { CaretLeftIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 
 import { CopyButton } from "@/components/copyable";
-import { machinesAtom, machinesKey, relayFailure, workspaceAtom } from "../../kernel/relay";
+import { Button } from "@/components/ui/button";
+import { machinesAtom, machinesKey, meAtom, reachAtom, relayFailure, workspaceAtom } from "../../kernel/relay";
 import { serversAtom } from "../../kernel/servers";
-import { BACK_CLASS, Page } from "../blocks";
+import { CollapsiblePanel } from "../connectors/inline";
+import { BACK_CLASS, Group, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
 
 const isPaired = (server: ServerStatus): server is RemoteServerStatus =>
@@ -20,6 +22,16 @@ const isPaired = (server: ServerStatus): server is RemoteServerStatus =>
 /** This computer's paired machines, kept current. */
 export function usePaired() {
 	return AsyncResult.map(useAtomValue(serversAtom), (servers) => servers.filter(isPaired));
+}
+
+/** The row the app server keeps for a machine you reach with full access: paired, or registered to you. */
+export function useOwnRow(machineId: string | null) {
+	const servers = useAtomValue(serversAtom);
+	if (machineId === null || !AsyncResult.isSuccess(servers)) return undefined;
+	return servers.value.find(
+		(server): server is RemoteServerStatus =>
+			server.kind === "remote" && server.accessMode !== "member" && server.machineId === machineId,
+	);
 }
 
 /** The workspace the app works in, and whether that is known yet: it waits for the account. */
@@ -31,10 +43,10 @@ export function useWorkspace(): { readonly ready: boolean; readonly workspace: R
 	};
 }
 
-/** A machine id kept short: they share their leading timestamp, so the end is kept too, where they differ. */
 /** The address of this machine’s page, where a paired machine’s id would be. */
 export const THIS_MACHINE = "localhost";
 
+/** A machine id kept short: they share their leading timestamp, so the end is kept too, where they differ. */
 const shortId = (id: string) => (id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id);
 
 /** Whether a paired or owned machine answers as itself, so what it says about its links holds. */
@@ -46,7 +58,7 @@ type Machines = Atom.Type<ReturnType<typeof machinesAtom>>;
 const noMachines = Atom.make<Machines>(AsyncResult.initial());
 
 /** How often a page showing links asks the relay again, so a change made elsewhere shows. */
-export const RELAY_REFRESH_MS = 15_000;
+const RELAY_REFRESH_MS = 15_000;
 
 /**
  * Whether a machine is listed for the workspace (owned in personal `local`, or linked in a shared workspace).
@@ -87,44 +99,82 @@ export function useMembership(
 	return workspace === undefined ? undefined : membershipOf(machines, machineId, relay);
 }
 
-/** Asks the relay for the workspace's machines again. */
-export function useRefreshMachines(workspace: Relay.Workspace | undefined) {
-	const registry = useContext(RegistryContext);
-	return useCallback(() => {
-		if (workspace !== undefined) registry.refresh(machinesAtom(machinesKey(workspace)));
-	}, [registry, workspace]);
+/** A list Relay gave, and whether it is the last one it gave before it went out of reach. */
+export interface Listed {
+	readonly machines: ReadonlyArray<Relay.Machine>;
+	readonly stale: boolean;
 }
 
-/** The membership in a few words; none while the relay's first answer is on its way. */
-export const linkText = (membership: Membership | undefined, workspace: Relay.Workspace) => {
-	const personal = Relay.isPersonalWorkspace(workspace);
-	switch (membership?.state) {
-		case "linked":
-			return personal ? "Connected to Relay" : `Linked to ${workspace.name}`;
-		case "unlinked":
-			return personal ? "Not Connected" : "Not Linked";
-		case "unknown":
-			return personal ? "Unknown Status" : "Unknown Link";
-		default:
-			return undefined;
-	}
+/** A Relay list as the page shows it: loading, out of reach with nothing to show, or the list. */
+export const listedOf = (machines: Machines): Listed | "loading" | "unavailable" => {
+	if (AsyncResult.isInitial(machines)) return "loading";
+	if (AsyncResult.isSuccess(machines)) return { machines: machines.value, stale: false };
+	const last = Option.getOrUndefined(machines.previousSuccess);
+	return last === undefined ? "unavailable" : { machines: last.value, stale: true };
 };
 
-/** Every fact that qualifies a membership: an answer gone stale, a key lost, an unlink on its way. */
-export const membershipNote = (membership: Membership | undefined) => {
-	if (membership === undefined || membership.state === "loading") return undefined;
-	if (membership.state === "unknown") return membership.reason;
-	const notes = [
-		membership.stale && "Relay can’t be reached; this is its last status",
-		membership.state === "linked" && !membership.held && "The machine no longer holds its key",
-		membership.state === "linked" && membership.leaving && "Unlinking; it finishes once the machine reaches Relay",
-	].filter((note) => note !== false);
-	return notes.length === 0 ? undefined : notes.join(" · ");
-};
+/** The machines registered to your account; none until signed in. */
+export function useAccountMachines(workspace: Relay.Workspace | undefined) {
+	return useAtomValue(workspace === undefined ? noMachines : machinesAtom(Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG));
+}
+
+/** The machines linked to the workspace the app works in; none in a personal workspace. */
+export function useWorkspaceMachines(workspace: Relay.Workspace | undefined) {
+	return useAtomValue(
+		workspace === undefined || Relay.isPersonalWorkspace(workspace) ? noMachines : machinesAtom(workspace.id),
+	);
+}
+
+/** The signed-in account's id; none until Relay answers. */
+export function useAccountId() {
+	const me = useAtomValue(meAtom);
+	return AsyncResult.isSuccess(me) ? me.value.account.id : null;
+}
+
+/** The personal workspace, for registering a machine without linking it anywhere. */
+export function usePersonalWorkspace() {
+	const me = useAtomValue(meAtom);
+	return AsyncResult.isSuccess(me) ? me.value.workspaces.find(Relay.isPersonalWorkspace) : undefined;
+}
+
+/**
+ * Asks Relay for your machines and the workspace's again every so often, so a change made elsewhere
+ * shows, and at once when it comes back in reach.
+ */
+export function useFreshMachines(workspace: Relay.Workspace | undefined) {
+	const registry = useContext(RegistryContext);
+	const reach = useAtomValue(reachAtom);
+	const last = useRef(reach);
+	useEffect(() => {
+		if (workspace === undefined) return;
+		const refresh = () => {
+			registry.refresh(machinesAtom(Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG));
+			if (!Relay.isPersonalWorkspace(workspace)) registry.refresh(machinesAtom(workspace.id));
+		};
+		if (reach === "ok" && last.current !== "ok") refresh();
+		last.current = reach;
+		const timer = setInterval(refresh, RELAY_REFRESH_MS);
+		return () => clearInterval(timer);
+	}, [registry, workspace, reach]);
+}
+
+export const osName = (os: string) =>
+	os === "darwin" ? "macOS" : os === "win32" ? "Windows" : os === "linux" ? "Linux" : os;
+
+/** What Relay says of a machine; while it can't be reached, only that it can't say. */
+export function RelayStatus({ machine, stale }: { readonly machine: Relay.Machine; readonly stale: boolean }) {
+	if (stale) return <StatusDot tone="muted">Unavailable</StatusDot>;
+	return (
+		<SeenStatus
+			online={machine.online}
+			seenAt={machine.lastSeenAt === null ? null : Date.parse(machine.lastSeenAt)}
+		/>
+	);
+}
 
 /** Whether it is paired, then what keeps it from connecting, then whether it answers. */
 export function Status({ server }: { readonly server: RemoteServerStatus }) {
-	if (!server.paired) return <StatusDot tone="warning">Not Paired</StatusDot>;
+	if (server.accessMode === "paired" && !server.paired) return <StatusDot tone="warning">Not Paired</StatusDot>;
 	if (server.mismatch?.kind === "machine") return <StatusDot tone="warning">Different Machine</StatusDot>;
 	if (server.mismatch?.kind === "clock") return <StatusDot tone="warning">Clock Is Off</StatusDot>;
 	return <SeenStatus online={server.online} seenAt={server.seenAt} />;
@@ -199,6 +249,83 @@ export function MachineRow({
 				</span>
 			)}
 		</div>
+	);
+}
+
+/** A titled card inside a section: one part of a larger topic, with its own control on the right. */
+export function Subsection({
+	title,
+	count,
+	action,
+	children,
+}: {
+	readonly title: string;
+	readonly count?: number | undefined;
+	readonly action?: ReactNode;
+	readonly children: ReactNode;
+}) {
+	return (
+		<div className="mt-2 flex flex-col gap-2.5">
+			<div className="flex min-h-7 items-center justify-between gap-3">
+				<h3 className="flex min-w-0 items-center font-medium">
+					<span className="truncate" title={title}>
+						{title}
+					</span>
+					{count !== undefined && count > 0 && (
+						<span className="shrink-0 whitespace-pre text-ink-muted tabular-nums"> · {count}</span>
+					)}
+				</h3>
+				{action}
+			</div>
+			{children}
+		</div>
+	);
+}
+
+/** The header button that opens a section's inline form, and closes it again. */
+export function FormToggle({
+	open,
+	idle,
+	onClick,
+}: {
+	readonly open: boolean;
+	readonly idle: string;
+	readonly onClick: () => void;
+}) {
+	return (
+		<Button
+			type="button"
+			size="sm"
+			variant="outline"
+			aria-expanded={open}
+			className="w-24 shrink-0 justify-center"
+			onClick={onClick}
+		>
+			{open ? <XIcon size={13} aria-hidden /> : <PlusIcon size={13} aria-hidden />}
+			{open ? "Close" : idle}
+		</Button>
+	);
+}
+
+/** A card of rows with an inline form that opens above the first one. */
+export function FormList({
+	open,
+	form,
+	children,
+}: {
+	readonly open: boolean;
+	readonly form: ReactNode;
+	readonly children?: ReactNode;
+}) {
+	return (
+		<Group>
+			<CollapsiblePanel open={open}>
+				<div className="border-b border-edge/60 bg-selection-subtle px-4 py-4 first:rounded-t-[10px] only:rounded-[10px] only:border-b-0">
+					{form}
+				</div>
+			</CollapsiblePanel>
+			{children}
+		</Group>
 	);
 }
 

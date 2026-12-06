@@ -1,5 +1,4 @@
 import type { ServerStatus } from "@codeworksh/contract";
-import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomValue } from "@effect/atom-react";
 import {
 	CaretDownIcon,
@@ -14,16 +13,20 @@ import {
 } from "@phosphor-icons/react";
 import { useNavigate } from "@tanstack/react-router";
 import { Command as CommandPrimitive } from "cmdk";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useNowMinute } from "@/hooks/now";
-import { machinesAtom, machinesKey } from "../kernel/relay";
 import { serversAtom } from "../kernel/servers";
-import { useWorkspace } from "../settings/machines/shared";
+import {
+	listedOf,
+	useAccountId,
+	useAccountMachines,
+	useWorkspace,
+	useWorkspaceMachines,
+} from "../settings/machines/shared";
 import { machineAtom } from "../landing/place";
-import { useMachineAtom } from "../shell/connect";
 import { projectsAtom } from "../widgets/session/projects";
 import { ago } from "../widgets/time";
 
@@ -34,17 +37,20 @@ type Availability =
 	| { readonly kind: "offline"; readonly seenAt: number | null }
 	| { readonly kind: "unpaired" }
 	| { readonly kind: "mismatch"; readonly what: "machine" | "clock" }
-	| { readonly kind: "relay" };
+	/** Reached through Relay, which can't be asked now. */
+	| { readonly kind: "unavailable" }
+	/** Someone else's, shared with you: listed, never picked. */
+	| { readonly kind: "view" };
 
-/** A machine as the picker lists it. `id` is its server row's, or `relay:<id>` for one only the workspace lists. */
+/** A machine as the picker lists it. `id` is its server row's, or `relay:<id>` for one shared with you. */
 export interface MachineEntry {
 	readonly id: string;
 	readonly name: string;
 	readonly host: string | null;
 	readonly os: string | null;
-	readonly relation: "local" | "paired" | "linked";
+	/** This computer, one of yours (paired or registered), or someone else's shared with you. */
+	readonly relation: "local" | "own" | "shared";
 	readonly isDefault: boolean;
-	readonly inWorkspace: boolean;
 	readonly availability: Availability;
 	readonly rtt: number | null;
 }
@@ -59,11 +65,6 @@ const SUB_LIST = 288;
 const EDGE = 8;
 
 const isReady = (machine: MachineEntry) => machine.availability.kind === "ready";
-
-// Signed out, there is no workspace to ask Relay about.
-const noLinked: Atom.Atom<AsyncResult.AsyncResult<ReadonlyArray<Relay.Machine>, unknown>> = Atom.make(
-	AsyncResult.success([]),
-);
 
 export const availabilityOf = (status: ServerStatus): Availability => {
 	if (status.kind === "local") return status.server._tag === "Running" ? { kind: "ready" } : { kind: "stopped" };
@@ -90,51 +91,48 @@ function useMachines() {
 	const servers = useAtomValue(serversAtom);
 	const projects = useAtomValue(projectsAtom);
 	const { workspace } = useWorkspace();
-	const linked = useAtomValue(workspace === undefined ? noLinked : machinesAtom(machinesKey(workspace)));
-	const local = useAtomValue(useMachineAtom());
+	const account = listedOf(useAccountMachines(workspace));
+	const linked = listedOf(useWorkspaceMachines(workspace));
+	const accountId = useAccountId();
 	const statuses = AsyncResult.isSuccess(servers)
 		? servers.value.filter((status) => status.kind === "local" || status.accessMode !== "member")
 		: [];
-	// Relay's list is the membership.
-	const members = AsyncResult.isSuccess(linked) ? new Set(linked.value.map((machine) => machine.id)) : undefined;
-	const inWorkspace = (status: ServerStatus) =>
-		workspace !== undefined &&
-		status.kind === "remote" &&
-		members !== undefined &&
-		status.machineId !== null &&
-		members.has(status.machineId);
+	const listing = new Map(typeof account === "object" ? account.machines.map((machine) => [machine.id, machine]) : []);
+	const relayDown = account === "unavailable" || (typeof account === "object" && account.stale);
 
-	const entries: Array<MachineEntry> = statuses.map((status) => ({
-		id: status.id,
-		name: status.name,
-		host: status.host,
-		os: null,
-		relation: status.kind === "local" ? "local" : "paired",
-		isDefault: status.isDefault,
-		inWorkspace: inWorkspace(status),
-		availability: availabilityOf(status),
-		rtt: status.rtt,
-	}));
-	const pairedIds = new Set(
-		statuses.flatMap((status) => (status.kind === "remote" && status.machineId !== null ? [status.machineId] : [])),
-	);
-	const localId = AsyncResult.isSuccess(local) ? local.value.id : null;
-	const relayOnly: ReadonlyArray<Relay.Machine> =
-		workspace !== undefined && AsyncResult.isSuccess(linked)
-			? linked.value.filter((machine) => machine.id !== localId && !pairedIds.has(machine.id))
+	const entries: Array<MachineEntry> = statuses.map((status) => {
+		const listed = status.kind === "remote" && status.machineId !== null ? listing.get(status.machineId) : undefined;
+		const availability = availabilityOf(status);
+		return {
+			id: status.id,
+			name: status.name,
+			host: status.host,
+			os: listed?.os ?? null,
+			relation: status.kind === "local" ? "local" : "own",
+			isDefault: status.isDefault,
+			// An owner row that went quiet with Relay out of reach says so, not when it was last seen.
+			availability:
+				status.kind === "remote" && status.accessMode === "owner" && relayDown && availability.kind === "offline"
+					? { kind: "unavailable" }
+					: availability,
+			rtt: status.rtt,
+		};
+	});
+	const shared: ReadonlyArray<MachineEntry> =
+		typeof linked === "object"
+			? linked.machines
+					.filter((machine) => accountId !== null && machine.accountId !== accountId)
+					.map((machine) => ({
+						id: `relay:${machine.id}`,
+						name: machine.givenName ?? machine.localHostName,
+						host: machine.localHostName,
+						os: machine.os,
+						relation: "shared",
+						isDefault: false,
+						availability: linked.stale ? { kind: "unavailable" } : { kind: "view" },
+						rtt: null,
+					}))
 			: [];
-	for (const machine of relayOnly)
-		entries.push({
-			id: `relay:${machine.id}`,
-			name: machine.givenName ?? machine.localHostName,
-			host: machine.localHostName,
-			os: machine.os,
-			relation: "linked",
-			isDefault: false,
-			inWorkspace: true,
-			availability: { kind: "relay" },
-			rtt: null,
-		});
 
 	// The machines of the newest sessions, this computer's own default left out: it is always first.
 	const lastActive = new Map<string, number>();
@@ -149,11 +147,10 @@ function useMachines() {
 
 	return {
 		entries,
-		workspaceName: workspace?.name,
 		local: entries.filter((entry) => entry.relation === "local"),
 		recent,
-		workspace: entries.filter((entry) => entry.relation !== "local" && entry.inWorkspace),
-		paired: entries.filter((entry) => entry.relation === "paired"),
+		own: entries.filter((entry) => entry.relation === "own"),
+		shared,
 		defaultEntry: entries.find((entry) => entry.isDefault),
 	};
 }
@@ -202,8 +199,10 @@ export function useReason(machine: Pick<MachineEntry, "availability">) {
 			return "Pair Again";
 		case "mismatch":
 			return a.what === "clock" ? "Clock Differs" : "Different Machine";
-		case "relay":
-			return "Not Paired";
+		case "unavailable":
+			return "Unavailable";
+		case "view":
+			return "View Only";
 	}
 }
 
@@ -213,9 +212,9 @@ const fixOf = (machine: MachineEntry) => {
 		case "ready":
 		case "offline":
 		case "stopped":
+		case "unavailable":
+		case "view":
 			return null;
-		case "relay":
-			return { label: "Pair This Machine", page: undefined } as const;
 		case "unpaired":
 		case "mismatch":
 			return { label: "Open Machine Settings", page: machine.id } as const;
@@ -250,7 +249,7 @@ const row =
 const matches = (machine: MachineEntry, needle: string) =>
 	needle === "" || `${machine.name} ${machine.host ?? ""} ${machine.os ?? ""}`.toLowerCase().includes(needle);
 
-type Section = "workspace" | "paired";
+type Section = "own" | "shared";
 
 function MachineItem({
 	machine,
@@ -336,8 +335,8 @@ function Group({ title, children }: { readonly title: string; readonly children:
 
 /**
  * Picks the machine a new session starts on: a search, this computer, the recent machines, then
- * the workspace's and the paired ones each in a submenu beside their row. A machine that can't run
- * a session is listed with the reason; choosing it opens what fixes it, when something does.
+ * yours and those shared with you each in a submenu beside their row. A machine that can't run a
+ * session is listed with the reason; choosing it opens what fixes it, when something does.
  */
 export function MachinePicker({
 	machines,
@@ -361,12 +360,8 @@ export function MachinePicker({
 
 	const needle = query.trim().toLowerCase();
 	const sections = [
-		{
-			section: "workspace" as const,
-			title: `In ${machines.workspaceName ?? "Workspace"}`,
-			items: machines.workspace,
-		},
-		{ section: "paired" as const, title: "Paired", items: machines.paired },
+		{ section: "own" as const, title: "Your Machines", items: machines.own },
+		{ section: "shared" as const, title: "Shared with You", items: machines.shared },
 	].filter((each) => each.items.length > 0);
 	const shown = sections.find((each) => each.section === sub?.section);
 
@@ -378,10 +373,7 @@ export function MachinePicker({
 	const pick = (machine: MachineEntry) => {
 		const fix = fixOf(machine);
 		if (isReady(machine)) onChange(machine);
-		else if (fix !== null)
-			void (fix.page === undefined
-				? navigate({ to: "/settings/machines" })
-				: navigate({ to: "/settings/machines/$id", params: { id: fix.page } }));
+		else if (fix !== null) void navigate({ to: "/settings/machines/$id", params: { id: fix.page } });
 		else return;
 		close();
 	};
@@ -414,11 +406,10 @@ export function MachinePicker({
 	};
 
 	// While searching: every match once, under where it lives.
-	const inWorkspace = new Set(machines.workspace.map((machine) => machine.id));
 	const results: ReadonlyArray<readonly [string, ReadonlyArray<MachineEntry>]> = [
 		["This Machine", machines.local],
-		[`In ${machines.workspaceName ?? "Workspace"}`, machines.workspace],
-		["Paired", machines.paired.filter((machine) => !inWorkspace.has(machine.id))],
+		["Your Machines", machines.own],
+		["Shared with You", machines.shared],
 	];
 
 	const button =
@@ -551,12 +542,12 @@ export function MachinePicker({
 						type="button"
 						onClick={() => {
 							close();
-							void navigate({ to: "/settings/machines" });
+							void navigate({ to: "/settings/machines", search: { register: true } });
 						}}
 						className={`${button} flex-1`}
 					>
 						<PlusIcon className="size-3.5" aria-hidden />
-						Pair a Machine
+						Add Machine
 					</button>
 					<button
 						type="button"

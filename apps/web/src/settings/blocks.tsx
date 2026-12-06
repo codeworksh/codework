@@ -127,41 +127,6 @@ export function Placeholder({ rows }: { readonly rows: number }) {
 	);
 }
 
-/** A setting in a dialog's bordered card: its title and description beside its field. */
-export function DialogRow({
-	title,
-	description,
-	htmlFor,
-	top = false,
-	children,
-}: {
-	title: ReactNode;
-	description: ReactNode;
-	/** The field the title labels. */
-	htmlFor?: string | undefined;
-	/** Title and field share their top line, for a field with a message line under it. */
-	top?: boolean;
-	children: ReactNode;
-}) {
-	return (
-		<div
-			className={`grid gap-x-6 gap-y-2 px-5 py-4 sm:grid-cols-[1fr_16rem] ${top ? "items-start" : "items-center"}`}
-		>
-			<span className={`flex flex-col gap-1 ${top ? "sm:pt-1" : ""}`}>
-				{htmlFor === undefined ? (
-					<span className="font-medium">{title}</span>
-				) : (
-					<label htmlFor={htmlFor} className="font-medium">
-						{title}
-					</label>
-				)}
-				<span className="text-sm text-ink-muted">{description}</span>
-			</span>
-			<span className="flex min-w-0 flex-col gap-1.5">{children}</span>
-		</div>
-	);
-}
-
 /** A shortcut as the keys to press. */
 export function Keys({ children }: { children: ReactNode }) {
 	return (

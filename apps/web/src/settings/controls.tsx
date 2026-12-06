@@ -63,17 +63,20 @@ export function EmptyState({
 	title,
 	description,
 	action,
+	muted = false,
 }: {
 	readonly icon?: ReactNode;
 	readonly title: string;
-	readonly description: string;
+	readonly description?: string;
 	readonly action?: ReactNode;
+	/** For a section that does not apply here. */
+	readonly muted?: boolean;
 }) {
 	return (
 		<div className="flex flex-col items-center gap-2 rounded-lg border border-edge/60 px-5 py-8 text-center">
 			{icon !== undefined && <div className="mb-1 text-ink-muted">{icon}</div>}
-			<p className="font-medium text-ink">{title}</p>
-			<p className="max-w-sm text-xs text-ink-muted">{description}</p>
+			<p className={`font-medium ${muted ? "text-ink-muted" : "text-ink"}`}>{title}</p>
+			{description !== undefined && <p className="max-w-sm text-xs text-ink-muted">{description}</p>}
 			{action !== undefined && <div className="mt-2">{action}</div>}
 		</div>
 	);

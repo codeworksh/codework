@@ -1,32 +1,20 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LocalServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
-import { Relay } from "@codeworksh/schema/relay";
-import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
-import { linkMachineAtom, relayFailure } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, INSTALL } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
 import { StatusDot } from "../controls";
+import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
 import {
 	Badge,
 	Install,
@@ -38,18 +26,9 @@ import {
 	useServerAction,
 	versionOf,
 } from "./service";
+import { Sharing } from "./sharing";
+import { listedOf, Sub, useAccountMachines, useFreshMachines, useWorkspace } from "./shared";
 import { Variables } from "./variables";
-import {
-	Failure,
-	linkText,
-	type Membership,
-	membershipNote,
-	Sub,
-	useMembership,
-	useRefreshMachines,
-	useWorkspace,
-} from "./shared";
-import { type Target, UnlinkDialog } from "./unlink";
 
 const renameAtom = Server.mutation("machine.rename");
 
@@ -65,22 +44,23 @@ export function ThisMachine() {
 	const machineAtom = useMachineAtom();
 	const machine = useAtomValue(machineAtom);
 	const refresh = useAtomRefresh(machineAtom);
-	const { ready, workspace } = useWorkspace();
+	const { workspace } = useWorkspace();
+	useFreshMachines(workspace);
+	const account = listedOf(useAccountMachines(workspace));
+	const deregister = useDeregister();
+	const [removing, setRemoving] = useState(false);
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
-	const membership = useMembership(identity?.id ?? null, identity?.relay ?? null, workspace);
 	if (status === undefined || AsyncResult.isInitial(machine))
 		return (
 			// The sections the page brings, each the size of its rows, so nothing moves when it lands. A
 			// no-break space holds the title and status lines, which plain whitespace collapses.
 			<Sub title={"\u00a0"} description={"\u00a0"}>
 				<Section title="Machine">
-					<Placeholder rows={4} />
+					<Placeholder rows={5} />
 				</Section>
-				{(!ready || workspace !== undefined) && (
-					<Section title="Workspace">
-						<Placeholder rows={1} />
-					</Section>
-				)}
+				<Section title="Sharing">
+					<Placeholder rows={1} />
+				</Section>
 				<Section title="Server" description="Changes apply the next time it starts">
 					<Placeholder rows={5} />
 				</Section>
@@ -90,7 +70,13 @@ export function ThisMachine() {
 			</Sub>
 		);
 	const name = identity === undefined ? status.name : (identity.givenName ?? identity.localHostName);
-	const link = workspace === undefined ? undefined : linkText(membership, workspace);
+	const machineId = identity?.id ?? null;
+	const listing =
+		typeof account === "object" && machineId !== null
+			? account.machines.find((each) => each.id === machineId)
+			: undefined;
+	// Relay decides the registration; while it can't be asked, there is nothing to offer on it.
+	const registered = typeof account === "object" && machineId !== null ? listing !== undefined : undefined;
 	const { tone, text } = stateOf(status);
 	return (
 		<Sub
@@ -99,31 +85,28 @@ export function ThisMachine() {
 				<span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
 					<StatusDot tone={tone}>{text}</StatusDot>
 					<span aria-hidden>·</span>
-					<span>{link ?? "This Machine"}</span>
+					<span>This Machine</span>
 				</span>
 			}
 		>
 			<Section title="Machine">
 				<Group>
-					<Identity status={status} identity={identity} onRenamed={refresh} />
+					<Identity status={status} identity={identity} endpointId={listing?.endpointId} onRenamed={refresh} />
 				</Group>
 			</Section>
-			{identity !== undefined && workspace !== undefined && (
-				<Section title="Workspace">
-					{!ready || membership === undefined || membership.state === "loading" ? (
-						<Placeholder rows={1} />
-					) : (
-						<Group>
-							<WorkspaceLink
-								name={name}
-								identity={identity}
-								workspace={workspace}
-								membership={membership}
-								// Start leads while the server is stopped; Link steps back so one action stands out.
-								quiet={status.server._tag !== "Running"}
-							/>
-						</Group>
-					)}
+			<Sharing
+				workspace={workspace}
+				machineId={machineId}
+				registered={registered}
+				registration={{ blocked: status.server._tag === "Running" ? null : "Start the server first" }}
+			/>
+			{registered === true && machineId !== null && (
+				<Section title="Remove">
+					<Group>
+						<Row title="Remove From Your Account" description="Your other computers lose access">
+							<RemoveButton onClick={() => setRemoving(true)} />
+						</Row>
+					</Group>
 				</Section>
 			)}
 			<Service status={status} />
@@ -134,18 +117,29 @@ export function ThisMachine() {
 					</div>
 				</Group>
 			</Section>
+			<ConfirmRemove
+				open={removing}
+				title={`Remove ${name} from your account?`}
+				description="Your other computers lose access. You can add it again anytime."
+				run={() => (machineId === null ? Promise.resolve() : deregister(machineId, { kind: "local" }))}
+				onClose={() => setRemoving(false)}
+				onDone={() => setRemoving(false)}
+			/>
 		</Sub>
 	);
 }
 
-/** The label, hostname, id and version; without the server, what the app itself knows. */
+/** The name, hostname, ids and version; without the server, what the app itself knows. */
 function Identity({
 	status,
 	identity,
+	endpointId,
 	onRenamed,
 }: {
 	readonly status: LocalServerStatus;
 	readonly identity: Identity | undefined;
+	/** From its listing on your account; Relay is the one that knows it. */
+	readonly endpointId: string | undefined;
 	readonly onRenamed: () => void;
 }) {
 	const rename = useAtomSet(renameAtom, { mode: "promise" });
@@ -158,7 +152,7 @@ function Identity({
 	return (
 		<>
 			<Row
-				title="Label"
+				title="Name"
 				description={
 					error ??
 					(editable ? "Stored on the machine and shown wherever it appears" : "Start the server to change it")
@@ -166,7 +160,7 @@ function Identity({
 			>
 				{!editable ? (
 					<Input
-						aria-label="Machine label"
+						aria-label="Name"
 						disabled
 						readOnly
 						value={identity?.givenName ?? ""}
@@ -175,7 +169,7 @@ function Identity({
 					/>
 				) : (
 					<SavingInput
-						label="Machine label"
+						label="Name"
 						value={identity.givenName ?? ""}
 						placeholder={identity.localHostName}
 						className={`w-full @min-[560px]:w-64 ${quietField}`}
@@ -188,7 +182,7 @@ function Identity({
 					/>
 				)}
 			</Row>
-			<Row title="Hostname" description="Used when the label is empty">
+			<Row title="Hostname" description="Used when the name is empty">
 				{hostname ? (
 					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-auto @min-[560px]:max-w-64">
 						<CopyCommand command={hostname} label="Copy Hostname" />
@@ -197,22 +191,22 @@ function Identity({
 					<Badge tone="muted">Unknown</Badge>
 				)}
 			</Row>
-			<Row
-				title="ID"
-				description={
-					identity === undefined
-						? "Shown while the server runs"
-						: identity.id === null
-							? "Assigned when the server starts"
-							: "It never changes"
-				}
-			>
+			<Row title="Machine ID" description="Use it to tell machines apart">
 				{identity?.id ? (
-					<div className="w-full shrink-0 @min-[560px]:w-auto">
-						<CopyCommand command={identity.id} label="Copy ID" />
+					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
+						<CopyCommand command={identity.id} label="Copy Machine ID" />
 					</div>
 				) : (
 					<Badge tone="muted">{identity === undefined ? "Unknown" : "Not Assigned"}</Badge>
+				)}
+			</Row>
+			<Row title="Endpoint ID" description="Used for direct and relayed connections">
+				{endpointId ? (
+					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
+						<CopyCommand command={endpointId} label="Copy Endpoint ID" />
+					</div>
+				) : (
+					<Badge tone="muted">Unknown</Badge>
 				)}
 			</Row>
 			<Row
@@ -239,141 +233,6 @@ function Identity({
 					<Badge tone="muted">{cli === null ? "Not Installed" : "Unknown"}</Badge>
 				)}
 			</Row>
-		</>
-	);
-}
-
-/** Whether it is in the workspace, and the one action that changes it; linking goes through Setup. */
-function WorkspaceLink({
-	name,
-	identity,
-	workspace,
-	membership,
-	quiet,
-}: {
-	readonly name: string;
-	readonly identity: Identity;
-	readonly workspace: Relay.Workspace;
-	readonly membership: Membership;
-	readonly quiet: boolean;
-}) {
-	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
-	const [unlinking, setUnlinking] = useState<Target | null>(null);
-	const [confirmingLink, setConfirmingLink] = useState(false);
-	const [linking, setLinking] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const action = useRef<HTMLDivElement>(null);
-	const refreshMachines = useRefreshMachines(workspace);
-	const personal = Relay.isPersonalWorkspace(workspace);
-	const title = linkText(membership, workspace);
-	const machineId = identity.id;
-	const canDirectLink = !personal && identity.relay !== null && machineId !== null;
-	const confirmDirectLink = () => {
-		if (machineId === null) return;
-		setLinking(true);
-		setError(null);
-		linkMachine({ workspaceId: workspace.id, machineId })
-			.then(() => {
-				setConfirmingLink(false);
-				refreshMachines();
-			})
-			.catch((cause: unknown) => setError(relayFailure(cause)))
-			.finally(() => setLinking(false));
-	};
-	return (
-		<>
-			<Row
-				title={
-					<span className="block truncate" title={title}>
-						{title}
-					</span>
-				}
-				description={
-					membershipNote(membership) ??
-					(membership.state === "linked"
-						? personal
-							? "Registered under your account on Relay"
-							: `Members of ${workspace.name} can view every session on this machine`
-						: personal
-							? "Connect to Relay to register this machine under your account"
-							: `Link to let members of ${workspace.name} view sessions on this machine`)
-				}
-			>
-				{/* Its control changes with the link; focus comes back to whichever is here. */}
-				<div ref={action} className="contents">
-					{membership.state === "linked" && machineId !== null ? (
-						<Button
-							size="sm"
-							variant="secondary"
-							className="min-w-28"
-							disabled={membership.stale}
-							onClick={() =>
-								setUnlinking({
-									name,
-									workspace,
-									machineId,
-									keyId: membership.keyId,
-									// A key it no longer holds is removed at the relay.
-									via: membership.held ? { kind: "local" } : { kind: "relay" },
-								})
-							}
-						>
-							{personal ? "Disconnect…" : "Unlink…"}
-						</Button>
-					) : membership.state === "unlinked" && canDirectLink ? (
-						<Button
-							size="sm"
-							variant={quiet ? "secondary" : "default"}
-							className="min-w-28"
-							disabled={membership.stale || linking}
-							onClick={() => {
-								setError(null);
-								setConfirmingLink(true);
-							}}
-						>
-							<BusyLabel busy={linking} idle="Link…" working="Linking…" />
-						</Button>
-					) : (
-						membership.state === "unlinked" && (
-							<Button size="sm" variant={quiet ? "secondary" : "default"} className="min-w-28" asChild>
-								<Link to="/settings/machines/setup">{personal ? "Connect" : "Link"}</Link>
-							</Button>
-						)
-					)}
-				</div>
-			</Row>
-			<AlertDialog open={confirmingLink} onOpenChange={(next) => !linking && setConfirmingLink(next)}>
-				<AlertDialogContent>
-					<AlertDialogHeader>
-						<AlertDialogTitle className="wrap-break-word">
-							Link {name} to {workspace.name}?
-						</AlertDialogTitle>
-						<AlertDialogDescription>
-							Members of {workspace.name} will be able to view every session on this machine, including tool
-							output and file paths. They cannot run commands or send prompts.
-						</AlertDialogDescription>
-						{error !== null && <Failure>{error}</Failure>}
-					</AlertDialogHeader>
-					<AlertDialogFooter>
-						<AlertDialogCancel disabled={linking}>Cancel</AlertDialogCancel>
-						<AlertDialogAction
-							disabled={linking}
-							onClick={(event) => {
-								event.preventDefault();
-								confirmDirectLink();
-							}}
-						>
-							{linking ? "Linking…" : "Link Machine"}
-						</AlertDialogAction>
-					</AlertDialogFooter>
-				</AlertDialogContent>
-			</AlertDialog>
-			<UnlinkDialog
-				target={unlinking}
-				onClose={() => setUnlinking(null)}
-				onDone={refreshMachines}
-				returnFocus={() => action.current?.querySelector<HTMLElement>("a, button")}
-			/>
 		</>
 	);
 }
