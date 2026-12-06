@@ -481,7 +481,8 @@
       },
       "baseUrl": "https://api.anthropic.com/v1",
       "compat": {
-        "forceAdaptiveThinking": true
+        "forceAdaptiveThinking": true,
+        "supportsTemperature": false
       },
       "contextWindow": 1000000,
       "cost": {

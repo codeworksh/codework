@@ -400,7 +400,7 @@ function isAnthropicMessages(model: Model.Info): boolean {
 }
 
 // The Messages API rejects `temperature` on these.
-const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|opus-5|(sonnet|haiku)-5[-.]5/;
+const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet)[-.]5|haiku-5[-.]5/;
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
 	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
@@ -557,21 +557,11 @@ const OPENAI_CODEX_MODELS: ReadonlyArray<{ readonly id: string; readonly context
 	{ id: "gpt-6-sol" },
 	{ id: "gpt-6.1-sol", contextWindow: 500_000 },
 ];
-const OPENAI_CODEX_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
-	"gpt-5.6-luna",
-	"gpt-5.6-sol",
-	"gpt-5.6-terra",
-	"gpt-6-astra",
-	"gpt-6-luna",
-	"gpt-6-sol",
-	"gpt-6.1-sol",
-]);
-// These Responses models accept developer messages after the conversation has started (pi).
-const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
-	"gpt-5.4",
-	"gpt-5.4-mini",
-	"gpt-5.4-pro",
-	"gpt-5.5",
+// These Responses models take tools added mid-conversation as `additional_tools` items, on Codex
+// and through Copilot. GPT-5.5 and older put tools loaded that way in a namespace and reject
+// replayed calls without it, so history from another model fails there with 400; their tools
+// stay top-level.
+const OPENAI_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
 	"gpt-5.6-luna",
@@ -580,18 +570,16 @@ const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 	"gpt-6-luna",
 	"gpt-6.1-sol",
 	"gpt-6.1-terra",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
 ]);
-// Copilot passes `additional_tools` items through to OpenAI for these Responses models. GPT-5.5 and
-// older put tools loaded that way in a namespace and reject replayed calls without it, so history
-// from another model fails there with 400; their tools stay top-level, as on Codex.
-const GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
-	"gpt-5.6-sol",
-	"gpt-5.6-terra",
-	"gpt-5.6-luna",
-	"gpt-6-astra",
-	"gpt-6-sol",
-	"gpt-6-luna",
-	"gpt-6.1-sol",
+// These Responses models accept developer messages after the conversation has started (pi).
+const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
+	"gpt-5.4",
+	"gpt-5.4-mini",
+	"gpt-5.4-pro",
+	"gpt-5.5",
+	...OPENAI_ADDITIONAL_TOOLS_MODEL_IDS,
 ]);
 // Copilot-served Responses models outside OpenAI's list that follow a developer message sent
 // mid-conversation. Following it is checked live; keeping the prompt cache with it is not.
@@ -639,7 +627,7 @@ function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<st
 			compat: {
 				supportsOpenAIGrammarTools: true,
 				...(OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(seed.id) ? { supportsMidConvoSystemMessages: true } : {}),
-				...(OPENAI_CODEX_ADDITIONAL_TOOLS_MODEL_IDS.has(seed.id)
+				...(OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(seed.id)
 					? { supportsToolSearch: true, supportsAdditionalTools: true }
 					: {}),
 			},
@@ -782,7 +770,7 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 			mergeCompat(info, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
 		}
-		if (method === Model.APIMethodEnum.responses && GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
+		if (method === Model.APIMethodEnum.responses && OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
 			mergeCompat(info, { supportsAdditionalTools: true });
 		}
 		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { off: null, minimal: "low" });
