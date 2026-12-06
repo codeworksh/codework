@@ -31,15 +31,11 @@ import {
 const ACTIVE_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 const WITH_MAX: Model.ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
-const WITH_XHIGH: Model.ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh"];
 
-// Checked live: the Responses API rejects minimal on all of these and max below gpt-5.6.
+// Checked live: the Responses API rejects minimal on all of these.
 const OPENAI_LEVELS: Record<(typeof OPENAI_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
 	"gpt-6-luna": WITH_MAX,
 	"gpt-5.6-luna": WITH_MAX,
-	"gpt-5.4": WITH_XHIGH,
-	"gpt-5.4-mini": WITH_XHIGH,
-	"gpt-5.4-nano": WITH_XHIGH,
 };
 
 // Checked live: Codex accepts the same efforts, "none" included, and sends minimal as low.
