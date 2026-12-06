@@ -70,7 +70,7 @@ const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
 
 /** Incremental, tolerant JSON parser; see the module comment for its rules and costs. */
-export class StreamingJsonParser {
+class StreamingJsonParser {
 	#root: JsonValue | undefined = undefined;
 	#done = false;
 	readonly #stack: Frame[] = [];
