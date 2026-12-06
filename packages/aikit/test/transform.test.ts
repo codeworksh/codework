@@ -481,6 +481,86 @@ describe("convertTools", () => {
 	});
 });
 
+describe("strict tools on the Anthropic wire", () => {
+	const copilot = (method: Model.APIMethodEnum) =>
+		makeModel({
+			provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+			protocol: Model.KnownProviderEnum.githubCopilot,
+			npm: "@codeworksh/ai-sdk-github-copilot",
+			api: { id: "test-model", method },
+		});
+	const tool = (properties: Record<string, unknown>, strict: "prefer" | "require"): Message.Tool => ({
+		name: "bounded_tool",
+		description: "Bounded tool",
+		parameters: { type: "object", properties, required: Object.keys(properties) } as Message.Tool["parameters"],
+		constrainedSampling: { type: "json_schema", strict },
+	});
+	const unsupported: Array<[string, Record<string, unknown>]> = [
+		["exclusiveMinimum: 0", { timeout: { type: "number", exclusiveMinimum: 0 } }],
+		["maximum: 10", { count: { type: "integer", maximum: 10 } }],
+		["maxItems: 3", { paths: { type: "array", items: { type: "string" }, maxItems: 3 } }],
+		["minItems: 2", { paths: { type: "array", items: { type: "string" }, minItems: 2 } }],
+		['format: "regex"', { pattern: { type: "string", format: "regex" } }],
+	];
+	const supported: Record<string, unknown> = {
+		paths: { type: "array", items: { type: "string" }, minItems: 1 },
+		url: { type: "string", format: "uri" },
+	};
+
+	describe.each([
+		["Anthropic", makeModel({ protocol: Model.KnownProviderEnum.anthropic, npm: "@ai-sdk/anthropic" })],
+		[
+			"Vertex Anthropic",
+			makeModel({
+				protocol: Model.KnownProviderEnum.googleVertexAnthropic,
+				npm: "@ai-sdk/google-vertex/anthropic",
+			}),
+		],
+		["Copilot Messages", copilot(Model.APIMethodEnum.messages)],
+	])("%s", (_, model) => {
+		it.each(unsupported)(
+			"sends a prefer tool with %s non-strict and refuses a require tool",
+			(keyword, properties) => {
+				const fallback = convertTools([tool(properties, "prefer")], model)?.bounded_tool;
+				expect(fallback?.strict).toBeUndefined();
+				expect(fallback?.inputSchema).toMatchObject({ jsonSchema: tool(properties, "prefer").parameters });
+				expect(() => convertTools([tool(properties, "require")], model)).toThrow(
+					`tool "bounded_tool" requires JSON-schema constrained sampling, but ${keyword} is unsupported.`,
+				);
+			},
+		);
+
+		it("keeps a tool strict when its keywords are ones Claude accepts", () => {
+			expect(convertTools([tool(supported, "prefer")], model)?.bounded_tool?.strict).toBe(true);
+		});
+	});
+
+	it("follows a request's method override on Copilot", () => {
+		const properties = unsupported[0]![1];
+		const messages = convertTools(
+			[tool(properties, "prefer")],
+			copilot(Model.APIMethodEnum.responses),
+			Model.APIMethodEnum.messages,
+		);
+		expect(messages?.bounded_tool?.strict).toBeUndefined();
+		const responses = convertTools(
+			[tool(properties, "prefer")],
+			copilot(Model.APIMethodEnum.messages),
+			Model.APIMethodEnum.responses,
+		);
+		expect(responses?.bounded_tool?.strict).toBe(true);
+	});
+
+	it.each([Model.APIMethodEnum.responses, Model.APIMethodEnum.chat])(
+		"leaves the keywords to Copilot %s, which is OpenAI wire",
+		(method) => {
+			for (const [, properties] of unsupported) {
+				expect(convertTools([tool(properties, "require")], copilot(method))?.bounded_tool?.strict).toBe(true);
+			}
+		},
+	);
+});
+
 describe("strict tools over Claude's limits", () => {
 	const claude = makeModel({ id: "claude-haiku-4-5", npm: "@ai-sdk/anthropic" });
 	const limit =
