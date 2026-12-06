@@ -31,6 +31,7 @@ export type ResponsesInputItem =
 			id?: string;
 			call_id: string;
 			name: string;
+			status: "completed";
 			arguments: string;
 			namespace?: string;
 	  }
@@ -39,6 +40,7 @@ export type ResponsesInputItem =
 			id?: string;
 			call_id: string;
 			name: string;
+			status: "completed";
 			input: string;
 			namespace?: string;
 	  }
@@ -387,6 +389,8 @@ export function convertToResponsesPrompt(
 							status: "completed",
 						});
 					} else if (part.type === "tool-call") {
+						// The API returns tool calls with status "completed". Replayed without it, the input no longer
+						// matches, and GPT-6.2 and later drop the reasoning that follows (`prefix_mismatch`).
 						const { callId, itemId } = splitToolCallId(part.toolCallId);
 						const metadata = providerMetadata(part.providerOptions, provider);
 						const namespace = metadata?.namespace;
@@ -397,6 +401,7 @@ export function convertToResponsesPrompt(
 								...(metadata?.omitItemId === true || !itemId.startsWith("ctc_") ? {} : { id: itemId }),
 								call_id: callId,
 								name: part.toolName,
+								status: "completed",
 								input: customToolInput(part.input, part.toolName, inputProperty),
 								...(typeof namespace === "string" ? { namespace } : {}),
 							});
@@ -406,6 +411,7 @@ export function convertToResponsesPrompt(
 								...(metadata?.omitItemId === true || !itemId.startsWith("fc_") ? {} : { id: itemId }),
 								call_id: callId,
 								name: part.toolName,
+								status: "completed",
 								arguments: typeof part.input === "string" ? part.input : JSON.stringify(part.input ?? {}),
 								...(typeof namespace === "string" ? { namespace } : {}),
 							});
