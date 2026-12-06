@@ -6,6 +6,60 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [Unreleased]
+
+### @codeworksh/aikit
+
+#### Added
+
+- Changing the thinking level mid-conversation keeps the prompt cache on models with the new `supportsMidConvoEffort` compat flag: the GPT-6 family on OpenAI, OpenAI Codex and GitHub Copilot Responses, and current Claude models on Anthropic and GitHub Copilot Messages. The top-level effort stays fixed and the level travels inside the conversation, as `configuration_update` items on Responses and effort-only system messages on the Anthropic wire. Flagged Claude models no longer take `temperature`. Claude on OpenRouter is not covered.
+- GitHub Copilot models served over Chat Completions (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, `kimi-k3`) take a reasoning level, report reasoning tokens, and keep their reasoning across turns. `modelgen` sets the new `supportsReasoningEffort` compat flag on the chat models that list efforts.
+- `xhigh` thinking on `gemini-4-hydrogen` and `gemini-4-neon`.
+- `gpt-6.1-terra`, `gpt-6.2-astra` and `gpt-6.2-sol` on OpenAI Codex.
+- A finished tool call whose argument text is not valid JSON carries `argumentsError`, with the parser's reason and the raw text, and `validateToolArguments` throws it. The arguments were replaced with `{}` before, so the tool failed on a missing field and the model never saw why.
+- Reasoning items the Responses API withheld from the model are recorded on the assistant message as an `openai_input_transformations` diagnostic.
+- `supportsMidConvoSystemMessages` on Claude Fable 5.2 (`claude-fable-5-2` on Anthropic, `claude-fable-5.2` on GitHub Copilot), on GPT-6.2 for OpenAI and GitHub Copilot, and on GitHub Copilot's `gpt-5.3-codex`, `mai-code-1.1-flash`, `mai-code-2` and `mai-code-2-flash`.
+- Claude models on GitHub Copilot take tools added mid-conversation (`supportsAdditionalTools`).
+
+#### Changed
+
+- `aikit modelgen` reads models.dev's v2 API and keeps chat models only. Image, video, audio, speech and realtime models no longer ship as chat models, and an OpenAI model must be served on Responses. The bundled baseline catalog is regenerated.
+- The AI SDK is upgraded to `ai` 7.1.0 with the latest `@ai-sdk/*` provider packages.
+- Whether a failure is retried is decided from everything the provider said (status, code, message and body), not only the HTTP status. Gateway stream errors without a status, socket errors such as `EPIPE` and `ETIMEDOUT`, a stream cut off before its completion signal, and `MALFORMED_RESPONSE` stops are retried. A quota, a context overflow, a content filter and Gemini's `MALFORMED_FUNCTION_CALL` never are. Zhipu's plan usage limit (code `1308`) counts as quota.
+- Gemini 4 models are thinking-level models: each level is sent as a level instead of one dynamic budget. A model that cannot turn thinking off gets its lowest level with thoughts hidden. Google level maps come from the efforts models.dev lists.
+- Claude's "off" thinking support comes from Anthropic's own models.dev entry on every host, replacing the hand rules per model and host.
+- `claude-sonnet-5` takes no `temperature` on any host.
+- `gpt-6.1-terra`, `gpt-6.2-astra` and `gpt-6.2-sol` have a 272,000 context window on OpenAI, like the other GPT-6 models.
+- Streamed tool-call arguments are parsed incrementally. Each delta is read once, so a large `write` or `edit` no longer costs quadratic time: 500 KB of arguments took 36 s and now takes about 4 ms.
+
+#### Removed
+
+- Deprecated Gemini models from the Google and Vertex catalogs, and deprecated Claude models from the Anthropic catalog. `modelgen` skips the entries models.dev marks deprecated on those providers.
+- `claude-sonnet-4.6` on GitHub Copilot, which answers `model_deprecated` for it.
+- `gpt-5.3-codex-spark` on OpenAI Codex, which answers `model_not_found` for it on a ChatGPT account.
+
+#### Fixed
+
+- OpenAI Codex reads the system prompt from the prompt cache again on GPT-6.2. The prompt is sent as the first developer item in `input`, and no top-level `instructions` is sent: from GPT-6.2 on the backend places `instructions` after the conversation, so every new turn missed the cache.
+- Replayed tool calls on OpenAI Codex and GitHub Copilot Responses carry `status: "completed"`. Without it GPT-6.2 dropped the reasoning that followed them.
+- Claude on GitHub Copilot no longer rejects every request whose tools use a schema keyword Claude's strict mode refuses, such as `exclusiveMinimum` on the builtin `bash` tool. A tool that prefers strict is sent non-strict, and one that requires strict fails locally.
+- Claude on GitHub Copilot no longer answers 400 when tools change mid-conversation.
+- A strict tool whose schema has a node without a type (`items: {}`, a bare `const`) falls back to non-strict, or fails locally when it requires strict.
+- Once Claude refuses a request for exceeding its strict-tool limits, later requests in the same session send those tools non-strict straight away instead of being refused once per turn.
+- GitHub Copilot Responses tools carry an explicit `strict`. An omitted value is treated as strict, and the model then fills optional arguments with invented values.
+- GitHub Copilot `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.4-pro` and `gpt-5.5` declare their tools at the top level, so switching to one of them after a tool was loaded mid-conversation no longer fails with a missing namespace.
+- GitHub Copilot `gpt-6.1-terra` turns reasoning off with `"none"`.
+- A prompt Google or Vertex refuses ends as a `ContentPolicy` failure carrying the block reason, Google's message and the safety ratings. Any content-filter stop is `ContentPolicy` and no longer `Unknown`.
+- Vertex requests carry their options again: the thinking config on Gemini, the thinking budget and cache control on Claude, and thought signatures on replayed parts. They were sent under keys the SDK does not read.
+- Gemma 4 offers `minimal` and `high` thinking only; the Gemini API rejects `low` and `medium` on it.
+- A stream that ends before the provider's completion signal is an error and is retried, instead of counting as a finished turn.
+- `isContextOverflow` matches `request_too_large` only as a whole error code, treats `decoded body exceeds N bytes` as an overflow, and reads an HTTP 413 as one. A 413 is never retried.
+
+#### Breaking Changes
+
+- The provider id `google-vertex-anthropic` is gone. Claude on Vertex is `google-vertex/<model>`.
+- `azure-cognitive-services` is no longer in the catalog; models.dev's v2 API does not list it.
+
 ## [@codeworksh/desktop@0.6.0] - 2026-12-02
 
 ### Added
