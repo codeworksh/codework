@@ -37,6 +37,11 @@ export const ToolCallBaseSchema = Type.Object({
 	arguments: Type.Record(Type.String(), Type.Any()),
 	thoughtSignature: Type.Optional(Type.String()), // Google-specific: opaque signature for reusing thought context
 	namespace: Type.Optional(Type.String()), // OpenAI Responses namespace for dynamically loaded tools
+	/**
+	 * Set when the model's complete arguments text was not a valid JSON object. `arguments` is then `{}`.
+	 * Describes the problem and includes the text the model sent; tool argument validation fails with it.
+	 */
+	argumentsError: Type.Optional(Type.String()),
 	time: Type.Object({
 		start: Type.Number(), // Unix timestamp in milliseconds
 		end: Type.Number(), // Unix timestamp in milliseconds, last known lifecycle update
@@ -110,6 +115,7 @@ export const ToolCallInFlightSchema = Type.Object({
 	callID: Type.String(),
 	name: Type.String(),
 	rawArgs: Type.Record(Type.String(), Type.Unknown()),
+	argumentsError: Type.Optional(Type.String()),
 	args: Type.Optional(Type.Unknown()),
 });
 export type ToolCallInFlight = Static<typeof ToolCallInFlightSchema>;
