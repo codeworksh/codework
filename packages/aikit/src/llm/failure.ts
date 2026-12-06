@@ -322,11 +322,39 @@ export function normalize(error: unknown): Failure {
 /** A raw finish reason that starts with one of these is a provider-side failure, unlike Gemini's `MALFORMED_FUNCTION_CALL`. */
 const TRANSIENT_FINISH_REASON = /^(?:error|malformed_response)/i;
 
+/** Google's `promptFeedback` for a prompt it refused, which arrives with a `content-filter` finish. */
+export interface PromptBlock {
+	readonly reason: string;
+	readonly message?: string | undefined;
+	readonly safetyRatings?: ReadonlyArray<{ readonly category?: unknown; readonly probability?: unknown }> | undefined;
+}
+
+const promptBlockMessage = (block: PromptBlock): string => {
+	const details = [`provider blocked the prompt: ${block.reason}`];
+	const explanation = nonEmptyString(block.message)?.replace(/[.!?]+$/u, "");
+	if (explanation) details.push(explanation);
+	const ratings = (block.safetyRatings ?? []).flatMap((rating) => {
+		const category = nonEmptyString(rating.category);
+		const probability = nonEmptyString(rating.probability);
+		return category ? [probability ? `${category} (${probability})` : category] : [];
+	});
+	if (ratings.length > 0) details.push(`Safety rating${ratings.length === 1 ? "" : "s"}: ${ratings.join(", ")}`);
+	return details.join(". ");
+};
+
 /**
  * A stream that ended without an error event but with a finish reason that is not a finished turn.
  * `raw` is the provider's own reason, e.g. OpenRouter's `error` or Gemini's `MALFORMED_RESPONSE`.
  */
-export function fromFinishReason(reason: FinishReason | undefined, raw: string | undefined): Failure {
+export function fromFinishReason(
+	reason: FinishReason | undefined,
+	raw: string | undefined,
+	block?: PromptBlock,
+): Failure {
+	if (reason === "content-filter") {
+		const message = block ? promptBlockMessage(block) : `provider stopped with finish reason ${raw ?? reason}`;
+		return { _tag: "ContentPolicy", message, retryable: false };
+	}
 	if (reason === "interrupted") {
 		return {
 			_tag: "Transport",
@@ -335,11 +363,7 @@ export function fromFinishReason(reason: FinishReason | undefined, raw: string |
 		};
 	}
 	const message = `provider stopped with finish reason ${raw ?? reason ?? "unknown"}`;
-	if (
-		reason !== "content-filter" &&
-		raw !== undefined &&
-		worthRetrying(TRANSIENT_FINISH_REASON.test(raw), undefined, raw)
-	) {
+	if (raw !== undefined && worthRetrying(TRANSIENT_FINISH_REASON.test(raw), undefined, raw)) {
 		return { _tag: "Unavailable", message, retryable: true };
 	}
 	return { _tag: "Unknown", message, retryable: false };
