@@ -2,6 +2,7 @@
 	"topLevelTools": [],
 	"input": [
 		"additional_tools: base_tool",
+		"developer: You complete tasks by calling tools. Never answer in text when a tool can do the step.",
 		"user",
 		"function_call: base_tool",
 		"function_call_output",

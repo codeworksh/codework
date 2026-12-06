@@ -5,6 +5,7 @@
 			"summary": "auto"
 		},
 		"items": [
+			"developer",
 			"user"
 		],
 		"providerThinkingLevel": "low"
@@ -15,6 +16,7 @@
 			"summary": "auto"
 		},
 		"items": [
+			"developer",
 			"user",
 			"assistant",
 			"user",
