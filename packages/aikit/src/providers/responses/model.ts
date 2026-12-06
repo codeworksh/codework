@@ -19,7 +19,12 @@ import {
 } from "./error.ts";
 import { collectInPlaceToolNames, convertToResponsesPrompt, joinToolCallId } from "./prompt.ts";
 import { parseResponsesSSEStream } from "./sse.ts";
-import { appendGrammarInputJsonDelta, prepareResponsesTools, type GrammarInputBuffer } from "./tools.ts";
+import {
+	appendGrammarInputJsonDelta,
+	defaultToolStrict,
+	prepareResponsesTools,
+	type GrammarInputBuffer,
+} from "./tools.ts";
 import { convertResponsesUsage, mapResponsesFinishReason, type ResponsesUsage } from "./usage.ts";
 
 const PROMPT_CACHE_KEY_MAX_LENGTH = 64;
@@ -58,6 +63,8 @@ export type ResponsesServiceTier = "auto" | "default" | "flex" | "scale" | "prio
 export type ResponsesCompatibility = {
 	/** Internal transport capability derived from the model's input modalities. */
 	supportsImages?: boolean;
+	/** Every function tool carries an explicit `strict`; otherwise a non-strict tool sends `strict: null`. */
+	supportsStrictMode?: boolean;
 };
 
 /**
@@ -171,8 +178,10 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 
 		const { provider, request } = this.config;
 		const callOptions = (options.providerOptions?.[provider] ?? {}) as ResponsesLanguageModelOptions;
+		const defaultStrict = defaultToolStrict(this.config.compat?.supportsStrictMode);
 		const tools = prepareResponsesTools({
 			provider,
+			defaultStrict,
 			tools: options.tools,
 			toolChoice: options.toolChoice,
 			inPlaceToolNames: collectInPlaceToolNames(options.prompt, provider),
@@ -185,6 +194,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 				...tools.grammarToolInputProperties,
 			]),
 			supportsImages: this.config.compat?.supportsImages ?? false,
+			defaultToolStrict: defaultStrict,
 		});
 		warnings.push(...tools.warnings);
 

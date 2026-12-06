@@ -12,6 +12,7 @@ import { resolveAISDKLanguageModel } from "./provider.ts";
 import { resolveMethod } from "./registry.ts";
 import { formatThrownError } from "./runtime.ts";
 import { applyDefaultMaxTokens } from "./shared.ts";
+import { hasExceededStrictToolLimits, markStrictToolLimitsExceeded } from "./strict.ts";
 import * as Thinking from "./thinking.ts";
 import {
 	googleThoughtSignature,
@@ -526,7 +527,8 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 			};
 
 			const finish: Finish = {};
-			let preferNonStrict = false;
+			const anthropicWire = isAnthropicWire(model, resolveMethod(model, runtimeOptions.method));
+			let preferNonStrict = anthropicWire && hasExceededStrictToolLimits(runtimeOptions.sessionId);
 			let built = await buildParams(preferNonStrict);
 			stream.push({ type: "start", partial: output });
 			for (;;) {
@@ -544,7 +546,7 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 						runtimeOptions.signal?.aborted ||
 						output.parts.length > 0 ||
 						!built.sentPreferStrict ||
-						!isAnthropicWire(model, resolveMethod(model, runtimeOptions.method)) ||
+						!anthropicWire ||
 						limitMessage === undefined
 					) {
 						throw error;
@@ -556,6 +558,7 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 						details: { reason: "strictToolLimits" },
 					});
 					preferNonStrict = true;
+					markStrictToolLimitsExceeded(runtimeOptions.sessionId);
 					built = await buildParams(preferNonStrict);
 				}
 			}

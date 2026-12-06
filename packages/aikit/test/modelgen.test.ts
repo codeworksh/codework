@@ -760,6 +760,15 @@ describe("githubCopilotBuiltInModels", () => {
 		}
 	});
 
+	it("marks strict tools supported on every Copilot route", () => {
+		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
+		const methods = new Set(Object.values(models).map((model) => model.api?.method));
+		expect(methods).toEqual(new Set(["chat", "messages", "responses"]));
+		for (const model of Object.values(models)) {
+			expect(model.compat?.supportsStrictMode, model.id).toBe(true);
+		}
+	});
+
 	it("marks adaptive Claude and in-place tool support for Responses models", () => {
 		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
 		const claude = models["claude-opus-4.8"]!;

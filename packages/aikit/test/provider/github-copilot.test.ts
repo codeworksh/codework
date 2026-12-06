@@ -6,6 +6,7 @@ import {
 	createGitHubCopilot,
 } from "../../src/providers/github-copilot/index.ts";
 import type * as Message from "../../src/message/message.ts";
+import type * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
 import { makeModel, makeUserMessage } from "../utils/fixtures.ts";
 import {
@@ -294,6 +295,53 @@ describe("GitHub Copilot Responses", () => {
 		expect(cannotDisable.stopReason, cannotDisable.errorMessage).toBe("stop");
 		expect(bodies[0]).toMatchObject({ reasoning: { effort: "none" } });
 		expect(bodies[1]).not.toHaveProperty("reasoning");
+	});
+
+	// Copilot runs a function tool without `strict` as strict, and the model fills omitted optional arguments.
+	it("gives every function tool an explicit strict flag, top-level and declared in place", async () => {
+		const parameters = {
+			type: "object" as const,
+			properties: { city: { type: "string" }, units: { type: "string" } },
+			required: ["city"],
+		};
+		const tools: Message.Tool[] = [
+			{ name: "plain", description: "Plain tool", parameters },
+			{
+				name: "prefer",
+				description: "Prefer tool",
+				parameters,
+				constrainedSampling: { type: "json_schema", strict: "prefer" },
+			},
+		];
+		const model = (compat: Model.Compatibility) =>
+			makeModel({
+				id: "gpt-6-luna",
+				provider: { id: "github-copilot", name: "GitHub Copilot", source: "custom", env: [] },
+				npm: "@codeworksh/ai-sdk-github-copilot",
+				api: { id: "gpt-6-luna", method: "responses" },
+				protocol: "github-copilot",
+				providerOptionsKey: "github-copilot",
+				compat: { supportsStrictMode: true, ...compat },
+			});
+		const sent = [];
+		for (const compat of [{}, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true }]) {
+			const { bodies, fetch } = sse(openAICodexTextEvents);
+			const result = await stream.complete(
+				model(compat),
+				{ messages: [makeUserMessage("hi")], tools },
+				{ apiKey: "ghu_test", factoryOptions: { fetch } },
+			);
+			expect(result.stopReason, result.errorMessage).toBe("stop");
+			const body = bodies[0] as { tools?: unknown[]; input: Array<{ tools?: unknown[] }> };
+			sent.push(body.tools ?? body.input.find((item) => item.tools)?.tools);
+		}
+
+		for (const declared of sent) {
+			expect(declared).toMatchObject([
+				{ name: "plain", strict: false },
+				{ name: "prefer", strict: true },
+			]);
+		}
 	});
 });
 
