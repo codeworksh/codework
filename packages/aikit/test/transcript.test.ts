@@ -16,7 +16,6 @@ import {
 } from "./utils/openai-codex.ts";
 
 type ResponsesBody = {
-	instructions?: string;
 	tools?: Array<{ name: string; description?: string }>;
 	input: Array<{
 		type?: string;
@@ -199,10 +198,11 @@ describe("transcript prompt changes on the Responses wire", () => {
 	it("keeps the leading prompt and sends a section change in place", async () => {
 		const [before, after] = await steps(changesModel());
 
-		expect(before?.instructions).toBe("base prompt");
-		expect(after?.instructions).toBe("base prompt");
+		expect(before).not.toHaveProperty("instructions");
+		expect(after).not.toHaveProperty("instructions");
 		expectGrowingPrefix([before?.input ?? [], after?.input ?? []]);
 		expect(after?.input).toMatchObject([
+			{ role: "developer", content: "base prompt" },
 			{ role: "developer", content: 'Updated system prompt section "codeword":\n\n<codeword>alpha</codeword>' },
 			{ role: "user" },
 			{ role: "developer", content: 'Updated system prompt section "codeword":\n\n<codeword>bravo</codeword>' },
@@ -213,8 +213,19 @@ describe("transcript prompt changes on the Responses wire", () => {
 	it("folds every change into the leading prompt on a model without mid-conversation system messages", async () => {
 		const [, after] = await steps(plainModel());
 
-		expect(after?.instructions).toBe("base prompt\n\n<codeword>bravo</codeword>");
-		expect(after?.input.map((item) => item.role)).toEqual(["user", "user"]);
+		expect(after).not.toHaveProperty("instructions");
+		expect(after?.input).toMatchObject([
+			{ role: "developer", content: "base prompt\n\n<codeword>bravo</codeword>" },
+			{ role: "user" },
+			{ role: "user" },
+		]);
+	});
+
+	it("sends no instructions field and no developer item without a system prompt", async () => {
+		const body = await capture(changesModel(), { messages: [makeUserMessage("first")] });
+
+		expect(body).not.toHaveProperty("instructions");
+		expect(body.input).toMatchObject([{ role: "user" }]);
 	});
 
 	it("sends a prompt update and a tool removal of one message as one developer message", async () => {

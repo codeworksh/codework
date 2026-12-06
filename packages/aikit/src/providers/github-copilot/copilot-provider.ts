@@ -31,7 +31,6 @@ const PLACEHOLDER_API_KEY = "github-copilot";
 
 /** The copilot fetch reads the JSON body for its headers, so it goes uncompressed. */
 const COPILOT_RESPONSES_REQUEST: ResponsesRequestProfile = {
-	systemPrompt: "developer",
 	maxOutputTokens: true,
 	encryptedReasoning: "withEffort",
 	compress: false,
