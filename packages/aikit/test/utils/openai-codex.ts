@@ -36,7 +36,7 @@ export function openAICodexModels(): Record<string, Model.Info> {
 		limit: { context: 1_050_000, output: 128_000 },
 	});
 	const ids: Array<[string, string[]]> = [
-		["gpt-5.3-codex-spark", ["text"]],
+		["gpt-5.6-sol", ["text"]],
 		["gpt-5.6-luna", ["text", "image"]],
 		["gpt-6-luna", ["text", "image"]],
 	];
