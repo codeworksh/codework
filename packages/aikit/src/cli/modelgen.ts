@@ -405,7 +405,7 @@ function isAnthropicMessages(model: Model.Info): boolean {
 const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|opus-5|(sonnet|haiku)-5[-.]5/;
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
-	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-]1)?)(?:-\d{8})?$/;
+	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
 
 // Checked live against the Messages API: effort levels each adaptive family
 // accepts, the 5.5 and Fable models that reject `thinking: {type: "disabled"}`, and
@@ -437,7 +437,7 @@ function applyAnthropicMetadata(model: Model.Info): void {
 		mergeThinkingLevelMap(model, { off: null });
 	}
 	if (ANTHROPIC_NO_TEMPERATURE.test(id)) mergeCompat(model, { supportsTemperature: false });
-	// Copilot passes these system messages through but rejects tool changes in them.
+	// Other hosts are unverified; Copilot sets these in its own section.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
 	}
@@ -741,8 +741,10 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		) {
 			mergeCompat(info, { supportsMidConvoSystemMessages: true });
 		}
+		// Copilot forwards mid-conversation system messages and their `tool_addition`/`tool_removal`
+		// blocks with their betas (checked live on Haiku and Sonnet 5.5).
 		if (method === Model.APIMethodEnum.messages && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
-			mergeCompat(info, { supportsMidConvoSystemMessages: true });
+			mergeCompat(info, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
 		}
 		if (method === Model.APIMethodEnum.responses && GITHUB_COPILOT_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
 			mergeCompat(info, { supportsAdditionalTools: true });

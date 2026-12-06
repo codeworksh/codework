@@ -710,7 +710,9 @@ export function convertMessages(
 				held.push({
 					role: "system",
 					content: sanitizeSurrogates(update),
-					providerOptions: { [Model.optionsKey(model)]: { toolChanges } },
+					// @ai-sdk/anthropic reads a system message's options only under `anthropic`,
+					// whatever the provider is named (Copilot).
+					providerOptions: { anthropic: { toolChanges } },
 				});
 				continue;
 			}
@@ -784,7 +786,8 @@ export function convertTools(
 	const result: ToolSet = {};
 	for (const tool of tools) {
 		const { inputSchema, strict, providerOptions } = toolWire(tool, model, method, preferNonStrict);
-		const key = model && deferred.has(tool.name) ? Model.optionsKey(model) : undefined;
+		// Only Anthropic defers tools, and @ai-sdk/anthropic reads a tool's options only under `anthropic`.
+		const key = deferred.has(tool.name) ? "anthropic" : undefined;
 		const options =
 			key === undefined
 				? providerOptions

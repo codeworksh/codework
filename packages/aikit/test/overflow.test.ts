@@ -171,6 +171,29 @@ describe("request byte-size overflow", () => {
 	});
 });
 
+describe("HTTP 413 overflow", () => {
+	// GitHub Copilot rejects a request body over its size limit with this body.
+	const rejected = (status: number, message = "failed to parse request", stopReason: "error" | "aborted" = "error") =>
+		makeAssistantMessage(model, {
+			stopReason,
+			errorMessage: message,
+			failure: { _tag: "InvalidRequest", message, retryable: false, status },
+		});
+
+	it("detects a 413 whatever its body says", () => {
+		expect(isContextOverflow(rejected(413), 1_000_000)).toBe(true);
+		expect(isContextOverflow(rejected(413, "payload too large"))).toBe(true);
+	});
+
+	it.each([
+		["the same body under another status", rejected(400)],
+		["413 in the body only", rejected(400, "failed to parse request: invalid value 413")],
+		["an aborted request", rejected(413, "failed to parse request", "aborted")],
+	])("does not flag %s", (_name, message) => {
+		expect(isContextOverflow(message)).toBe(false);
+	});
+});
+
 describe("length-stop overflow", () => {
 	it("detects a server that truncated the input to fill the window", () => {
 		// Xiaomi MiMo: input trimmed to fit exactly, leaving no room to generate.

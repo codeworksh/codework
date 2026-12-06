@@ -112,7 +112,7 @@ const apiMetadata = (error: APICallError): Metadata => {
 	);
 	return {
 		message,
-		retryable: worthRetrying(error.isRetryable, code, said.join(" ")),
+		retryable: worthRetrying(error.isRetryable, code, said.join(" "), error.statusCode),
 		...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 		...(code === undefined ? {} : { code }),
 		...(requestId === undefined ? {} : { requestId }),
@@ -219,8 +219,8 @@ const TRANSIENT_MESSAGE = new RegExp(
  * Whether another attempt can succeed. A quota or a context overflow never can, whatever the
  * provider flagged; otherwise the provider's own flag or transient wording decides.
  */
-const worthRetrying = (flagged: boolean, code: string | undefined, said: string): boolean =>
-	!isQuota({ code, message: said }) && !isOverflowText(said) && (flagged || TRANSIENT_MESSAGE.test(said));
+const worthRetrying = (flagged: boolean, code: string | undefined, said: string, status?: number): boolean =>
+	!isQuota({ code, message: said }) && !isOverflowText(said, status) && (flagged || TRANSIENT_MESSAGE.test(said));
 
 /** Classify by provider error code, then HTTP status; shared by request and in-stream failures. */
 const classify = (statusCode: number | undefined, details: Metadata): Failure => {
@@ -262,6 +262,7 @@ const fromStreamProvider = (error: StreamProviderError): Failure => {
 			error.isRetryable,
 			code,
 			[error.statusCode, code, message].filter((part) => part !== undefined).join(" "),
+			error.statusCode,
 		),
 		...(error.statusCode === undefined ? {} : { status: error.statusCode }),
 		...(code === undefined ? {} : { code }),
