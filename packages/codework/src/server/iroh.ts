@@ -268,6 +268,7 @@ const bindEndpoint = (
 		readonly seed: Uint8Array;
 		readonly alpns?: ReadonlyArray<Array<number>>;
 		readonly relays?: ReadonlyArray<string>;
+		readonly dynamicRelays?: boolean;
 		readonly offline?: boolean;
 	},
 ) =>
@@ -281,6 +282,8 @@ const bindEndpoint = (
 					builder.bindAddr("127.0.0.1:0");
 				} else if (options.relays !== undefined && options.relays.length > 0) {
 					builder.relayMode(binding.RelayMode.customFromUrls([...options.relays]));
+				} else if (options.dynamicRelays === true) {
+					builder.relayMode(binding.RelayMode.custom(binding.RelayMap.empty()));
 				} else {
 					builder.relayMode(binding.RelayMode.disabled());
 				}
@@ -293,6 +296,22 @@ const bindEndpoint = (
 		(endpoint) =>
 			Effect.promise(() => (endpoint.isClosed() ? Promise.resolve() : endpoint.close())).pipe(Effect.ignore),
 	);
+
+const syncRelays = (endpoint: Endpoint, current: ReadonlyArray<string>, next: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const prev = new Set(current);
+		const target = new Set(next);
+		for (const url of next) {
+			if (!prev.has(url)) {
+				yield* Effect.tryPromise(() => endpoint.insertRelay({ url })).pipe(Effect.ignore);
+			}
+		}
+		for (const url of current) {
+			if (!target.has(url)) {
+				yield* Effect.tryPromise(() => endpoint.removeRelay(url)).pipe(Effect.ignore);
+			}
+		}
+	});
 
 /**
  * Binds the machine's Iroh endpoint with its `machine.json` identity key (`ALPN = "codeworkrpc/1"`)
@@ -309,12 +328,14 @@ export const layer = Layer.effect(
 		const connections = yield* Door.Connections;
 		const transport = yield* Door.Transport;
 		const relaysEnv = yield* Config.String("CODEWORK_IROH_RELAYS").pipe(Config.option, Effect.orDie);
+		const managedRelays = !testing.offline && Option.isNone(relaysEnv);
 		// The environment overrides Relay's list, for development, tests and self-hosted relays.
-		const configuredRelays = testing.offline
+		// Relay-managed lists start immediately from disk cache and refresh in the background so startup never blocks.
+		let configuredRelays: ReadonlyArray<string> = testing.offline
 			? []
 			: Option.isSome(relaysEnv)
 				? parseRelays(relaysEnv.value)
-				: yield* MachineRelay.irohRelays(global.home).pipe(Effect.provide(NodeServices.layer));
+				: yield* MachineRelay.cachedIrohRelays(global.home).pipe(Effect.provide(NodeServices.layer));
 
 		const binding = yield* Effect.tryPromise(() => testing.load()).pipe(Effect.orElseSucceed(() => undefined));
 		if (binding === undefined) {
@@ -345,6 +366,7 @@ export const layer = Layer.effect(
 			seed,
 			alpns: [ALPN_BYTES],
 			relays: configuredRelays,
+			dynamicRelays: managedRelays,
 			offline: testing.offline,
 		}).pipe(
 			Effect.catch((error) =>
@@ -371,6 +393,25 @@ export const layer = Layer.effect(
 		};
 		const relayWatch = bound.watchHomeRelay(onRelay);
 		yield* Effect.addFinalizer(() => Effect.promise(() => relayWatch.stop()).pipe(Effect.ignore));
+
+		if (managedRelays) {
+			yield* MachineRelay.fetchIrohRelays(global.home).pipe(
+				Effect.provide(NodeServices.layer),
+				Effect.flatMap((fresh) =>
+					Option.isNone(fresh)
+						? Effect.void
+						: syncRelays(bound, configuredRelays, fresh.value).pipe(
+								Effect.andThen(
+									Effect.sync(() => {
+										configuredRelays = fresh.value;
+										currentRelay = bound.addr().relayUrl() ?? configuredRelays[0] ?? null;
+									}),
+								),
+							),
+				),
+				Effect.forkScoped,
+			);
+		}
 
 		const deadline = testing.deadline ?? HANDSHAKE_DEADLINE;
 		const globalHandshakes = Semaphore.makeUnsafe(MAX_HANDSHAKES);

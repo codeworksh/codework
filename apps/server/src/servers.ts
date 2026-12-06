@@ -344,7 +344,7 @@ export const layer = Layer.effect(
 					}).pipe(Effect.orDie)
 				: yield* Schema.decodeEffect(DeviceKey)(storedKey.key).pipe(Effect.orDie);
 
-		const irohContext = yield* Layer.build(Iroh.layer(deviceKey, Iroh.irohRelays.pipe(Effect.provide(Kv.layer))));
+		const irohContext = yield* Layer.build(Iroh.layer(deviceKey, Iroh.irohRelays).pipe(Layer.provide(Kv.layer)));
 		const iroh = Context.get(irohContext, Iroh.Service);
 
 		const list = sql<

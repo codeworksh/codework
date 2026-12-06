@@ -1,6 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- loads the optional native Iroh binding lazily. */
 /* oxlint-disable effecttsgo/process-env -- SEA unpacks native addons into CODEWORK_PACKAGES before Effect boots. */
-import type { Endpoint, EndpointAddr, EndpointId, RelayMode } from "@number0/iroh";
+import type { Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode } from "@number0/iroh";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -11,6 +11,7 @@ export interface Binding {
 	readonly Endpoint: typeof Endpoint;
 	readonly EndpointAddr: typeof EndpointAddr;
 	readonly EndpointId: typeof EndpointId;
+	readonly RelayMap: typeof RelayMap;
 	readonly RelayMode: typeof RelayMode;
 }
 

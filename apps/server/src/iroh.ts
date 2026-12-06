@@ -233,27 +233,54 @@ const parseRelays = (raw: string): ReadonlyArray<string> =>
 const relaysStore = { package: "@codeworksh/server", key: "irohRelays" };
 const isRelays = Schema.is(Relay.IrohRelays.fields.relays);
 
+/** A relay list source: `cached` reads local storage immediately, and `refresh` updates it from Relay in the background. */
+export interface RelaySource<R = never> {
+	readonly cached: Effect.Effect<ReadonlyArray<string>, never, R>;
+	readonly refresh: Effect.Effect<Option.Option<ReadonlyArray<string>>, never, R>;
+}
+
 /**
- * The `iroh-relay` hosts Relay lists, cached so a start without Relay keeps the last list. Empty when
- * neither answers: the endpoint then binds without a relay.
+ * The `iroh-relay` hosts Relay lists, cached in Kv so startup never blocks on Relay.
  */
-export const irohRelays = Effect.gen(function* () {
-	const kv = yield* Kv.Service;
-	const url = yield* Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefault("https://relay.codework.sh"));
-	const fetched = yield* HttpApiClient.make(Relay.Api, { baseUrl: url }).pipe(
-		Effect.flatMap((api) => api.iroh.relays()),
-		Effect.provide(FetchHttpClient.layer),
-		Effect.timeout(Duration.seconds(5)),
-		Effect.option,
-	);
-	if (Option.isSome(fetched)) {
-		yield* kv.set(relaysStore.package, relaysStore.key, [...fetched.value.relays]);
-		return fetched.value.relays;
-	}
-	yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; using the last known list`);
-	const cached = yield* kv.get(relaysStore.package, relaysStore.key);
-	return Option.isSome(cached) && isRelays(cached.value) ? cached.value : [];
-}).pipe(Effect.orDie);
+export const irohRelays: RelaySource<Kv.Service> = {
+	cached: Effect.gen(function* () {
+		const kv = yield* Kv.Service;
+		const cached = yield* kv.get(relaysStore.package, relaysStore.key);
+		return Option.isSome(cached) && isRelays(cached.value) ? cached.value : [];
+	}).pipe(Effect.orDie),
+	refresh: Effect.gen(function* () {
+		const kv = yield* Kv.Service;
+		const url = yield* Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefault("https://relay.codework.sh"));
+		const fetched = yield* HttpApiClient.make(Relay.Api, { baseUrl: url }).pipe(
+			Effect.flatMap((api) => api.iroh.relays()),
+			Effect.provide(FetchHttpClient.layer),
+			Effect.timeout(Duration.seconds(5)),
+			Effect.option,
+		);
+		if (Option.isSome(fetched)) {
+			yield* kv.set(relaysStore.package, relaysStore.key, [...fetched.value.relays]);
+			return Option.some(fetched.value.relays);
+		}
+		yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; keeping the cached list`);
+		return Option.none<ReadonlyArray<string>>();
+	}).pipe(Effect.orDie),
+};
+
+const syncRelays = (endpoint: Endpoint, current: ReadonlyArray<string>, next: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const prev = new Set(current);
+		const target = new Set(next);
+		for (const url of next) {
+			if (!prev.has(url)) {
+				yield* Effect.tryPromise(() => endpoint.insertRelay({ url })).pipe(Effect.ignore);
+			}
+		}
+		for (const url of current) {
+			if (!target.has(url)) {
+				yield* Effect.tryPromise(() => endpoint.removeRelay(url)).pipe(Effect.ignore);
+			}
+		}
+	});
 
 const dropConnection = (conn: Connection) => () => {
 	try {
@@ -297,18 +324,22 @@ export class Service extends Context.Service<
  * Builds the app server's Iroh client service bound to `deviceKey`, with `relays` (such as
  * {@link irohRelays}) unless `CODEWORK_IROH_RELAYS` overrides it; none when neither is given.
  */
-export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effect<ReadonlyArray<string>, never, R>) =>
+export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: RelaySource<R>) =>
 	Layer.effect(
 		Service,
 		Effect.gen(function* () {
 			const testing = yield* Testing;
 			const relaysEnv = yield* Config.String("CODEWORK_IROH_RELAYS").pipe(Config.option, Effect.orDie);
+			const managedRelays = !testing.offline && Option.isNone(relaysEnv) && relays !== undefined;
 			// The environment overrides Relay's list, for development, tests and self-hosted relays.
-			const configuredRelays = testing.offline
+			// Relay-managed lists start immediately from cache and refresh in the background so startup never blocks.
+			let configuredRelays: ReadonlyArray<string> = testing.offline
 				? []
 				: Option.isSome(relaysEnv)
 					? parseRelays(relaysEnv.value)
-					: yield* relays ?? Effect.succeed([]);
+					: relays !== undefined
+						? yield* relays.cached
+						: [];
 			const endpointId = yield* Jws.irohEndpointId(deviceKey).pipe(Effect.orDie);
 
 			const binding = yield* Effect.tryPromise(() => testing.load()).pipe(Effect.orElseSucceed(() => undefined));
@@ -337,6 +368,8 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effe
 							builder.bindAddr("127.0.0.1:0");
 						} else if (configuredRelays.length > 0) {
 							builder.relayMode(binding.RelayMode.customFromUrls([...configuredRelays]));
+						} else if (managedRelays) {
+							builder.relayMode(binding.RelayMode.custom(binding.RelayMap.empty()));
 						} else {
 							builder.relayMode(binding.RelayMode.disabled());
 						}
@@ -366,6 +399,23 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: Effect.Effe
 					pair: () => unavailable(),
 					connect: () => unavailable(),
 				});
+			}
+
+			if (managedRelays) {
+				yield* relays.refresh.pipe(
+					Effect.flatMap((fresh) =>
+						Option.isNone(fresh)
+							? Effect.void
+							: syncRelays(endpoint, configuredRelays, fresh.value).pipe(
+									Effect.andThen(
+										Effect.sync(() => {
+											configuredRelays = fresh.value;
+										}),
+									),
+								),
+					),
+					Effect.forkScoped,
+				);
 			}
 
 			const addrOf = (target: DialTarget) => {

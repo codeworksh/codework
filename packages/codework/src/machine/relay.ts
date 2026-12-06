@@ -35,14 +35,21 @@ const configuredUrl = Config.String("CODEWORK_RELAY_URL").pipe(Config.withDefaul
 
 const relaysJson = Schema.fromJsonString(Relay.IrohRelays);
 
-/**
- * The `iroh-relay` hosts to bind with, from the Relay this home is registered with (else the configured
- * one), cached in `<home>/relays.json` so a start without Relay keeps the last list. Empty when neither
- * answers: the endpoint then binds without a relay.
- */
-export const irohRelays = Effect.fn("Machine.irohRelays")(function* (home: string) {
+/** The `iroh-relay` hosts last saved in `<home>/relays.json`; empty when no cache exists yet. */
+export const cachedIrohRelays = Effect.fn("Machine.cachedIrohRelays")(function* (home: string) {
 	const fs = yield* FileSystem.FileSystem;
-	const cache = `${home}/relays.json`;
+	return yield* fs.readFileString(`${home}/relays.json`).pipe(
+		Effect.flatMap(Schema.decodeEffect(relaysJson)),
+		Effect.map((cached) => cached.relays),
+		Effect.orElseSucceed((): ReadonlyArray<string> => []),
+	);
+});
+
+/**
+ * Fetches the `iroh-relay` hosts from the Relay this home is registered with (else the configured one)
+ * and updates `<home>/relays.json`. Returns none when Relay does not answer within 5 seconds.
+ */
+export const fetchIrohRelays = Effect.fn("Machine.fetchIrohRelays")(function* (home: string) {
 	const stored = yield* File.read(home).pipe(Effect.orElseSucceed(() => Option.none()));
 	const url =
 		Option.isSome(stored) && stored.value.relay !== undefined ? stored.value.relay.url : yield* configuredUrl;
@@ -53,17 +60,13 @@ export const irohRelays = Effect.fn("Machine.irohRelays")(function* (home: strin
 	);
 	if (Option.isSome(fetched)) {
 		yield* Schema.encodeEffect(relaysJson)(fetched.value).pipe(
-			Effect.flatMap((text) => Private.write(cache, text)),
+			Effect.flatMap((text) => Private.write(`${home}/relays.json`, text)),
 			Effect.ignore,
 		);
-		return fetched.value.relays;
+		return Option.some(fetched.value.relays);
 	}
-	yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; using the last known list`);
-	return yield* fs.readFileString(cache).pipe(
-		Effect.flatMap(Schema.decodeEffect(relaysJson)),
-		Effect.map((cached) => cached.relays),
-		Effect.orElseSucceed((): ReadonlyArray<string> => []),
-	);
+	yield* Effect.logWarning(`Relay at ${url} did not list iroh-relay hosts; keeping the cached list`);
+	return Option.none<ReadonlyArray<string>>();
 });
 
 /** What this machine says about itself to the relay. */

@@ -785,7 +785,9 @@ it("a server announces itself only once it answers: pairing right after the line
 		CODEWORK_RELAY_URL: `http://127.0.0.1:${(stalled.address() as AddressInfo).port}`,
 	};
 	delete env["CODEWORK_IROH_RELAYS"];
+	const started = performance.now();
 	const served = await serveCli(["--home", dir], { cwd: dir, env });
+	expect(performance.now() - started).toBeLessThan(4_000);
 	const done = await runCli(["--home", dir, "machine", "pair"], { cwd: dir, env });
 	await served.stop();
 	const artifact = {
