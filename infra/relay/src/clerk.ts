@@ -9,13 +9,15 @@ export interface Profile {
 	readonly name: string | null;
 }
 
-/** The auth vendor, behind the two things the relay needs from it. */
+/** The auth vendor, behind the things the relay needs from it. */
 export class Clerk extends Context.Service<
 	Clerk,
 	{
 		/** The verified subject (`auth_id`) of a session token. */
 		readonly verify: (token: string) => Effect.Effect<string, Relay.Unauthorized | Relay.Unavailable>;
 		readonly profile: (authId: string) => Effect.Effect<Profile, Relay.Unavailable>;
+		/** Normalized lowercase verified email addresses belonging to `authId`. */
+		readonly verifiedEmails: (authId: string) => Effect.Effect<ReadonlyArray<string>, Relay.Unavailable>;
 	}
 >()("relay/Clerk") {
 	static readonly layer = Layer.effect(
@@ -25,6 +27,11 @@ export class Clerk extends Context.Service<
 			// The vendor's API, overridable so the E2E suite can make it unreachable.
 			const apiUrl = Option.getOrUndefined(yield* Config.option(Config.String("CLERK_API_URL")));
 			const client = createClerkClient({ secretKey, ...(apiUrl === undefined ? {} : { apiUrl }) });
+			const fetchUser = (authId: string) =>
+				Effect.tryPromise({
+					try: () => client.users.getUser(authId),
+					catch: () => new Relay.Unavailable({ message: "CodeWork's sign-in service isn't responding" }),
+				});
 			return Clerk.of({
 				verify: Effect.fn("Clerk.verify")(function* (token) {
 					// The package's verifyToken resolves to the claims and rejects on any failure. A token it refuses
@@ -50,14 +57,21 @@ export class Clerk extends Context.Service<
 				}),
 				profile: Effect.fn("Clerk.profile")(function* (authId) {
 					// Needed once, on a person's first sign-in: the vendor out of reach then is "try again".
-					const user = yield* Effect.tryPromise({
-						try: () => client.users.getUser(authId),
-						catch: () => new Relay.Unavailable({ message: "CodeWork's sign-in service isn't responding" }),
-					});
+					const user = yield* fetchUser(authId);
 					const email = user.primaryEmailAddress?.emailAddress;
 					if (email === undefined)
 						return yield* Effect.die(new Error(`Clerk user ${authId} has no email address`));
 					return { email, firstName: user.firstName, name: user.fullName };
+				}),
+				verifiedEmails: Effect.fn("Clerk.verifiedEmails")(function* (authId) {
+					const user = yield* fetchUser(authId);
+					const emails = new Set<string>();
+					for (const address of user.emailAddresses) {
+						if (address.verification?.status === "verified") {
+							emails.add(address.emailAddress.trim().toLowerCase());
+						}
+					}
+					return [...emails];
 				}),
 			});
 		}),

@@ -13,12 +13,41 @@ import { startServer } from "./server.ts";
 if (!app.isPackaged) app.setName("CodeWork Local");
 app.setPath(
 	"userData",
-	path.join(app.getPath("appData"), channel() === "latest" ? "codework" : `codework${channel()}`),
+	!app.isPackaged && process.env.CODEWORK_USER_DATA_DIR
+		? path.resolve(process.env.CODEWORK_USER_DATA_DIR)
+		: path.join(app.getPath("appData"), channel() === "latest" ? "codework" : `codework${channel()}`),
 );
 
 const SCHEME = app.isPackaged ? "codework" : "codeworkdev";
 const HOST = "app";
 const APP_URL = `${SCHEME}://${HOST}/`;
+const DEEP_LINK_HOST = "open";
+const ALLOWED_DEEP_LINK_ROUTES = new Set(["/workspaces/invites"]);
+
+/** Extracts an allowlisted in-app hash route from `codework://open/...` (ignores Clerk OAuth callbacks). */
+function routeFromDeepLink(raw: string): string | null {
+	try {
+		const url = new URL(raw);
+		if (url.protocol !== `${SCHEME}:` || url.host !== DEEP_LINK_HOST) return null;
+		const pathname = url.pathname.replace(/\/+$/, "") || "/";
+		return ALLOWED_DEEP_LINK_ROUTES.has(pathname) ? pathname : null;
+	} catch {
+		return null;
+	}
+}
+
+let pendingRoute: string | null = process.argv.map(routeFromDeepLink).find((route) => route !== null) ?? null;
+
+function focusAndNavigate(route: string) {
+	const window = BrowserWindow.getAllWindows()[0];
+	if (window === undefined) {
+		pendingRoute = route;
+		return;
+	}
+	if (window.isMinimized()) window.restore();
+	window.focus();
+	void window.webContents.executeJavaScript(`window.location.hash = ${JSON.stringify(`#${route}`)};`);
+}
 
 // When set (web dev server), the scheme proxies to it; otherwise the bundled
 // `@codeworksh/web` build is served from disk: the app's Resources when packaged,
@@ -165,14 +194,29 @@ function createMainWindow(): BrowserWindow {
 		if (url.startsWith("https:") || url.startsWith("http:")) void shell.openExternal(url);
 		return { action: "deny" };
 	});
-	void window.loadURL(APP_URL);
+	const initialRoute = pendingRoute;
+	pendingRoute = null;
+	void window.loadURL(initialRoute === null ? APP_URL : `${APP_URL}#${initialRoute}`);
 	return window;
 }
 
-// A second launch (the Start menu, a .desktop file) would start a second app server on the same
-// database, so it focuses the running app's window instead.
+// Handle macOS deep links (`codework://open/workspaces/invites`) on cold launch and while running.
+app.on("open-url", (event, url) => {
+	const route = routeFromDeepLink(url);
+	if (route === null) return;
+	event.preventDefault();
+	focusAndNavigate(route);
+});
+
+// A second launch (the Start menu, a .desktop file, or a deep link on Windows/Linux) would start a
+// second app server on the same database, so it focuses the running app's window instead.
 if (!app.requestSingleInstanceLock()) app.exit();
-app.on("second-instance", () => {
+app.on("second-instance", (_event, argv) => {
+	const route = argv.map(routeFromDeepLink).find((candidate) => candidate !== null) ?? null;
+	if (route !== null) {
+		focusAndNavigate(route);
+		return;
+	}
 	const window = BrowserWindow.getAllWindows()[0];
 	if (window === undefined) return;
 	if (window.isMinimized()) window.restore();

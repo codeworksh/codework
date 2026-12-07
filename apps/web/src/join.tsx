@@ -101,7 +101,7 @@ export function Join() {
 }
 
 /** The signed-in email, with Sign Out. */
-function Account() {
+export function Account() {
 	const me = useAtomValue(meAtom);
 	const signOut = useSignOut();
 	if (!AsyncResult.isSuccess(me)) return null;

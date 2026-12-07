@@ -1,16 +1,23 @@
 import { Context, Schema } from "effect";
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity } from "effect/http-api";
 import {
+	AccountId,
 	CheckResult,
 	EndpointId,
 	EndpointsPayload,
 	EndpointsResult,
+	Invite,
+	InviteEmail,
+	InviteId,
 	Machine,
 	MachineId,
 	MachineInfo,
 	Me,
+	Member,
 	PairingCreated,
 	PairingStatus,
+	PendingInvite,
+	Role,
 	SignedRequest,
 	Workspace,
 	WorkspaceId,
@@ -56,6 +63,12 @@ export class NotFound extends Schema.TaggedError<NotFound>()(
 	"Relay.NotFound",
 	{ message: Schema.String },
 	{ httpApiStatus: 404 },
+) {}
+
+export class Conflict extends Schema.TaggedError<Conflict>()(
+	"Relay.Conflict",
+	{ message: Schema.String },
+	{ httpApiStatus: 409 },
 ) {}
 
 /** A person whose session token the auth vendor verified: only the vendor's subject id. */
@@ -112,10 +125,25 @@ export class MeGroup extends HttpApiGroup.make("me")
 		HttpApiEndpoint.delete("unbind", "/v1/endpoints/:endpointId", {
 			params: { endpointId: EndpointId },
 		}),
+		/** Live pending workspace invites matching this person's Clerk-verified email(s). */
+		HttpApiEndpoint.get("invites", "/v1/invites", {
+			success: Schema.Array(PendingInvite),
+		}),
+		/** Atomically accepts a pending invite matching a verified email, returning the joined workspace. */
+		HttpApiEndpoint.post("accept", "/v1/invites/:inviteId/accept", {
+			params: { inviteId: InviteId },
+			success: Workspace,
+			error: [BadRequest, Forbidden, NotFound, Conflict],
+		}),
+		/** Declines a pending invite matching a verified email. */
+		HttpApiEndpoint.post("decline", "/v1/invites/:inviteId/decline", {
+			params: { inviteId: InviteId },
+			error: [Forbidden, NotFound, Conflict],
+		}),
 	)
 	.middleware(PersonAuth) {}
 
-/** People create workspaces and link/unlink owned machines in shared workspaces. */
+/** People create workspaces, manage members/invites, and link/unlink owned machines in shared workspaces. */
 export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/workspaces", {
@@ -140,6 +168,48 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 		HttpApiEndpoint.delete("unlink", "/v1/workspaces/:workspaceId/machines/:machineId", {
 			params: { workspaceId: WorkspaceId, machineId: MachineId },
 			error: [BadRequest, NotFound, Forbidden],
+		}),
+		/** Lists members of a shared workspace. Refuses personal (`local`) workspaces. */
+		HttpApiEndpoint.get("members", "/v1/workspaces/:workspaceId/members", {
+			params: { workspaceId: WorkspaceId },
+			success: Schema.Array(Member),
+			error: [BadRequest, Forbidden],
+		}),
+		/** Updates a member's role in a shared workspace. Refuses demoting the last owner. */
+		HttpApiEndpoint.patch("role", "/v1/workspaces/:workspaceId/members/:accountId", {
+			params: { workspaceId: WorkspaceId, accountId: AccountId },
+			payload: Schema.Struct({ role: Role }),
+			success: Member,
+			error: [BadRequest, Forbidden, NotFound, Conflict],
+		}),
+		/** Removes a member or leaves the workspace (`accountId === self`), unlinking their machines here. */
+		HttpApiEndpoint.delete("remove", "/v1/workspaces/:workspaceId/members/:accountId", {
+			params: { workspaceId: WorkspaceId, accountId: AccountId },
+			error: [BadRequest, Forbidden, NotFound, Conflict],
+		}),
+		/** Lists live pending invites for a shared workspace (`owner` or `admin`). */
+		HttpApiEndpoint.get("invites", "/v1/workspaces/:workspaceId/invites", {
+			params: { workspaceId: WorkspaceId },
+			success: Schema.Array(Invite),
+			error: [BadRequest, Forbidden],
+		}),
+		/** Creates an email invite to a shared workspace (`owner` or `admin`, defaults to `member`). */
+		HttpApiEndpoint.post("invite", "/v1/workspaces/:workspaceId/invites", {
+			params: { workspaceId: WorkspaceId },
+			payload: Schema.Struct({ email: InviteEmail, role: Schema.optional(Role) }),
+			success: Invite,
+			error: [BadRequest, Forbidden, Conflict],
+		}),
+		/** Resends a live pending invite, extending its expiry and re-triggering email delivery. */
+		HttpApiEndpoint.post("resend", "/v1/workspaces/:workspaceId/invites/:inviteId/resend", {
+			params: { workspaceId: WorkspaceId, inviteId: InviteId },
+			success: Invite,
+			error: [BadRequest, Forbidden, NotFound, Conflict],
+		}),
+		/** Revokes a pending invite (`owner` or `admin`). */
+		HttpApiEndpoint.delete("revoke", "/v1/workspaces/:workspaceId/invites/:inviteId", {
+			params: { workspaceId: WorkspaceId, inviteId: InviteId },
+			error: [BadRequest, Forbidden, NotFound],
 		}),
 	)
 	.middleware(PersonAuth) {}

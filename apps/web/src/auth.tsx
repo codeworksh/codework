@@ -79,17 +79,18 @@ function Screen({ children }: { readonly children?: ReactNode }) {
 
 function SignInScreen({ signingUp }: { readonly signingUp: boolean }) {
 	useEffect(reveal, []);
+	const redirect = window.location.hash.startsWith("#/") ? `/${window.location.hash}` : HOME;
 	return (
 		<Screen>
 			{signingUp ? (
-				<SignUp routing="path" path={SIGN_UP} signInUrl={SIGN_IN} forceRedirectUrl={HOME} />
+				<SignUp routing="path" path={SIGN_UP} signInUrl={SIGN_IN} forceRedirectUrl={redirect} />
 			) : (
 				<SignIn
 					routing="path"
 					path={SIGN_IN}
 					signUpUrl={SIGN_UP}
-					forceRedirectUrl={HOME}
-					signUpForceRedirectUrl={HOME}
+					forceRedirectUrl={redirect}
+					signUpForceRedirectUrl={redirect}
 				/>
 			)}
 		</Screen>

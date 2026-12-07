@@ -129,4 +129,33 @@ export const migrations = {
 			) STRICT
 		`;
 	}),
+	"2026120701_invites": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		// Email-only workspace invitations. Role and status are validated in application code rather than DB CHECKs.
+		yield* sql`
+			CREATE TABLE invite (
+				id           TEXT NOT NULL PRIMARY KEY,
+				workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+				email        TEXT NOT NULL,
+				role         TEXT NOT NULL,
+				invited_by   TEXT NOT NULL REFERENCES account(id),
+				status       TEXT NOT NULL,
+				expires_at   TEXT NOT NULL,
+				created_at   TEXT NOT NULL ${sql.literal(nowDefault)},
+				resolved_at  TEXT,
+				resolved_by  TEXT REFERENCES account(id)
+			) STRICT
+		`;
+		yield* sql`
+			CREATE UNIQUE INDEX invite_workspace_email_pending
+			ON invite (workspace_id, email)
+			WHERE status = 'pending'
+		`;
+		yield* sql`
+			CREATE INDEX invite_email_pending
+			ON invite (email)
+			WHERE status = 'pending'
+		`;
+	}),
 };

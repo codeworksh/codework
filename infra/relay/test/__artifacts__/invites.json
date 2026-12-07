@@ -1,0 +1,80 @@
+{
+	"personalRefused": {
+		"invite": 400,
+		"members": 400
+	},
+	"createAndDuplicate": {
+		"role": "member",
+		"duplicateStatus": 409,
+		"duplicateTag": "Relay.Conflict",
+		"duplicateMessage": "Already invited"
+	},
+	"mailerCalls": [
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		},
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		},
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		},
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		},
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		},
+		{
+			"authOk": true,
+			"workspaceName": "Design Team",
+			"role": "member"
+		}
+	],
+	"wrongEmailBlocked": {
+		"bobPendingCount": 0,
+		"acceptStatus": 403,
+		"declineStatus": 403
+	},
+	"acceptFlow": {
+		"pendingCountBefore": 1,
+		"memberCountBefore": 1,
+		"joinedRole": "member",
+		"doubleAcceptStatus": 409,
+		"reinviteMemberStatus": 409
+	},
+	"permissions": {
+		"memberListCount": 2,
+		"memberListInvitesStatus": 403,
+		"memberInviteStatus": 403,
+		"promotedRole": "admin",
+		"adminInviteOwnerStatus": 403,
+		"adminDemoteOwnerStatus": 403,
+		"adminRemoveOwnerStatus": 403,
+		"lastOwnerDemoteStatus": 409,
+		"lastOwnerLeaveStatus": 409
+	},
+	"declineRevokeExpire": {
+		"declineStatus": 204,
+		"pendingListCount": 1,
+		"revokeStatus": 204,
+		"acceptRevokedStatus": 409,
+		"acceptExpiredStatus": 409,
+		"reinviteAfterExpiredStatus": 200
+	},
+	"autoUnlinkOnRemove": {
+		"machinesBefore": 1,
+		"removeStatus": 204,
+		"machinesAfter": 0
+	}
+}

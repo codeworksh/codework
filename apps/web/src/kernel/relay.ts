@@ -337,3 +337,119 @@ export const fetchRelayMachinesAtom = runtime.fn(
 			return [...mine, ...lists.flat()];
 		}),
 );
+
+/** Live pending workspace invites matching the signed-in person's Clerk-verified email(s). */
+export const myInvitesAtom = runtime
+	.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			if ((yield* currentToken()) === null) return [] as ReadonlyArray<Relay.PendingInvite>;
+			return yield* client.me.invites().pipe(Effect.catchIf(isTransient, () => Effect.succeed([])));
+		}),
+	)
+	.pipe(Atom.keepAlive);
+
+/** Accepts a pending invite, switches into the joined workspace, and refreshes account/invite state. */
+export const acceptInviteAtom = runtime.fn((inviteId: string, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		const workspace = yield* client.me.accept({ params: { inviteId } });
+		get.set(chosenAtom, workspace.id);
+		get.refresh(meAtom);
+		get.refresh(myInvitesAtom);
+		return workspace;
+	}),
+);
+
+/** Declines a pending invite and refreshes pending invites. */
+export const declineInviteAtom = runtime.fn((inviteId: string, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.me.decline({ params: { inviteId } });
+		get.refresh(myInvitesAtom);
+	}),
+);
+
+/** Members of a shared workspace. */
+export const workspaceMembersAtom = Atom.family((workspaceId: string) =>
+	runtime.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return yield* client.workspace.members({ params: { workspaceId } });
+		}),
+	),
+);
+
+/** Pending invites of a shared workspace (for owners and admins). */
+export const workspaceInvitesAtom = Atom.family((workspaceId: string) =>
+	runtime.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return yield* client.workspace.invites({ params: { workspaceId } });
+		}),
+	),
+);
+
+/** Sends an email invite to a shared workspace (defaults to `member`). */
+export const createInviteAtom = runtime.fn(
+	(input: { readonly workspaceId: string; readonly email: string; readonly role?: typeof Relay.Role.Type }, get) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const invite = yield* client.workspace.invite({
+				params: { workspaceId: input.workspaceId },
+				payload: input.role === undefined ? { email: input.email } : { email: input.email, role: input.role },
+			});
+			get.refresh(workspaceInvitesAtom(input.workspaceId));
+			return invite;
+		}),
+);
+
+/** Resends a pending workspace invite, extending its expiry and re-triggering email delivery. */
+export const resendInviteAtom = runtime.fn((input: { readonly workspaceId: string; readonly inviteId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		const invite = yield* client.workspace.resend({
+			params: { workspaceId: input.workspaceId, inviteId: input.inviteId },
+		});
+		get.refresh(workspaceInvitesAtom(input.workspaceId));
+		return invite;
+	}),
+);
+
+/** Revokes a pending workspace invite. */
+export const revokeInviteAtom = runtime.fn((input: { readonly workspaceId: string; readonly inviteId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.workspace.revoke({
+			params: { workspaceId: input.workspaceId, inviteId: input.inviteId },
+		});
+		get.refresh(workspaceInvitesAtom(input.workspaceId));
+	}),
+);
+
+/** Updates a member's role in a shared workspace. */
+export const updateMemberRoleAtom = runtime.fn(
+	(input: { readonly workspaceId: string; readonly accountId: string; readonly role: typeof Relay.Role.Type }, get) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const updated = yield* client.workspace.role({
+				params: { workspaceId: input.workspaceId, accountId: input.accountId },
+				payload: { role: input.role },
+			});
+			get.refresh(workspaceMembersAtom(input.workspaceId));
+			get.refresh(meAtom);
+			return updated;
+		}),
+);
+
+/** Removes a member or leaves a shared workspace (`accountId === self`). */
+export const removeMemberAtom = runtime.fn((input: { readonly workspaceId: string; readonly accountId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.workspace.remove({
+			params: { workspaceId: input.workspaceId, accountId: input.accountId },
+		});
+		get.refresh(workspaceMembersAtom(input.workspaceId));
+		get.refresh(meAtom);
+	}),
+);

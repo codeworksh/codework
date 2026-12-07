@@ -18,7 +18,7 @@ function brandedElectron() {
 	const target = path.join(desktopDir, ".electron-runtime", `${APP_NAME}.app`);
 	const marker = path.join(desktopDir, ".electron-runtime", "source");
 	const binary = path.join(target, "Contents", "MacOS", "Electron");
-	const stamp = `${source}\n${APP_ID}\n${APP_NAME}`;
+	const stamp = `${source}\n${APP_ID}\n${APP_NAME}\ncodeworkdev`;
 	if (existsSync(marker) && readFileSync(marker, "utf8") === stamp) return binary;
 
 	rmSync(target, { recursive: true, force: true });
@@ -31,6 +31,13 @@ function brandedElectron() {
 		["CFBundleIdentifier", APP_ID],
 	])
 		execFileSync("plutil", ["-replace", key, "-string", value, plist]);
+	execFileSync("plutil", [
+		"-replace",
+		"CFBundleURLTypes",
+		"-json",
+		JSON.stringify([{ CFBundleURLName: APP_ID, CFBundleURLSchemes: ["codeworkdev"] }]),
+		plist,
+	]);
 	execFileSync("codesign", ["--force", "--deep", "--sign", "-", target]);
 	writeFileSync(marker, stamp);
 	return binary;

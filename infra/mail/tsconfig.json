@@ -1,0 +1,7 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"tsBuildInfoFile": "../../.cache/typescript/mail.tsbuildinfo"
+	},
+	"include": ["src", "test", "alchemy.run.ts", "vite.config.ts"]
+}

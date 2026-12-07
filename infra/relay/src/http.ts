@@ -6,7 +6,9 @@ import { HttpApiBuilder } from "effect/http-api";
 import { Accounts } from "./accounts.ts";
 import { Clerk } from "./clerk.ts";
 import { home } from "./home.ts";
+import { Invites } from "./invites.ts";
 import { Machines } from "./machines.ts";
+import { Mailer } from "./mailer.ts";
 
 const PersonAuthLayer = Layer.effect(
 	Relay.PersonAuth,
@@ -41,6 +43,7 @@ const MeHandlers = HttpApiBuilder.group(
 	"me",
 	Effect.fn(function* (handlers) {
 		const accounts = yield* Accounts;
+		const invites = yield* Invites;
 		const machines = yield* Machines;
 		return handlers
 			.handle("get", ({ query }) =>
@@ -72,6 +75,21 @@ const MeHandlers = HttpApiBuilder.group(
 				Effect.gen(function* () {
 					return yield* machines.unbind((yield* Relay.Person).authId, params.endpointId);
 				}),
+			)
+			.handle("invites", () =>
+				Effect.gen(function* () {
+					return yield* invites.listMyInvites((yield* Relay.Person).authId);
+				}),
+			)
+			.handle("accept", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.acceptInvite((yield* Relay.Person).authId, params.inviteId);
+				}),
+			)
+			.handle("decline", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.declineInvite((yield* Relay.Person).authId, params.inviteId);
+				}),
 			);
 	}),
 ).pipe(Layer.provide(PersonAuthLayer));
@@ -82,6 +100,7 @@ const WorkspaceHandlers = HttpApiBuilder.group(
 	Effect.fn(function* (handlers) {
 		const machines = yield* Machines;
 		const accounts = yield* Accounts;
+		const invites = yield* Invites;
 		return handlers
 			.handle("create", ({ payload }) =>
 				Effect.gen(function* () {
@@ -101,6 +120,51 @@ const WorkspaceHandlers = HttpApiBuilder.group(
 			.handle("unlink", ({ params }) =>
 				Effect.gen(function* () {
 					return yield* machines.unlink((yield* Relay.Person).authId, params.workspaceId, params.machineId);
+				}),
+			)
+			.handle("members", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.listMembers((yield* Relay.Person).authId, params.workspaceId);
+				}),
+			)
+			.handle("role", ({ params, payload }) =>
+				Effect.gen(function* () {
+					return yield* invites.updateRole(
+						(yield* Relay.Person).authId,
+						params.workspaceId,
+						params.accountId,
+						payload.role,
+					);
+				}),
+			)
+			.handle("remove", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.removeMember((yield* Relay.Person).authId, params.workspaceId, params.accountId);
+				}),
+			)
+			.handle("invites", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.listWorkspaceInvites((yield* Relay.Person).authId, params.workspaceId);
+				}),
+			)
+			.handle("invite", ({ params, payload }) =>
+				Effect.gen(function* () {
+					return yield* invites.createInvite(
+						(yield* Relay.Person).authId,
+						params.workspaceId,
+						payload.email,
+						payload.role,
+					);
+				}),
+			)
+			.handle("resend", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.resendInvite((yield* Relay.Person).authId, params.workspaceId, params.inviteId);
+				}),
+			)
+			.handle("revoke", ({ params }) =>
+				Effect.gen(function* () {
+					return yield* invites.revokeInvite((yield* Relay.Person).authId, params.workspaceId, params.inviteId);
 				}),
 			);
 	}),
@@ -152,6 +216,8 @@ const desktopOrigins = ["codework://app", "codeworkdev://app"];
 export const routes = Layer.mergeAll(
 	HttpApiBuilder.layer(Relay.Api).pipe(
 		Layer.provide([MeHandlers, WorkspaceHandlers, MachineHandlers, IrohHandlers]),
+		Layer.provide(Invites.layer),
+		Layer.provide(Mailer.layer),
 		Layer.provide(Machines.layer),
 		Layer.provideMerge(Accounts.layer),
 		Layer.provide(Clerk.layer),
@@ -159,7 +225,7 @@ export const routes = Layer.mergeAll(
 	HttpRouter.add("GET", "/", HttpServerResponse.html(home)),
 	HttpRouter.cors({
 		allowedOrigins: desktopOrigins,
-		allowedMethods: ["GET", "POST", "DELETE"],
+		allowedMethods: ["GET", "POST", "PATCH", "DELETE"],
 		// Effect's HTTP client also sends trace context with every request.
 		allowedHeaders: ["authorization", "content-type", "b3", "traceparent", "tracestate"],
 	}),

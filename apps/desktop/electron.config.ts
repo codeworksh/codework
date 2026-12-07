@@ -30,6 +30,7 @@ export default {
 	electronLanguages: ["en-US"],
 	copyright: "Copyright © CodeWork",
 	directories: { output: "dist", buildResources: "resources" },
+	protocols: [{ name: "CodeWork", schemes: ["codework"] }],
 	// appId too: on Windows the app takes it as its AppUserModelID, the one the installer gives its shortcuts.
 	// channel: the app keeps its data in the CodeWork home under desktop/<channel>.
 	extraMetadata: { name: packageName, productName, appId, channel, homepage: "https://www.codework.sh" },

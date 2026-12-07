@@ -2,6 +2,7 @@ import * as Alchemy from "alchemy";
 import * as Cloudflare from "alchemy/Cloudflare";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 /**
  * Relay on Cloudflare Workers. The live stage serves https://relay.codework.sh; other stages, such as
@@ -16,6 +17,8 @@ export default Alchemy.Stack(
 	},
 	Effect.gen(function* () {
 		const stage = yield* Alchemy.Stage;
+		const mailUrl = yield* Config.String("MAIL_URL").pipe(Config.option);
+		const mailToken = yield* Config.Redacted("MAIL_AUTH_TOKEN").pipe(Config.option);
 		const worker = yield* Cloudflare.Worker("Relay", {
 			name: `relay-${stage}`,
 			main: "./src/worker.ts",
@@ -25,6 +28,8 @@ export default Alchemy.Stack(
 				DATABASE_AUTH_TOKEN: Config.Redacted("DATABASE_AUTH_TOKEN"),
 				CLERK_SECRET_KEY: Config.Redacted("CLERK_SECRET_KEY"),
 				IROH_AUTH_TOKEN: Config.Redacted("IROH_AUTH_TOKEN"),
+				...(Option.isSome(mailUrl) && mailUrl.value.trim() !== "" ? { MAIL_URL: mailUrl.value.trim() } : {}),
+				...(Option.isSome(mailToken) ? { MAIL_AUTH_TOKEN: mailToken.value } : {}),
 			},
 			build: {
 				// `development` resolves workspace packages such as @codeworksh/schema to their sources, as

@@ -48,9 +48,13 @@ One Ed25519 identity key in `<home>/machine.json` ([file.ts](../../packages/code
 - **`vouch` (`POST /v1/endpoints`):** A signed-in account may vouch for paired peers' endpoint ids (capped per account) so unregistered machines can still use the managed `iroh-relay` for pairing and root access. Vouches admit to `iroh-relay` only and never authorize `check`.
 - **`POST /v1/machines/check`:** The single place Relay authorizes access to a machine. The machine signs `{ endpoint, actor }`, and `endpoint` must be bound in a live `devkey` to `actor.id`. If that account owns the machine, Relay answers `owner` and asks nothing of `actor.scope`: ownership is a fact about the account and the machine, so no workspace membership or link is involved. Otherwise it answers `view` only when `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to and the machine is linked to it, and refuses anything else. A revoked or replaced machine gets `MachineRevoked`, which tells it to clear its local `relay` state and drop every owner and member connection.
 
-## Roles
+## Roles and Invites
 
-Owners, admins and members belong to shared workspaces. Only a machine's owner may register a replacement for its UUID, unregister it, or link it to a shared workspace. Both the machine's owner and a workspace owner or admin may unlink it from that workspace.
+Owners, admins and members belong to shared workspaces; personal (`local`) workspaces refuse all invite and member operations. Only a machine's owner may register a replacement for its UUID, unregister it, or link it to a shared workspace. Both the machine's owner and a workspace owner or admin may unlink it from that workspace.
+
+- **Invites are email-only and explicit.** Owners and admins invite by email (defaulting to `member`; admins cannot invite or promote to `owner`, and duplicate pending invites return `409 Conflict` rather than silently extending expiry). Invitees never auto-join: Relay matches pending invites against the caller's Clerk-verified email addresses ([clerk.ts](../../infra/relay/src/clerk.ts)), and the invitee explicitly accepts or declines.
+- **Last-owner invariant and machine cleanup.** Removing a member, leaving a workspace, or demoting a role refuses to leave a shared workspace without an owner. Removing or leaving deletes that account's `link` rows in that workspace inside the same transaction so departed members' machines are unlinked immediately.
+- **Email delivery is swappable and best-effort.** [mailer.ts](../../infra/relay/src/mailer.ts) posts to `MAIL_URL` ([infra/mail](../../infra/mail)) with `MAIL_AUTH_TOKEN` when configured, or logs and succeeds when unset. Mail failures never roll back an invite.
 
 ## Heartbeats
 

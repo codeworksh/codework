@@ -1,3 +1,4 @@
+import { Relay } from "@codeworksh/schema/relay";
 import { useAtomValue } from "@effect/atom-react";
 import { ArrowLeftIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
@@ -31,9 +32,14 @@ export function SettingsSidebar() {
 	const back = useTabReturn();
 	const [query, setQuery] = useState("");
 	const current = useAtomValue(workspaceAtom);
-	const workspaceId = AsyncResult.isSuccess(current) ? current.value?.id : undefined;
-	// The account's pages sit under the workspace, so they wait for it.
-	const matches = search(query).filter((section) => !section.to.includes("$workspaceId") || workspaceId !== undefined);
+	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
+	const workspaceId = workspace?.id;
+	const isShared = workspace !== undefined && !Relay.isPersonalWorkspace(workspace);
+	// The account's and workspace's pages sit under the workspace, so they wait for it; shared-only sections hide on personal.
+	const matches = search(query).filter(
+		(section) =>
+			(!section.to.includes("$workspaceId") || workspaceId !== undefined) && (!section.sharedOnly || isShared),
+	);
 	const params = { workspaceId: workspaceId ?? "" };
 	const groups = [...new Set(matches.map((section) => section.group))];
 	return (

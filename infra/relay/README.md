@@ -7,7 +7,7 @@ Relay never runs an agent and never carries RPC traffic. Read [docs/internals/10
 ## Responsibilities
 
 - Creating a person's account and personal workspace (`local`) on their first call to `/v1/me`.
-- Creating shared workspaces, managing links between owned machines and shared workspaces, and listing personal (`GET /v1/machines`) and shared workspace (`GET /v1/workspaces/:wid/machines`) machines with online status, endpoint id and home `iroh-relay` URL.
+- Creating shared workspaces, inviting teammates by email (with explicit accept/decline, resend and revoke), managing member roles (`owner`, `admin`, `member`), managing links between owned machines and shared workspaces, and listing personal (`GET /v1/machines`) and shared workspace (`GET /v1/workspaces/:wid/machines`) machines with online status, endpoint id and home `iroh-relay` URL.
 - Running machine registration (`POST /v1/machines`, `/v1/machines/poll`, `/v1/machines/approve`) under stable UUIDs, including owner-only replacement of rebuilt machines.
 - Accepting signed heartbeats, revokes and access checks (`POST /v1/machines/check`): owner for the machine's own account, view for linked workspace members.
 - Binding desktop device keys and per-account vouches (`POST /v1/endpoints`), and answering `iroh-relay` admission callouts (`POST /v1/iroh/auth`).
@@ -20,6 +20,8 @@ People call with a Clerk session token. Machines never hold a session: every mac
 - [`src/worker.ts`](./src/worker.ts) is the Cloudflare Workers entry, and [`alchemy.run.ts`](./alchemy.run.ts) deploys it. The Worker never migrates; [`src/migrate.ts`](./src/migrate.ts) runs before each deploy.
 - [`src/http.ts`](./src/http.ts) wires the HTTP handlers, person auth and CORS.
 - [`src/accounts.ts`](./src/accounts.ts) holds accounts, workspaces and membership.
+- [`src/invites.ts`](./src/invites.ts) holds email invites, accept/decline, role updates and member removal.
+- [`src/mailer.ts`](./src/mailer.ts) is the swappable email delivery seam (`MAIL_URL` + `MAIL_AUTH_TOKEN`, backed by [`infra/mail`](../mail)).
 - [`src/machines.ts`](./src/machines.ts) holds connects, approvals, links, heartbeats and revokes.
 - [`src/clerk.ts`](./src/clerk.ts) wraps the auth vendor behind token verification and profile lookup.
 - [`src/db.ts`](./src/db.ts) and [`src/migrations.ts`](./src/migrations.ts) are the libSQL client and its migrations, shipped as code; [`src/sqlite.ts`](./src/sqlite.ts) holds the helpers for ids, times and booleans. Keep schema and migration changes together.
@@ -67,6 +69,7 @@ Production is the Worker at `https://relay.codework.sh` on Cloudflare (DNS is th
 - `DATABASE_AUTH_TOKEN`, a token for that database that doesn't expire (`turso db tokens create <db>`).
 - `CLERK_SECRET_KEY`, the Clerk production secret key.
 - `IROH_AUTH_TOKEN`, the bearer token the managed `iroh-relay` hosts send. It must match their `IROH_RELAY_HTTP_BEARER_TOKEN` ([infra/iroh](../iroh)).
+- `MAIL_URL` and `MAIL_AUTH_TOKEN` _(optional)_, pointing at [`infra/mail`](../mail) (`https://mail.codework.sh`) and its shared bearer token for invite email delivery. When unset, invites work in-app without sending email.
 
 To deploy, from `infra/relay` with your Cloudflare login for alchemy:
 

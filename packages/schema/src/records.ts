@@ -7,8 +7,25 @@ import { EndpointId } from "./jws.ts";
 
 export const Role = Schema.Literals(["owner", "admin", "member"]);
 
+/** An account's id, which the relay assigns; anything else is refused at the wire. */
+export const AccountId = Schema.String.check(Schema.isUUID());
+
 /** A workspace's id, which the relay assigns; anything else is refused at the wire. */
 export const WorkspaceId = Schema.String.check(Schema.isUUID());
+
+/** An invite's id, which the relay assigns; anything else is refused at the wire. */
+export const InviteId = Schema.String.check(Schema.isUUID());
+
+/** A normalized invite email address. */
+export const InviteEmail = Schema.Trim.check(
+	Schema.isNonEmpty(),
+	Schema.isMaxLength(254),
+	Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+);
+
+/** Application-level invite lifecycle status. */
+export const InviteStatus = Schema.Literals(["pending", "accepted", "declined", "revoked"]);
+export type InviteStatus = typeof InviteStatus.Type;
 
 /** A workspace's slug, unique per account: `"local"` is the personal workspace. */
 export const WorkspaceSlug = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/));
@@ -40,6 +57,42 @@ export class Workspace extends Schema.Class<Workspace>("Relay.Workspace")({
 export class Me extends Schema.Class<Me>("Relay.Me")({
 	account: Account,
 	workspaces: Schema.Array(Workspace),
+}) {}
+
+export const Inviter = Schema.Struct({
+	id: AccountId,
+	email: Schema.String,
+	name: Schema.NullOr(Schema.String),
+});
+export type Inviter = typeof Inviter.Type;
+
+export class Member extends Schema.Class<Member>("Relay.Member")({
+	accountId: AccountId,
+	email: Schema.String,
+	name: Schema.NullOr(Schema.String),
+	role: Role,
+	createdAt: Schema.String,
+}) {}
+
+export class Invite extends Schema.Class<Invite>("Relay.Invite")({
+	id: InviteId,
+	workspaceId: WorkspaceId,
+	email: Schema.String,
+	role: Role,
+	invitedBy: Inviter,
+	createdAt: Schema.String,
+	expiresAt: Schema.String,
+}) {}
+
+export class PendingInvite extends Schema.Class<PendingInvite>("Relay.PendingInvite")({
+	id: InviteId,
+	workspaceId: WorkspaceId,
+	workspaceName: Schema.String,
+	memberCount: Schema.Int,
+	role: Role,
+	invitedBy: Inviter,
+	createdAt: Schema.String,
+	expiresAt: Schema.String,
 }) {}
 
 /** How a machine got its id: generated on first run, or set with `--machine-id`. */
