@@ -30,9 +30,18 @@ export function Toasts() {
 			<Toaster
 				position="bottom-right"
 				toastOptions={{
+					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "border-edge! bg-frame! text-ink! shadow-lg!",
-						description: "text-ink-muted!",
+						toast: "gap-2.5! rounded-[12px]! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
+						title: "font-medium!",
+						description: "text-xs! text-ink-muted!",
+						// The app's own extra-small buttons, primary and quiet.
+						actionButton: "h-6! rounded-md! bg-primary! px-2! text-xs! font-medium! text-primary-foreground!",
+						cancelButton: "h-6! rounded-md! bg-ink/6! px-2! text-xs! font-medium! text-ink!",
+						success: "[&_[data-icon]]:text-success",
+						error: "[&_[data-icon]]:text-destructive",
+						warning: "[&_[data-icon]]:text-warning",
+						info: "[&_[data-icon]]:text-ink-muted",
 					},
 				}}
 			/>
