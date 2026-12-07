@@ -1,7 +1,7 @@
 {
 	"binaries": {
 		"rg": "rg",
-		"fd": "$HOME/.codework/bin/fd"
+		"fd": "$HOME/.codework/bin/fd/10.5.2/fd"
 	},
 	"grep": {
 		"basic": {
