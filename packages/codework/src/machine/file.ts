@@ -118,10 +118,12 @@ const locked = <A, E, R>(home: string, effect: Effect.Effect<A, E, R>) =>
 			Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 100 }),
 			Effect.mapError(() => new MachineError({ message: `${lock} is held by another process` })),
 		);
+		let ownerWritten = false;
 		const release = readOwner(fs, lock).pipe(
-			Effect.flatMap((owner) =>
-				Option.isNone(owner) || owner.value.token === token ? fs.remove(lock, { recursive: true }) : Effect.void,
-			),
+			Effect.flatMap((owner) => {
+				const owns = ownerWritten ? Option.isSome(owner) && owner.value.token === token : Option.isNone(owner);
+				return owns ? fs.remove(lock, { recursive: true }) : Effect.void;
+			}),
 			Effect.ignore,
 		);
 		return yield* Effect.gen(function* () {
@@ -130,7 +132,10 @@ const locked = <A, E, R>(home: string, effect: Effect.Effect<A, E, R>) =>
 				createdAt: yield* Clock.currentTimeMillis,
 				token,
 			});
-			yield* fs.writeFileString(lockOwnerFile(lock), encoded).pipe(Effect.ignore);
+			yield* fs.writeFileString(lockOwnerFile(lock), encoded).pipe(
+				Effect.tap(() => Effect.sync(() => (ownerWritten = true))),
+				Effect.ignore,
+			);
 			return yield* effect;
 		}).pipe(Effect.ensuring(release));
 	});

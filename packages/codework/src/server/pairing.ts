@@ -31,6 +31,8 @@ const maxCodeAttempts = 5;
 const maxPeerAttempts = 5;
 const attemptWindow = Duration.toMillis("10 minutes");
 const lockoutLife = Duration.toMillis("5 minutes");
+/** Upper bound on tracked peers so a spoofed-IP or random-endpoint flood cannot grow memory unboundedly. */
+const maxTrackedPeers = 10_000;
 
 /** Crockford's base32: no I, L, O or U, so a code read aloud is typed back right. */
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -243,6 +245,10 @@ export const layer = Layer.effect(
 							if (state.failures >= maxPeerAttempts) {
 								state.blockedUntil = now + lockoutLife;
 								state.failures = 0;
+							}
+							if (!peerAttempts.has(peer) && peerAttempts.size >= maxTrackedPeers) {
+								const oldest = peerAttempts.keys().next().value;
+								if (oldest !== undefined) peerAttempts.delete(oldest);
 							}
 							peerAttempts.set(peer, state);
 						}

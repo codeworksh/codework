@@ -550,7 +550,12 @@ export const layer = Layer.effect(
 											message:
 												"That pairing code was not accepted. Run codework machine pair on the machine for a new one.",
 										})
-									: fail("No Machine answered at that endpoint ID. Check it, then try again."),
+									: error.reason === "rate_limited"
+										? new PairingRefused({
+												message:
+													"Too many pairing attempts. Wait a few minutes, then try again with a new code.",
+											})
+										: fail("No Machine answered at that endpoint ID. Check it, then try again."),
 							),
 						);
 					return {
