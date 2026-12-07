@@ -98,12 +98,13 @@ describe("mail worker", () => {
 		expect(msg.from).toBe("CodeWork <notifications@codework.sh>");
 		expect(msg.to).toBe("Bob@Example.com");
 		expect(msg.subject).toBe("Alice <Owner> invited you to join Acme <Labs> & Co on CodeWork");
-		expect(msg.text).toContain("join as Admin");
+		expect(msg.text).toContain("Sign in as Bob@Example.com to join the workspace");
 		expect(msg.text).toContain("Dec 14, 2026");
 		expect(msg.text).toContain("Accept invite: https://codework.sh/join");
 		expect(msg.text).not.toContain("?workspace=");
 		expect(msg.html).toContain("Alice &lt;Owner&gt; invited you to join Acme &lt;Labs&gt; &amp; Co on CodeWork");
 		expect(msg.html).not.toContain("<Labs>");
-		expect(msg.html).toContain("Accept invite");
+		expect(msg.html).toContain("Accept Invite");
+		expect(msg.html).toContain("Sign in as Bob@Example.com to accept. This invite expires on Dec 14, 2026.");
 	});
 });
