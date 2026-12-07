@@ -18,9 +18,8 @@ import { posix } from "../util/posix.ts";
  *   the host at its pinned version, checked against its pinned SHA-256, and
  *   installed in a folder of its own that no `PATH` lists: on the host (`local`)
  *   under {@link HostBin} as `<bin>/<folder>/<version>/<name>`; in a `remote`
- *   sandbox under its own cache, `${XDG_CACHE_HOME:-$HOME/.cache}/codework/bin`,
- *   which has nothing to do with the host's home. A remote needs no network of
- *   its own.
+ *   sandbox the same way under its own `$HOME/.codework/bin`, which has nothing
+ *   to do with the host's home. A remote needs no network of its own.
  *
  * `<home>/bin` is on the user's `PATH` when the install script put `codework`
  * there, so nothing is ever written at its top level: a downloaded `rg` would
@@ -194,16 +193,13 @@ const install = (name: Name, shell: ISandboxExe, fs: SandboxFileSystem.Interface
 		return posix.join(dir, name);
 	});
 
-/**
- * Where `kind` keeps `name` at its pinned version. A remote has no CodeWork home,
- * so its copy goes in the sandbox's own cache.
- */
+/** Where `kind` keeps `name` at its pinned version. */
 const binDir = (name: Name, sandbox: SandboxIO.Identity, shell: ISandboxExe) =>
 	Effect.gen(function* () {
 		const { folder, version } = specs[name];
 		if (sandbox.kind === "local") return posix.join(yield* HostBin, folder, version);
-		const cache = (yield* run(shell, 'printf %s "${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"')).stdout.trim();
-		return posix.join(cache || "/tmp", "codework", "bin", folder, version);
+		const home = (yield* run(shell, 'printf %s "$HOME"')).stdout.trim();
+		return posix.join(home || "/tmp", ".codework", "bin", folder, version);
 	});
 
 const resolve = (name: Name, sandbox: SandboxIO.Identity, shell: ISandboxExe, fs: SandboxFileSystem.Interface) =>

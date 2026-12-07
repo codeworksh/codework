@@ -9,6 +9,7 @@
 	},
 	"reused": "<root>/home/bin/ripgrep/16.0.0/rg",
 	"host": "rg",
+	"remote": "<root>/remote/.codework/bin/ripgrep/16.0.0/rg",
 	"bin": [
 		"fd",
 		"ripgrep"
