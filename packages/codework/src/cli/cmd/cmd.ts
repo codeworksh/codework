@@ -684,6 +684,15 @@ export const Cmd = Spec.make("codework", {
 					description: "Unpair a device and end its connections",
 					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
 				}),
+				Spec.make("reset", {
+					description: "Replace this home's machine id and identity key (for a copied home)",
+					examples: [
+						{
+							command: "codework machine reset",
+							description: "Give a copied home its own machine id and identity key",
+						},
+					],
+				}),
 			],
 		}),
 		Spec.make("serve", {

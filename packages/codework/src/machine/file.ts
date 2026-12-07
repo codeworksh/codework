@@ -1,6 +1,6 @@
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
-import { Effect, FileSystem, Option, Schedule, Schema } from "effect";
+import { Clock, Effect, FileSystem, Option, Schedule, Schema } from "effect";
 import { uuidv7 } from "uuidv7";
 import * as Private from "../framework/private.ts";
 
@@ -42,6 +42,31 @@ class MachineError extends Schema.TaggedError<MachineError>()("Machine.MachineEr
 }) {}
 
 const file = (home: string) => `${home}/machine.json`;
+const lockOwnerFile = (lock: string) => `${lock}/owner.json`;
+
+const LockOwner = Schema.Struct({
+	pid: Schema.Int,
+	createdAt: Schema.Finite,
+	token: Schema.String,
+});
+const lockOwnerJson = Schema.fromJsonString(LockOwner);
+const decodeLockOwner = Schema.decodeUnknownEffect(lockOwnerJson);
+const encodeLockOwner = Schema.encodeEffect(lockOwnerJson);
+
+/** Bound after which a lock is treated as stale even if its PID was recycled. */
+const STALE_LOCK_MS = 30_000;
+/** Grace period for a newly-created lock directory before its owner file is written. */
+const OWNER_GRACE_MS = 1_000;
+
+const pidAlive = (pid: number) => {
+	if (!Number.isInteger(pid) || pid <= 0) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+};
 
 /** The machine as stored, or none before its first run. */
 export const read = Effect.fn("Machine.read")(function* (home: string) {
@@ -56,17 +81,58 @@ export const read = Effect.fn("Machine.read")(function* (home: string) {
 	);
 });
 
+const readOwner = (fs: FileSystem.FileSystem, lock: string) =>
+	fs.readFileString(lockOwnerFile(lock)).pipe(Effect.flatMap(decodeLockOwner), Effect.option);
+
+const isLockStale = (fs: FileSystem.FileSystem, lock: string, now: number) =>
+	Effect.gen(function* () {
+		const owner = yield* readOwner(fs, lock);
+		if (Option.isSome(owner)) {
+			return !pidAlive(owner.value.pid) || now - owner.value.createdAt > STALE_LOCK_MS;
+		}
+		const info = yield* fs.stat(lock).pipe(Effect.option);
+		if (Option.isNone(info)) return false;
+		const mtime = Option.getOrUndefined(info.value.mtime);
+		return mtime !== undefined && now - mtime.getTime() > OWNER_GRACE_MS;
+	});
+
+const recoverStaleLock = (fs: FileSystem.FileSystem, lock: string) =>
+	Effect.gen(function* () {
+		const now = yield* Clock.currentTimeMillis;
+		if (!(yield* isLockStale(fs, lock, now))) return;
+		// Rename atomically so two processes recovering at once never delete a freshly acquired lock.
+		const stale = `${lock}.stale.${process.pid}.${uuidv7()}`;
+		yield* fs.rename(lock, stale).pipe(Effect.andThen(fs.remove(stale, { recursive: true })), Effect.ignore);
+	});
+
 // One writer at a time: creating a directory either succeeds or fails, so it serves as a lock.
+// Owner metadata inside the lock allows recovering locks left behind by a killed process.
 const locked = <A, E, R>(home: string, effect: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const lock = `${file(home)}.lock`;
+		const token = uuidv7();
 		yield* fs.makeDirectory(home, { recursive: true });
 		yield* fs.makeDirectory(lock).pipe(
+			Effect.tapError(() => recoverStaleLock(fs, lock)),
 			Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 100 }),
 			Effect.mapError(() => new MachineError({ message: `${lock} is held by another process` })),
 		);
-		return yield* effect.pipe(Effect.ensuring(fs.remove(lock, { recursive: true }).pipe(Effect.ignore)));
+		const release = readOwner(fs, lock).pipe(
+			Effect.flatMap((owner) =>
+				Option.isNone(owner) || owner.value.token === token ? fs.remove(lock, { recursive: true }) : Effect.void,
+			),
+			Effect.ignore,
+		);
+		return yield* Effect.gen(function* () {
+			const encoded = yield* encodeLockOwner({
+				pid: process.pid,
+				createdAt: yield* Clock.currentTimeMillis,
+				token,
+			});
+			yield* fs.writeFileString(lockOwnerFile(lock), encoded).pipe(Effect.ignore);
+			return yield* effect;
+		}).pipe(Effect.ensuring(release));
 	});
 
 const write = (home: string, machine: Machine) =>
@@ -148,3 +214,21 @@ export const markLeaving = (home: string, expectedUrl: string) =>
 				: { ...machine, relay: { ...machine.relay, leaving: true } },
 		),
 	);
+
+/**
+ * Replaces this home's machine id and identity key with a fresh pair, clearing any inherited Relay
+ * registration and paired devices so a copied home does not impersonate the original machine.
+ */
+export const reset = Effect.fn("Machine.reset")(function* (home: string) {
+	return yield* locked(
+		home,
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const previous = yield* read(home);
+			const next: Identified = { id: uuidv7(), source: "generated", identity: yield* newIdentity };
+			yield* write(home, next);
+			yield* fs.remove(`${home}/devices.json`).pipe(Effect.ignore);
+			return { previous, machine: next };
+		}),
+	);
+});

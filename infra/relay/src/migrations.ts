@@ -158,4 +158,22 @@ export const migrations = {
 			WHERE status = 'pending'
 		`;
 	}),
+	"2026120801_invite_rate_limits": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		yield* sql`ALTER TABLE invite ADD COLUMN last_sent_at TEXT`;
+		yield* sql`UPDATE invite SET last_sent_at = created_at WHERE last_sent_at IS NULL`;
+
+		// Tracks outbound invite email sends (create + resend) for hourly workspace and account rate limits.
+		yield* sql`
+			CREATE TABLE invite_send (
+				id           TEXT NOT NULL PRIMARY KEY,
+				workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+				account_id   TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				sent_at      TEXT NOT NULL ${sql.literal(nowDefault)}
+			) STRICT
+		`;
+		yield* sql`CREATE INDEX invite_send_workspace ON invite_send (workspace_id, sent_at)`;
+		yield* sql`CREATE INDEX invite_send_account ON invite_send (account_id, sent_at)`;
+	}),
 };

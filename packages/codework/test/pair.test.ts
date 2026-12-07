@@ -801,3 +801,71 @@ it("a server announces itself only once it answers: pairing right after the line
 	};
 	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ready.json");
 }, 60_000);
+
+it("limits pairing code attempts per peer and per code, honoring X-Forwarded-For from a trusted proxy", async () => {
+	const dir = home("ratelimit");
+	let offset = 0;
+	const server = Effect.gen(function* () {
+		const real = yield* Clock.Clock;
+		const clock = ahead(real, () => offset);
+		return yield* Effect.gen(function* () {
+			const base = `http://127.0.0.1:${yield* port}`;
+			const pairing = yield* Pairing.Service;
+			const key = Jws.publicOf(yield* Jws.generate());
+			const encodeExchange = Schema.encodeEffect(Schema.fromJsonString(Wire.Exchange));
+			const attempt = (code: string, headers: Record<string, string> = {}) =>
+				Effect.gen(function* () {
+					const body = yield* encodeExchange({ code, label: "Prober", key }).pipe(Effect.orDie);
+					return yield* Effect.promise(() =>
+						fetch(`${base}${Wire.devicesPath}`, {
+							method: "POST",
+							headers: { "content-type": "application/json", ...headers },
+							body,
+						}),
+					);
+				});
+
+			// 1. Single peer (forwarded via loopback proxy) fails 5 times -> voids code and locks out that peer.
+			const code1 = (yield* pairing.code).code;
+			const peerFailures: Array<number> = [];
+			for (let i = 0; i < 5; i++) {
+				// Spoofed prefix ("1.1.1.1") is ignored; rightmost untrusted IP ("203.0.113.10") is counted.
+				const res = yield* attempt("WRONG-00001", { "x-forwarded-for": `1.1.1.${i}, 203.0.113.10` });
+				peerFailures.push(res.status);
+			}
+			// 6th attempt from same peer gets 429 with Retry-After, even with a brand-new valid code.
+			const code2 = (yield* pairing.code).code;
+			const lockedOut = yield* attempt(code2, { "x-forwarded-for": "203.0.113.10" });
+			const retryAfter = Number(lockedOut.headers.get("retry-after"));
+
+			// A different peer is NOT locked out, but code1 was already voided by the 5 failures.
+			const voidedCode1 = yield* attempt(code1, { "x-forwarded-for": "203.0.113.20" });
+
+			// 2. Distributed brute force across 5 distinct IPs voids code2 without locking out any single IP.
+			// (Note: 203.0.113.20 already caused 1 failure above, so 4 more distinct IPs reach 5 on code2.)
+			const distributedStatuses: Array<number> = [];
+			for (let i = 1; i <= 4; i++) {
+				const res = yield* attempt("WRONG-DIST1", { "x-forwarded-for": `203.0.113.${30 + i}` });
+				distributedStatuses.push(res.status);
+			}
+			const voidedCode2 = yield* attempt(code2, { "x-forwarded-for": "203.0.113.99" });
+
+			// 3. After lockout expires (5+ minutes), the previously locked-out peer can pair with a fresh code.
+			offset += Duration.toMillis("6 minutes");
+			const code3 = (yield* pairing.code).code;
+			const afterLockout = yield* attempt(code3, { "x-forwarded-for": "203.0.113.10" });
+
+			return {
+				peerFailures,
+				lockedOutStatus: lockedOut.status,
+				retryAfterValid: retryAfter > 0 && retryAfter <= 300,
+				voidedCode1Status: voidedCode1.status,
+				distributedStatuses,
+				voidedCode2Status: voidedCode2.status,
+				afterLockoutStatus: afterLockout.status,
+			};
+		}).pipe(Effect.provide(serve(dir, clock)));
+	});
+	const artifact = await Effect.runPromise(server);
+	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ratelimit.json");
+}, 60_000);

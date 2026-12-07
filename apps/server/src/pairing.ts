@@ -10,15 +10,21 @@ const at = (url: string, path: string) => {
 	return `${protocol === "wss:" ? "https:" : "http:"}//${host}${path}`;
 };
 
-/** `request`'s answer when 200; none for a refused credential (401); any other answer fails. */
+export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("Pairing.TooManyAttempts", {
+	retryAfter: Schema.optional(Schema.Finite),
+}) {}
+
+/** `request`'s answer when 200; none for a refused credential (401); TooManyAttempts on 429; any other answer fails. */
 const send = (request: HttpClientRequest.HttpClientRequest) =>
-	HttpClient.execute(request).pipe(
-		Effect.timeout("10 seconds"),
-		Effect.flatMap((response) =>
-			response.status === 401 ? Effect.succeed(undefined) : HttpClientResponse.filterStatusOk(response),
-		),
-		Effect.provide(FetchHttpClient.layer),
-	);
+	Effect.gen(function* () {
+		const response = yield* HttpClient.execute(request).pipe(Effect.timeout("10 seconds"));
+		if (response.status === 401) return undefined;
+		if (response.status === 429) {
+			const retryAfter = Number(response.headers["retry-after"]);
+			return yield* new TooManyAttempts(Number.isFinite(retryAfter) ? { retryAfter } : {});
+		}
+		return yield* HttpClientResponse.filterStatusOk(response);
+	}).pipe(Effect.provide(FetchHttpClient.layer));
 
 const decodeGrant = Schema.decodeUnknownEffect(Wire.Grant);
 const decodeRefusal = Schema.decodeUnknownEffect(Wire.Refusal);

@@ -47,6 +47,7 @@ const Handlers = Runtime.handlers(Cmd, {
 		pair: () => import("./cli/cmd/handlers/machine/pair.ts"),
 		devices: () => import("./cli/cmd/handlers/machine/devices.ts"),
 		revoke: () => import("./cli/cmd/handlers/machine/revoke.ts"),
+		reset: () => import("./cli/cmd/handlers/machine/reset.ts"),
 	},
 	run: () => import("./cli/cmd/handlers/run.ts"),
 	serve: () => import("./cli/cmd/handlers/serve.ts"),

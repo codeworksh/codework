@@ -505,7 +505,18 @@ export const layer = Layer.effect(
 				if (target.url !== null) {
 					const device = yield* Pairing.exchange(target.url, target.code.trim(), label, deviceKey).pipe(
 						Effect.timeout("10 seconds"),
-						Effect.mapError(() => fail("No Machine answered at that address. Check it, then try again.")),
+						Effect.catchTag("Pairing.TooManyAttempts", () =>
+							Effect.fail(
+								new PairingRefused({
+									message: "Too many pairing attempts. Wait a few minutes, then try again with a new code.",
+								}),
+							),
+						),
+						Effect.mapError((error) =>
+							error instanceof PairingRefused
+								? error
+								: fail("No Machine answered at that address. Check it, then try again."),
+						),
 					);
 					if (device === undefined)
 						return yield* new PairingRefused({

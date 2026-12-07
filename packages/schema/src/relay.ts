@@ -71,6 +71,12 @@ export class Conflict extends Schema.TaggedError<Conflict>()(
 	{ httpApiStatus: 409 },
 ) {}
 
+export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()(
+	"Relay.TooManyRequests",
+	{ message: Schema.String },
+	{ httpApiStatus: 429 },
+) {}
+
 /** A person whose session token the auth vendor verified: only the vendor's subject id. */
 export class Person extends Context.Service<Person, { readonly authId: string }>()("relay/Person") {}
 
@@ -198,13 +204,13 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 			params: { workspaceId: WorkspaceId },
 			payload: Schema.Struct({ email: InviteEmail, role: Schema.optional(Role) }),
 			success: Invite,
-			error: [BadRequest, Forbidden, Conflict],
+			error: [BadRequest, Forbidden, Conflict, TooManyRequests],
 		}),
 		/** Resends a live pending invite, extending its expiry and re-triggering email delivery. */
 		HttpApiEndpoint.post("resend", "/v1/workspaces/:workspaceId/invites/:inviteId/resend", {
 			params: { workspaceId: WorkspaceId, inviteId: InviteId },
 			success: Invite,
-			error: [BadRequest, Forbidden, NotFound, Conflict],
+			error: [BadRequest, Forbidden, NotFound, Conflict, TooManyRequests],
 		}),
 		/** Revokes a pending invite (`owner` or `admin`). */
 		HttpApiEndpoint.delete("revoke", "/v1/workspaces/:workspaceId/invites/:inviteId", {

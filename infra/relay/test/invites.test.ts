@@ -118,7 +118,14 @@ describe.skipIf(secretKey === undefined)("relay workspace invites and members", 
 		});
 		const dupErr = decodeError(await dupRes.json());
 
-		// Resend invite extends expiry and triggers Mailer again.
+		// Immediate resend is rate-limited by the per-invite cooldown.
+		const cooldownRes = await authed(owner, `/v1/workspaces/${ws.id}/invites/${aliceInvite.id}/resend`, {
+			method: "POST",
+		});
+		expect(cooldownRes.status).toBe(429);
+
+		// Once cooldown has elapsed, resend extends expiry and triggers Mailer again.
+		relay.query(`UPDATE invite SET last_sent_at = '2020-01-01T00:00:00.000Z' WHERE id = '${aliceInvite.id}'`);
 		const resendRes = await authed(owner, `/v1/workspaces/${ws.id}/invites/${aliceInvite.id}/resend`, {
 			method: "POST",
 		});
@@ -340,5 +347,119 @@ describe.skipIf(secretKey === undefined)("relay workspace invites and members", 
 			},
 		};
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/invites.json");
+	}, 60_000);
+
+	it("rate-limits invite creation and resends by cooldown, pending cap, and hourly workspace/account budgets", async () => {
+		const mailPort = (mailServer.address() as AddressInfo).port;
+		const limited = await startRelay(`${run}rl`, {
+			MAIL_URL: `http://127.0.0.1:${mailPort}`,
+			MAIL_AUTH_TOKEN: "mail-test-token",
+			INVITE_MAX_PENDING: "2",
+			INVITE_RESEND_COOLDOWN_SECONDS: "60",
+			INVITE_HOURLY_WORKSPACE_LIMIT: "3",
+			INVITE_HOURLY_ACCOUNT_LIMIT: "4",
+		});
+		const call = async (path: string, init: RequestInit = {}) =>
+			fetch(`${limited.base}${path}`, {
+				...init,
+				headers: {
+					authorization: `Bearer ${await owner.token()}`,
+					...(init.body === undefined ? {} : { "content-type": "application/json" }),
+					...init.headers,
+				},
+			});
+		try {
+			const ws1 = decodeWorkspace(
+				await (
+					await call("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "Rate Team 1" }) })
+				).json(),
+			);
+			const ws2 = decodeWorkspace(
+				await (
+					await call("/v1/workspaces", { method: "POST", body: JSON.stringify({ name: "Rate Team 2" }) })
+				).json(),
+			);
+
+			// Create 2 pending invites (reaches INVITE_MAX_PENDING=2).
+			const inv1Res = await call(`/v1/workspaces/${ws1.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "one@example.com" }),
+			});
+			const inv1 = decodeInvite(await inv1Res.json());
+			const inv2Res = await call(`/v1/workspaces/${ws1.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "two@example.com" }),
+			});
+			const inv2 = decodeInvite(await inv2Res.json());
+
+			// 3rd pending invite is refused by pending cap (429).
+			const pendingCapRes = await call(`/v1/workspaces/${ws1.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "three@example.com" }),
+			});
+			const pendingCapErr = decodeError(await pendingCapRes.json());
+
+			// Immediate resend is refused by per-invite cooldown (429).
+			const cooldownRes = await call(`/v1/workspaces/${ws1.id}/invites/${inv1.id}/resend`, { method: "POST" });
+			const cooldownErr = decodeError(await cooldownRes.json());
+
+			// After cooldown elapses, resend succeeds (3rd send in ws1 -> hits INVITE_HOURLY_WORKSPACE_LIMIT=3).
+			limited.query(`UPDATE invite SET last_sent_at = '2020-01-01T00:00:00.000Z' WHERE id = '${inv1.id}'`);
+			const resendAfterCooldown = await call(`/v1/workspaces/${ws1.id}/invites/${inv1.id}/resend`, {
+				method: "POST",
+			});
+
+			// Revoke inv2 to free a pending slot; next create in ws1 is still blocked by hourly workspace limit.
+			await call(`/v1/workspaces/${ws1.id}/invites/${inv2.id}`, { method: "DELETE" });
+			const workspaceHourlyRes = await call(`/v1/workspaces/${ws1.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "four@example.com" }),
+			});
+			const workspaceHourlyErr = decodeError(await workspaceHourlyRes.json());
+
+			// Workspace 2 still has budget (4th send for owner -> hits INVITE_HOURLY_ACCOUNT_LIMIT=4).
+			const ws2FirstRes = await call(`/v1/workspaces/${ws2.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "five@example.com" }),
+			});
+
+			// 5th send by owner across workspaces is refused by hourly account limit (429).
+			const accountHourlyRes = await call(`/v1/workspaces/${ws2.id}/invites`, {
+				method: "POST",
+				body: JSON.stringify({ email: "six@example.com" }),
+			});
+			const accountHourlyErr = decodeError(await accountHourlyRes.json());
+
+			const artifact = {
+				initialCreates: [inv1Res.status, inv2Res.status],
+				pendingCap: {
+					status: pendingCapRes.status,
+					tag: pendingCapErr._tag,
+					message: pendingCapErr.message,
+				},
+				resendCooldown: {
+					status: cooldownRes.status,
+					tag: cooldownErr._tag,
+					message: cooldownErr.message,
+					afterElapsedStatus: resendAfterCooldown.status,
+				},
+				workspaceHourly: {
+					status: workspaceHourlyRes.status,
+					tag: workspaceHourlyErr._tag,
+					message: workspaceHourlyErr.message,
+				},
+				accountHourly: {
+					otherWorkspaceBeforeLimitStatus: ws2FirstRes.status,
+					status: accountHourlyRes.status,
+					tag: accountHourlyErr._tag,
+					message: accountHourlyErr.message,
+				},
+			};
+			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+				"./__artifacts__/invites-rate-limit.json",
+			);
+		} finally {
+			limited.stop();
+		}
 	}, 60_000);
 });

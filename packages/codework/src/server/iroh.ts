@@ -474,13 +474,15 @@ export const layer = Layer.effect(
 							switch (hello.kind) {
 								case "pair": {
 									// Local and short; finished whole so a spent code always leaves its device saved.
-									const device = yield* Effect.uninterruptible(
-										pairing.exchange(hello.code, hello.label, remoteKey.value, true),
+									const result = yield* Effect.uninterruptible(
+										pairing.exchange(hello.code, hello.label, remoteKey.value, true, `iroh:${remoteId}`),
 									);
-									if (device === undefined) {
-										yield* sendReply(writer, { type: "refused", reason: "invalid_code" });
+									if (result._tag === "Paired") {
+										yield* sendReply(writer, { type: "paired", id: result.device.id });
+									} else if (result._tag === "RateLimited") {
+										yield* sendReply(writer, { type: "refused", reason: "rate_limited" });
 									} else {
-										yield* sendReply(writer, { type: "paired", id: device.id });
+										yield* sendReply(writer, { type: "refused", reason: "invalid_code" });
 									}
 									yield* writer.flush;
 									return undefined;
