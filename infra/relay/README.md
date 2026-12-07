@@ -31,14 +31,14 @@ The API contract lives in [`packages/schema/src/relay.ts`](../../packages/schema
 
 ## Working Locally
 
-Relay needs a Clerk secret key and nothing else: its database is a libSQL file, created on first start at `.scratch/relay/relay.db` in the repo root.
+Relay needs a Clerk secret key and publishable key (or `CLERK_ISSUER`) and nothing else: its database is a libSQL file, created on first start at `.scratch/relay/relay.db` in the repo root.
 
 ```sh
 cd infra/relay
 pnpm start
 ```
 
-`pnpm start` reads the repo root's `.env.local`, as the tests do: `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and `DATABASE_URL` with `DATABASE_AUTH_TOKEN` when you'd rather use a Turso database than the file. `IROH_RELAYS` (comma-separated) replaces the managed `iroh-relay` hosts that `GET /v1/iroh/relays` lists, for example with a local `iroh-relay`. Variables you export win over the file.
+`pnpm start` reads the repo root's `.env.local`, as the tests do: `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY` (used to pin the Clerk JWT `iss`, overridable via `CLERK_ISSUER`), optional `CLERK_AUTHORIZED_PARTIES` (comma-separated origins; defaults to `codework://app,codeworkdev://app`), `IROH_AUTH_TOKEN`, and `DATABASE_URL` with `DATABASE_AUTH_TOKEN` when you'd rather use a Turso database than the file. `IROH_RELAYS` (comma-separated) replaces the managed `iroh-relay` hosts that `GET /v1/iroh/relays` lists, for example with a local `iroh-relay`. Variables you export win over the file.
 
 Migrations are still edited in place before release, so a database made before one changed can fail with a missing column. Deleting `.scratch/relay/relay.db` starts over with an empty one.
 
@@ -49,11 +49,11 @@ pnpm test
 pnpm typecheck
 ```
 
-The tests spawn Relay on a fresh libSQL file in a temp directory and create a Clerk test user. They take `CLERK_SECRET_KEY` from the environment or the repo root `.env.local`, and skip when it is missing.
+The tests spawn Relay on a fresh libSQL file in a temp directory backed by a local RS256 Clerk vendor so the suite stays fast and repeatable, plus a live Clerk check in `me.test.ts` (skipped when `CLERK_SECRET_KEY` or `CLERK_PUBLISHABLE_KEY` is missing).
 
 ## Running the Worker Locally
 
-`vp run dev` runs the Workers build in a local workerd through alchemy, at `http://localhost:1337`. It reads the repo root's `.env.local`, which needs `CLERK_SECRET_KEY`, `IROH_AUTH_TOKEN`, and a Turso database in `DATABASE_URL` and `DATABASE_AUTH_TOKEN`: the Worker's libSQL client speaks only HTTP, so a file won't do. It applies migrations first, then starts the Worker. alchemy keeps its state in your Cloudflare account, so it needs your alchemy login (`alchemy login`), even though nothing is deployed.
+`vp run dev` runs the Workers build in a local workerd through alchemy, at `http://localhost:1337`. It reads the repo root's `.env.local`, which needs `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY` (or `CLERK_ISSUER`), `IROH_AUTH_TOKEN`, and a Turso database in `DATABASE_URL` and `DATABASE_AUTH_TOKEN`: the Worker's libSQL client speaks only HTTP, so a file won't do. It applies migrations first, then starts the Worker. alchemy keeps its state in your Cloudflare account, so it needs your alchemy login (`alchemy login`), even though nothing is deployed.
 
 With the Worker running, the smoke test drives sign-in, a machine connect and revoke, a device key and the `iroh-relay` callout against it. It reads `.env.local` like the other suites:
 
@@ -68,6 +68,7 @@ Production is the Worker at `https://relay.codework.sh` on Cloudflare (DNS is th
 - `DATABASE_URL`, the database's `libsql://<db>-<org>.turso.io` URL.
 - `DATABASE_AUTH_TOKEN`, a token for that database that doesn't expire (`turso db tokens create <db>`).
 - `CLERK_SECRET_KEY`, the Clerk production secret key.
+- `CLERK_PUBLISHABLE_KEY`, the Clerk production publishable key (used to pin JWT `iss` to `https://clerk.codework.sh`; `CLERK_ISSUER` overrides it, and optional `CLERK_AUTHORIZED_PARTIES` overrides the desktop origins allowlist).
 - `IROH_AUTH_TOKEN`, the bearer token the managed `iroh-relay` hosts send. It must match their `IROH_RELAY_HTTP_BEARER_TOKEN` ([infra/iroh](../iroh)).
 - `MAIL_URL` and `MAIL_AUTH_TOKEN` _(optional)_, pointing at [`infra/mail`](../mail) (`https://mail.codework.sh`) and its shared bearer token for invite email delivery. When unset, invites work in-app without sending email.
 

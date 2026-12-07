@@ -4,7 +4,7 @@ import { Config, Effect, Layer, Option, Redacted } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { Accounts } from "./accounts.ts";
-import { Clerk } from "./clerk.ts";
+import { Clerk, desktopOrigins } from "./clerk.ts";
 import { home } from "./home.ts";
 import { Invites } from "./invites.ts";
 import { Machines } from "./machines.ts";
@@ -209,9 +209,6 @@ const IrohHandlers = HttpApiBuilder.group(
 	}),
 ).pipe(Layer.provide(IrohAuthLayer));
 
-/** The desktop app's renderer origins: packaged, and an unpackaged run. */
-const desktopOrigins = ["codework://app", "codeworkdev://app"];
-
 /** The relay's routes, independent of the runtime that serves them. Requires `SqlClient`. */
 export const routes = Layer.mergeAll(
 	HttpApiBuilder.layer(Relay.Api).pipe(
@@ -224,7 +221,7 @@ export const routes = Layer.mergeAll(
 	),
 	HttpRouter.add("GET", "/", HttpServerResponse.html(home)),
 	HttpRouter.cors({
-		allowedOrigins: desktopOrigins,
+		allowedOrigins: [...desktopOrigins],
 		allowedMethods: ["GET", "POST", "PATCH", "DELETE"],
 		// Effect's HTTP client also sends trace context with every request.
 		allowedHeaders: ["authorization", "content-type", "b3", "traceparent", "tracestate"],

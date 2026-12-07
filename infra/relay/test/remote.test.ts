@@ -3,7 +3,7 @@ import { Relay } from "@codeworksh/schema/relay";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { clerkUser, newRun, secretKey } from "./utils.ts";
+import { liveClerkUser, newRun, publishableKey, secretKey } from "./utils.ts";
 
 // A smoke test against a Relay someone else runs, such as the Worker under `vp run dev`: set RELAY_URL and
 // that Relay's IROH_AUTH_TOKEN. It reads no rows directly and leaves nothing behind but the account it
@@ -13,7 +13,7 @@ const irohToken = process.env.IROH_AUTH_TOKEN;
 const run = newRun();
 const decodeMe = Schema.decodeUnknownSync(Relay.Me);
 
-let person: Awaited<ReturnType<typeof clerkUser>>;
+let person: Awaited<ReturnType<typeof liveClerkUser>>;
 
 const asPerson = async (path: string, init: RequestInit = {}) =>
 	fetch(`${base}${path}`, {
@@ -41,9 +41,11 @@ const iroh = async (endpointId: string, token?: string) => {
 
 const endpointOf = (key: Jws.PrivateKey) => Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(key)));
 
-describe.skipIf(base === undefined || irohToken === undefined || secretKey === undefined)(`relay at ${base}`, () => {
+describe.skipIf(
+	base === undefined || irohToken === undefined || secretKey === undefined || publishableKey === undefined,
+)(`relay at ${base}`, () => {
 	beforeAll(async () => {
-		person = await clerkUser(`${run}-remote`);
+		person = await liveClerkUser(`${run}-remote`);
 	});
 
 	afterAll(async () => {

@@ -5,10 +5,12 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 
 import { releaseId, releaseVersion } from "../../../scripts/version.mjs";
 
 const desktopDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(desktopDir, "../..");
 
 const [channel, ...builderArgs] = process.argv.slice(2);
 if (!["canary", "dev", "latest"].includes(channel)) {
@@ -59,7 +61,19 @@ function stageNativeAddons(serverDir) {
 	}
 }
 
-run("vp", ["build"], path.resolve(desktopDir, "../web"));
+// Packaged builds target production Relay and production Clerk by default. Passing them in the child env
+// prevents a developer's `.env.local` (which overrides `.env.production` in Vite) from leaking dev values.
+const prodEnvPath = path.join(repoRoot, ".env.production");
+const prodEnv = existsSync(prodEnvPath) ? parseEnv(readFileSync(prodEnvPath, "utf8")) : {};
+const publishableKey =
+	process.env.CLERK_PUBLISHABLE_KEY ?? prodEnv.CLERK_PUBLISHABLE_KEY ?? prodEnv.VITE_CLERK_PUBLISHABLE_KEY;
+const webEnv = {
+	...process.env,
+	CODEWORK_RELAY_URL: process.env.CODEWORK_RELAY_URL ?? prodEnv.CODEWORK_RELAY_URL ?? "https://relay.codework.sh",
+	...(publishableKey ? { CLERK_PUBLISHABLE_KEY: publishableKey } : {}),
+};
+
+run("vp", ["build"], path.resolve(desktopDir, "../web"), webEnv);
 const serverDir = path.resolve(desktopDir, "../server");
 run("vp", ["pack"], serverDir);
 stageNativeAddons(serverDir);

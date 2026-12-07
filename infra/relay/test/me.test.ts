@@ -4,7 +4,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { clerkUser, newRun, secretKey, startRelay } from "./utils.ts";
+import { clerkUser, liveClerkUser, newRun, publishableKey, secretKey, startRelay } from "./utils.ts";
 
 const run = newRun();
 const decodeMe = Schema.decodeUnknownSync(Relay.Me);
@@ -166,4 +166,92 @@ describe.skipIf(secretKey === undefined)("relay /v1/me", () => {
 		expect(artifact.order[0]).toEqual({ slug: "local", name: "Sanchit K", personal: true });
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/workspaces.json");
 	});
+
+	it("pins authorized parties and issuer on session tokens", async () => {
+		const devToken = await user.token("codeworkdev://app");
+		const packagedToken = await user.token("codework://app");
+		const evilToken = await user.token("https://evil.example");
+		const noAzpToken = await user.token({ origin: null });
+		const wrongIssuerToken = await user.token({ issuer: "https://other.clerk.accounts.dev" });
+
+		const [devAllowed, packagedAllowed, evilOrigin, missingAzp, wrongIssuerClaim] = await Promise.all([
+			me(devToken),
+			me(packagedToken),
+			me(evilToken),
+			me(noAzpToken),
+			me(wrongIssuerToken),
+		]);
+
+		const packagedOnly = await startRelay(`${run}p`, { CLERK_AUTHORIZED_PARTIES: "codework://app" });
+		const wrongIssuer = await startRelay(`${run}i`, { CLERK_ISSUER: "https://other.clerk.accounts.dev" });
+		try {
+			const [wrongOrigin, matchingOrigin, mismatchedIssuer] = await Promise.all([
+				fetch(`${packagedOnly.base}/v1/me`, { headers: { authorization: `Bearer ${devToken}` } }),
+				fetch(`${packagedOnly.base}/v1/me`, { headers: { authorization: `Bearer ${packagedToken}` } }),
+				fetch(`${wrongIssuer.base}/v1/me`, { headers: { authorization: `Bearer ${devToken}` } }),
+			]);
+
+			const artifact = {
+				devOrigin: { status: devAllowed.status },
+				packagedOrigin: { status: packagedAllowed.status },
+				evilOrigin: { status: evilOrigin.status, tag: decodeError(await evilOrigin.json())._tag },
+				missingAzp: { status: missingAzp.status, tag: decodeError(await missingAzp.json())._tag },
+				wrongIssuerClaim: {
+					status: wrongIssuerClaim.status,
+					tag: decodeError(await wrongIssuerClaim.json())._tag,
+				},
+				wrongOrigin: { status: wrongOrigin.status, tag: decodeError(await wrongOrigin.json())._tag },
+				matchingOrigin: { status: matchingOrigin.status },
+				wrongIssuerConfig: {
+					status: mismatchedIssuer.status,
+					tag: decodeError(await mismatchedIssuer.json())._tag,
+				},
+			};
+			expect(artifact).toEqual({
+				devOrigin: { status: 200 },
+				packagedOrigin: { status: 200 },
+				evilOrigin: { status: 401, tag: "Relay.Unauthorized" },
+				missingAzp: { status: 401, tag: "Relay.Unauthorized" },
+				wrongIssuerClaim: { status: 401, tag: "Relay.Unauthorized" },
+				wrongOrigin: { status: 401, tag: "Relay.Unauthorized" },
+				matchingOrigin: { status: 200 },
+				wrongIssuerConfig: { status: 401, tag: "Relay.Unauthorized" },
+			});
+			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/tokens.json");
+		} finally {
+			packagedOnly.stop();
+			wrongIssuer.stop();
+		}
+	});
+
+	it.skipIf(secretKey === undefined || publishableKey === undefined)(
+		"verifies live Clerk Frontend API tokens and rejects Backend API tokens without azp",
+		async () => {
+			const liveRelay = await startRelay(`${run}l`, {
+				CLERK_API_URL: "https://api.clerk.com",
+				CLERK_SECRET_KEY: secretKey!,
+				CLERK_PUBLISHABLE_KEY: publishableKey!,
+			});
+			try {
+				const liveUser = await liveClerkUser(`${run}l`);
+				try {
+					const [fapiRes, backendRes] = await Promise.all([
+						fetch(`${liveRelay.base}/v1/me`, { headers: { authorization: `Bearer ${await liveUser.token()}` } }),
+						fetch(`${liveRelay.base}/v1/me`, {
+							headers: { authorization: `Bearer ${await liveUser.backendToken()}` },
+						}),
+					]);
+					expect(fapiRes.status).toBe(200);
+					expect({ status: backendRes.status, tag: decodeError(await backendRes.json())._tag }).toEqual({
+						status: 401,
+						tag: "Relay.Unauthorized",
+					});
+				} finally {
+					await liveUser.remove();
+				}
+			} finally {
+				liveRelay.stop();
+			}
+		},
+	);
 });

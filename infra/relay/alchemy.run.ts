@@ -17,6 +17,16 @@ export default Alchemy.Stack(
 	},
 	Effect.gen(function* () {
 		const stage = yield* Alchemy.Stage;
+		const clerkPublishableKey = yield* Config.String("CLERK_PUBLISHABLE_KEY").pipe(Config.option);
+		const clerkIssuer = yield* Config.String("CLERK_ISSUER").pipe(Config.option);
+		const clerkAuthorizedParties = yield* Config.String("CLERK_AUTHORIZED_PARTIES").pipe(Config.option);
+		const hasClerkPublishableKey = Option.isSome(clerkPublishableKey) && clerkPublishableKey.value.trim() !== "";
+		const hasClerkIssuer = Option.isSome(clerkIssuer) && clerkIssuer.value.trim() !== "";
+		if (!hasClerkPublishableKey && !hasClerkIssuer) {
+			return yield* Effect.die(
+				new Error("CLERK_PUBLISHABLE_KEY or CLERK_ISSUER must be set before deploying Relay"),
+			);
+		}
 		const mailUrl = yield* Config.String("MAIL_URL").pipe(Config.option);
 		const mailToken = yield* Config.Redacted("MAIL_AUTH_TOKEN").pipe(Config.option);
 		const worker = yield* Cloudflare.Worker("Relay", {
@@ -27,6 +37,11 @@ export default Alchemy.Stack(
 				DATABASE_URL: Config.Redacted("DATABASE_URL"),
 				DATABASE_AUTH_TOKEN: Config.Redacted("DATABASE_AUTH_TOKEN"),
 				CLERK_SECRET_KEY: Config.Redacted("CLERK_SECRET_KEY"),
+				...(hasClerkPublishableKey ? { CLERK_PUBLISHABLE_KEY: clerkPublishableKey.value.trim() } : {}),
+				...(hasClerkIssuer ? { CLERK_ISSUER: clerkIssuer.value.trim() } : {}),
+				...(Option.isSome(clerkAuthorizedParties) && clerkAuthorizedParties.value.trim() !== ""
+					? { CLERK_AUTHORIZED_PARTIES: clerkAuthorizedParties.value.trim() }
+					: {}),
 				IROH_AUTH_TOKEN: Config.Redacted("IROH_AUTH_TOKEN"),
 				...(Option.isSome(mailUrl) && mailUrl.value.trim() !== "" ? { MAIL_URL: mailUrl.value.trim() } : {}),
 				...(Option.isSome(mailToken) ? { MAIL_AUTH_TOKEN: mailToken.value } : {}),
