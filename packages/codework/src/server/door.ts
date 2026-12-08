@@ -106,7 +106,7 @@ export const AllowInsecureHttp = Context.Reference<boolean>("@codeworksh/cli/ser
 	defaultValue: () => false,
 });
 
-const pathname = (request: HttpServerRequest.HttpServerRequest) => new URL(request.url, "http://localhost").pathname;
+const pathname = (request: HttpServerRequest.HttpServerRequest) => URL.parse(request.url, "http://localhost")?.pathname;
 
 const tlsRequiredResponse = HttpServerResponse.jsonUnsafe(
 	{
@@ -152,6 +152,7 @@ export const listener = Layer.unwrap(
 			admit: (offered, request) =>
 				Effect.gen(function* () {
 					const path = pathname(request);
+					if (path === undefined) return undefined;
 					const isPairing = request.method === "POST" && Pairing.paths.includes(path);
 					const isRpc = request.method === "GET" && path === Contract.path;
 					if (!isPairing && !isRpc) return undefined;

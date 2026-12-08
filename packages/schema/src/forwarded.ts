@@ -13,12 +13,21 @@ const isTrusted = (address: NetAddress.IpAddress, trusted: ReadonlyArray<IpNetwo
 /** RFC 6598 Shared Address Space (100.64.0.0/10): CGNAT, Tailscale IPv4 and Cloudflare WARP. */
 const cgnat = IpNetwork.fromStringUnsafe("100.64.0.0/10");
 
+/** Parses an IP string into a canonical `IpAddress`, stripping any IPv6 zone identifier (`%...`). */
+const parseIp = (raw: string): NetAddress.IpAddress | undefined => {
+	const trimmed = raw.trim();
+	if (trimmed === "") return undefined;
+	const zone = trimmed.indexOf("%");
+	const cleaned = zone === -1 ? trimmed : trimmed.slice(0, zone);
+	const ip = Result.getOrUndefined(NetAddress.ipFromString(cleaned));
+	return ip === undefined ? undefined : NetAddress.toCanonical(ip);
+};
+
 /** The address `request` came from, by its socket, canonical; none when it has none. */
 export const peer = (request: HttpServerRequest.HttpServerRequest): NetAddress.IpAddress | undefined =>
 	Option.match(request.remoteAddress, {
 		onNone: () => undefined,
-		onSome: (address) =>
-			Result.getOrUndefined(Result.map(NetAddress.ipFromString(address), (ip) => NetAddress.toCanonical(ip))),
+		onSome: parseIp,
 	});
 
 /** Whether `request` carries proxy forwarding headers (indicating it was forwarded rather than direct). */
@@ -26,7 +35,12 @@ export const isForwarded = (request: HttpServerRequest.HttpServerRequest): boole
 	request.headers["x-forwarded-for"] !== undefined ||
 	request.headers["forwarded"] !== undefined ||
 	request.headers["x-forwarded-proto"] !== undefined ||
-	request.headers["x-real-ip"] !== undefined;
+	request.headers["x-forwarded-host"] !== undefined ||
+	request.headers["x-forwarded-port"] !== undefined ||
+	request.headers["x-real-ip"] !== undefined ||
+	request.headers["via"] !== undefined ||
+	request.headers["cf-connecting-ip"] !== undefined ||
+	request.headers["true-client-ip"] !== undefined;
 
 /**
  * Whether `request` is a direct local request from this computer: its socket peer is loopback
@@ -38,9 +52,41 @@ export const isLocal = (request: HttpServerRequest.HttpServerRequest): boolean =
 	return from !== undefined && NetAddress.isLoopback(from) && !isForwarded(request);
 };
 
-/** Parses an RFC 7239 `for=` token into a canonical IP, stripping quotes, brackets and port. */
+/** Splits `input` on `delimiter`, ignoring delimiters inside double-quoted RFC 7239 strings. */
+const splitHeader = (input: string, delimiter: string): Array<string> => {
+	const parts: Array<string> = [];
+	let current = "";
+	let quoted = false;
+	let escaped = false;
+	for (let i = 0; i < input.length; i++) {
+		const ch = input[i]!;
+		if (escaped) {
+			current += ch;
+			escaped = false;
+		} else if (ch === "\\" && quoted) {
+			escaped = true;
+		} else if (ch === '"') {
+			quoted = !quoted;
+			current += ch;
+		} else if (ch === delimiter && !quoted) {
+			parts.push(current);
+			current = "";
+		} else {
+			current += ch;
+		}
+	}
+	parts.push(current);
+	return parts;
+};
+
+const unquote = (raw: string): string => {
+	const trimmed = raw.trim();
+	return trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2 ? trimmed.slice(1, -1) : trimmed;
+};
+
+/** Parses an RFC 7239 `for=` value into a canonical IP, stripping brackets and port. */
 const parseForwardedForToken = (raw: string): NetAddress.IpAddress | undefined => {
-	let value = raw.trim().replace(/^"|"$/g, "");
+	let value = raw.trim();
 	if (value === "" || value.toLowerCase() === "unknown" || value.startsWith("_")) return undefined;
 	if (value.startsWith("[")) {
 		const end = value.indexOf("]");
@@ -52,49 +98,72 @@ const parseForwardedForToken = (raw: string): NetAddress.IpAddress | undefined =
 			value = value.slice(0, colon);
 		}
 	}
-	const ip = Result.getOrUndefined(NetAddress.ipFromString(value));
-	return ip === undefined ? undefined : NetAddress.toCanonical(ip);
+	return parseIp(value);
 };
 
-/** Extracts canonical client IPs from an RFC 7239 `Forwarded` header's `for=` parameters. */
-const parseForwardedFor = (header: string): Array<NetAddress.IpAddress> => {
-	const parsed: Array<NetAddress.IpAddress> = [];
-	for (const element of header.split(",")) {
-		for (const param of element.split(";")) {
-			const eq = param.indexOf("=");
-			if (eq === -1) continue;
-			if (param.slice(0, eq).trim().toLowerCase() === "for") {
-				const ip = parseForwardedForToken(param.slice(eq + 1));
-				if (ip !== undefined) parsed.push(ip);
+interface ForwardedElement {
+	readonly hasFor: boolean;
+	readonly forIp: NetAddress.IpAddress | undefined;
+	readonly proto: string | undefined;
+}
+
+/** Parses an RFC 7239 `Forwarded` header respecting quoted strings. */
+const parseForwardedElements = (header: string): Array<ForwardedElement> =>
+	splitHeader(header, ",")
+		.map((element) => element.trim())
+		.filter((element) => element !== "")
+		.map((element) => {
+			let hasFor = false;
+			let forIp: NetAddress.IpAddress | undefined;
+			let proto: string | undefined;
+			for (const param of splitHeader(element, ";")) {
+				const eq = param.indexOf("=");
+				if (eq === -1) continue;
+				const key = param.slice(0, eq).trim().toLowerCase();
+				const val = unquote(param.slice(eq + 1));
+				if (key === "for") {
+					hasFor = true;
+					forIp = parseForwardedForToken(val);
+				} else if (key === "proto") {
+					proto = val.toLowerCase();
+				}
 			}
-		}
-	}
-	return parsed;
-};
+			return { hasFor, forIp, proto };
+		});
 
-/** Extracts the client-facing `proto=` parameter from an RFC 7239 `Forwarded` header. */
-const forwardedProto = (header: string | undefined): string | undefined => {
-	if (header === undefined) return undefined;
-	const first = header.split(",")[0];
-	if (first === undefined) return undefined;
-	for (const param of first.split(";")) {
-		const eq = param.indexOf("=");
-		if (eq === -1) continue;
-		if (param.slice(0, eq).trim().toLowerCase() === "proto") {
-			return param
-				.slice(eq + 1)
-				.trim()
-				.replace(/^"|"$/g, "")
-				.toLowerCase();
-		}
+const parseXff = (header: string): Array<NetAddress.IpAddress | undefined> =>
+	header
+		.split(",")
+		.map((entry) => entry.trim())
+		.filter((entry) => entry !== "")
+		.map(parseIp);
+
+/**
+ * Walks a forwarded IP chain right-to-left, skipping trusted proxies and returning the first
+ * untrusted IP alongside how many trusted hops were skipped on the right. Stops immediately
+ * (returning `undefined`) on any unparseable entry so a client-spoofed prefix can never be
+ * reached past an unparseable proxy entry.
+ */
+const resolveChain = (
+	entries: ReadonlyArray<NetAddress.IpAddress | undefined>,
+	trusted: ReadonlyArray<IpNetwork.IpNetwork>,
+): { readonly ip: NetAddress.IpAddress | undefined; readonly trustedHops: number } => {
+	if (entries.length === 0) return { ip: undefined, trustedHops: 0 };
+	let trustedHops = 0;
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const entry = entries[i];
+		if (entry === undefined) return { ip: undefined, trustedHops };
+		if (!isTrusted(entry, trusted)) return { ip: entry, trustedHops };
+		trustedHops += 1;
 	}
-	return undefined;
+	return { ip: entries[0], trustedHops: Math.max(0, trustedHops - 1) };
 };
 
 /**
  * The client's address: when the socket peer is a trusted proxy (loopback or in `trusted`), the
- * rightmost untrusted IP in `X-Forwarded-For` (or RFC 7239 `Forwarded` `for=`) so a client-spoofed
- * prefix cannot override it; otherwise the socket peer itself.
+ * rightmost untrusted IP in `X-Forwarded-For` / RFC 7239 `Forwarded` `for=` (or `X-Real-IP`),
+ * failing closed (`undefined`) on unparseable or conflicting forwarding headers; otherwise the
+ * socket peer itself.
  */
 export const client = (
 	request: HttpServerRequest.HttpServerRequest,
@@ -104,37 +173,81 @@ export const client = (
 	if (from === undefined || !isTrusted(from, trusted)) return from;
 	const xff = request.headers["x-forwarded-for"];
 	const fwd = request.headers["forwarded"];
-	if (xff === undefined && fwd === undefined) return from;
-	const parsed: Array<NetAddress.IpAddress> = [];
-	if (xff !== undefined) {
-		for (const entry of xff.split(",")) {
-			const trimmed = entry.trim();
-			if (trimmed === "") continue;
-			const ip = Result.getOrUndefined(NetAddress.ipFromString(trimmed));
-			if (ip !== undefined) parsed.push(NetAddress.toCanonical(ip));
-		}
-	} else if (fwd !== undefined) {
-		parsed.push(...parseForwardedFor(fwd));
+	const fwdFor = fwd === undefined ? [] : parseForwardedElements(fwd).filter((e) => e.hasFor);
+
+	if (xff !== undefined && fwdFor.length > 0) {
+		const xffIp = resolveChain(parseXff(xff), trusted).ip;
+		const fwdIp = resolveChain(
+			fwdFor.map((e) => e.forIp),
+			trusted,
+		).ip;
+		if (xffIp === undefined || fwdIp === undefined) return undefined;
+		return NetAddress.formatIp(xffIp) === NetAddress.formatIp(fwdIp) ? xffIp : undefined;
 	}
-	if (parsed.length === 0) return undefined;
-	for (let i = parsed.length - 1; i >= 0; i--) {
-		if (!isTrusted(parsed[i]!, trusted)) return parsed[i]!;
-	}
-	return parsed[0]!;
+	if (xff !== undefined) return resolveChain(parseXff(xff), trusted).ip;
+	if (fwdFor.length > 0)
+		return resolveChain(
+			fwdFor.map((e) => e.forIp),
+			trusted,
+		).ip;
+	const realIp = request.headers["x-real-ip"];
+	if (realIp !== undefined) return parseIp(realIp);
+	return from;
 };
 
-/** Whether `request` reached the proxy in front of this listener over TLS, by a proxy on loopback or in `trusted`. */
+/**
+ * Whether `request` reached the trusted proxy chain in front of this listener over TLS.
+ * Reads from the rightmost trusted boundary (so an untrusted client cannot spoof a leftmost
+ * `X-Forwarded-Proto: https` or `Forwarded: proto=https` prefix through an appending proxy),
+ * and fails closed if both headers are present and disagree.
+ */
 export const encrypted = (
 	request: HttpServerRequest.HttpServerRequest,
 	trusted: ReadonlyArray<IpNetwork.IpNetwork>,
 ): boolean => {
 	const from = peer(request);
 	if (from === undefined || !isTrusted(from, trusted)) return false;
-	// A chain of proxies appends; the first is the one the client reached.
-	const proto =
-		request.headers["x-forwarded-proto"]?.split(",")[0]?.trim().toLowerCase() ??
-		forwardedProto(request.headers["forwarded"]);
-	return proto === "https";
+
+	const xff = request.headers["x-forwarded-for"];
+	const xfp = request.headers["x-forwarded-proto"];
+	const fwd = request.headers["forwarded"];
+
+	const xfpValues =
+		xfp === undefined
+			? []
+			: xfp
+					.split(",")
+					.map((v) => v.trim().toLowerCase())
+					.filter((v) => v !== "");
+	const fwdElements = fwd === undefined ? [] : parseForwardedElements(fwd);
+	const hasFwdProto = fwdElements.some((e) => e.proto !== undefined);
+
+	if (xfpValues.length === 0 && !hasFwdProto) return false;
+
+	if (xfpValues.length > 0) {
+		const hops = xff === undefined ? 0 : resolveChain(parseXff(xff), trusted).trustedHops;
+		const needed = hops + 1;
+		if (xfpValues.length < needed) return false;
+		const trustedProtos = xfpValues.slice(xfpValues.length - needed);
+		if (!trustedProtos.every((proto) => proto === "https")) return false;
+	}
+
+	if (hasFwdProto) {
+		const fwdFor = fwdElements.filter((e) => e.hasFor);
+		const hops =
+			fwdFor.length === 0
+				? 0
+				: resolveChain(
+						fwdFor.map((e) => e.forIp),
+						trusted,
+					).trustedHops;
+		const needed = hops + 1;
+		if (fwdElements.length < needed) return false;
+		const trustedElems = fwdElements.slice(fwdElements.length - needed);
+		if (!trustedElems.every((e) => e.proto === "https")) return false;
+	}
+
+	return true;
 };
 
 /**

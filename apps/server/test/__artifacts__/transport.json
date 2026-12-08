@@ -15,6 +15,14 @@
 		"tag": "Server.ServersError",
 		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."
 	},
+	"uppercaseWsDowngradeRefused": {
+		"tag": "Server.ServersError",
+		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."
+	},
+	"addPlainDuplicateRefused": {
+		"tag": "Server.ServersError",
+		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."
+	},
 	"wssDowngradeRefused": {
 		"tag": "Server.ServersError",
 		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."

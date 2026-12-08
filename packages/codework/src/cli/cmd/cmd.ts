@@ -742,7 +742,7 @@ export const Cmd = Spec.make("codework", {
 				},
 				{
 					command: "codework serve --host 0.0.0.0 --allow-insecure-http",
-					description: "Permit plain HTTP/WS from private LAN or Tailscale peers",
+					description: "Permit unencrypted remote HTTP/WS traffic (including public IPs)",
 				},
 			],
 		}),

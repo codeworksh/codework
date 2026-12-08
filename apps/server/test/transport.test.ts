@@ -126,11 +126,11 @@ it("prevents Iroh/wss:// downgrades to ws://, verifies Endpoint IDs, and surface
 	const result = await Effect.gen(function* () {
 		yield* Layer.build(hostLayer(homeA, (ep) => void endpoints.set(ep.id().toString(), ep)));
 		const appDb = join(appDir, "app.db");
-		const appCtx = yield* Layer.build(appLayer(appDb, { directAddrsOf }));
-		const noIrohCtx = yield* Layer.build(appLayer(join(appNoIrohDir, "app.db"), { disableIroh: true }));
 
 		const firstPhase = yield* Effect.scoped(
 			Effect.gen(function* () {
+				const appCtx = yield* Layer.build(appLayer(appDb, { directAddrsOf }));
+				const noIrohCtx = yield* Layer.build(appLayer(join(appNoIrohDir, "app.db"), { disableIroh: true }));
 				const hostA = yield* connectHost(homeA);
 				const sessionA = yield* hostA["session.create"]({});
 				const rpc = yield* RpcTest.makeClient(Contract.Api).pipe(Effect.provideContext(appCtx));
@@ -169,7 +169,7 @@ it("prevents Iroh/wss:// downgrades to ws://, verifies Endpoint IDs, and surface
 					}),
 				);
 
-				// 3. Machine paired over Iroh cannot be downgraded to ws:// via servers.update.
+				// 3. Machine paired over Iroh cannot be downgraded to ws:// via servers.update or servers.add.
 				const freshIrohCode = (yield* hostA["device.pair"]({})).code;
 				const irohRowId = yield* rpc["servers.add"]({
 					kind: "remote",
@@ -189,23 +189,21 @@ it("prevents Iroh/wss:// downgrades to ws://, verifies Endpoint IDs, and surface
 				const irohDowngradeRefused = yield* failMessage(
 					rpc["servers.update"]({ id: irohRowId, url: trapPlainServer.url }),
 				);
-
-				// Tamper the DB row directly with a plain ws:// URL; the fresh app instance below will dial it from scratch.
-				yield* sql`UPDATE machine SET url = ${trapPlainServer.url} WHERE id = ${irohRowId}`;
-
-				// 5. Machine paired over ws:// (loopback), then upgraded to wss://, cannot downgrade back to ws://.
-				const wsCode = (yield* hostA["device.pair"]({})).code;
-				const upgradedRowId = yield* noIrohRpc["servers.add"]({
-					kind: "remote",
-					url: regA.url,
-					code: wsCode,
-				});
-				yield* noIrohRpc["servers.update"]({ id: upgradedRowId, url: "wss://secure.example.test/rpc/v1" });
-				const wssDowngradeRefused = yield* failMessage(
-					noIrohRpc["servers.update"]({ id: upgradedRowId, url: regA.url }),
+				const uppercaseWsDowngradeRefused = yield* failMessage(
+					rpc["servers.update"]({ id: irohRowId, url: trapPlainServer.url.replace("ws:", "WS:") }),
+				);
+				const addPlainDuplicateRefused = yield* failMessage(
+					rpc["servers.add"]({
+						kind: "remote",
+						url: regA.url,
+						code: (yield* hostA["device.pair"]({})).code,
+					}),
 				);
 
-				// 6. Existing ws:// machine whose server now returns 426 (with Iroh unavailable) marks mismatch.kind === "insecure"
+				// Tamper the DB row directly with an uppercase WS:// URL; the fresh app instance below will dial it from scratch.
+				yield* sql`UPDATE machine SET url = ${trapPlainServer.url.replace("ws:", "WS:")} WHERE id = ${irohRowId}`;
+
+				// 5. Existing ws:// machine whose server now returns 426 (with Iroh unavailable) marks mismatch.kind === "insecure"
 				//    and keeps its pairing intact (does NOT unpair or falsely mark Different Machine).
 				const plainRowCode = (yield* hostA["device.pair"]({})).code;
 				const plainRowId = yield* noIrohRpc["servers.add"]({
@@ -225,12 +223,26 @@ it("prevents Iroh/wss:// downgrades to ws://, verifies Endpoint IDs, and surface
 					SELECT device FROM machine WHERE id = ${plainRowId}
 				`;
 
+				// 6. Machine paired over ws:// (loopback), then upgraded to wss://, cannot downgrade back to ws://.
+				const wsCode = (yield* hostA["device.pair"]({})).code;
+				const upgradedRowId = yield* noIrohRpc["servers.add"]({
+					kind: "remote",
+					url: regA.url,
+					code: wsCode,
+				});
+				yield* noIrohRpc["servers.update"]({ id: upgradedRowId, url: "wss://secure.example.test/rpc/v1" });
+				const wssDowngradeRefused = yield* failMessage(
+					noIrohRpc["servers.update"]({ id: upgradedRowId, url: regA.url }),
+				);
+
 				return {
 					irohRowId,
 					pairRefusedTls,
 					pairRefusedPublic,
 					mismatchedEndpointPair,
 					irohDowngradeRefused,
+					uppercaseWsDowngradeRefused,
+					addPlainDuplicateRefused,
 					wssDowngradeRefused,
 					insecureMismatch: {
 						paired: insecureStatus.paired,

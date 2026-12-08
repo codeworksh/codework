@@ -60,7 +60,7 @@ export const urlOf = (typed: string) => {
 };
 
 /** Whether a URL reaches its machine without TLS (Iroh-only connections are always encrypted). */
-export const isPlain = (url: string | null) => url !== null && url.startsWith("ws:");
+export const isPlain = (url: string | null) => url !== null && URL.parse(url)?.protocol === "ws:";
 
 export const NOT_ENCRYPTED = "This connection is not encrypted";
 

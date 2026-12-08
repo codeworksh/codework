@@ -377,8 +377,8 @@ export const routes = HttpRouter.use((router) =>
 				const request = yield* HttpServerRequest.HttpServerRequest;
 				const body = yield* HttpServerRequest.schemaBodyJson(Wire.Exchange).pipe(Effect.option);
 				if (body._tag === "None") return HttpServerResponse.empty({ status: 400 });
-				const clientIp = Forwarded.client(request, trusted);
-				const peer = clientIp === undefined ? undefined : NetAddress.formatIp(clientIp);
+				const clientIp = Forwarded.client(request, trusted) ?? Forwarded.peer(request);
+				const peer = clientIp === undefined ? "unknown" : NetAddress.formatIp(clientIp);
 				const result = yield* pairing.exchange(
 					body.value.code,
 					body.value.label,

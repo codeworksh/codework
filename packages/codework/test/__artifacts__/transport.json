@@ -41,6 +41,32 @@
 			"rfc7239ForwardedPair": 201,
 			"wsWithTicket": 101
 		},
+		"proxyHeaderHardening": {
+			"spoofedXfpAppend": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"spoofedFwdAppend": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"conflictingProtoHeaders": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"quotedProtoInjection": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"unparseableRightmostXff": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"xRealIpPublic": {
+				"status": 403,
+				"error": "public_peer"
+			}
+		},
 		"directLanDefault": {
 			"pair": {
 				"status": 426,

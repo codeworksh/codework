@@ -228,6 +228,10 @@ export const layer = Contract.Api.toLayer(
 				return yield* new ServersError({ message: "This address answers as a different Machine. Pair it again." });
 			if (row.mismatch?.kind === "clock")
 				return yield* new ServersError({ message: "This computer’s clock differs from the Machine’s." });
+			if (row.mismatch?.kind === "insecure")
+				return yield* new ServersError({
+					message: `${row.name} refused an unencrypted connection. Clear its Address to use Iroh, use wss:// behind a TLS proxy, or start it with --allow-insecure-http.`,
+				});
 			const unanswered = new ServersError({ message: `${row.name} did not answer.` });
 			const client = yield* sync.client(id).pipe(Effect.mapError(() => unanswered));
 			return { client, unanswered };

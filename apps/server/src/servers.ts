@@ -181,16 +181,16 @@ const chosenPath = (input: string | null) =>
 		return path.normalize(expanded);
 	});
 
-const isEncryptedUrl = (url: string | null) => url === null || url.startsWith("wss:");
-const isPlainUrl = (url: string | null) => url !== null && url.startsWith("ws:");
+const isEncryptedUrl = (url: string | null) => url === null || URL.parse(url)?.protocol === "wss:";
+const isPlainUrl = (url: string | null) => url !== null && URL.parse(url)?.protocol !== "wss:";
 const DOWNGRADE_REFUSED =
 	"This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh.";
 
 /** A remote server's URL typed in Settings: CodeWork answers over a WebSocket. */
 const chosenUrl = (input: string) => {
-	const trimmed = input.trim();
-	return URL.canParse(trimmed) && ["ws:", "wss:"].includes(new URL(trimmed).protocol)
-		? Effect.succeed(trimmed)
+	const parsed = URL.parse(input.trim());
+	return parsed !== null && (parsed.protocol === "ws:" || parsed.protocol === "wss:")
+		? Effect.succeed(parsed.href)
 		: Effect.fail(fail("Use a WebSocket URL, such as wss://codework.example.com/rpc."));
 };
 
@@ -645,13 +645,33 @@ export const layer = Layer.effect(
 				if (url === null && irohEndpointId === null) {
 					return yield* fail("Enter a machine address or endpoint ID.");
 				}
+				if (isPlainUrl(url) && irohEndpointId !== null) {
+					const [existingEncrypted] = yield* sql<{ id: string }>`
+						SELECT id FROM machine
+						WHERE kind = 'remote' AND iroh_endpoint_id = ${irohEndpointId} AND secure_transport = 1
+						LIMIT 1
+					`.pipe(Effect.orDie);
+					if (existingEncrypted !== undefined) return yield* fail(DOWNGRADE_REFUSED);
+				}
 				const paired = yield* pair({ url, irohEndpointId, irohRelayUrl, code: input.code });
 				const assignedId = yield* transaction(
 					Effect.gen(function* () {
+						if (isPlainUrl(url)) {
+							const [existingEncrypted] = yield* sql<{ id: string }>`
+								SELECT id FROM machine
+								WHERE kind = 'remote' AND iroh_endpoint_id = ${paired.irohEndpointId} AND secure_transport = 1
+								LIMIT 1
+							`;
+							if (existingEncrypted !== undefined) return yield* fail(DOWNGRADE_REFUSED);
+						}
 						// Pairing with a machine that already exists as an `owner` or `member` row upgrades that row
 						// in place so it preserves its mirror and never collides on `store_id`.
-						const [existingMember] = yield* sql<{ id: string; irohRelayUrl: string | null }>`
-							SELECT id, iroh_relay_url FROM machine
+						const [existingMember] = yield* sql<{
+							id: string;
+							irohRelayUrl: string | null;
+							secureTransport: number;
+						}>`
+							SELECT id, iroh_relay_url, secure_transport FROM machine
 							WHERE access_mode IN ('owner', 'member') AND iroh_endpoint_id = ${paired.irohEndpointId}
 							LIMIT 1
 						`;
@@ -665,7 +685,7 @@ export const layer = Layer.effect(
 									irohRelayUrl: paired.irohRelayUrl ?? existingMember.irohRelayUrl,
 									accessMode: "paired",
 									scope: null,
-									secureTransport: isEncryptedUrl(url) ? 1 : 0,
+									secureTransport: existingMember.secureTransport === 1 || isEncryptedUrl(url) ? 1 : 0,
 								})}
 								WHERE id = ${existingMember.id}
 							`;

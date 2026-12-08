@@ -284,7 +284,7 @@ const pairedSocket = (row: Servers.RemoteRow) =>
 				const { device, machineKey, url, irohEndpointId, secureTransport } = row;
 				if (device === null || machineKey === null) return yield* Effect.never;
 				if (url !== null) {
-					if (secureTransport && url.startsWith("ws:")) {
+					if (secureTransport && URL.parse(url)?.protocol !== "wss:") {
 						// Never downgrade a machine paired over Iroh or wss:// to plain ws://.
 						if (irohEndpointId !== null && servers.iroh.available) {
 							return yield* dialIroh(device, irohEndpointId);

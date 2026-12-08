@@ -184,6 +184,38 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 			"X-Forwarded-Proto": "https",
 		});
 
+		// 4b. Header spoofing & parser hardening: appending proxies, header disagreement, quoted-string injection, unparseable XFF, X-Real-IP.
+		const spoofedXfpAppend = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "SpoofXfp", key: pub },
+			{ "x-forwarded-for": "203.0.113.10", "x-forwarded-proto": "https, http" },
+		);
+		const spoofedFwdAppend = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "SpoofFwd", key: pub },
+			{ forwarded: "proto=https, for=203.0.113.10;proto=http" },
+		);
+		const conflictingProtoHeaders = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "ConflictProto", key: pub },
+			{ "x-forwarded-proto": "https", forwarded: "for=203.0.113.10;proto=http" },
+		);
+		const quotedProtoInjection = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "QuotedInject", key: pub },
+			{ forwarded: 'host="x;proto=https", for=203.0.113.10' },
+		);
+		const unparseableRightmostXff = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "BadRightXff", key: pub },
+			{ "x-forwarded-for": "192.168.1.50, unknown" },
+		);
+		const xRealIpPublic = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "RealIpPub", key: pub },
+			{ "x-real-ip": "203.0.113.10" },
+		);
+
 		// 5. Direct non-loopback LAN requests without TLS: refused with 426 by default (even with forged header).
 		const directLan =
 			lan === undefined
@@ -252,6 +284,14 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 				xForwardedProtoPair: proxyHttpsPair.status,
 				rfc7239ForwardedPair: proxyForwardedHttpsPair.status,
 				wsWithTicket: proxyHttpsWs,
+			},
+			proxyHeaderHardening: {
+				spoofedXfpAppend: { status: spoofedXfpAppend.status, error: spoofedXfpAppend.error },
+				spoofedFwdAppend: { status: spoofedFwdAppend.status, error: spoofedFwdAppend.error },
+				conflictingProtoHeaders: { status: conflictingProtoHeaders.status, error: conflictingProtoHeaders.error },
+				quotedProtoInjection: { status: quotedProtoInjection.status, error: quotedProtoInjection.error },
+				unparseableRightmostXff: { status: unparseableRightmostXff.status, error: unparseableRightmostXff.error },
+				xRealIpPublic: { status: xRealIpPublic.status, error: xRealIpPublic.error },
 			},
 			directLanDefault:
 				directLan === null
