@@ -75,7 +75,7 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 							title: "Encrypted Connection Required",
 							fact:
 								mismatch.reason === "public_peer"
-									? "This machine refuses plain HTTP/WebSocket from public IP addresses. Clear the Address to connect over Iroh, or use wss:// behind a trusted TLS proxy."
+									? "This machine refuses plain HTTP/WebSocket from public IP addresses. Clear the Address to connect over Iroh, use wss:// behind a trusted TLS proxy, or start the server with --allow-insecure-http."
 									: "This machine refuses plain HTTP/WebSocket from remote addresses. Clear the Address to connect over Iroh, use wss:// behind a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http.",
 						}
 					: null;

@@ -108,7 +108,7 @@ const announce = Layer.unwrap(
 			Effect.gen(function* () {
 				if (allowInsecureHttp) {
 					yield* Effect.logWarning(
-						"Unencrypted remote HTTP/WS is enabled (--allow-insecure-http): private/local peers may connect without TLS; public IPs remain refused, and auth, pairing codes, tickets, Origin checks, and Iroh QUIC remain enforced",
+						"Unencrypted remote HTTP/WS is enabled (--allow-insecure-http): plain HTTP/WebSocket traffic is permitted without TLS; auth, pairing codes, tickets, Origin checks, and Iroh QUIC remain enforced",
 					);
 				}
 				yield* Effect.log(`codework serve listening on ${url}`);
@@ -166,7 +166,7 @@ export const layer = (options: {
 	harness: Harness.Options;
 	/** Proxies besides loopback whose `X-Forwarded-Proto` is believed; the user settings' `server.trustedProxy` without. */
 	trustedProxy?: ReadonlyArray<IpNetwork.IpNetwork>;
-	/** Allow unencrypted non-loopback HTTP/WS from non-public peers; the user settings' `server.allowInsecureHttp` without. */
+	/** Allow unencrypted non-loopback HTTP/WS traffic; the user settings' `server.allowInsecureHttp` without. */
 	allowInsecureHttp?: boolean;
 	/** Who the server says it is; tests name its host. */
 	identity?: Layer.Layer<Identity.Service>;

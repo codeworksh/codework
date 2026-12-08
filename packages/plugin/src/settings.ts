@@ -178,7 +178,7 @@ export const TrustedProxy = Schema.String.check(
 export const Server = Schema.Struct({
 	/** Peers whose `X-Forwarded-Proto` is believed, besides loopback. */
 	trustedProxy: Schema.optional(Schema.Array(TrustedProxy)),
-	/** Allow unencrypted non-loopback HTTP/WS from non-public peers (e.g. LAN or Tailscale IP). */
+	/** Allow unencrypted non-loopback HTTP/WS traffic. */
 	allowInsecureHttp: Schema.optional(Schema.Boolean),
 });
 

@@ -125,16 +125,31 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 			"X-Forwarded-Proto": "https",
 		});
 
-		// 3. Forwarded plain HTTP (no HTTPS proto) from loopback proxy: refused with 426 by default.
+		// 3. Forwarded plain HTTP (no HTTPS proto) from loopback proxy: private gets 426, public gets 403 by default.
 		const proxyPlainPair = yield* postJson(
 			`${baseLocal}${Wire.devicesPath}`,
 			{ code: yield* freshCode(), label: "PlainProxy", key: pub },
 			{ "x-forwarded-for": "192.168.1.50" },
 		);
+		const proxyPlainPublicV4Pair = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "PlainPublicV4", key: pub },
+			{ "x-forwarded-for": "203.0.113.10" },
+		);
+		const proxyPlainPublicV6Pair = yield* postJson(
+			`${baseLocal}${Wire.devicesPath}`,
+			{ code: yield* freshCode(), label: "PlainPublicV6", key: pub },
+			{ "x-forwarded-for": "2606:4700::1" },
+		);
 		const proxyPlainTicket = yield* postJson(
 			`${baseLocal}${Wire.ticketsPath}`,
 			{ jws: yield* makeProof(pairedLocal.id, key, pairedLocal.machine) },
 			{ "x-forwarded-for": "192.168.1.50" },
+		);
+		const proxyPlainPublicTicket = yield* postJson(
+			`${baseLocal}${Wire.ticketsPath}`,
+			{ jws: yield* makeProof(pairedLocal.id, key, pairedLocal.machine) },
+			{ "x-forwarded-for": "203.0.113.10" },
 		);
 		const plainWsTicketRes = yield* postJson(
 			`${baseLocal}${Wire.ticketsPath}`,
@@ -148,6 +163,9 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 		)).ticket;
 		const proxyPlainWs = yield* upgrade(listening, plainWsTicket, "127.0.0.1", {
 			"X-Forwarded-For": "192.168.1.50",
+		});
+		const proxyPlainPublicWs = yield* upgrade(listening, plainWsTicket, "127.0.0.1", {
+			"X-Forwarded-For": "203.0.113.10",
 		});
 
 		// 4. Trusted HTTPS proxy (X-Forwarded-Proto: https and RFC 7239 Forwarded: proto=https): allowed even for public client IPs.
@@ -225,6 +243,10 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 				pair: { status: proxyPlainPair.status, error: proxyPlainPair.error },
 				ticket: { status: proxyPlainTicket.status, error: proxyPlainTicket.error },
 				ws: proxyPlainWs,
+				publicV4Pair: { status: proxyPlainPublicV4Pair.status, error: proxyPlainPublicV4Pair.error },
+				publicV6Pair: { status: proxyPlainPublicV6Pair.status, error: proxyPlainPublicV6Pair.error },
+				publicV4Ticket: { status: proxyPlainPublicTicket.status, error: proxyPlainPublicTicket.error },
+				publicV4Ws: proxyPlainPublicWs,
 			},
 			trustedHttpsProxy: {
 				xForwardedProtoPair: proxyHttpsPair.status,
@@ -283,7 +305,7 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 			{ "x-forwarded-for": "100.64.1.2" },
 		);
 
-		// Public IPs remain REFUSED (403 public_peer) over plain HTTP even with --allow-insecure-http!
+		// With --allow-insecure-http, public IPs are ALSO allowed over plain HTTP/WS.
 		const plainPublicV4Pair = yield* postJson(
 			`${baseLocal}${Wire.devicesPath}`,
 			{ code: yield* freshCode(), label: "PublicV4", key: pub },
@@ -299,6 +321,13 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 			{ jws: yield* makeProof(seedDevice.id, key, seedDevice.machine) },
 			{ "x-forwarded-for": "203.0.113.10" },
 		);
+		const publicTicket = (yield* Schema.decodeEffect(Schema.fromJsonString(Wire.Signed))(
+			plainPublicV4Ticket.body,
+		).pipe(
+			Effect.flatMap(({ jws }) => Jws.verify(jws, seedDevice.machine)),
+			Effect.flatMap(Schema.decodeUnknownEffect(Wire.Grant)),
+			Effect.orDie,
+		)).ticket;
 		const goodTicketRes = yield* postJson(
 			`${baseLocal}${Wire.ticketsPath}`,
 			{ jws: yield* makeProof(seedDevice.id, key, seedDevice.machine) },
@@ -309,7 +338,7 @@ it("enforces TLS on non-loopback HTTP/WS, blocks home token behind proxies, gate
 			Effect.flatMap(Schema.decodeUnknownEffect(Wire.Grant)),
 			Effect.orDie,
 		)).ticket;
-		const plainPublicV4Ws = yield* upgrade(listening, goodTicket, "127.0.0.1", {
+		const plainPublicV4Ws = yield* upgrade(listening, publicTicket, "127.0.0.1", {
 			"X-Forwarded-For": "203.0.113.10",
 		});
 		const plainPrivateWs = yield* upgrade(listening, goodTicket, "127.0.0.1", {

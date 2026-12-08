@@ -526,7 +526,7 @@ export const layer = Layer.effect(
 							Effect.fail(
 								fail(
 									error.reason === "public_peer"
-										? "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh) or connect over wss:// through a trusted TLS proxy."
+										? "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh), connect over wss:// through a trusted TLS proxy, or start the server with --allow-insecure-http."
 										: "This machine refused an unencrypted connection. Pair using its Endpoint ID (Iroh), connect over wss:// through a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http.",
 								),
 							),

@@ -21,7 +21,20 @@
 				"status": 426,
 				"error": "tls_required"
 			},
-			"ws": 426
+			"ws": 426,
+			"publicV4Pair": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"publicV6Pair": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"publicV4Ticket": {
+				"status": 403,
+				"error": "public_peer"
+			},
+			"publicV4Ws": 403
 		},
 		"trustedHttpsProxy": {
 			"xForwardedProtoPair": 201,
@@ -52,18 +65,15 @@
 		"privateLanTicket": 201,
 		"privateLanWs": 101,
 		"publicV4Pair": {
-			"status": 403,
-			"error": "public_peer"
+			"status": 201
 		},
 		"publicV6Pair": {
-			"status": 403,
-			"error": "public_peer"
+			"status": 201
 		},
 		"publicV4Ticket": {
-			"status": 403,
-			"error": "public_peer"
+			"status": 201
 		},
-		"publicV4Ws": 403,
+		"publicV4Ws": 101,
 		"publicOverHttpsPair": 201,
 		"homeTokenStillRefused": 401,
 		"foreignOriginStillRefused": 403,

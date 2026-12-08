@@ -5,7 +5,7 @@
 	},
 	"pairRefusedPublic": {
 		"tag": "Server.ServersError",
-		"message": "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh) or connect over wss:// through a trusted TLS proxy."
+		"message": "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh), connect over wss:// through a trusted TLS proxy, or start the server with --allow-insecure-http."
 	},
 	"mismatchedEndpointPair": {
 		"tag": "Server.ServersError",

@@ -728,7 +728,7 @@ export const Cmd = Spec.make("codework", {
 				),
 				allowInsecureHttp: Flag.Boolean("allow-insecure-http").pipe(
 					Flag.withDescription(
-						"Allow unencrypted non-loopback HTTP/WS from private/local peers; public IPs remain refused (default: CODEWORK_ALLOW_INSECURE_HTTP, then server.allowInsecureHttp in user settings)",
+						"Allow unencrypted non-loopback HTTP/WS traffic (default: CODEWORK_ALLOW_INSECURE_HTTP, then server.allowInsecureHttp in user settings)",
 					),
 					Flag.optional,
 				),

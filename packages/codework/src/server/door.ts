@@ -101,7 +101,7 @@ export class Transport extends Context.Service<
 	}
 >()("@codeworksh/cli/server/door/Transport") {}
 
-/** Whether unencrypted non-loopback HTTP/WS from non-public peers is permitted (`--allow-insecure-http`). */
+/** Whether unencrypted non-loopback HTTP/WS traffic is permitted (`--allow-insecure-http`). */
 export const AllowInsecureHttp = Context.Reference<boolean>("@codeworksh/cli/server/door/AllowInsecureHttp", {
 	defaultValue: () => false,
 });
@@ -121,17 +121,16 @@ const publicPeerResponse = HttpServerResponse.jsonUnsafe(
 	{
 		error: "public_peer",
 		message:
-			"Plain HTTP/WebSocket connections from public IP addresses are refused. Connect over Iroh or through a trusted TLS proxy.",
+			"Plain HTTP/WebSocket connections from public IP addresses are refused. Connect over Iroh, place a trusted TLS proxy in front of the server, or start the server with --allow-insecure-http.",
 	},
 	{ status: 403 },
 );
 
 /**
  * The listener's door before any upgrade: no browser origin is served, and non-loopback plain HTTP/WS
- * is refused unless TLS terminated at a trusted proxy (or `--allow-insecure-http` is enabled for a
- * non-public peer). The pairing routes take no socket credential here, as each checks its own. The
- * socket takes the home's token from a direct loopback peer (with no forwarding headers), or a live
- * ticket, which it spends.
+ * is refused unless TLS terminated at a trusted proxy or `--allow-insecure-http` is enabled. The
+ * pairing routes take no socket credential here, as each checks its own. The socket takes the home's
+ * token from a direct loopback peer (with no forwarding headers), or a live ticket, which it spends.
  */
 export const listener = Layer.unwrap(
 	Effect.gen(function* () {

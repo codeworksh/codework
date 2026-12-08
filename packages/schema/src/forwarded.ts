@@ -142,8 +142,8 @@ export const encrypted = (
  * (`fc00::/7`, including Tailscale `fd7a:115c:a1e0::/48`), or RFC 6598 shared space (`100.64.0.0/10`).
  *
  * Note: RFC 6598 (`100.64.0.0/10`) is shared by Tailscale IPv4, WireGuard overlays, ISP CGNAT, and
- * Cloudflare WARP. It is NEVER treated as proof of encryption; it is only distinguished from globally
- * routable public IPs when `--allow-insecure-http` is explicitly enabled.
+ * Cloudflare WARP. It is NEVER treated as proof of encryption; it is only used to distinguish
+ * private/shared peers (`tls_required`) from globally routable public peers (`public_peer`).
  */
 export const isPrivateOrLocal = (address: NetAddress.IpAddress): boolean => {
 	const canonical = NetAddress.toCanonical(address);
@@ -163,8 +163,9 @@ export type TransportDecision = "allowed" | "tls_required" | "public_peer";
  * Evaluates transport security for an incoming HTTP or WebSocket upgrade request:
  * 1. Direct loopback with no forwarding headers is always allowed.
  * 2. TLS terminated by loopback or a trusted proxy (`X-Forwarded-Proto: https` or `Forwarded: proto=https`) is always allowed.
- * 3. Any other plain request is refused (`tls_required`) unless `allowInsecureHttp` is enabled.
- * 4. Even with `allowInsecureHttp`, plain requests from public (or unparseable) client IPs are refused (`public_peer`).
+ * 3. When `allowInsecureHttp` is enabled (`--allow-insecure-http`), all plain HTTP/WS traffic is allowed.
+ * 4. Otherwise, plain requests from public (or unparseable) client IPs are refused (`public_peer`) and
+ *    plain requests from private/local/Tailscale peers are refused (`tls_required`).
  */
 export const checkTransport = (
 	request: HttpServerRequest.HttpServerRequest,
@@ -175,10 +176,10 @@ export const checkTransport = (
 ): TransportDecision => {
 	if (isLocal(request)) return "allowed";
 	if (encrypted(request, options.trusted)) return "allowed";
-	if (!options.allowInsecureHttp) return "tls_required";
+	if (options.allowInsecureHttp) return "allowed";
 	const effective = client(request, options.trusted);
 	if (effective === undefined || isPublic(effective)) return "public_peer";
-	return "allowed";
+	return "tls_required";
 };
 
 export * as Forwarded from "./forwarded.ts";
