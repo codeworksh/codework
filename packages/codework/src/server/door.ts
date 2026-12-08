@@ -3,7 +3,6 @@ import { Door as Knock } from "@codeworksh/schema/door";
 import { Forwarded } from "@codeworksh/schema/forwarded";
 import { Context, Deferred, Effect, Layer, Option, Predicate, Queue, Schema, Scope } from "effect";
 import { Headers, HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http";
-import * as NetAddress from "effect/net/NetAddress";
 import { RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import { Socket } from "effect/socket";
 import * as Contract from "./contract.ts";
@@ -102,27 +101,50 @@ export class Transport extends Context.Service<
 	}
 >()("@codeworksh/cli/server/door/Transport") {}
 
-/** Whether `request` comes from this computer, by its peer address: no header can say so. */
-const fromLoopback = (request: HttpServerRequest.HttpServerRequest) => {
-	const peer = Forwarded.peer(request);
-	return peer !== undefined && NetAddress.isLoopback(peer);
-};
+/** Whether unencrypted non-loopback HTTP/WS from non-public peers is permitted (`--allow-insecure-http`). */
+export const AllowInsecureHttp = Context.Reference<boolean>("@codeworksh/cli/server/door/AllowInsecureHttp", {
+	defaultValue: () => false,
+});
 
 const pathname = (request: HttpServerRequest.HttpServerRequest) => new URL(request.url, "http://localhost").pathname;
 
+const tlsRequiredResponse = HttpServerResponse.jsonUnsafe(
+	{
+		error: "tls_required",
+		message:
+			"Plain HTTP/WebSocket from non-loopback peers is refused. Connect over Iroh, place a TLS proxy (such as tailscale serve, Caddy, or NGINX) in front of the server, or start the server with --allow-insecure-http.",
+	},
+	{ status: 426 },
+);
+
+const publicPeerResponse = HttpServerResponse.jsonUnsafe(
+	{
+		error: "public_peer",
+		message:
+			"Plain HTTP/WebSocket connections from public IP addresses are refused. Connect over Iroh or through a trusted TLS proxy.",
+	},
+	{ status: 403 },
+);
+
 /**
- * The listener's door before any upgrade: no browser origin is served. The pairing routes take no
- * credential here, as each checks its own. The socket takes the home's token from a loopback peer,
- * or a live ticket, which it spends.
+ * The listener's door before any upgrade: no browser origin is served, and non-loopback plain HTTP/WS
+ * is refused unless TLS terminated at a trusted proxy (or `--allow-insecure-http` is enabled for a
+ * non-public peer). The pairing routes take no socket credential here, as each checks its own. The
+ * socket takes the home's token from a direct loopback peer (with no forwarding headers), or a live
+ * ticket, which it spends.
  */
 export const listener = Layer.unwrap(
 	Effect.gen(function* () {
 		const token = yield* Principal.Token;
 		const pairing = yield* Pairing.Service;
 		const connections = yield* Connections;
+		const trusted = yield* Pairing.TrustedProxy;
+		const allowInsecureHttp = yield* AllowInsecureHttp;
 		const caller = (offered: string, request: HttpServerRequest.HttpServerRequest) =>
 			Knock.matches(offered, token)
-				? Effect.succeed<Principal.Principal | undefined>(fromLoopback(request) ? { kind: "local" } : undefined)
+				? Effect.succeed<Principal.Principal | undefined>(
+						Forwarded.isLocal(request) ? { kind: "local" } : undefined,
+					)
 				: Effect.map(pairing.redeem(offered), (id) =>
 						id === undefined ? undefined : ({ kind: "device", id } as const),
 					);
@@ -131,8 +153,14 @@ export const listener = Layer.unwrap(
 			admit: (offered, request) =>
 				Effect.gen(function* () {
 					const path = pathname(request);
-					if (request.method === "POST" && Pairing.paths.includes(path)) return request;
-					if (request.method !== "GET" || path !== Contract.path || offered === undefined) return undefined;
+					const isPairing = request.method === "POST" && Pairing.paths.includes(path);
+					const isRpc = request.method === "GET" && path === Contract.path;
+					if (!isPairing && !isRpc) return undefined;
+					const transport = Forwarded.checkTransport(request, { trusted, allowInsecureHttp });
+					if (transport === "tls_required") return tlsRequiredResponse;
+					if (transport === "public_peer") return publicPeerResponse;
+					if (isPairing) return request;
+					if (offered === undefined) return undefined;
 					const principal = yield* caller(offered, request);
 					if (principal === undefined) return undefined;
 					const key = yield* connections.open(principal);

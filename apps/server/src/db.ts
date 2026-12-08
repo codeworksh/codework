@@ -334,6 +334,14 @@ const migrations = {
 		yield* sql`ALTER TABLE machine ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'paired'`;
 		yield* sql`ALTER TABLE machine ADD COLUMN scope TEXT`;
 	}),
+	"202612080001_secure_transport": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE machine ADD COLUMN secure_transport INTEGER NOT NULL DEFAULT 0`;
+		yield* sql`
+			UPDATE machine SET secure_transport = 1
+			WHERE kind = 'remote' AND (url IS NULL OR url LIKE 'wss:%')
+		`;
+	}),
 };
 
 const setup = Effect.gen(function* () {

@@ -476,7 +476,8 @@ export type LocalServerStatus = typeof LocalServerStatus.Type;
 
 /**
  * What keeps a paired machine from connecting: `machine`, its address answers with another key;
- * `clock`, its clock is past the proof window from this computer's.
+ * `clock`, its clock is past the proof window from this computer's; `insecure`, the server refused
+ * an unencrypted HTTP/WebSocket connection.
  */
 export const Mismatch = Schema.Union([
 	Schema.Struct({
@@ -488,6 +489,11 @@ export const Mismatch = Schema.Union([
 		kind: Schema.Literal("clock"),
 		/** The machine's clock minus this computer's, in milliseconds; positive when the machine is ahead. */
 		skew: Schema.Number,
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("insecure"),
+		/** Why the server refused plain HTTP/WebSocket. */
+		reason: Schema.Literals(["tls_required", "public_peer"]),
 	}),
 ]);
 export type Mismatch = typeof Mismatch.Type;

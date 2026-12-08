@@ -36,7 +36,7 @@ type Availability =
 	| { readonly kind: "stopped" }
 	| { readonly kind: "offline"; readonly seenAt: number | null }
 	| { readonly kind: "unpaired" }
-	| { readonly kind: "mismatch"; readonly what: "machine" | "clock" }
+	| { readonly kind: "mismatch"; readonly what: "machine" | "clock" | "insecure" }
 	/** Reached through Relay, which can't be asked now. */
 	| { readonly kind: "unavailable" }
 	/** Someone else's, shared with you: listed, never picked. */
@@ -198,7 +198,7 @@ export function useReason(machine: Pick<MachineEntry, "availability">) {
 		case "unpaired":
 			return "Pair Again";
 		case "mismatch":
-			return a.what === "clock" ? "Clock Differs" : "Different Machine";
+			return a.what === "clock" ? "Clock Differs" : a.what === "insecure" ? "TLS Required" : "Different Machine";
 		case "unavailable":
 			return "Unavailable";
 		case "view":

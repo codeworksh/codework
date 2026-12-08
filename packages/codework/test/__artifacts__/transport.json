@@ -1,0 +1,98 @@
+{
+	"default": {
+		"loopback": {
+			"homeTokenWs": 101,
+			"pair": 201,
+			"ticket": 201,
+			"deviceWs": 101
+		},
+		"sameMachineProxyHomeToken": {
+			"xForwardedForAndProto": 401,
+			"rfc7239Forwarded": 401,
+			"loopbackXff": 426,
+			"xForwardedProtoOnly": 401
+		},
+		"forwardedPlainDefault": {
+			"pair": {
+				"status": 426,
+				"error": "tls_required"
+			},
+			"ticket": {
+				"status": 426,
+				"error": "tls_required"
+			},
+			"ws": 426
+		},
+		"trustedHttpsProxy": {
+			"xForwardedProtoPair": 201,
+			"rfc7239ForwardedPair": 201,
+			"wsWithTicket": 101
+		},
+		"directLanDefault": {
+			"pair": {
+				"status": 426,
+				"error": "tls_required"
+			},
+			"pairForgedHttps": {
+				"status": 426,
+				"error": "tls_required"
+			},
+			"ticket": {
+				"status": 426,
+				"error": "tls_required"
+			},
+			"ws": 426
+		},
+		"irohUnaffected": true
+	},
+	"allowInsecureHttp": {
+		"privateLanPair": 201,
+		"tailscaleV6Pair": 201,
+		"tailscaleV4Pair": 201,
+		"privateLanTicket": 201,
+		"privateLanWs": 101,
+		"publicV4Pair": {
+			"status": 403,
+			"error": "public_peer"
+		},
+		"publicV6Pair": {
+			"status": 403,
+			"error": "public_peer"
+		},
+		"publicV4Ticket": {
+			"status": 403,
+			"error": "public_peer"
+		},
+		"publicV4Ws": 403,
+		"publicOverHttpsPair": 201,
+		"homeTokenStillRefused": 401,
+		"foreignOriginStillRefused": 403,
+		"directLanAllowed": {
+			"pair": 201,
+			"homeTokenWs": 401
+		}
+	},
+	"ipMatrix": {
+		"127.0.0.1": "non-public",
+		"::1": "non-public",
+		"::ffff:127.0.0.1": "non-public",
+		"10.0.0.1": "non-public",
+		"172.16.0.1": "non-public",
+		"192.168.1.50": "non-public",
+		"::ffff:192.168.1.50": "non-public",
+		"169.254.1.1": "non-public",
+		"fe80::1": "non-public",
+		"fc00::1": "non-public",
+		"fd7a:115c:a1e0::1": "non-public",
+		"100.64.0.1": "non-public",
+		"100.127.255.254": "non-public",
+		"100.63.255.255": "public",
+		"100.128.0.0": "public",
+		"0.0.0.0": "public",
+		"1.1.1.1": "public",
+		"8.8.8.8": "public",
+		"203.0.113.10": "public",
+		"::ffff:203.0.113.10": "public",
+		"2606:4700::1": "public"
+	}
+}

@@ -726,6 +726,12 @@ export const Cmd = Spec.make("codework", {
 					),
 					Flag.atLeast(0),
 				),
+				allowInsecureHttp: Flag.Boolean("allow-insecure-http").pipe(
+					Flag.withDescription(
+						"Allow unencrypted non-loopback HTTP/WS from private/local peers; public IPs remain refused (default: CODEWORK_ALLOW_INSECURE_HTTP, then server.allowInsecureHttp in user settings)",
+					),
+					Flag.optional,
+				),
 			},
 			examples: [
 				{ command: "codework serve", description: "Start the RPC server on 127.0.0.1:7433" },
@@ -733,6 +739,10 @@ export const Cmd = Spec.make("codework", {
 				{
 					command: "codework serve --host 0.0.0.0 --trusted-proxy 10.0.0.0/8",
 					description: "Believe X-Forwarded-Proto from a proxy in 10.0.0.0/8",
+				},
+				{
+					command: "codework serve --host 0.0.0.0 --allow-insecure-http",
+					description: "Permit plain HTTP/WS from private LAN or Tailscale peers",
 				},
 			],
 		}),

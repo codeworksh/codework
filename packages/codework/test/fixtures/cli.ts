@@ -183,6 +183,8 @@ export interface Served {
 	readonly kill: () => Promise<void>;
 	/** SIGTERMs the server, a clean shutdown, and resolves once it is gone. */
 	readonly stop: () => Promise<void>;
+	/** Combined stdout and stderr logged so far. */
+	readonly output: () => string;
 }
 
 /**
@@ -225,7 +227,7 @@ export const serveCli = (
 			clearTimeout(deadline);
 			// The server registers before it announces, so the file names this server by now.
 			const { token } = JSON.parse(readFileSync(join(home, "service.json"), "utf8")) as { token: string };
-			resolve({ url, token, kill, stop: signal("SIGTERM") });
+			resolve({ url, token, kill, stop: signal("SIGTERM"), output: () => output });
 		};
 		child.stdout.on("data", listen);
 		child.stderr.on("data", (data: Buffer) => (output += data.toString("utf8")));

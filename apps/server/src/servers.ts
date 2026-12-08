@@ -125,6 +125,8 @@ export interface RemoteRow {
 	readonly machineKey: Jws.PublicKey | null;
 	/** What last kept it from connecting while paired, until it connects. */
 	readonly mismatch: Mismatch | null;
+	/** Whether this machine was paired or upgraded over an encrypted transport (Iroh or `wss://`) and must never downgrade to plain `ws://`. */
+	readonly secureTransport: boolean;
 	readonly isDefault: boolean;
 }
 
@@ -178,6 +180,11 @@ const chosenPath = (input: string | null) =>
 			return yield* fail("Use a full path, such as ~/.codework or /usr/local/bin/codework.");
 		return path.normalize(expanded);
 	});
+
+const isEncryptedUrl = (url: string | null) => url === null || url.startsWith("wss:");
+const isPlainUrl = (url: string | null) => url !== null && url.startsWith("ws:");
+const DOWNGRADE_REFUSED =
+	"This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh.";
 
 /** A remote server's URL typed in Settings: CodeWork answers over a WebSocket. */
 const chosenUrl = (input: string) => {
@@ -363,11 +370,12 @@ export const layer = Layer.effect(
 				seenAt: number | null;
 				identity: string | null;
 				workspaces: string | null;
+				secureTransport: number;
 				isDefault: number;
 			}
 		>`
 			SELECT id, kind, name AS override, host, label, version, seen_at, identity, workspaces, executable, home, args,
-				env, url, iroh_endpoint_id, iroh_relay_url, access_mode, scope, device, machine_key, is_default
+				env, url, iroh_endpoint_id, iroh_relay_url, access_mode, scope, device, machine_key, secure_transport, is_default
 			FROM machine ORDER BY pos
 		`.pipe(
 			Effect.flatMap((rows) =>
@@ -383,6 +391,7 @@ export const layer = Layer.effect(
 						device,
 						machineKey,
 						env,
+						secureTransport,
 						isDefault,
 						label,
 						version,
@@ -420,6 +429,7 @@ export const layer = Layer.effect(
 									device: mode === "paired" ? device : null,
 									machineKey: mode === "paired" ? decodedKey : null,
 									mismatch: mode === "paired" ? (mismatches.get(row.id) ?? null) : null,
+									secureTransport: secureTransport === 1 || isEncryptedUrl(url),
 									isDefault: isDefault === 1,
 								} satisfies Row;
 							}
@@ -512,8 +522,17 @@ export const layer = Layer.effect(
 								}),
 							),
 						),
+						Effect.catchTag("Pairing.InsecureTransport", (error) =>
+							Effect.fail(
+								fail(
+									error.reason === "public_peer"
+										? "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh) or connect over wss:// through a trusted TLS proxy."
+										: "This machine refused an unencrypted connection. Pair using its Endpoint ID (Iroh), connect over wss:// through a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http.",
+								),
+							),
+						),
 						Effect.mapError((error) =>
-							error instanceof PairingRefused
+							error instanceof PairingRefused || error instanceof ServersError
 								? error
 								: fail("No Machine answered at that address. Check it, then try again."),
 						),
@@ -524,10 +543,15 @@ export const layer = Layer.effect(
 								"That pairing code was not accepted. Run codework machine pair on the machine for a new one.",
 						});
 					const derivedEndpointId = yield* Jws.irohEndpointId(device.machine).pipe(Effect.orDie);
+					if (target.irohEndpointId !== null && derivedEndpointId !== target.irohEndpointId) {
+						return yield* fail(
+							"The address answered with a different machine key than the given Endpoint ID. Check the address and try again.",
+						);
+					}
 					return {
 						device: device.id,
 						machineKey: encodeMachineKey(device.machine),
-						irohEndpointId: target.irohEndpointId ?? derivedEndpointId,
+						irohEndpointId: derivedEndpointId,
 						irohRelayUrl: target.irohRelayUrl,
 					};
 				}
@@ -641,6 +665,7 @@ export const layer = Layer.effect(
 									irohRelayUrl: paired.irohRelayUrl ?? existingMember.irohRelayUrl,
 									accessMode: "paired",
 									scope: null,
+									secureTransport: isEncryptedUrl(url) ? 1 : 0,
 								})}
 								WHERE id = ${existingMember.id}
 							`;
@@ -661,6 +686,7 @@ export const layer = Layer.effect(
 							irohRelayUrl: paired.irohRelayUrl,
 							accessMode: "paired",
 							scope: null,
+							secureTransport: isEncryptedUrl(url) ? 1 : 0,
 							namespace: "codework",
 							pos: (last?.pos ?? 0) + 1,
 							createdAt: yield* Clock.currentTimeMillis,
@@ -689,9 +715,12 @@ export const layer = Layer.effect(
 												: patch.url === null || patch.url.trim() === ""
 													? null
 													: yield* chosenUrl(patch.url);
+										if (row.secureTransport && isPlainUrl(nextUrl)) return yield* fail(DOWNGRADE_REFUSED);
 										const nextEndpoint =
 											patch.irohEndpointId === undefined
-												? row.irohEndpointId
+												? nextUrl === null
+													? row.irohEndpointId
+													: null
 												: yield* chosenEndpointId(patch.irohEndpointId);
 										const nextRelay =
 											patch.irohRelayUrl === undefined
@@ -709,7 +738,7 @@ export const layer = Layer.effect(
 				yield* transaction(
 					Effect.gen(function* () {
 						const row = yield* get(id);
-						const fields: Record<string, string | null> = {};
+						const fields: Record<string, string | number | null> = {};
 						if (row.kind === "remote") {
 							if (row.accessMode !== "paired") return yield* fail(managedByRelay(row.accessMode));
 							if (patch.name !== undefined) return yield* fail("A paired Machine is renamed with its Label.");
@@ -718,6 +747,7 @@ export const layer = Layer.effect(
 							if (patch.url !== undefined) {
 								const nextUrl =
 									patch.url === null || patch.url.trim() === "" ? null : yield* chosenUrl(patch.url);
+								if (row.secureTransport && isPlainUrl(nextUrl)) return yield* fail(DOWNGRADE_REFUSED);
 								const effectiveEndpoint =
 									patch.irohEndpointId !== undefined
 										? yield* chosenEndpointId(patch.irohEndpointId)
@@ -725,6 +755,7 @@ export const layer = Layer.effect(
 								if (nextUrl === null && effectiveEndpoint === null)
 									return yield* fail("A remote machine needs an address or endpoint ID.");
 								fields.url = nextUrl;
+								if (isEncryptedUrl(nextUrl)) fields.secureTransport = 1;
 							}
 							if (patch.irohEndpointId !== undefined)
 								fields.irohEndpointId = yield* chosenEndpointId(patch.irohEndpointId);
@@ -978,6 +1009,7 @@ export const layer = Layer.effect(
 									scope: target.scopes[0]!,
 									device: null,
 									machineKey: null,
+									secureTransport: 1,
 									namespace: "codework",
 									pos: nextPos++,
 									createdAt: now,

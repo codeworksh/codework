@@ -242,6 +242,16 @@ const pairedSocket = (row: Servers.RemoteRow) =>
 							_tag: "Terminal" as const,
 							error: openError("This computer's clock differs from the Machine's"),
 						});
+					case "Insecure":
+						return yield* Effect.fail({
+							_tag: "Insecure" as const,
+							reason: answer.reason,
+							error: openError(
+								answer.reason === "public_peer"
+									? "The Machine refused an unencrypted connection from a public IP address"
+									: "The Machine refused an unencrypted connection",
+							),
+						});
 					case "Refused":
 						yield* servers.unpair(row.id, device);
 						return yield* Effect.never;
@@ -271,22 +281,52 @@ const pairedSocket = (row: Servers.RemoteRow) =>
 
 		return reconnectingSocket(
 			Effect.gen(function* () {
-				const { device, machineKey, url, irohEndpointId } = row;
+				const { device, machineKey, url, irohEndpointId, secureTransport } = row;
 				if (device === null || machineKey === null) return yield* Effect.never;
 				if (url !== null) {
+					if (secureTransport && url.startsWith("ws:")) {
+						// Never downgrade a machine paired over Iroh or wss:// to plain ws://.
+						if (irohEndpointId !== null && servers.iroh.available) {
+							return yield* dialIroh(device, irohEndpointId);
+						}
+						yield* servers.answered(row.id, { kind: "insecure", reason: "tls_required" });
+						return yield* Effect.fail(openError("Refusing to downgrade an encrypted machine to plain ws://"));
+					}
+					type WsFallback =
+						| {
+								readonly _tag: "Insecure";
+								readonly reason: Pairing.InsecureReason;
+								readonly cause: Socket.SocketError;
+						  }
+						| { readonly _tag: "Fallback"; readonly cause: unknown };
 					const wsAttempt = yield* dialWs(url, device, machineKey).pipe(
 						Effect.map((ok) => ({ _tag: "Ok" as const, value: ok })),
-						Effect.catch((failure) =>
+						Effect.catch((failure): Effect.Effect<WsFallback, Socket.SocketError> =>
 							failure._tag === "Terminal"
 								? Effect.fail(failure.error)
-								: Effect.succeed({ _tag: "Fallback" as const, cause: failure.cause }),
+								: failure._tag === "Insecure"
+									? Effect.succeed({
+											_tag: "Insecure" as const,
+											reason: failure.reason,
+											cause: failure.error,
+										})
+									: Effect.succeed({ _tag: "Fallback" as const, cause: failure.cause }),
 						),
 					);
 					if (wsAttempt._tag === "Ok") return wsAttempt.value;
-					if (irohEndpointId === null || !servers.iroh.available) {
-						return yield* Effect.fail(openError(wsAttempt.cause));
+					if (irohEndpointId !== null && servers.iroh.available) {
+						return yield* dialIroh(device, irohEndpointId).pipe(
+							Effect.tapError(() =>
+								wsAttempt._tag === "Insecure"
+									? servers.answered(row.id, { kind: "insecure", reason: wsAttempt.reason })
+									: Effect.void,
+							),
+						);
 					}
-					return yield* dialIroh(device, irohEndpointId);
+					if (wsAttempt._tag === "Insecure") {
+						yield* servers.answered(row.id, { kind: "insecure", reason: wsAttempt.reason });
+					}
+					return yield* Effect.fail(openError(wsAttempt.cause));
 				}
 				if (irohEndpointId === null || !servers.iroh.available) {
 					return yield* Effect.fail(openError("No reachable route for paired machine"));

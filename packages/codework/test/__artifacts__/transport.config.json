@@ -1,0 +1,34 @@
+{
+	"default": {
+		"status": 426,
+		"warned": false
+	},
+	"user settings true": {
+		"status": 201,
+		"warned": true
+	},
+	"project settings true ignored": {
+		"status": 426,
+		"warned": false
+	},
+	"env false overrides user settings true": {
+		"status": 426,
+		"warned": false
+	},
+	"env 1 enables over default": {
+		"status": 201,
+		"warned": true
+	},
+	"flag true overrides env false": {
+		"status": 201,
+		"warned": true
+	},
+	"flag false overrides env 1 and settings true": {
+		"status": 426,
+		"warned": false
+	},
+	"bad env stops start": {
+		"status": 1,
+		"stderr": "error: CODEWORK_ALLOW_INSECURE_HTTP: \"maybe\" must be a boolean (true/false/1/0)\n"
+	}
+}

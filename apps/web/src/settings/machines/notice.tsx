@@ -69,10 +69,19 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 						title: `Clock Is ${apart(mismatch.skew)}`,
 						fact: "Clocks must agree within 5 minutes. Turn on automatic time on both computers.",
 					}
-				: null;
+				: mismatch?.kind === "insecure"
+					? {
+							icon: <ShieldWarningIcon size={16} weight="fill" className="text-warning" />,
+							title: "Encrypted Connection Required",
+							fact:
+								mismatch.reason === "public_peer"
+									? "This machine refuses plain HTTP/WebSocket from public IP addresses. Clear the Address to connect over Iroh, or use wss:// behind a trusted TLS proxy."
+									: "This machine refuses plain HTTP/WebSocket from remote addresses. Clear the Address to connect over Iroh, use wss:// behind a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http.",
+						}
+					: null;
 	if (content === null) return null;
-	// Pairing again takes the key the address answers with; it can't mend clocks.
-	const canPair = mismatch?.kind !== "clock";
+	// Pairing again takes the key the address answers with; it can't mend clocks or plain-HTTP refusal.
+	const canPair = mismatch?.kind !== "clock" && mismatch?.kind !== "insecure";
 	return (
 		<div role="status" className="-mb-4 flex flex-col rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
 			<div className="flex items-start gap-3 px-4 py-3.5">

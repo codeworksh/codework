@@ -51,10 +51,11 @@ const ahead = (real: Clock.Clock, by: () => number): Clock.Clock => ({
 });
 
 /** A server of `dir` on `host`, reading the time from `clock`. */
-const serve = (dir: string, clock: Clock.Clock, host = "127.0.0.1") =>
+const serve = (dir: string, clock: Clock.Clock, host = "127.0.0.1", allowInsecureHttp?: boolean) =>
 	Server.layer({
 		host,
 		port: 0,
+		...(allowInsecureHttp === undefined ? {} : { allowInsecureHttp }),
 		harness: { home: dir, hostCwd: dir, database: join(dir, "store.db"), plugins: [], llm: immediateOpen() },
 	}).pipe(
 		Layer.provide(Layer.succeed(Clock.Clock, clock)),
@@ -586,7 +587,7 @@ it.skipIf(lan === undefined)(
 					"the home's token from another address": yield* upgrade(listening, token, lan),
 					"a ticket from another address": yield* upgrade(listening, yield* http.ticket(paired), lan),
 				};
-			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
 		}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
 		await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.remote.json");
 	},
@@ -683,7 +684,7 @@ it.skipIf(lan === undefined)(
 						...refused,
 					},
 				};
-			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
 		}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
 		const text = `${JSON.stringify(result.artifact, null, "\t")}\n`;
 		for (const secret of result.secrets) expect(text).not.toContain(secret);
@@ -719,7 +720,7 @@ it.skipIf(lan === undefined)(
 			const served = await serveCli(["--home", dir], {
 				cwd,
 				env,
-				serve: ["--host", "0.0.0.0", ...(options.flags ?? [])],
+				serve: ["--host", "0.0.0.0", "--allow-insecure-http", ...(options.flags ?? [])],
 			});
 			const code = (await runCli(["--home", dir, "machine", "pair"], { cwd, env })).stdout.trim();
 			const response = await fetch(`http://${lan}:${new URL(served.url).port}${Wire.devicesPath}`, {
@@ -819,7 +820,7 @@ it("limits pairing code attempts per peer and per code, honoring X-Forwarded-For
 					return yield* Effect.promise(() =>
 						fetch(`${base}${Wire.devicesPath}`, {
 							method: "POST",
-							headers: { "content-type": "application/json", ...headers },
+							headers: { "content-type": "application/json", "x-forwarded-proto": "https", ...headers },
 							body,
 						}),
 					);
@@ -905,7 +906,7 @@ it.skipIf(lan === undefined)(
 					failures,
 					sixthWithValidCodeAndForgedHeader: sixth.status,
 				};
-			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
 		});
 		const artifact = await Effect.runPromise(server);
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(

@@ -1,0 +1,32 @@
+{
+	"pairRefusedTls": {
+		"tag": "Server.ServersError",
+		"message": "This machine refused an unencrypted connection. Pair using its Endpoint ID (Iroh), connect over wss:// through a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http."
+	},
+	"pairRefusedPublic": {
+		"tag": "Server.ServersError",
+		"message": "This machine refused an unencrypted connection from a public IP address. Pair using its Endpoint ID (Iroh) or connect over wss:// through a trusted TLS proxy."
+	},
+	"mismatchedEndpointPair": {
+		"tag": "Server.ServersError",
+		"message": "The address answered with a different machine key than the given Endpoint ID. Check the address and try again."
+	},
+	"irohDowngradeRefused": {
+		"tag": "Server.ServersError",
+		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."
+	},
+	"wssDowngradeRefused": {
+		"tag": "Server.ServersError",
+		"message": "This machine is paired over an encrypted transport (Iroh or wss://) and cannot be downgraded to plain ws://. Use wss:// or clear the address to connect over Iroh."
+	},
+	"insecureMismatch": {
+		"paired": true,
+		"online": false,
+		"mismatch": {
+			"kind": "insecure",
+			"reason": "tls_required"
+		},
+		"deviceKept": true
+	},
+	"dialTimePlainTrapHits": 0
+}

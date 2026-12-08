@@ -177,6 +177,7 @@ export function Status({ server }: { readonly server: RemoteServerStatus }) {
 	if (server.accessMode === "paired" && !server.paired) return <StatusDot tone="warning">Not Paired</StatusDot>;
 	if (server.mismatch?.kind === "machine") return <StatusDot tone="warning">Different Machine</StatusDot>;
 	if (server.mismatch?.kind === "clock") return <StatusDot tone="warning">Clock Is Off</StatusDot>;
+	if (server.mismatch?.kind === "insecure") return <StatusDot tone="warning">TLS Required</StatusDot>;
 	return <SeenStatus online={server.online} seenAt={server.seenAt} />;
 }
 

@@ -245,8 +245,8 @@ it("pairs over Iroh, falls back from dead direct URLs, reconciles owner and memb
 					}, "host A session synced over Iroh"),
 				);
 
-				// 3. Dual-route fallback: setting a dead direct URL still connects & syncs via Iroh fallback.
-				const deadUrl = `ws://127.0.0.1:${yield* Effect.promise(closedPort)}/rpc/v1`;
+				// 3. Dual-route fallback: setting a dead direct TLS URL still connects & syncs via Iroh fallback.
+				const deadUrl = `wss://127.0.0.1:${yield* Effect.promise(closedPort)}/rpc/v1`;
 				yield* rpc["servers.update"]({ id: rowIdA, url: deadUrl });
 				const sessionA2 = yield* hostA["session.create"]({});
 				yield* Effect.promise(() =>

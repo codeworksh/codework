@@ -139,9 +139,11 @@ const blockedOf = (server: RemoteServerStatus) =>
 		? "Pair it again first"
 		: server.mismatch?.kind === "clock"
 			? "Its clock differs from this computer’s"
-			: server.online
-				? null
-				: "It is offline";
+			: server.mismatch?.kind === "insecure"
+				? "Needs an encrypted connection"
+				: server.online
+					? null
+					: "It is offline";
 
 /** A machine you have: paired to this computer, registered to your account, or both. */
 function OwnDetail({

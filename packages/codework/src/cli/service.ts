@@ -106,7 +106,14 @@ const refused = Effect.fn("CLI.refused")(function* (url: string, server: Client.
 			});
 		case 403:
 			return yield* new ConnectError({
-				message: `the CodeWork server at ${url} refused the request's origin`,
+				message: `the CodeWork server at ${url} refused the request`,
+			});
+		case 426:
+			return yield* new ConnectError({
+				message: [
+					`the CodeWork server at ${url} refused an unencrypted connection`,
+					"hint: connect over loopback, use a TLS proxy (such as tailscale serve), or start the server with --allow-insecure-http",
+				].join("\n"),
 			});
 		default:
 			return yield* new ConnectError({

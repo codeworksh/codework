@@ -18,14 +18,14 @@ Every connection is judged once at admission in [door.ts](../../packages/codewor
 
 | Caller | Credential                                                                             | May                                                                             |
 | ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| local  | the home's token, from a loopback WebSocket only                                       | everything                                                                      |
+| local  | the home's token, from a direct loopback WebSocket with no forwarding headers          | everything                                                                      |
 | device | a one-time ticket (WebSocket) or a paired endpoint key (Iroh)                          | everything except manage devices                                                |
 | owner  | an Iroh peer key Relay vouches for as the machine owner's signed-in computer           | everything except manage devices                                                |
 | actor  | an Iroh peer key Relay vouches for as a member of a workspace the machine is linked to | read allowlist only (`server.info`, `index.sync`, `thread.sync`, `thread.page`) |
 
 Devices and owners act as root in the harness; a workspace member acts as a user actor. One call runs the other way: only a device may call `device.leave`, to unpair itself.
 
-The home token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any WebSocket request with an `Origin` header is refused, and the home token is never accepted over Iroh or from a non-loopback peer. Binding to `0.0.0.0` does not open the server to the network; another computer must pair, or connect over Iroh as a caller Relay vouches for.
+The home token is offered as the second WebSocket subprotocol, because a browser WebSocket cannot set headers ([door.ts in schema](../../packages/schema/src/door.ts)). The listener selects the fixed first one, so the token is never echoed back. Any WebSocket request with an `Origin` header is refused, and the home token is never accepted over Iroh, from a non-loopback peer, or from a loopback peer carrying forwarding headers (`X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto`, `X-Real-IP`). That makes a same-machine reverse proxy such as `tailscale serve`, NGINX or Caddy safe in front of `127.0.0.1`: proxied requests are always treated as remote and require a paired device ticket. Binding to `0.0.0.0` does not open the server to the network; another computer must pair, or connect over Iroh as a caller Relay vouches for.
 
 After admission the door files the connection under a random key and injects it after the client's own request headers, so a client cannot spoof another connection's key. Ending a connection closes its socket and drops its in-flight calls.
 
@@ -57,7 +57,15 @@ Refusals are signed and echo the proof's nonce. This lets a device tell a real r
 
 The identity key that signs tickets is the home's identity in `machine.json`—the same Ed25519 key that derives the Iroh endpoint id and signs Relay requests. See [relay](./10_relay.md).
 
-TLS ends at a proxy in front of the server. `X-Forwarded-Proto` is believed only from loopback or a configured trusted proxy ([forwarded.ts](../../packages/schema/src/forwarded.ts)). The result is recorded per device so the app can warn about a plain connection. It does not gate access.
+## Transport Security on HTTP and WebSocket
+
+Direct loopback connections without forwarding headers keep plain HTTP/WS for the local CLI and the local desktop app (`This Machine`), and Iroh QUIC (`codeworkrpc/1`) is always E2E TLS 1.3 mTLS encrypted from packet 1.
+
+All other HTTP and WebSocket requests (`POST /api/v1/devices`, `POST /api/v1/tickets`, and WebSocket upgrades on `/rpc/...`) must arrive over TLS terminated at loopback or a configured `server.trustedProxy` proxy (`X-Forwarded-Proto: https` or `Forwarded: proto=https`, checked in [forwarded.ts](../../packages/schema/src/forwarded.ts)). Plain non-loopback requests are refused with `426 Upgrade Required` by default.
+
+Operators running on a private LAN, over plain Tailscale/WireGuard IPs without `tailscale serve`, or on platforms without `@number0/iroh` may opt in with `--allow-insecure-http` (precedence: `--allow-insecure-http` / `--no-allow-insecure-http` > `CODEWORK_ALLOW_INSECURE_HTTP` > `server.allowInsecureHttp` in user settings; ignored in project settings). The server logs a startup warning when enabled. That flag relaxes only TLS on the HTTP/WS listener — auth, pairing codes, tickets, `Origin` checks, and Iroh QUIC stay strictly enforced — and plain connections from public (non-loopback, non-private, non-link-local, non-ULA, non-CGNAT) IPs are still refused (`403 Forbidden`) unless they arrive through a trusted TLS proxy. RFC 6598 (`100.64.0.0/10`) is shared by Tailscale IPv4, ISP CGNAT, and Cloudflare WARP, so it is never treated as proof of encryption; it is only kept distinct from public IPs when `--allow-insecure-http` is enabled.
+
+On the desktop app server ([apps/server/src/codework.ts](../../apps/server/src/codework.ts), [apps/server/src/servers.ts](../../apps/server/src/servers.ts)), direct URLs are treated as untrusted hints: every direct WebSocket verifies the machine's cryptographic identity via `POST /api/v1/tickets` before sending credentials, pairing verifies any supplied Endpoint ID against the returned machine key, and a machine paired or upgraded over Iroh or `wss://` can never downgrade to plain `ws://`.
 
 Paired devices persist in `<home>/devices.json`. Codes, tickets and spent nonces live in memory. A restart forgets pending codes. A proof used just before a restart is good once more after it.
 

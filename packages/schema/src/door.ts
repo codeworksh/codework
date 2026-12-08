@@ -36,12 +36,13 @@ export const matches = (given: string, expected: string) => {
 
 /**
  * How a listener judges the credential a request offers, if any: it lets the request in as it came
- * or changed for the routes behind (a header they read), or turns it away with 401 by answering none.
+ * or changed for the routes behind (a header they read), answers with a specific rejection response,
+ * or turns it away with 401 by answering none.
  */
 export type Admit = (
 	offered: string | undefined,
 	request: HttpServerRequest.HttpServerRequest,
-) => Effect.Effect<HttpServerRequest.HttpServerRequest | undefined>;
+) => Effect.Effect<HttpServerRequest.HttpServerRequest | HttpServerResponse.HttpServerResponse | undefined>;
 
 /** Admits a request that offers `expected`, and nothing else. */
 export const token =
@@ -51,7 +52,8 @@ export const token =
 
 /**
  * The door on every request the listener serves, before a WebSocket upgrade: a refused one gets a
- * plain HTTP status instead of 101, 403 for where it comes from and 401 for its credential.
+ * plain HTTP status instead of 101, 403 for where it comes from and 401 for its credential (or a
+ * response returned by `admit`, such as 426 when TLS is required).
  */
 export const layer = (options: { readonly admit: Admit; readonly origins: ReadonlyArray<string> }) =>
 	HttpRouter.middleware(
@@ -63,6 +65,7 @@ export const layer = (options: { readonly admit: Admit; readonly origins: Readon
 					return HttpServerResponse.empty({ status: 403 });
 				const admitted = yield* options.admit(offered(request.headers["sec-websocket-protocol"]), request);
 				if (admitted === undefined) return HttpServerResponse.empty({ status: 401 });
+				if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
 				return yield* Effect.provideService(app, HttpServerRequest.HttpServerRequest, admitted);
 			}),
 		{ global: true },
