@@ -1,5 +1,5 @@
 import { Relay } from "@codeworksh/schema/relay";
-import { Config, Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { uuidv7 } from "uuidv7";
 import { Accounts } from "./accounts.ts";
@@ -8,14 +8,7 @@ import { Mailer } from "./mailer.ts";
 import { bool, fromNow, now, uuid } from "./sqlite.ts";
 
 const INVITE_TTL_SECONDS = 7 * 24 * 60 * 60;
-const INVITE_HOURLY_WINDOW_SECONDS = 60 * 60;
-
-const inviteLimitsConfig = Config.all({
-	maxPending: Config.Int("INVITE_MAX_PENDING").pipe(Config.withDefault(50)),
-	resendCooldownSeconds: Config.Int("INVITE_RESEND_COOLDOWN_SECONDS").pipe(Config.withDefault(60)),
-	hourlyWorkspaceLimit: Config.Int("INVITE_HOURLY_WORKSPACE_LIMIT").pipe(Config.withDefault(50)),
-	hourlyAccountLimit: Config.Int("INVITE_HOURLY_ACCOUNT_LIMIT").pipe(Config.withDefault(50)),
-});
+const INVITE_RESEND_COOLDOWN_SECONDS = 60;
 
 type Role = typeof Relay.Role.Type;
 
@@ -55,10 +48,7 @@ export class Invites extends Context.Service<
 			workspaceId: string,
 			email: string,
 			role?: Role,
-		) => Effect.Effect<
-			Relay.Invite,
-			Relay.BadRequest | Relay.Forbidden | Relay.Conflict | Relay.TooManyRequests | Relay.Unavailable
-		>;
+		) => Effect.Effect<Relay.Invite, Relay.BadRequest | Relay.Forbidden | Relay.Conflict | Relay.Unavailable>;
 		readonly resendInvite: (
 			authId: string,
 			workspaceId: string,
@@ -98,38 +88,6 @@ export class Invites extends Context.Service<
 			const accounts = yield* Accounts;
 			const clerk = yield* Clerk;
 			const mailer = yield* Mailer;
-			const limits = yield* inviteLimitsConfig;
-
-			const checkHourlyBudget = (workspaceId: string, accountId: string) =>
-				Effect.gen(function* () {
-					const [wsRow] = yield* sql<{ readonly total: number }>`
-						SELECT COUNT(*) AS total FROM invite_send
-						WHERE workspace_id = ${workspaceId} AND sent_at > ${fromNow(sql, -INVITE_HOURLY_WINDOW_SECONDS)}
-					`;
-					if (Number(wsRow?.total ?? 0) >= limits.hourlyWorkspaceLimit) {
-						return yield* new Relay.TooManyRequests({
-							message: "Too many invites sent for this workspace; try again later",
-						});
-					}
-					const [acctRow] = yield* sql<{ readonly total: number }>`
-						SELECT COUNT(*) AS total FROM invite_send
-						WHERE account_id = ${accountId} AND sent_at > ${fromNow(sql, -INVITE_HOURLY_WINDOW_SECONDS)}
-					`;
-					if (Number(acctRow?.total ?? 0) >= limits.hourlyAccountLimit) {
-						return yield* new Relay.TooManyRequests({
-							message: "You have sent too many invites; try again later",
-						});
-					}
-				});
-
-			const recordSend = (workspaceId: string, accountId: string) =>
-				Effect.gen(function* () {
-					yield* sql`DELETE FROM invite_send WHERE sent_at <= ${fromNow(sql, -INVITE_HOURLY_WINDOW_SECONDS)}`;
-					yield* sql`
-						INSERT INTO invite_send (id, workspace_id, account_id)
-						VALUES (${uuidv7()}, ${workspaceId}, ${accountId})
-					`;
-				});
 
 			const sharedAccess = Effect.fn("Invites.sharedAccess")(function* (authId: string, workspaceId: string) {
 				const { account } = yield* accounts.ensure(authId);
@@ -384,16 +342,6 @@ export class Invites extends Context.Service<
 								if (existingInvite !== undefined) {
 									return yield* new Relay.Conflict({ message: "Already invited" });
 								}
-								const [pendingRow] = yield* sql<{ readonly total: number }>`
-									SELECT COUNT(*) AS total FROM invite
-									WHERE workspace_id = ${workspace.id} AND status = 'pending' AND expires_at > ${now(sql)}
-								`;
-								if (Number(pendingRow?.total ?? 0) >= limits.maxPending) {
-									return yield* new Relay.TooManyRequests({
-										message: "Too many pending invites for this workspace; revoke unused invites first",
-									});
-								}
-								yield* checkHourlyBudget(workspace.id, account.id);
 								const id = uuidv7();
 								const [inserted] = yield* sql<{ readonly createdAt: string; readonly expiresAt: string }>`
 									INSERT INTO invite (id, workspace_id, email, role, invited_by, status, expires_at, last_sent_at)
@@ -402,7 +350,6 @@ export class Invites extends Context.Service<
 								`;
 								if (inserted === undefined)
 									return yield* Effect.die(new Error("Invite insert returned no row"));
-								yield* recordSend(workspace.id, account.id);
 								return new Relay.Invite({
 									id,
 									workspaceId: workspace.id,
@@ -450,7 +397,7 @@ export class Invites extends Context.Service<
 										role,
 										status,
 										created_at,
-										(COALESCE(last_sent_at, created_at) > ${fromNow(sql, -limits.resendCooldownSeconds)}) AS cooling_down
+										(COALESCE(last_sent_at, created_at) > ${fromNow(sql, -INVITE_RESEND_COOLDOWN_SECONDS)}) AS cooling_down
 									FROM invite
 									WHERE id = ${iid} AND workspace_id = ${workspace.id}
 								`;
@@ -472,12 +419,11 @@ export class Invites extends Context.Service<
 										message: "This person is already a member of the workspace",
 									});
 								}
-								if (limits.resendCooldownSeconds > 0 && bool(existing.coolingDown)) {
+								if (bool(existing.coolingDown)) {
 									return yield* new Relay.TooManyRequests({
 										message: "Please wait before resending this invite",
 									});
 								}
-								yield* checkHourlyBudget(workspace.id, account.id);
 								const [row] = yield* sql<{
 									readonly id: string;
 									readonly workspaceId: string;
@@ -506,7 +452,6 @@ export class Invites extends Context.Service<
 								if (row === undefined) {
 									return yield* new Relay.Conflict({ message: "Invite is no longer pending" });
 								}
-								yield* recordSend(workspace.id, account.id);
 								return toInvite(row);
 							}),
 						);

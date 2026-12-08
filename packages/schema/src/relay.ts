@@ -204,7 +204,7 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
 			params: { workspaceId: WorkspaceId },
 			payload: Schema.Struct({ email: InviteEmail, role: Schema.optional(Role) }),
 			success: Invite,
-			error: [BadRequest, Forbidden, Conflict, TooManyRequests],
+			error: [BadRequest, Forbidden, Conflict],
 		}),
 		/** Resends a live pending invite, extending its expiry and re-triggering email delivery. */
 		HttpApiEndpoint.post("resend", "/v1/workspaces/:workspaceId/invites/:inviteId/resend", {

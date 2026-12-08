@@ -9,6 +9,13 @@
 		"duplicateTag": "Relay.Conflict",
 		"duplicateMessage": "Already invited"
 	},
+	"resendCooldown": {
+		"immediateStatus": 429,
+		"tag": "Relay.TooManyRequests",
+		"message": "Please wait before resending this invite",
+		"afterElapsedStatus": 200,
+		"immediateSecondStatus": 429
+	},
 	"mailerCalls": [
 		{
 			"authOk": true,

@@ -686,9 +686,16 @@ export const Cmd = Spec.make("codework", {
 				}),
 				Spec.make("reset", {
 					description: "Replace this home's machine id and identity key (for a copied home)",
+					params: {
+						force: Flag.Boolean("force").pipe(
+							Flag.withAlias("f"),
+							Flag.withDescription("Replace an existing machine identity and clear paired devices"),
+							Flag.withDefault(false),
+						),
+					},
 					examples: [
 						{
-							command: "codework machine reset",
+							command: "codework machine reset --force",
 							description: "Give a copied home its own machine id and identity key",
 						},
 					],

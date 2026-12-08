@@ -4,6 +4,11 @@
 		"expiredBoundRecovered": true,
 		"bareLockRecovered": true
 	},
+	"refusedWithoutForce": {
+		"status": 1,
+		"stderr": "error: This home already has machine identity <old-machine-id>. Resetting replaces its id and identity key, clears any local Relay registration, and unpairs all devices. Re-run with --force: codework machine reset --force --home <home>\n",
+		"unchanged": true
+	},
 	"copiedHomeReset": {
 		"status": 0,
 		"stdout": "Reset machine identity from <old-machine-id> to <new-machine-id>\n",

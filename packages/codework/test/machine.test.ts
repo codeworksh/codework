@@ -71,7 +71,18 @@ it("recovers stale machine.json locks and resets a copied home's identity with o
 	const copiedHome = home("copied");
 	cpSync(originalHome, copiedHome, { recursive: true });
 
-	const resetRun = await runCli(["--home", copiedHome, "machine", "reset"], {
+	// Without --force, refuses to overwrite an existing identity and leaves files intact.
+	const withoutForce = await runCli(["--home", copiedHome, "machine", "reset"], {
+		cwd: copiedHome,
+		env: cliEnv(copiedHome),
+	});
+	const beforeForce = Option.getOrUndefined(
+		await Effect.runPromise(MachineFile.read(copiedHome).pipe(Effect.provide(NodeServices.layer))),
+	);
+	const devicesBeforeForce = existsSync(join(copiedHome, "devices.json"));
+
+	// With --force, replaces the identity and clears Relay + devices.json.
+	const resetRun = await runCli(["--home", copiedHome, "machine", "reset", "--force"], {
 		cwd: copiedHome,
 		env: cliEnv(copiedHome),
 	});
@@ -82,9 +93,9 @@ it("recovers stale machine.json locks and resets a copied home's identity with o
 		await Effect.runPromise(MachineFile.read(originalHome).pipe(Effect.provide(NodeServices.layer))),
 	);
 
-	// 5. Refuses to reset while a server is running on that home.
+	// 5. Refuses to reset while a server is running on that home (even with --force).
 	const served = await serveCli(["--home", copiedHome], { cwd: copiedHome, env: cliEnv(copiedHome) });
-	const whileRunning = await runCli(["--home", copiedHome, "machine", "reset"], {
+	const whileRunning = await runCli(["--home", copiedHome, "machine", "reset", "--force"], {
 		cwd: copiedHome,
 		env: cliEnv(copiedHome),
 	});
@@ -95,6 +106,11 @@ it("recovers stale machine.json locks and resets a copied home's identity with o
 			deadPidRecovered: deadId.keyId.length > 0 && !existsSync(deadLock),
 			expiredBoundRecovered: expiredId.keyId.length > 0 && !existsSync(expiredLock),
 			bareLockRecovered: bareId.keyId.length > 0 && !existsSync(bareLock),
+		},
+		refusedWithoutForce: {
+			status: withoutForce.status,
+			stderr: withoutForce.stderr.replaceAll(original.id, "<old-machine-id>").replaceAll(copiedHome, "<home>"),
+			unchanged: beforeForce?.id === original.id && devicesBeforeForce,
 		},
 		copiedHomeReset: {
 			status: resetRun.status,

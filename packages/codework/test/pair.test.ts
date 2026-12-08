@@ -869,3 +869,48 @@ it("limits pairing code attempts per peer and per code, honoring X-Forwarded-For
 	const artifact = await Effect.runPromise(server);
 	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ratelimit.json");
 }, 60_000);
+
+it.skipIf(lan === undefined)(
+	"ignores forged X-Forwarded-For headers from an untrusted peer when rate-limiting pairing attempts",
+	async () => {
+		const dir = home("ratelimit-untrusted");
+		const server = Effect.gen(function* () {
+			const real = yield* Clock.Clock;
+			return yield* Effect.gen(function* () {
+				const base = `http://${lan}:${yield* port}`;
+				const pairing = yield* Pairing.Service;
+				const key = Jws.publicOf(yield* Jws.generate());
+				const encodeExchange = Schema.encodeEffect(Schema.fromJsonString(Wire.Exchange));
+				const attempt = (code: string, forwardedFor: string) =>
+					Effect.gen(function* () {
+						const body = yield* encodeExchange({ code, label: "Spoofer", key }).pipe(Effect.orDie);
+						return yield* Effect.promise(() =>
+							fetch(`${base}${Wire.devicesPath}`, {
+								method: "POST",
+								headers: { "content-type": "application/json", "x-forwarded-for": forwardedFor },
+								body,
+							}),
+						);
+					});
+
+				// 5 wrong attempts from the non-loopback peer, each rotating a forged X-Forwarded-For.
+				const failures: Array<number> = [];
+				for (let i = 1; i <= 5; i++) {
+					failures.push((yield* attempt("WRONG-FORGE", `198.51.100.${i}`)).status);
+				}
+				// Attempt 6 offers a valid code with another forged X-Forwarded-For, but the real peer is locked out.
+				const validCode = (yield* pairing.code).code;
+				const sixth = yield* attempt(validCode, "198.51.100.99");
+				return {
+					failures,
+					sixthWithValidCodeAndForgedHeader: sixth.status,
+				};
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+		});
+		const artifact = await Effect.runPromise(server);
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/pair.ratelimit.untrusted.json",
+		);
+	},
+	60_000,
+);

@@ -10,16 +10,22 @@ import { Cmd } from "../../cmd.ts";
 
 export default Runtime.handler(
 	Cmd.commands.machine.commands.reset,
-	Effect.fn("CLI.machine.reset")(function* () {
+	Effect.fn("CLI.machine.reset")(function* ({ force }) {
 		const spec = yield* Cmd.spec;
 		const paths = yield* Service.home(spec);
+		const home = Option.match(spec.home, {
+			onNone: () => "",
+			onSome: (path) => ` --home ${shellQuoted(path)}`,
+		});
 		if ((yield* Discovery.discover(paths.home)) !== undefined) {
-			const home = Option.match(spec.home, {
-				onNone: () => "",
-				onSome: (path) => ` --home ${shellQuoted(path)}`,
-			});
 			return yield* new InvalidInputError({
 				message: `Stop this home's server before resetting its identity: codework service stop${home}`,
+			});
+		}
+		const existing = yield* File.read(paths.home);
+		if (Option.isSome(existing) && !force) {
+			return yield* new InvalidInputError({
+				message: `This home already has machine identity ${existing.value.id}. Resetting replaces its id and identity key, clears any local Relay registration, and unpairs all devices. Re-run with --force: codework machine reset --force${home}`,
 			});
 		}
 		const { previous, machine } = yield* File.reset(paths.home);
