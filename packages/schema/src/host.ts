@@ -591,7 +591,7 @@ export const Api = RpcGroup.make(
 	}),
 	/** Registers this machine with Relay: the code to approve, then the registration once approved. */
 	Rpc.make("machine.connect", {
-		payload: {},
+		payload: { challenge: optional(Schema.String) },
 		success: Machine.ConnectEvent,
 		error: Machine.ConnectError,
 		stream: true,

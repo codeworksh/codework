@@ -8,7 +8,7 @@ Relay never runs an agent and never carries RPC traffic. Read [docs/internals/10
 
 - Creating a person's account and personal workspace (`local`) on their first call to `/v1/me`.
 - Creating shared workspaces, inviting teammates by email (with explicit accept/decline, resend and revoke), managing member roles (`owner`, `admin`, `member`), managing links between owned machines and shared workspaces, and listing personal (`GET /v1/machines`) and shared workspace (`GET /v1/workspaces/:wid/machines`) machines with online status, endpoint id and home `iroh-relay` URL.
-- Running machine registration (`POST /v1/machines`, `/v1/machines/poll`, `/v1/machines/approve`) under stable UUIDs, including owner-only replacement of rebuilt machines.
+- Running machine registration (`POST /v1/machines/challenges`, `/v1/machines`, `/v1/machines/poll`, `/v1/machines/inspect`, `/v1/machines/approve`) under stable UUIDs, with challenge-bound desktop connects, two-step identity inspection, requesting IP capture, rate limiting, and owner-only replacement of rebuilt machines.
 - Accepting signed heartbeats, revokes and access checks (`POST /v1/machines/check`): owner for the machine's own account, view for linked workspace members.
 - Binding desktop device keys and per-account vouches (`POST /v1/endpoints`), and answering `iroh-relay` admission callouts (`POST /v1/iroh/auth`).
 

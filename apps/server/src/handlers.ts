@@ -299,9 +299,10 @@ export const layer = Contract.Api.toLayer(
 			}),
 			// The CLI's own connect failure (the relay unreachable, the code expired) keeps its message; only
 			// a dropped server reads as unavailable, and a paired machine as not answering.
-			"machine.connect": ({ serverId }) => {
+			"machine.connect": ({ serverId, challenge }) => {
+				const payload = challenge === undefined ? {} : { challenge };
 				const connect = (client: typeof Client.Service) =>
-					client("machine.connect", {}).pipe(
+					client("machine.connect", payload).pipe(
 						Stream.map((event) => ({ event })),
 						Stream.catchTag("Machine.ConnectError", (failed) => Stream.succeed({ failed })),
 					);

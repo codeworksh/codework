@@ -4,7 +4,14 @@ import { Effect, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { approveAtom, linkMachineAtom, machinesAtom, machinesKey, relayFailure } from "../kernel/relay";
+import {
+	approveAtom,
+	linkMachineAtom,
+	machinesAtom,
+	machinesKey,
+	relayFailure,
+	requestChallenge,
+} from "../kernel/relay";
 import { Server } from "../kernel/rpc";
 import { defaultServerAtom } from "../kernel/servers";
 
@@ -18,15 +25,22 @@ export function useMachineAtom() {
 export const disconnectAtom = Server.mutation("machine.disconnect");
 
 /**
- * A registration of a machine with Relay, running while something reads it: the code to approve and
- * then the registration. Closing the dialog that reads it cancels the connect.
+ * A registration of a machine with Relay, running while something reads it: requests a single-use
+ * account-bound challenge from Relay, passes it to `machine.connect` so the machine signs it into
+ * its registration JWS, then emits the code and registration alongside that challenge.
  */
-const connectAtom = Atom.family((serverId: string) => {
-	const payload = serverId === "" ? {} : { serverId };
-	return Server.runtime.atom(
-		Stream.unwrap(Server.use((client) => Effect.succeed(client("machine.connect", payload)))),
-	);
-});
+const connectAtom = Atom.family((serverId: string) =>
+	Server.runtime.atom(
+		Stream.unwrap(
+			Effect.gen(function* () {
+				const { challenge } = yield* requestChallenge;
+				const payload = serverId === "" ? { challenge } : { serverId, challenge };
+				const stream = yield* Server.use((client) => Effect.succeed(client("machine.connect", payload)));
+				return stream.pipe(Stream.map((event) => ({ event, challenge })));
+			}),
+		),
+	),
+);
 
 /**
  * Registers this machine, or the paired machine `serverId`, with Relay while mounted, approves its
@@ -43,7 +57,9 @@ export function useConnect(workspace: Relay.Workspace, serverId?: string) {
 	// The approved code stays on screen once the stream moves past it, until the registration finishes.
 	const [approved, setApproved] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | null>(null);
-	const event = AsyncResult.isSuccess(progress) ? progress.value : undefined;
+	const result = AsyncResult.isSuccess(progress) ? progress.value : undefined;
+	const event = result?.event;
+	const challenge = result?.challenge;
 	const failure = AsyncResult.isFailure(progress) ? relayFailure(progress.cause) : null;
 	const registered = event?._tag === "Connected" ? event.connected : undefined;
 	const code = event?._tag === "Code" ? event.userCode : approved;
@@ -86,11 +102,11 @@ export function useConnect(workspace: Relay.Workspace, serverId?: string) {
 				restart();
 				return;
 			}
-			if (code === undefined || sent !== null) return;
+			if (code === undefined || challenge === undefined || sent !== null) return;
 			setSent("approving");
 			setApproved(code);
 			setError(null);
-			approve({ userCode: code }).then(
+			approve({ userCode: code, challenge }).then(
 				() => setSent("approved"),
 				(cause: unknown) => {
 					setError(relayFailure(cause));

@@ -1,23 +1,36 @@
+import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet } from "@effect/atom-react";
+import { ShieldWarningIcon } from "@phosphor-icons/react";
 import { useId, useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { approveAtom, relayFailure } from "../../kernel/relay";
+import { approveAtom, inspectAtom, relayFailure } from "../../kernel/relay";
 import { quietField } from "../blocks";
-import { Failure } from "./shared";
+import { Failure, osName } from "./shared";
 
 const LABEL = "text-xs font-medium text-ink-muted";
 const HINT = "text-2xs text-ink-muted";
 
-/** Registers a machine to this account with the code `codework machine register` printed on it. */
+interface Inspected {
+	readonly userCode: string;
+	readonly pending: Relay.PendingRegistration;
+}
+
+/**
+ * Registers a machine to this account with the code `codework machine register` printed on it.
+ * Two-step flow: inspect the pending machine's identity and origin first, then confirm with its
+ * pinned `keyId` (or decline to abort).
+ */
 export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: string) => void }) {
 	const id = useId();
 	const input = useRef<HTMLInputElement>(null);
+	const inspect = useAtomSet(inspectAtom, { mode: "promise" });
 	const approve = useAtomSet(approveAtom, { mode: "promise" });
 	const [code, setCode] = useState("");
+	const [inspected, setInspected] = useState<Inspected | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const fail = (text: string) => {
@@ -25,26 +38,116 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 		input.current?.focus();
 		input.current?.select();
 	};
-	const submit = () => {
+	const lookup = () => {
 		if (busy) return;
-		if (code.trim() === "") return fail("Enter the code the machine printed.");
+		const normalized = code.trim().toUpperCase();
+		if (normalized === "") return fail("Enter the code the machine printed.");
 		setBusy(true);
 		setError(null);
-		approve({ userCode: code.trim().toUpperCase() })
-			.then(({ machine }) => {
-				setCode("");
-				onRegistered(machine.givenName ?? machine.localHostName);
-			})
+		inspect({ userCode: normalized })
+			.then((pending) => setInspected({ userCode: normalized, pending }))
 			.catch((cause: unknown) => fail(relayFailure(cause)))
 			.finally(() => setBusy(false));
 	};
+	const confirm = () => {
+		if (busy || inspected === null) return;
+		setBusy(true);
+		setError(null);
+		approve({ userCode: inspected.userCode, keyId: inspected.pending.keyId })
+			.then(({ machine }) => {
+				setCode("");
+				setInspected(null);
+				onRegistered(machine.givenName ?? machine.localHostName);
+			})
+			.catch((cause: unknown) => setError(relayFailure(cause)))
+			.finally(() => setBusy(false));
+	};
+	const decline = () => {
+		if (busy) return;
+		setInspected(null);
+		setError(null);
+		requestAnimationFrame(() => {
+			input.current?.focus();
+			input.current?.select();
+		});
+	};
+
+	if (inspected !== null) {
+		const { pending } = inspected;
+		const { machine } = pending;
+		const displayName = machine.givenName ?? machine.localHostName;
+		return (
+			<form
+				noValidate
+				className="flex flex-col gap-4"
+				onSubmit={(event) => {
+					event.preventDefault();
+					confirm();
+				}}
+			>
+				<div className="flex flex-col gap-1">
+					<span className={LABEL}>Verify Machine Identity</span>
+					<p className="text-xs font-book text-ink-muted">
+						Confirm these details match the machine running{" "}
+						<code className="font-mono">codework machine register</code> before approving.
+					</p>
+				</div>
+				{pending.replaces && (
+					<div
+						role="status"
+						className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-warning"
+					>
+						<ShieldWarningIcon size={15} weight="fill" className="mt-0.5 shrink-0" aria-hidden />
+						<span>
+							This replaces an existing machine with the same ID. Its identity key will be swapped while
+							workspace links stay intact.
+						</span>
+					</div>
+				)}
+				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-edge bg-frame-top px-3.5 py-3 text-xs">
+					<dt className="font-medium text-ink-muted">Host</dt>
+					<dd className="min-w-0 font-medium text-ink">
+						{displayName}
+						{machine.givenName !== null && machine.givenName !== machine.localHostName && (
+							<span className="ml-1.5 font-normal text-ink-muted">({machine.localHostName})</span>
+						)}
+					</dd>
+					<dt className="font-medium text-ink-muted">System</dt>
+					<dd className="min-w-0 text-ink">
+						{osName(machine.os)} · {machine.arch} · v{machine.version}
+					</dd>
+					<dt className="font-medium text-ink-muted">Requesting IP</dt>
+					<dd className="min-w-0 font-mono text-ink tabular-nums">{pending.requestIp ?? "Unavailable"}</dd>
+					<dt className="font-medium text-ink-muted">Machine ID</dt>
+					<dd className="min-w-0 font-mono break-all text-ink select-all">{machine.id}</dd>
+					<dt className="font-medium text-ink-muted">Key Fingerprint</dt>
+					<dd className="min-w-0 font-mono break-all text-ink select-all">{pending.fingerprint}</dd>
+					<dt className="font-medium text-ink-muted">Endpoint ID</dt>
+					<dd className="min-w-0 font-mono break-all text-ink-muted select-all">{pending.endpointId}</dd>
+				</dl>
+				{error !== null && <Failure id={`${id}-confirm-error`}>{error}</Failure>}
+				<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+					<span className={HINT}>Code {inspected.userCode}</span>
+					<div className="flex items-center gap-2">
+						<Button type="button" size="sm" variant="outline" disabled={busy} onClick={decline}>
+							Decline
+						</Button>
+						<Button type="submit" size="sm" className="min-w-28" disabled={busy}>
+							<BusyLabel busy={busy} idle="Approve" working="Approving…" />
+						</Button>
+					</div>
+				</div>
+			</form>
+		);
+	}
+
 	return (
 		<form
 			noValidate
 			className="flex flex-col gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				submit();
+				lookup();
 			}}
 		>
 			<div className="flex flex-col gap-1.5">
@@ -77,7 +180,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 			<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
 				<span className={HINT}>It works from any computer you sign in on</span>
 				<Button type="submit" size="sm" className="min-w-24" disabled={busy}>
-					<BusyLabel busy={busy} idle="Register" working="Registering…" />
+					<BusyLabel busy={busy} idle="Continue" working="Checking…" />
 				</Button>
 			</div>
 		</form>

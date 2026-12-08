@@ -132,6 +132,8 @@ export const RegisterClaims = Schema.Struct({
 	op: Schema.Literal("machine.register"),
 	iat: Schema.Number,
 	machine: MachineInfo,
+	/** Short-lived, single-use challenge issued by Relay to bind desktop-started connects to the initiating account. */
+	challenge: Schema.optional(Schema.String),
 });
 export type RegisterClaims = typeof RegisterClaims.Type;
 
@@ -202,6 +204,31 @@ export const PairingCreated = Schema.Struct({
 	expiresIn: Schema.Int,
 	interval: Schema.Int,
 });
+
+/** A short-lived, single-use challenge binding a desktop-started machine registration to the caller's account. */
+export const RegistrationChallenge = Schema.Struct({
+	challenge: Schema.String,
+	expiresIn: Schema.Int,
+});
+export type RegistrationChallenge = typeof RegistrationChallenge.Type;
+
+/** Identity and origin details of a pending machine registration, shown before final approval. */
+export const PendingRegistration = Schema.Struct({
+	machine: MachineInfo,
+	/** The thumbprint of the machine's Ed25519 identity key (echoed into approve to pin it). */
+	keyId: Schema.String,
+	/** The machine's key fingerprint as people compare it, `SHA256:<thumbprint>`. */
+	fingerprint: Schema.String,
+	/** The machine's Iroh endpoint id (64-char lowercase hex of its Ed25519 identity key). */
+	endpointId: EndpointId,
+	/** The client IP address that submitted `POST /v1/machines`, or null when unavailable. */
+	requestIp: Schema.NullOr(Schema.String),
+	/** Whether approving this registration replaces a currently registered machine with the same id. */
+	replaces: Schema.Boolean,
+	/** ISO-8601 UTC timestamp when this pending registration expires. */
+	expiresAt: Schema.String,
+});
+export type PendingRegistration = typeof PendingRegistration.Type;
 
 export const Connected = Schema.Struct({
 	machineId: MachineId,

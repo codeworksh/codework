@@ -6,6 +6,7 @@ import { clerkUser, newRun, secretKey, startRelay } from "../../../infra/relay/t
 import { addMachine, app, cleanup, codework, freePort, snapshot, tempDir, waitFor, watchOf } from "./fixtures/apps.ts";
 
 const decodeMachines = Schema.decodeUnknownSync(Schema.Array(Relay.Machine));
+const decodeChallenge = Schema.decodeUnknownSync(Relay.RegistrationChallenge);
 
 const run = newRun();
 let relay: Awaited<ReturnType<typeof startRelay>>;
@@ -44,11 +45,15 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 				online,
 			}));
 		const own = () => machine.run((rpc) => rpc["machine.info"]({})).then(({ relay }) => relay);
-		// Through the app server, as the desktop app registers a paired machine: the code, then the registration once approved.
+		// Through the app server, as the desktop app registers a paired machine: fetch a single-use
+		// challenge from Relay, pass it into `machine.connect`, then approve with that same challenge.
 		const register = async () => {
+			const { challenge } = decodeChallenge(
+				await (await asPerson("/v1/machines/challenges", { method: "POST" })).json(),
+			);
 			const events: Array<Machine.ConnectEvent> = [];
 			const connecting = desk.background((rpc) =>
-				rpc["machine.connect"]({ serverId: id }).pipe(
+				rpc["machine.connect"]({ serverId: id, challenge }).pipe(
 					Stream.runForEach((event) => Effect.sync(() => events.push(event))),
 				),
 			);
@@ -56,12 +61,20 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 				() => events.flatMap((event) => (event._tag === "Code" ? [event.userCode] : []))[0],
 				"the connect code",
 			);
-			const approved = await asPerson("/v1/machines/approve", {
+			const withoutChallenge = await asPerson("/v1/machines/approve", {
 				method: "POST",
 				body: JSON.stringify({ userCode: code }),
 			});
+			const approved = await asPerson("/v1/machines/approve", {
+				method: "POST",
+				body: JSON.stringify({ userCode: code, challenge }),
+			});
 			await connecting.done;
-			return { events: events.map((event) => event._tag), approve: approved.status };
+			return {
+				events: events.map((event) => event._tag),
+				withoutChallenge: withoutChallenge.status,
+				approve: approved.status,
+			};
 		};
 		const deregister = () =>
 			desk
@@ -107,12 +120,17 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 		const text = JSON.stringify({
 			"first register": {
 				"connect events": first.events,
+				"approve without challenge": first.withoutChallenge,
 				"approve status": first.approve,
 				"app status": registered.relay,
 				relay: online,
 			},
 			"disconnect with Relay up": { reply: unlinkedUp, "app status": afterUp.relay, relay: listedAfterUp },
-			"second register": { "connect events": second.events, "approve status": second.approve },
+			"second register": {
+				"connect events": second.events,
+				"approve without challenge": second.withoutChallenge,
+				"approve status": second.approve,
+			},
 			"disconnect with Relay down": {
 				reply: unlinkedDown,
 				"app status": leaving.relay,

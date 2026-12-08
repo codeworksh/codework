@@ -4,6 +4,7 @@
 			"Code",
 			"Connected"
 		],
+		"approve without challenge": 403,
 		"approve status": 200,
 		"app status": {
 			"url": "<relay>"
@@ -29,6 +30,7 @@
 			"Code",
 			"Connected"
 		],
+		"approve without challenge": 403,
 		"approve status": 200
 	},
 	"disconnect with Relay down": {

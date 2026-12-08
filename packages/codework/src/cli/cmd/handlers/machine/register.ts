@@ -5,7 +5,7 @@ import * as Runtime from "../../../../framework/runtime.ts";
 import * as MachineRelay from "../../../../machine/relay.ts";
 import * as Discovery from "../../../../server/discovery.ts";
 import { reportFailure } from "../../../error.ts";
-import { writeOut } from "../../../output.ts";
+import { writeError, writeOut } from "../../../output.ts";
 import * as Service from "../../../service.ts";
 import { Cmd } from "../../cmd.ts";
 
@@ -18,7 +18,11 @@ export default Runtime.handler(
 			const connected = yield* MachineRelay.connect({
 				home: paths.home,
 				machineId: Option.getOrUndefined(machineId),
-				onCode: (code) => writeOut(`Approve this machine in the CodeWork app with code ${code}\n`),
+				onCode: (code, { fingerprint, endpointId }) =>
+					writeOut(`Approve this machine in the CodeWork app with code ${code}\n`).pipe(
+						Effect.andThen(writeError(`machine key: ${fingerprint}\n`)),
+						Effect.andThen(writeError(`endpoint id: ${endpointId}\n`)),
+					),
 			});
 			yield* writeOut(`Registered machine ${connected.machineId}\n`);
 			// Relay sees a machine online while its server runs; say how when it doesn't yet.

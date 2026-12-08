@@ -164,4 +164,31 @@ export const migrations = {
 		yield* sql`ALTER TABLE invite ADD COLUMN last_sent_at TEXT`;
 		yield* sql`UPDATE invite SET last_sent_at = created_at WHERE last_sent_at IS NULL`;
 	}),
+	"2026120802_device_code_binding": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+
+		yield* sql`ALTER TABLE pairing ADD COLUMN requested_by TEXT REFERENCES account(id)`;
+		yield* sql`ALTER TABLE pairing ADD COLUMN challenge TEXT`;
+		yield* sql`ALTER TABLE pairing ADD COLUMN request_ip TEXT`;
+
+		yield* sql`
+			CREATE TABLE registration_challenge (
+				challenge  TEXT NOT NULL PRIMARY KEY,
+				account_id TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				expires_at TEXT NOT NULL,
+				used_at    TEXT,
+				created_at TEXT NOT NULL ${sql.literal(nowDefault)}
+			) STRICT
+		`;
+		yield* sql`CREATE INDEX registration_challenge_account ON registration_challenge (account_id)`;
+
+		yield* sql`
+			CREATE TABLE rate_limit (
+				bucket   TEXT NOT NULL PRIMARY KEY,
+				count    INTEGER NOT NULL,
+				reset_at TEXT NOT NULL
+			) STRICT
+		`;
+		yield* sql`CREATE INDEX rate_limit_reset ON rate_limit (reset_at)`;
+	}),
 };

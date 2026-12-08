@@ -265,7 +265,14 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		const [first, second] = await Promise.all([started(), started()]);
 		await Promise.all([approve(first.code), approve(second.code)]);
 		const outcomes = (await Promise.all([first.done, second.done]))
-			.map((result) => ({ exitCode: result.code, error: result.err.trim() }))
+			.map((result) => ({
+				exitCode: result.code,
+				error: result.err
+					.split("\n")
+					.filter((line) => !line.startsWith("machine key: ") && !line.startsWith("endpoint id: "))
+					.join("\n")
+					.trim(),
+			}))
 			.sort((a, b) => (a.exitCode ?? 0) - (b.exitCode ?? 0));
 
 		const artifact = {
@@ -522,4 +529,253 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 			rmSync(rebuiltHome, { recursive: true, force: true });
 		}
 	}, 60_000);
+
+	it("binds desktop-started registrations to the issuing account's single-use challenge", async () => {
+		const decodeChallenge = Schema.decodeUnknownSync(Relay.RegistrationChallenge);
+		const decodeCreated = Schema.decodeUnknownSync(Relay.PairingCreated);
+		const decodePoll = Schema.decodeUnknownSync(Relay.PairingStatus);
+
+		const signedRegister = async (
+			key: Jws.PrivateKey,
+			machineId: string,
+			challenge?: string,
+			headers: Record<string, string> = {},
+		) => {
+			const claims: Relay.RegisterClaims = {
+				op: "machine.register",
+				iat: Date.now(),
+				machine: {
+					id: machineId,
+					source: "generated",
+					localHostName: "challenge-host",
+					givenName: null,
+					os: "darwin",
+					arch: "arm64",
+					version: "0.10.0",
+					irohRelayUrl: null,
+				},
+				...(challenge === undefined ? {} : { challenge }),
+			};
+			return fetch(`${relay.base}/v1/machines`, {
+				method: "POST",
+				headers: { "content-type": "application/json", ...headers },
+				body: JSON.stringify({ jws: await Effect.runPromise(Jws.sign(claims, key, { embed: true })) }),
+			});
+		};
+
+		// 1. Account A issues a challenge and registers a machine bound to it.
+		const chRes = await asPerson("/v1/machines/challenges", { method: "POST" });
+		expect(chRes.status).toBe(200);
+		const { challenge, expiresIn } = decodeChallenge(await chRes.json());
+
+		const key = await Effect.runPromise(Jws.generate());
+		const keyId = await Effect.runPromise(Jws.thumbprint(Jws.publicOf(key)));
+		const machineId = randomUUID();
+		const regRes = await signedRegister(key, machineId, challenge);
+		expect(regRes.status).toBe(200);
+		const { userCode } = decodeCreated(await regRes.json());
+
+		// 2. Replaying the same challenge is refused with 401.
+		const replayKey = await Effect.runPromise(Jws.generate());
+		const replayRes = await signedRegister(replayKey, randomUUID(), challenge);
+
+		// 3. An expired challenge is refused with 401.
+		const expCh = decodeChallenge(await (await asPerson("/v1/machines/challenges", { method: "POST" })).json());
+		relay.query(
+			`UPDATE registration_challenge SET expires_at = '2020-01-01T00:00:00.000Z' WHERE challenge = '${expCh.challenge}'`,
+		);
+		const expiredRes = await signedRegister(await Effect.runPromise(Jws.generate()), randomUUID(), expCh.challenge);
+
+		// 4. Another account cannot inspect or approve Account A's challenge-bound code.
+		const otherInspect = await asPerson(
+			"/v1/machines/inspect",
+			{
+				method: "POST",
+				body: JSON.stringify({ userCode }),
+			},
+			other,
+		);
+		const otherApprove = await asPerson(
+			"/v1/machines/approve",
+			{ method: "POST", body: JSON.stringify({ userCode, challenge }) },
+			other,
+		);
+
+		// 5. Issuing account cannot approve a challenge-bound code without presenting its challenge.
+		const missingChallengeApprove = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode }),
+		});
+
+		// 6. Issuing account cannot use a desktop challenge to approve an unrelated plain terminal code.
+		const plainKey = await Effect.runPromise(Jws.generate());
+		const plainCreated = decodeCreated(await (await signedRegister(plainKey, randomUUID())).json());
+		const wrongFlowApprove = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode: plainCreated.userCode, challenge }),
+		});
+
+		// 7. Issuing account approving with the matching challenge succeeds and poll activates.
+		const okApprove = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode, challenge }),
+		});
+		const pollRes = await fetch(`${relay.base}/v1/machines/poll`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				jws: await Effect.runPromise(
+					Jws.sign({ op: "machine.poll", iat: Date.now(), userCode } satisfies Relay.PollClaims, key, {
+						kid: keyId,
+					}),
+				),
+			}),
+		});
+		const polled = decodePoll(await pollRes.json());
+
+		const artifact = {
+			challenge: { hasValue: challenge.length >= 32, expiresIn },
+			replay: { status: replayRes.status, tag: decodeError(await replayRes.json())._tag },
+			expired: { status: expiredRes.status, tag: decodeError(await expiredRes.json())._tag },
+			otherInspect: { status: otherInspect.status, tag: decodeError(await otherInspect.json())._tag },
+			otherApprove: { status: otherApprove.status, tag: decodeError(await otherApprove.json())._tag },
+			missingChallengeApprove: {
+				status: missingChallengeApprove.status,
+				tag: decodeError(await missingChallengeApprove.json())._tag,
+			},
+			wrongFlowApprove: { status: wrongFlowApprove.status, tag: decodeError(await wrongFlowApprove.json())._tag },
+			approved: {
+				status: okApprove.status,
+				pollStatus: polled.status,
+				machineMatches: polled.status === "approved" && polled.connected.machineId === machineId,
+			},
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/challenge.json");
+	}, 30_000);
+
+	it("inspects pending terminal codes with fingerprint and requesting IP, pins keyId on approve, and enforces rate limits", async () => {
+		const decodeCreated = Schema.decodeUnknownSync(Relay.PairingCreated);
+		const decodePending = Schema.decodeUnknownSync(Relay.PendingRegistration);
+
+		const registerRaw = async (key: Jws.PrivateKey, machineId: string, headers: Record<string, string> = {}) => {
+			const claims: Relay.RegisterClaims = {
+				op: "machine.register",
+				iat: Date.now(),
+				machine: {
+					id: machineId,
+					source: "generated",
+					localHostName: "terminal-box",
+					givenName: "Build Box",
+					os: "linux",
+					arch: "x64",
+					version: "0.10.0",
+					irohRelayUrl: null,
+				},
+			};
+			return fetch(`${relay.base}/v1/machines`, {
+				method: "POST",
+				headers: { "content-type": "application/json", ...headers },
+				body: JSON.stringify({ jws: await Effect.runPromise(Jws.sign(claims, key, { embed: true })) }),
+			});
+		};
+
+		// 1. Register with X-Forwarded-For from loopback (trusted) and a forged CF-Connecting-IP (ignored on Node).
+		const key = await Effect.runPromise(Jws.generate());
+		const expectedKeyId = await Effect.runPromise(Jws.thumbprint(Jws.publicOf(key)));
+		const expectedEndpoint = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(key)));
+		const machineId = randomUUID();
+		const createdRes = await registerRaw(key, machineId, {
+			"x-forwarded-for": "198.51.100.42",
+			"cf-connecting-ip": "203.0.113.99",
+		});
+		expect(createdRes.status).toBe(200);
+		const { userCode } = decodeCreated(await createdRes.json());
+
+		// 2. Inspect returns fingerprint, endpointId, machine details, and captured requesting IP.
+		const inspectRes = await asPerson("/v1/machines/inspect", {
+			method: "POST",
+			body: JSON.stringify({ userCode }),
+		});
+		expect(inspectRes.status).toBe(200);
+		const pending = decodePending(await inspectRes.json());
+
+		// 3. Approve refuses mismatched keyId with 409 Conflict.
+		const mismatchRes = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode, keyId: "mismatched-key-thumbprint" }),
+		});
+
+		// 4. Approve succeeds when keyId matches what was inspected.
+		const approveRes = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode, keyId: pending.keyId }),
+		});
+
+		// 5. Rate limiting on failed code inspect/approve attempts (dedicated user so shared test user is unaffected).
+		const bruteUser = await clerkUser(`${run}-brute`);
+		try {
+			const bruteStatuses: Array<number> = [];
+			for (let i = 0; i < 11; i++) {
+				const res = await asPerson(
+					"/v1/machines/inspect",
+					{ method: "POST", body: JSON.stringify({ userCode: "BBBB-BBBB" }) },
+					bruteUser,
+				);
+				bruteStatuses.push(res.status);
+			}
+			const bruteLimitedRes = await asPerson(
+				"/v1/machines/approve",
+				{ method: "POST", body: JSON.stringify({ userCode: "BBBB-BBBB" }) },
+				bruteUser,
+			);
+
+			// 6. Rate limiting on POST /v1/machines per identity key (rotating IPs via X-Forwarded-For).
+			const spamKey = await Effect.runPromise(Jws.generate());
+			const spamMachineId = randomUUID();
+			const keyLimitStatuses: Array<number> = [];
+			for (let i = 0; i < 11; i++) {
+				const res = await registerRaw(spamKey, spamMachineId, { "x-forwarded-for": `198.51.100.${100 + i}` });
+				keyLimitStatuses.push(res.status);
+			}
+
+			// 7. Rate limiting on POST /v1/machines per IP (fresh keys from one IP).
+			const ipLimitStatuses: Array<number> = [];
+			for (let i = 0; i < 21; i++) {
+				const res = await registerRaw(await Effect.runPromise(Jws.generate()), randomUUID(), {
+					"x-forwarded-for": "198.51.100.200",
+				});
+				ipLimitStatuses.push(res.status);
+			}
+
+			const artifact = {
+				inspect: {
+					status: inspectRes.status,
+					machineIdMatches: pending.machine.id === machineId,
+					host: pending.machine.localHostName,
+					givenName: pending.machine.givenName,
+					os: pending.machine.os,
+					arch: pending.machine.arch,
+					keyIdMatches: pending.keyId === expectedKeyId,
+					fingerprintMatches: pending.fingerprint === Jws.fingerprintOf(expectedKeyId),
+					endpointMatches: pending.endpointId === expectedEndpoint,
+					requestIp: pending.requestIp,
+					replaces: pending.replaces,
+				},
+				mismatchApprove: { status: mismatchRes.status, tag: decodeError(await mismatchRes.json())._tag },
+				pinnedApprove: { status: approveRes.status },
+				rateLimits: {
+					failedCodeAttemptsBefore429: bruteStatuses.filter((status) => status === 404).length,
+					inspectHit429: bruteStatuses.at(-1) === 429,
+					approveHit429: { status: bruteLimitedRes.status, tag: decodeError(await bruteLimitedRes.json())._tag },
+					registerKeyOkCount: keyLimitStatuses.filter((status) => status === 200).length,
+					registerKeyHit429: keyLimitStatuses.at(-1) === 429,
+					registerIpOkCount: ipLimitStatuses.filter((status) => status === 200).length,
+					registerIpHit429: ipLimitStatuses.at(-1) === 429,
+				},
+			};
+			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/inspect.json");
+		} finally {
+			await bruteUser.remove();
+		}
+	}, 30_000);
 });

@@ -1,7 +1,7 @@
 import { ConfigProvider, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import * as Db from "./db.ts";
-import { routes } from "./http.ts";
+import { routes, TrustCloudflareIp } from "./http.ts";
 
 // The relay on Cloudflare Workers, deployed by alchemy.run.ts. Migrations run before each deploy
 // (src/migrate.ts), never here: every isolate would race to apply them on a cold start.
@@ -15,6 +15,7 @@ const make = (env: Record<string, string>) =>
 	HttpRouter.toWebHandler(
 		routes.pipe(
 			Layer.provide([Db.layer, HttpServer.layerServices]),
+			Layer.provide(Layer.succeed(TrustCloudflareIp, true)),
 			Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
 		),
 		{ disableLogger: true },

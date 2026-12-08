@@ -1,14 +1,43 @@
 import { Door } from "@codeworksh/schema/door";
+import { Forwarded } from "@codeworksh/schema/forwarded";
 import { Relay } from "@codeworksh/schema/relay";
-import { Config, Effect, Layer, Option, Redacted } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { Config, Context, Effect, Layer, Option, Redacted, Result } from "effect";
+import { HttpRouter, type HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
+import * as NetAddress from "effect/net/NetAddress";
 import { Accounts } from "./accounts.ts";
 import { Clerk, desktopOrigins } from "./clerk.ts";
 import { home } from "./home.ts";
 import { Invites } from "./invites.ts";
 import { Machines } from "./machines.ts";
 import { Mailer } from "./mailer.ts";
+
+/** True only on Cloudflare Workers, where Cloudflare guarantees `CF-Connecting-IP` cannot be spoofed. */
+export const TrustCloudflareIp = Context.Reference<boolean>("relay/TrustCloudflareIp", {
+	defaultValue: () => false,
+});
+
+const parseIp = (raw: string): string | null => {
+	const trimmed = raw.trim();
+	if (trimmed === "") return null;
+	const zone = trimmed.indexOf("%");
+	const cleaned = zone === -1 ? trimmed : trimmed.slice(0, zone);
+	const ip = Result.getOrUndefined(NetAddress.ipFromString(cleaned));
+	return ip === undefined ? null : NetAddress.formatIp(NetAddress.toCanonical(ip));
+};
+
+/** Best-effort canonical client IP: `CF-Connecting-IP` on Workers, `Forwarded.client` / socket peer on Node. */
+const clientIpOf = (request: HttpServerRequest.HttpServerRequest, trustCloudflare: boolean): string | null => {
+	if (trustCloudflare) {
+		const cf = request.headers["cf-connecting-ip"];
+		if (cf !== undefined) {
+			const parsed = parseIp(cf);
+			if (parsed !== null) return parsed;
+		}
+	}
+	const resolved = Forwarded.client(request, []) ?? Forwarded.peer(request);
+	return resolved === undefined ? null : NetAddress.formatIp(resolved);
+};
 
 const PersonAuthLayer = Layer.effect(
 	Relay.PersonAuth,
@@ -56,9 +85,29 @@ const MeHandlers = HttpApiBuilder.group(
 					return yield* machines.listOwned((yield* Relay.Person).authId);
 				}),
 			)
-			.handle("approve", ({ payload }) =>
+			.handle("challenge", () =>
 				Effect.gen(function* () {
-					return yield* machines.approve((yield* Relay.Person).authId, payload.userCode);
+					return yield* machines.challenge((yield* Relay.Person).authId);
+				}),
+			)
+			.handle("inspect", ({ payload, request }) =>
+				Effect.gen(function* () {
+					const trustCloudflare = yield* TrustCloudflareIp;
+					return yield* machines.inspect(
+						(yield* Relay.Person).authId,
+						payload.userCode,
+						clientIpOf(request, trustCloudflare),
+					);
+				}),
+			)
+			.handle("approve", ({ payload, request }) =>
+				Effect.gen(function* () {
+					const trustCloudflare = yield* TrustCloudflareIp;
+					return yield* machines.approve(
+						(yield* Relay.Person).authId,
+						payload,
+						clientIpOf(request, trustCloudflare),
+					);
 				}),
 			)
 			.handle("remove", ({ params }) =>
@@ -176,7 +225,12 @@ const MachineHandlers = HttpApiBuilder.group(
 	Effect.fn(function* (handlers) {
 		const machines = yield* Machines;
 		return handlers
-			.handle("register", ({ payload }) => machines.register(payload.jws))
+			.handle("register", ({ payload, request }) =>
+				Effect.gen(function* () {
+					const trustCloudflare = yield* TrustCloudflareIp;
+					return yield* machines.register(payload.jws, clientIpOf(request, trustCloudflare));
+				}),
+			)
 			.handle("poll", ({ payload }) => machines.poll(payload.jws))
 			.handle("heartbeat", ({ payload }) => machines.heartbeat(payload.jws))
 			.handle("revoke", ({ payload }) => machines.revoke(payload.jws))

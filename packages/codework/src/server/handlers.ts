@@ -764,10 +764,11 @@ export const layer = Contract.Api.toLayer(
 							Effect.fail(new Machine.ConnectError({ message: `Could not disconnect: ${String(error)}` })),
 					),
 				),
-			"machine.connect": () =>
+			"machine.connect": ({ challenge }) =>
 				Stream.callback<Machine.ConnectEvent, Machine.ConnectError>((queue) =>
 					MachineRelay.connect({
 						home: global.home,
+						challenge,
 						onCode: (userCode) => Queue.offer(queue, { _tag: "Code", userCode }).pipe(Effect.asVoid),
 					}).pipe(
 						// Relay sees it online now rather than on the next beat; a miss is retried then.

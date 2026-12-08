@@ -217,12 +217,38 @@ export const createWorkspaceAtom = runtime.fn((name: string, get) =>
 export const machinesKey = (workspace: Relay.Workspace) =>
 	Relay.isPersonalWorkspace(workspace) ? Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG : workspace.id;
 
-/** Approves a machine's registration code for the signed-in account. */
-export const approveAtom = runtime.fn((input: { readonly userCode: string }) =>
+/** Issues a short-lived, single-use challenge bound to the signed-in account for desktop-started connects. */
+export const requestChallenge = Effect.gen(function* () {
+	if ((yield* currentToken()) === null) return yield* pending();
+	const client = yield* Client;
+	return yield* client.me.challenge();
+}).pipe(Effect.provide(Client.layer));
+
+/** Inspects a pending machine registration code, returning identity and origin details before approval. */
+export const inspectAtom = runtime.fn((input: { readonly userCode: string }) =>
 	Effect.gen(function* () {
 		const client = yield* Client;
-		return yield* client.me.approve({ payload: { userCode: input.userCode } });
+		return yield* client.me.inspect({ payload: { userCode: input.userCode } });
 	}),
+);
+
+/** Approves a machine's registration code for the signed-in account, pinned by keyId or challenge. */
+export const approveAtom = runtime.fn(
+	(input: {
+		readonly userCode: string;
+		readonly keyId?: string | undefined;
+		readonly challenge?: string | undefined;
+	}) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return yield* client.me.approve({
+				payload: {
+					userCode: input.userCode,
+					...(input.keyId === undefined ? {} : { keyId: input.keyId }),
+					...(input.challenge === undefined ? {} : { challenge: input.challenge }),
+				},
+			});
+		}),
 );
 
 /**

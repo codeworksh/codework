@@ -1002,7 +1002,10 @@ export const Api = RpcGroup.make(
 	}),
 	/** Registers the default machine, or the paired machine `serverId`, with Relay: the code to approve, then the registration. */
 	Rpc.make("machine.connect", {
-		payload: { serverId: Schema.optionalKey(Schema.String) },
+		payload: {
+			serverId: Schema.optionalKey(Schema.String),
+			challenge: Schema.optionalKey(Schema.String),
+		},
 		success: Machine.ConnectEvent,
 		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
 		stream: true,

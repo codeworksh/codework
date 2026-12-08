@@ -17,6 +17,8 @@ import {
 	PairingCreated,
 	PairingStatus,
 	PendingInvite,
+	PendingRegistration,
+	RegistrationChallenge,
 	Role,
 	SignedRequest,
 	Workspace,
@@ -110,11 +112,28 @@ export class MeGroup extends HttpApiGroup.make("me")
 		HttpApiEndpoint.get("machines", "/v1/machines", {
 			success: Schema.Array(Machine),
 		}),
+		/** Issues a short-lived, single-use challenge binding a desktop-started registration to this account. */
+		HttpApiEndpoint.post("challenge", "/v1/machines/challenges", {
+			success: RegistrationChallenge,
+			error: [TooManyRequests],
+		}),
+		/** Inspects a pending registration code, returning machine identity and origin details before approval. */
+		HttpApiEndpoint.post("inspect", "/v1/machines/inspect", {
+			payload: Schema.Struct({ userCode: Schema.String }),
+			success: PendingRegistration,
+			error: [NotFound, Forbidden, TooManyRequests],
+		}),
 		/** Approves a registration code; for a known machine id, only its owner may approve. */
 		HttpApiEndpoint.post("approve", "/v1/machines/approve", {
-			payload: Schema.Struct({ userCode: Schema.String }),
+			payload: Schema.Struct({
+				userCode: Schema.String,
+				/** Pinned identity key thumbprint from inspect; refused if it doesn't match the pending machine. */
+				keyId: Schema.optional(Schema.String),
+				/** Challenge issued to this account for desktop-started registration. */
+				challenge: Schema.optional(Schema.String),
+			}),
 			success: Schema.Struct({ machine: MachineInfo, replaces: Schema.Boolean }),
-			error: [NotFound, Forbidden],
+			error: [NotFound, Forbidden, Conflict, TooManyRequests],
 		}),
 		/** Removes a machine owned by this account, revoking it and deleting its workspace links. */
 		HttpApiEndpoint.delete("remove", "/v1/machines/:machineId", {
@@ -225,7 +244,7 @@ export class MachineGroup extends HttpApiGroup.make("machine").add(
 	HttpApiEndpoint.post("register", "/v1/machines", {
 		payload: SignedRequest,
 		success: PairingCreated,
-		error: [Unauthorized],
+		error: [Unauthorized, TooManyRequests],
 	}),
 	HttpApiEndpoint.post("poll", "/v1/machines/poll", {
 		payload: SignedRequest,

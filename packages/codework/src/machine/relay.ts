@@ -122,7 +122,11 @@ export const rename = Effect.fn("Machine.rename")(function* (home: string, given
 export const connect = Effect.fn("Machine.connect")(function* (options: {
 	readonly home: string;
 	readonly machineId?: string | undefined;
-	readonly onCode: (userCode: string) => Effect.Effect<void>;
+	readonly challenge?: string | undefined;
+	readonly onCode: (
+		userCode: string,
+		identity: { readonly fingerprint: string; readonly endpointId: string },
+	) => Effect.Effect<void>;
 }) {
 	const client = yield* Client;
 	yield* File.checkId(options.machineId);
@@ -132,11 +136,16 @@ export const connect = Effect.fn("Machine.connect")(function* (options: {
 		op: "machine.register",
 		iat,
 		machine: yield* describe(machine),
+		...(options.challenge === undefined ? {} : { challenge: options.challenge }),
 	};
 	const pairing = yield* client.api.machine.register({
 		payload: { jws: yield* Jws.sign(claims, machine.identity.key, { embed: true }) },
 	});
-	yield* options.onCode(pairing.userCode);
+	const endpointId = yield* Jws.irohEndpointId(Jws.publicOf(machine.identity.key));
+	yield* options.onCode(pairing.userCode, {
+		fingerprint: Jws.fingerprintOf(machine.identity.keyId),
+		endpointId,
+	});
 
 	const poll = Effect.gen(function* () {
 		const claims: Relay.PollClaims = {
