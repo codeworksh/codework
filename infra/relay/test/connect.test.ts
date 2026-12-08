@@ -107,15 +107,16 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		const connect = codework(["machine", "register", "--machine-id", chosenId]);
 		const connectDone = finished(connect);
 		const code = await waitForLine(connect, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
+		const keyId = machineFile().identity.keyId as string;
 		const approve = await asPerson("/v1/machines/approve", {
 			method: "POST",
-			body: JSON.stringify({ userCode: code }),
+			body: JSON.stringify({ userCode: code, keyId }),
 		});
 		const approved = decodeApproved(await approve.json());
 		const connected = await connectDone;
 		const reused = await asPerson("/v1/machines/approve", {
 			method: "POST",
-			body: JSON.stringify({ userCode: code }),
+			body: JSON.stringify({ userCode: code, keyId }),
 		});
 
 		const file = machineFile();
@@ -201,7 +202,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		const code = await waitForLine(connect, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 		const approve = await asPerson("/v1/machines/approve", {
 			method: "POST",
-			body: JSON.stringify({ userCode: code.replace("-", "").toLowerCase() }),
+			body: JSON.stringify({ userCode: code.replace("-", "").toLowerCase(), keyId: machineFile().identity.keyId }),
 		});
 		const connected = await connectDone;
 		const machineId = machineFile().id as string;
@@ -241,7 +242,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		const approve = (userCode: string) =>
 			asPerson("/v1/machines/approve", {
 				method: "POST",
-				body: JSON.stringify({ userCode }),
+				body: JSON.stringify({ userCode, keyId: machineFile().identity.keyId }),
 			});
 		const started = async () => {
 			const child = codework(["machine", "register"], { stderr: true });
@@ -342,7 +343,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 				(
 					await asPerson("/v1/machines/approve", {
 						method: "POST",
-						body: JSON.stringify({ userCode }),
+						body: JSON.stringify({ userCode, keyId: machineFile().identity.keyId }),
 					})
 				).status,
 			).toBe(200);
@@ -400,8 +401,12 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 			const d1 = finished(c1);
 			const code1 = await waitForLine(c1, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
 			expect(
-				(await asPerson("/v1/machines/approve", { method: "POST", body: JSON.stringify({ userCode: code1 }) }))
-					.status,
+				(
+					await asPerson("/v1/machines/approve", {
+						method: "POST",
+						body: JSON.stringify({ userCode: code1, keyId: started.identity.keyId }),
+					})
+				).status,
 			).toBe(200);
 			expect((await d1).code).toBe(0);
 			expect(
@@ -441,17 +446,18 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 			const c2 = codework(["machine", "register", "--machine-id", started.id], { home: rebuiltHome });
 			const d2 = finished(c2);
 			const code2 = await waitForLine(c2, (line) => /code ([A-Z]{4}-[A-Z]{4})/.exec(line)?.[1]);
+			const rebuiltKeyId = machineFile(rebuiltHome).identity.keyId as string;
 
 			// Non-owner approval is refused with 403 Forbidden.
 			const nonOwnerApprove = await asPerson(
 				"/v1/machines/approve",
-				{ method: "POST", body: JSON.stringify({ userCode: code2 }) },
+				{ method: "POST", body: JSON.stringify({ userCode: code2, keyId: rebuiltKeyId }) },
 				other,
 			);
 			// Owner approval succeeds with replaces: true and swaps the identity key, preserving links.
 			const ownerApprove = await asPerson("/v1/machines/approve", {
 				method: "POST",
-				body: JSON.stringify({ userCode: code2 }),
+				body: JSON.stringify({ userCode: code2, keyId: rebuiltKeyId }),
 			});
 			const ownerApproved = decodeApproved(await ownerApprove.json());
 			const reclaimed = await d2;
@@ -604,7 +610,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		// 5. Issuing account cannot approve a challenge-bound code without presenting its challenge.
 		const missingChallengeApprove = await asPerson("/v1/machines/approve", {
 			method: "POST",
-			body: JSON.stringify({ userCode }),
+			body: JSON.stringify({ userCode, keyId }),
 		});
 
 		// 6. Issuing account cannot use a desktop challenge to approve an unrelated plain terminal code.
@@ -699,7 +705,11 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 		expect(inspectRes.status).toBe(200);
 		const pending = decodePending(await inspectRes.json());
 
-		// 3. Approve refuses mismatched keyId with 409 Conflict.
+		// 3. Approve refuses bare { userCode } (400 BadRequest) and mismatched keyId (409 Conflict).
+		const bareApproveRes = await asPerson("/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode }),
+		});
 		const mismatchRes = await asPerson("/v1/machines/approve", {
 			method: "POST",
 			body: JSON.stringify({ userCode, keyId: "mismatched-key-thumbprint" }),
@@ -725,7 +735,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 			}
 			const bruteLimitedRes = await asPerson(
 				"/v1/machines/approve",
-				{ method: "POST", body: JSON.stringify({ userCode: "BBBB-BBBB" }) },
+				{ method: "POST", body: JSON.stringify({ userCode: "BBBB-BBBB", keyId: "ignored" }) },
 				bruteUser,
 			);
 
@@ -761,6 +771,7 @@ describe.skipIf(secretKey === undefined)("codework machine register", () => {
 					requestIp: pending.requestIp,
 					replaces: pending.replaces,
 				},
+				bareApprove: { status: bareApproveRes.status, tag: decodeError(await bareApproveRes.json())._tag },
 				mismatchApprove: { status: mismatchRes.status, tag: decodeError(await mismatchRes.json())._tag },
 				pinnedApprove: { status: approveRes.status },
 				rateLimits: {

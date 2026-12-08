@@ -12,6 +12,10 @@
 		"requestIp": "198.51.100.42",
 		"replaces": false
 	},
+	"bareApprove": {
+		"status": 400,
+		"tag": "Relay.BadRequest"
+	},
 	"mismatchApprove": {
 		"status": 409,
 		"tag": "Relay.Conflict"

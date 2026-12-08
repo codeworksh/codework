@@ -123,17 +123,17 @@ export class MeGroup extends HttpApiGroup.make("me")
 			success: PendingRegistration,
 			error: [NotFound, Forbidden, TooManyRequests],
 		}),
-		/** Approves a registration code; for a known machine id, only its owner may approve. */
+		/** Approves a registration code; requires either the desktop `challenge` or inspected `keyId`. */
 		HttpApiEndpoint.post("approve", "/v1/machines/approve", {
 			payload: Schema.Struct({
 				userCode: Schema.String,
-				/** Pinned identity key thumbprint from inspect; refused if it doesn't match the pending machine. */
+				/** Pinned identity key thumbprint from inspect; required when approving a terminal code. */
 				keyId: Schema.optional(Schema.String),
 				/** Challenge issued to this account for desktop-started registration. */
 				challenge: Schema.optional(Schema.String),
 			}),
 			success: Schema.Struct({ machine: MachineInfo, replaces: Schema.Boolean }),
-			error: [NotFound, Forbidden, Conflict, TooManyRequests],
+			error: [BadRequest, NotFound, Forbidden, Conflict, TooManyRequests],
 		}),
 		/** Removes a machine owned by this account, revoking it and deleting its workspace links. */
 		HttpApiEndpoint.delete("remove", "/v1/machines/:machineId", {

@@ -178,7 +178,12 @@ export class Machines extends Context.Service<
 			clientIp: string | null,
 		) => Effect.Effect<
 			{ readonly machine: Relay.MachineInfo; readonly replaces: boolean },
-			Relay.NotFound | Relay.Forbidden | Relay.Conflict | Relay.TooManyRequests | Relay.Unavailable
+			| Relay.BadRequest
+			| Relay.NotFound
+			| Relay.Forbidden
+			| Relay.Conflict
+			| Relay.TooManyRequests
+			| Relay.Unavailable
 		>;
 		readonly listOwned: (authId: string) => Effect.Effect<ReadonlyArray<Relay.Machine>, Relay.Unavailable>;
 		readonly removeOwned: (
@@ -651,6 +656,11 @@ export class Machines extends Context.Service<
 					function* (authId, input, clientIp) {
 						const approver = (yield* accounts.ensure(authId)).account;
 						yield* enforceCodeRate(approver.id, clientIp);
+						if (input.challenge === undefined && input.keyId === undefined) {
+							return yield* new Relay.BadRequest({
+								message: "Approval requires either a registration challenge or the inspected keyId",
+							});
+						}
 						return yield* sql
 							.withTransaction(
 								Effect.gen(function* () {

@@ -67,7 +67,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 			.catch((cause: unknown) => setError(relayFailure(cause)))
 			.finally(() => setBusy(false));
 	};
-	const decline = () => {
+	const cancel = () => {
 		if (busy) return;
 		setInspected(null);
 		setError(null);
@@ -134,8 +134,8 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 				<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
 					<span className={HINT}>Code {inspected.userCode}</span>
 					<div className="flex items-center gap-2">
-						<Button type="button" size="sm" variant="outline" disabled={busy} onClick={decline}>
-							Decline
+						<Button type="button" size="sm" variant="outline" disabled={busy} onClick={cancel}>
+							Cancel
 						</Button>
 						<Button type="submit" size="sm" className="min-w-28" disabled={busy}>
 							<BusyLabel busy={busy} idle="Approve" working="Approving…" />

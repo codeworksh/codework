@@ -194,9 +194,15 @@ describe.skipIf(!canRun)("three-machine OrbStack Iroh P2P and Relay authorizatio
 			cat ${m.cwHome}/connect.log >&2; exit 1`,
 		);
 		const userCode = out.trim();
-		const approveRes = await asUser(approver, "/v1/machines/approve", {
+		const inspectRes = await asUser(approver, "/v1/machines/inspect", {
 			method: "POST",
 			body: JSON.stringify({ userCode }),
+		});
+		if (inspectRes.status !== 200) return { approveStatus: inspectRes.status, machineId: null as string | null };
+		const { keyId } = (await inspectRes.json()) as { keyId: string };
+		const approveRes = await asUser(approver, "/v1/machines/approve", {
+			method: "POST",
+			body: JSON.stringify({ userCode, keyId }),
 		});
 		if (approveRes.status !== 200) return { approveStatus: approveRes.status, machineId: null as string | null };
 		await waitFor(async () => {

@@ -79,8 +79,9 @@ describe.skipIf(
 			await Effect.runPromise(Jws.sign(register, key, { embed: true })),
 		);
 		const { userCode } = Schema.decodeUnknownSync(Relay.PairingCreated)(await created.json());
-		const approved = (await asPerson("/v1/machines/approve", { method: "POST", body: JSON.stringify({ userCode }) }))
-			.status;
+		const approved = (
+			await asPerson("/v1/machines/approve", { method: "POST", body: JSON.stringify({ userCode, keyId }) })
+		).status;
 		const poll: Relay.PollClaims = { op: "machine.poll", iat: Date.now(), userCode };
 		const polled = Schema.decodeUnknownSync(Relay.PairingStatus)(
 			await (

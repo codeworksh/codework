@@ -52,6 +52,7 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 		const own = () => machine.run((rpc) => rpc["machine.info"]({})).then(({ relay }) => relay);
 		// Through the app server, as the desktop app registers a paired machine: fetch a single-use
 		// challenge from Relay, pass it into `machine.connect`, then approve with that same challenge.
+		const machineKeyId = (await machine.fingerprint()).replace(/^SHA256:/, "");
 		const register = async () => {
 			const { challenge } = decodeChallenge(
 				await (await asPerson("/v1/machines/challenges", { method: "POST" })).json(),
@@ -68,11 +69,11 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 			);
 			const withoutChallenge = await asPerson("/v1/machines/approve", {
 				method: "POST",
-				body: JSON.stringify({ userCode: code }),
+				body: JSON.stringify({ userCode: code, keyId: machineKeyId }),
 			});
 			const approved = await asPerson("/v1/machines/approve", {
 				method: "POST",
-				body: JSON.stringify({ userCode: code, challenge }),
+				body: JSON.stringify({ userCode: code, challenge, keyId: machineKeyId }),
 			});
 			await connecting.done;
 			return {

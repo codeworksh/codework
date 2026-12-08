@@ -62,7 +62,7 @@ const registerMachine = async (who: Awaited<ReturnType<typeof clerkUser>>, name:
 	const { userCode } = Schema.decodeUnknownSync(Relay.PairingCreated)(await regRes.json());
 	const appRes = await asPerson(who, "/v1/machines/approve", {
 		method: "POST",
-		body: JSON.stringify({ userCode }),
+		body: JSON.stringify({ userCode, keyId }),
 	});
 	expect(appRes.status).toBe(200);
 	const pollRes = await fetch(`${relay.base}/v1/machines/poll`, {

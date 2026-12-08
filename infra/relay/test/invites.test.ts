@@ -267,12 +267,18 @@ describe.skipIf(secretKey === undefined)("relay workspace invites and members", 
 			body: JSON.stringify({ jws: regJws }),
 		});
 		const { userCode } = (await regRes.json()) as { userCode: string };
+		const machineKeyId = await Effect.runPromise(Jws.thumbprint(machinePub));
 		expect(
-			(await authed(alice, "/v1/machines/approve", { method: "POST", body: JSON.stringify({ userCode }) })).status,
+			(
+				await authed(alice, "/v1/machines/approve", {
+					method: "POST",
+					body: JSON.stringify({ userCode, keyId: machineKeyId }),
+				})
+			).status,
 		).toBe(200);
 		const pollJws = await Effect.runPromise(
 			Jws.sign({ op: "machine.poll", iat: Date.now(), userCode }, machineKey, {
-				kid: await Effect.runPromise(Jws.thumbprint(machinePub)),
+				kid: machineKeyId,
 			}),
 		);
 		expect(
