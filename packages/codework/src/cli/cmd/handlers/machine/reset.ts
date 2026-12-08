@@ -25,7 +25,7 @@ export default Runtime.handler(
 		const existing = yield* File.read(paths.home);
 		if (Option.isSome(existing) && !force) {
 			return yield* new InvalidInputError({
-				message: `This home already has machine identity ${existing.value.id}. Resetting replaces its id and identity key, clears any local Relay registration, and unpairs all devices. Re-run with --force: codework machine reset --force${home}`,
+				message: `This home is already machine ${existing.value.id}\nhint: Pass --force to replace its identity, Relay registration, and paired devices: codework machine reset --force${home}`,
 			});
 		}
 		const { previous, machine } = yield* File.reset(paths.home);

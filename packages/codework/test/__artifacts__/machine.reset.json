@@ -6,7 +6,7 @@
 	},
 	"refusedWithoutForce": {
 		"status": 1,
-		"stderr": "error: This home already has machine identity <old-machine-id>. Resetting replaces its id and identity key, clears any local Relay registration, and unpairs all devices. Re-run with --force: codework machine reset --force --home <home>\n",
+		"stderr": "error: This home is already machine <old-machine-id>\nhint: Pass --force to replace its identity, Relay registration, and paired devices: codework machine reset --force --home <home>\n",
 		"unchanged": true
 	},
 	"copiedHomeReset": {
