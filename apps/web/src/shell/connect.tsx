@@ -13,7 +13,7 @@ import {
 	requestChallenge,
 } from "../kernel/relay";
 import { Server } from "../kernel/rpc";
-import { defaultServerAtom } from "../kernel/servers";
+import { defaultServerAtom, serversAtom } from "../kernel/servers";
 
 /** This machine (the default CodeWork server) and its Relay registration. */
 export function useMachineAtom() {
@@ -49,10 +49,21 @@ const connectAtom = Atom.family((serverId: string) =>
 export function useConnect(workspace: Relay.Workspace, serverId?: string) {
 	const progress = useAtomValue(connectAtom(serverId ?? ""));
 	const restart = useAtomRefresh(connectAtom(serverId ?? ""));
+	const servers = useAtomValue(serversAtom);
 	const refreshMachine = useAtomRefresh(useMachineAtom());
 	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	const approve = useAtomSet(approveAtom, { mode: "promise" });
 	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
+	// For a paired remote server whose key fingerprint is already pinned, echo its keyId so a
+	// compromised paired host cannot forward our challenge to a third machine.
+	const pinnedServer =
+		serverId !== undefined && AsyncResult.isSuccess(servers)
+			? servers.value.find((server) => server.kind === "remote" && server.id === serverId)
+			: undefined;
+	const pinnedKeyId =
+		pinnedServer?.kind === "remote" && pinnedServer.fingerprint?.startsWith("SHA256:")
+			? pinnedServer.fingerprint.slice("SHA256:".length)
+			: undefined;
 	const [sent, setSent] = useState<"approving" | "approved" | "linked" | null>(null);
 	// The approved code stays on screen once the stream moves past it, until the registration finishes.
 	const [approved, setApproved] = useState<string | undefined>(undefined);
@@ -106,7 +117,11 @@ export function useConnect(workspace: Relay.Workspace, serverId?: string) {
 			setSent("approving");
 			setApproved(code);
 			setError(null);
-			approve({ userCode: code, challenge }).then(
+			approve({
+				userCode: code,
+				challenge,
+				...(pinnedKeyId === undefined ? {} : { keyId: pinnedKeyId }),
+			}).then(
 				() => setSent("approved"),
 				(cause: unknown) => {
 					setError(relayFailure(cause));

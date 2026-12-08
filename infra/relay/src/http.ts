@@ -26,7 +26,7 @@ const parseIp = (raw: string): string | null => {
 	return ip === undefined ? null : NetAddress.formatIp(NetAddress.toCanonical(ip));
 };
 
-/** Best-effort canonical client IP: `CF-Connecting-IP` on Workers, `Forwarded.client` / socket peer on Node. */
+/** Best-effort canonical client IP: `CF-Connecting-IP` on Workers, `Forwarded.client` on Node (fails closed on conflicting headers). */
 const clientIpOf = (request: HttpServerRequest.HttpServerRequest, trustCloudflare: boolean): string | null => {
 	if (trustCloudflare) {
 		const cf = request.headers["cf-connecting-ip"];
@@ -35,7 +35,7 @@ const clientIpOf = (request: HttpServerRequest.HttpServerRequest, trustCloudflar
 			if (parsed !== null) return parsed;
 		}
 	}
-	const resolved = Forwarded.client(request, []) ?? Forwarded.peer(request);
+	const resolved = Forwarded.client(request, []);
 	return resolved === undefined ? null : NetAddress.formatIp(resolved);
 };
 

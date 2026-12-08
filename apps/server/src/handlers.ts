@@ -315,9 +315,13 @@ export const layer = Contract.Api.toLayer(
 						unwrap,
 						Stream.tap((event) =>
 							event._tag === "Connected"
-								? servers
-										.reached(LOCAL_SERVER, { machineId: event.connected.machineId })
-										.pipe(Effect.andThen(health.check))
+								? servers.list.pipe(
+										Effect.map((rows) => rows.find((row) => row.isDefault)?.id ?? LOCAL_SERVER),
+										Effect.flatMap((defaultId) =>
+											servers.reached(defaultId, { machineId: event.connected.machineId }),
+										),
+										Effect.andThen(health.check),
+									)
 								: Effect.void,
 						),
 					);

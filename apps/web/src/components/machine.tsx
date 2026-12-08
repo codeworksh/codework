@@ -21,6 +21,7 @@ import { useNowMinute } from "@/hooks/now";
 import { serversAtom } from "../kernel/servers";
 import {
 	listedOf,
+	parseSeenAt,
 	useAccountId,
 	useAccountMachines,
 	useWorkspace,
@@ -103,7 +104,7 @@ function useMachines() {
 	const entries: Array<MachineEntry> = statuses.map((status) => {
 		const listed = status.kind === "remote" && status.machineId !== null ? listing.get(status.machineId) : undefined;
 		const baseAvailability = availabilityOf(status);
-		const relaySeenAt = listed !== undefined && listed.lastSeenAt !== null ? Date.parse(listed.lastSeenAt) : null;
+		const relaySeenAt = parseSeenAt(listed?.lastSeenAt);
 		const availability: Availability =
 			status.kind === "remote" &&
 			status.accessMode === "owner" &&

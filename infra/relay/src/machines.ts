@@ -1,8 +1,10 @@
 import { Door } from "@codeworksh/schema/door";
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
-import { Clock, Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
+import * as IpNetwork from "effect/net/IpNetwork";
+import * as NetAddress from "effect/net/NetAddress";
 import { SqlClient } from "effect/sql";
 import { uuidv7 } from "uuidv7";
 import { Accounts } from "./accounts.ts";
@@ -136,6 +138,16 @@ const typed = (code: string) => {
 
 const invalid = (message: string) => new Relay.Unauthorized({ message });
 
+/** Buckets IPv6 addresses to `/64` for rate limiting while keeping full IPv4 addresses intact. */
+const rateLimitIp = (raw: string): string => {
+	const parsed = Result.getOrUndefined(NetAddress.ipFromString(raw));
+	if (parsed === undefined) return raw;
+	const canonical = NetAddress.toCanonical(parsed);
+	return NetAddress.isIpv6Address(canonical)
+		? IpNetwork.format(IpNetwork.fromAddressUnsafe(canonical, 64))
+		: NetAddress.formatIp(canonical);
+};
+
 /** Machine registrations, shared workspace links, endpoint bindings and access checks. */
 export class Machines extends Context.Service<
 	Machines,
@@ -221,7 +233,7 @@ export class Machines extends Context.Service<
 					`;
 					const count = Number(row?.count ?? 0);
 					if (count === 1) {
-						yield* sql`DELETE FROM rate_limit WHERE reset_at <= ${fromNow(sql, -3600)}`;
+						yield* sql`DELETE FROM rate_limit WHERE reset_at <= ${now(sql)}`;
 					}
 					if (count > limit) {
 						return yield* new Relay.TooManyRequests({ message });
@@ -263,7 +275,7 @@ export class Machines extends Context.Service<
 					);
 					if (clientIp !== null) {
 						yield* takeRate(
-							`code:ip:${clientIp}`,
+							`code:ip:${rateLimitIp(clientIp)}`,
 							codeIpLimit,
 							rateWindowSeconds,
 							"Too many code attempts; try again later",
@@ -446,7 +458,7 @@ export class Machines extends Context.Service<
 					function* (jws, clientIp) {
 						if (clientIp !== null) {
 							yield* takeRate(
-								`register:ip:${clientIp}`,
+								`register:ip:${rateLimitIp(clientIp)}`,
 								registerIpLimit,
 								rateWindowSeconds,
 								"Too many registration requests; try again later",
@@ -624,7 +636,13 @@ export class Machines extends Context.Service<
 								replaces: existing !== undefined && existing.revokedAt === null,
 								expiresAt: pairing.expiresAt,
 							} satisfies Relay.PendingRegistration;
-						}).pipe(Effect.tapError(() => recordRate(`code-fail:acct:${caller.id}`, rateWindowSeconds)));
+						}).pipe(
+							Effect.tapError((error) =>
+								error._tag === "SqlError"
+									? Effect.void
+									: recordRate(`code-fail:acct:${caller.id}`, rateWindowSeconds),
+							),
+						);
 					},
 					Effect.catchTag("SqlError", Effect.die),
 				),
@@ -653,13 +671,7 @@ export class Machines extends Context.Service<
 									if (pairing === undefined) {
 										return yield* new Relay.NotFound({ message: "Unknown or expired code" });
 									}
-									const machine = decodeMachineInfo(pairing.machine);
-									if (!bool(pairing.waiting)) {
-										return yield* new Relay.NotFound({
-											message: "The machine stopped waiting; run connect on it again",
-										});
-									}
-									// Challenge-bound registrations are strictly bound to the account and challenge that started them.
+									// Check cross-account ownership before liveness so another account cannot probe waiting state.
 									if (pairing.challenge !== null) {
 										if (pairing.requestedBy !== approver.id) {
 											return yield* new Relay.Forbidden({
@@ -674,6 +686,12 @@ export class Machines extends Context.Service<
 									} else if (input.challenge !== undefined) {
 										return yield* new Relay.Forbidden({
 											message: "This code is not bound to your registration challenge",
+										});
+									}
+									const machine = decodeMachineInfo(pairing.machine);
+									if (!bool(pairing.waiting)) {
+										return yield* new Relay.NotFound({
+											message: "The machine stopped waiting; run connect on it again",
 										});
 									}
 									if (input.keyId !== undefined && !Door.matches(input.keyId, pairing.keyId)) {

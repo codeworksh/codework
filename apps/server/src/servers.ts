@@ -343,15 +343,17 @@ export const layer = Layer.effect(
 		// before `codework serve` connects (or while it is stopped).
 		const readLocalIdentity = (
 			homePath: string,
+			includeEndpoint = false,
 		): Effect.Effect<{ readonly machineId: string | null; readonly endpointId: string | null }> =>
 			Effect.gen(function* () {
 				const text = yield* fs.readFileString(path.join(homePath, "machine.json")).pipe(Effect.option);
 				if (Option.isNone(text)) return { machineId: null, endpointId: null };
 				const file = Option.getOrUndefined(decodeLocalMachineFile(text.value));
 				if (file === undefined) return { machineId: null, endpointId: null };
-				if (file.identity === undefined) return { machineId: file.id, endpointId: null };
+				const machineId = file.id.toLowerCase();
+				if (!includeEndpoint || file.identity === undefined) return { machineId, endpointId: null };
 				const endpointId = yield* Jws.irohEndpointId(file.identity.key).pipe(Effect.orElseSucceed(() => null));
-				return { machineId: file.id, endpointId };
+				return { machineId, endpointId };
 			});
 
 		// Ids whose sync connection is up, what kept the others from connecting, and the signed-in account +
@@ -462,7 +464,7 @@ export const layer = Layer.effect(
 								...row,
 								name,
 								kind: "local",
-								machineId: local.machineId ?? identity,
+								machineId: local.machineId ?? identity?.toLowerCase() ?? null,
 								env: decodedEnv,
 								isDefault: isDefault === 1,
 							} satisfies Row;
@@ -639,13 +641,13 @@ export const layer = Layer.effect(
 				yield* sql`UPDATE machine SET ${sql.update(fields)} WHERE id = ${id}`.pipe(Effect.orDie);
 				// If a local or paired row just learned its machine identity, drop any Relay row for the same machine.
 				if (machineId !== undefined && machineId !== null) {
-					const [self] = yield* sql<{ accessMode: string }>`
-						SELECT access_mode FROM machine WHERE id = ${id}
+					const [self] = yield* sql<{ kind: string; accessMode: string }>`
+						SELECT kind, access_mode FROM machine WHERE id = ${id}
 					`.pipe(Effect.orDie);
-					if (self !== undefined && self.accessMode === "paired") {
+					if (self !== undefined && (self.kind === "local" || self.accessMode === "paired")) {
 						const dropped = yield* sql<{ id: string }>`
 							DELETE FROM machine
-							WHERE access_mode IN ('owner', 'member') AND identity = ${machineId} AND id <> ${id}
+							WHERE access_mode IN ('owner', 'member') AND lower(identity) = ${machineId.toLowerCase()} AND id <> ${id}
 							RETURNING id
 						`.pipe(Effect.orDie);
 						for (const row of dropped) {
@@ -826,6 +828,7 @@ export const layer = Layer.effect(
 									return yield* fail("An added server keeps a home of its own.");
 								yield* ensureOwnHome(id, home ?? fallback);
 								fields.home = home;
+								if (home !== row.home) fields.identity = null;
 							}
 						}
 						if (Object.keys(fields).length > 0)
@@ -902,6 +905,16 @@ export const layer = Layer.effect(
 						} satisfies Removed;
 					});
 
+				// Read local `<home>/machine.json` files before opening the SQLite write transaction.
+				const localHomes = yield* sql<{ id: string; home: string | null }>`
+					SELECT id, home FROM machine WHERE kind = 'local'
+				`.pipe(Effect.orDie);
+				const localIdentities = new Map(
+					yield* Effect.forEach(localHomes, (row) =>
+						readLocalIdentity(row.home ?? fallback, true).pipe(Effect.map((id) => [row.id, id] as const)),
+					),
+				);
+
 				const deleted = yield* transaction(
 					Effect.gen(function* () {
 						if (accountId === null) {
@@ -955,11 +968,13 @@ export const layer = Layer.effect(
 								continue;
 							}
 							if (row.kind === "local") {
-								const local = yield* readLocalIdentity(row.home ?? fallback);
-								if (local.machineId !== null) ownedIdentities.add(local.machineId);
-								if (local.endpointId !== null) ownedEndpoints.add(local.endpointId);
+								const local = localIdentities.get(row.id);
+								const effectiveId = local?.machineId ?? row.identity?.toLowerCase() ?? null;
+								if (effectiveId !== null) ownedIdentities.add(effectiveId);
+								if (local?.endpointId != null) ownedEndpoints.add(local.endpointId);
+								continue;
 							}
-							if (row.identity !== null) ownedIdentities.add(row.identity);
+							if (row.identity !== null) ownedIdentities.add(row.identity.toLowerCase());
 							if (row.irohEndpointId !== null) ownedEndpoints.add(row.irohEndpointId);
 							const key = Option.getOrNull(decodeMachineKey(row.machineKey));
 							if (key !== null) {
@@ -985,7 +1000,7 @@ export const layer = Layer.effect(
 							if (entry.workspaceId === "local") continue;
 							const endpointId = entry.endpointId.toLowerCase();
 							if (!isEndpointId(endpointId)) continue;
-							if (ownedIdentities.has(entry.machineId) || ownedEndpoints.has(endpointId)) continue;
+							if (ownedIdentities.has(entry.machineId.toLowerCase()) || ownedEndpoints.has(endpointId)) continue;
 							const current = grouped.get(entry.machineId);
 							if (current === undefined || (entry.access === "owner" && current.access === "member")) {
 								grouped.set(entry.machineId, {

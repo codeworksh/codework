@@ -23,6 +23,7 @@ import {
 	Loaded,
 	MachineRow,
 	osName,
+	parseSeenAt,
 	RelayStatus,
 	Status,
 	Subsection,
@@ -76,8 +77,12 @@ function ThisMachine({
 	const status = useAtomValue(defaultServerAtom);
 	const machine = useAtomValue(useMachineAtom());
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
+	const localMachineId = identity?.id ?? status?.machineId ?? null;
 	const linked = listedOf(useWorkspaceMachines(workspace));
-	const shared = typeof linked === "object" && linked.machines.some((machine) => machine.id === identity?.id);
+	const shared =
+		localMachineId !== null &&
+		typeof linked === "object" &&
+		linked.machines.some((item) => item.id.toLowerCase() === localMachineId.toLowerCase());
 	if (status === undefined || AsyncResult.isInitial(machine)) {
 		return (
 			<Section title={THIS_TITLE} description={THIS_DESCRIPTION}>
@@ -95,7 +100,7 @@ function ThisMachine({
 					<MachineRow
 						name={identity === undefined ? status.name : (identity.givenName ?? identity.localHostName)}
 						description={describe(shared && "Shared", version !== undefined && `v${version}`)}
-						id={identity?.id ?? undefined}
+						id={localMachineId ?? undefined}
 						status={<StatusDot tone={tone}>{text}</StatusDot>}
 						open={THIS_MACHINE}
 					/>
@@ -210,7 +215,8 @@ function Registered({
 		setAdding(true);
 		void navigate({ to: "/settings/machines", search: {}, replace: true });
 	}, [register, navigate]);
-	const localId = (AsyncResult.isSuccess(local) ? local.value.id : null) ?? localServer?.machineId ?? null;
+	const localId =
+		((AsyncResult.isSuccess(local) ? local.value.id : null) ?? localServer?.machineId ?? null)?.toLowerCase() ?? null;
 	const rows = new Map(
 		(AsyncResult.isSuccess(servers) ? servers.value : [])
 			.filter(isOwnRow)
@@ -235,7 +241,8 @@ function Registered({
 				<Placeholder rows={2} />
 			</Section>
 		);
-	const list = machines === "unavailable" ? [] : machines.machines.filter((machine) => machine.id !== localId);
+	const list =
+		machines === "unavailable" ? [] : machines.machines.filter((machine) => machine.id.toLowerCase() !== localId);
 	return (
 		<Section title={title} count={list.length} description={description} action={action}>
 			{added !== null && !adding && <Done key={added}>Registered {added}</Done>}
@@ -269,10 +276,7 @@ function Registered({
 										) : (
 											<SeenStatus
 												online={row.online}
-												seenAt={
-													row.seenAt ??
-													(machine.lastSeenAt === null ? null : Date.parse(machine.lastSeenAt))
-												}
+												seenAt={row.seenAt ?? parseSeenAt(machine.lastSeenAt)}
 											/>
 										)
 									}

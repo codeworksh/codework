@@ -24,6 +24,7 @@ import {
 	type Listed,
 	listedOf,
 	osName,
+	parseSeenAt,
 	RelayStatus,
 	Status,
 	Sub,
@@ -258,7 +259,7 @@ function OwnDetail({
 						{pairedRow !== undefined ? (
 							<Status server={pairedRow} />
 						) : server !== undefined && !(stale && !server.online) ? (
-							<SeenStatus online={server.online} seenAt={server.seenAt} />
+							<SeenStatus online={server.online} seenAt={server.seenAt ?? parseSeenAt(relay?.lastSeenAt)} />
 						) : relay !== undefined ? (
 							<RelayStatus machine={relay} stale={stale} />
 						) : (

@@ -14,6 +14,11 @@ import { Failure, osName } from "./shared";
 const LABEL = "text-xs font-medium text-ink-muted";
 const HINT = "text-2xs text-ink-muted";
 
+const formatCode = (code: string) => {
+	const letters = code.toUpperCase().replace(/[^A-Z]/g, "");
+	return letters.length === 8 ? `${letters.slice(0, 4)}-${letters.slice(4)}` : code.trim().toUpperCase();
+};
+
 interface Inspected {
 	readonly userCode: string;
 	readonly pending: Relay.PendingRegistration;
@@ -45,7 +50,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 		setBusy(true);
 		setError(null);
 		inspect({ userCode: normalized })
-			.then((pending) => setInspected({ userCode: normalized, pending }))
+			.then((pending) => setInspected({ userCode: formatCode(normalized), pending }))
 			.catch((cause: unknown) => fail(relayFailure(cause)))
 			.finally(() => setBusy(false));
 	};

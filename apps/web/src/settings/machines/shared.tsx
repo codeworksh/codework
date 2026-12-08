@@ -161,15 +161,17 @@ export function useFreshMachines(workspace: Relay.Workspace | undefined) {
 export const osName = (os: string) =>
 	os === "darwin" ? "macOS" : os === "win32" ? "Windows" : os === "linux" ? "Linux" : os;
 
+/** Parses an ISO timestamp into epoch milliseconds, returning null on absent or malformed values. */
+export const parseSeenAt = (value: string | null | undefined): number | null => {
+	if (value === null || value === undefined) return null;
+	const parsed = Date.parse(value);
+	return Number.isFinite(parsed) ? parsed : null;
+};
+
 /** What Relay says of a machine; while it can't be reached, only that it can't say. */
 export function RelayStatus({ machine, stale }: { readonly machine: Relay.Machine; readonly stale: boolean }) {
 	if (stale) return <StatusDot tone="muted">Unavailable</StatusDot>;
-	return (
-		<SeenStatus
-			online={machine.online}
-			seenAt={machine.lastSeenAt === null ? null : Date.parse(machine.lastSeenAt)}
-		/>
-	);
+	return <SeenStatus online={machine.online} seenAt={parseSeenAt(machine.lastSeenAt)} />;
 }
 
 /** Whether it is paired, then what keeps it from connecting, then whether it answers. */

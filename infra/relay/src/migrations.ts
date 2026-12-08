@@ -180,7 +180,7 @@ export const migrations = {
 				created_at TEXT NOT NULL ${sql.literal(nowDefault)}
 			) STRICT
 		`;
-		yield* sql`CREATE INDEX registration_challenge_account ON registration_challenge (account_id)`;
+		yield* sql`CREATE INDEX registration_challenge_expires ON registration_challenge (expires_at)`;
 
 		yield* sql`
 			CREATE TABLE rate_limit (
