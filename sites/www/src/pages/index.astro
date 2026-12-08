@@ -1,298 +1,399 @@
 ---
-import { AppWindow, ArrowRight, ArrowUpRight, BookOpen, Download, History, Newspaper, SquareTerminal } from "lucide-react";
+import {
+	ArrowRight,
+	ArrowUpRight,
+	Bot,
+	BookOpen,
+	Boxes,
+	Box,
+	Cloud,
+	Columns2,
+	Copy,
+	Feather,
+	FileCode,
+	Gamepad2,
+	HardDrive,
+	History,
+	LayoutGrid,
+	MemoryStick,
+	MessageSquareText,
+	Monitor,
+	Navigation,
+	Newspaper,
+	Play,
+	Plus,
+	Puzzle,
+	Terminal,
+	Waypoints,
+	Wrench,
+	Zap,
+} from "lucide-react";
 import Layout from "@/components/layout.astro";
-import { about, community, gallery, install, models, plugins, sandbox, showcase } from "@/components/landing/content";
-import { Field } from "@/components/landing/field";
-import Footer from "@/components/landing/footer.astro";
+import {
+	about,
+	community,
+	footer,
+	gallery,
+	GITHUB_URL,
+	hero,
+	install,
+	models,
+	nav,
+	plugins,
+	sandbox,
+	showcase,
+} from "@/components/landing/content";
 import { GithubIcon } from "@/components/landing/github";
-import { Header } from "@/components/landing/header";
-import { Hero } from "@/components/landing/hero";
-import { Install } from "@/components/landing/install";
-import { Picker } from "@/components/landing/picker";
-import { Pixels } from "@/components/landing/pixels";
-import { Scene } from "@/components/landing/scene";
-import { Screens } from "@/components/landing/screens";
-import { Typewriter } from "@/components/landing/typewriter";
-import { Videos } from "@/components/landing/videos";
-import { HEART } from "@/components/landing/wordmark";
 import { getPosts, postUrl } from "@/lib/posts";
-import "@/styles/site.css";
+import "@/styles/home.css";
 
-const section = "mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-24";
-const heading = "text-2xl font-semibold tracking-tight text-text text-balance sm:text-[1.75rem]";
-const lede = "mt-2 max-w-xl text-[15px] leading-relaxed text-text-secondary text-pretty";
-const card =
-	"group flex flex-col border border-border-subtle bg-surface p-5 transition-colors duration-150 ease-out hover:border-border-strong";
-const command =
-	"block border border-border-subtle bg-bg px-3 py-2.5 font-mono text-xs break-words text-text sm:text-[13px]";
-const link = "group mt-6 inline-flex items-center gap-1 text-[13px] font-medium text-brand";
-const step = "grid gap-5 border-b border-border-subtle py-8 lg:grid-cols-[20rem_1fr] lg:gap-12";
-const stepTitle = "flex items-center gap-2.5 font-mono text-sm font-medium tracking-wider text-text uppercase";
-const stepBody = "mt-3 text-sm leading-relaxed text-text-secondary text-pretty";
 const featured = (await getPosts()).find((post) => post.data.callout);
 const callout = featured && { text: featured.data.callout!, href: postUrl(featured) };
+
+// Headlines pair a dim lead with a bright follow-up, both cut from the existing copy.
+const sentence = (text: string): [string, string] => {
+	const at = text.indexOf(". ");
+	return at < 0 ? [text, ""] : [text.slice(0, at + 1), text.slice(at + 2)];
+};
+const clause = (text: string): [string, string] => {
+	const at = text.indexOf(", ");
+	return at < 0 ? [text, ""] : [`${text.slice(0, at)},`, text.slice(at + 2)];
+};
+
+const [aboutDim, aboutBright] = sentence(about.paragraphs[0]!);
+const [installBright, installRest] = sentence(install.description);
+const [modelsDim, modelsBright] = clause(models.title);
+const [pluginsBright, pluginsRest] = sentence(plugins.description);
+const [sandboxDim, sandboxBright] = clause(sandbox.title);
+const snippet = plugins.snippet.split("\n");
+
+// Icons line up with the order of each list in content.ts.
+const aboutIcons = [Boxes, Navigation, Puzzle, Box, Zap, Bot, Feather];
+const screenIcons = [LayoutGrid, Navigation, Columns2, Gamepad2];
+const pluginIcons = [Wrench, MessageSquareText, FileCode];
+const tierIcons = [HardDrive, MemoryStick, Cloud];
 const communityIcons = [GithubIcon, BookOpen, Newspaper, History];
+
+// Brand marks live in public/images/landing/models; the last two providers have no brand.
+const logo = (file: string) => `/images/landing/models/${file}.svg`;
+const providerMarks: Record<string, string> = {
+	ChatGPT: logo("openai"),
+	"GitHub Copilot": logo("githubcopilot"),
+	OpenRouter: logo("openrouter"),
+	Anthropic: logo("anthropic"),
+	OpenAI: logo("openai"),
+	Gemini: logo("gemini"),
+	xAI: logo("xai"),
+	Ollama: logo("ollama"),
+	"LM Studio": logo("lmstudio"),
+	vLLM: logo("vllm"),
+};
+const providerFallbacks = { "Your gateway": Waypoints, "and more": Plus };
 ---
 
 <Layout
 	title="CodeWork: Open Source AI Coding Agent"
 	description="CodeWork is an open source AI coding agent built for humans. Bring any model and run it on your machine or in a sandbox."
 >
-	<Header client:load />
-	<Picker client:load />
-	<main>
-		<Hero callout={callout} client:load />
+	<header class="nav">
+		<div class="wrap">
+			<a href="/" class="brand" aria-label="CodeWork home">
+				<svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">
+					<path fill="currentColor" d="M0 0h10v2H2v6h8v2H0Z"></path>
+					<rect x="8" y="4" width="2" height="2" fill="var(--accent)"></rect>
+				</svg>
+				CodeWork
+			</a>
+			<nav class="nav-right" aria-label="Primary">
+				{nav.map((item) => <a href={item.href} class="nav-link">{item.label}</a>)}
+				<a href={GITHUB_URL} class="nav-link" aria-label="GitHub"><GithubIcon /></a>
+				<a href="#install" class="btn btn-solid btn-sm">Install</a>
+			</nav>
+		</div>
+	</header>
 
-		<section id="about">
-			<div class={section}>
-				<div class="grid items-center gap-8 lg:grid-cols-2 lg:gap-12">
-					<div>
-						<h2 data-typed-block class={`${heading} max-sm:text-[22px]`}>
-							<span class="sr-only">
-								{about.lead.trim()}: {about.phrases.map((phrase) => phrase.replace(/\.$/, "")).join("; ")}.
-							</span>
-							{/* The lead holds its own line and the options type on the line below, so nothing reflows. */}
-							<span aria-hidden="true">
-								<span class="block">{about.lead.trim()}</span>
-								<span class="block text-brand">
-									<Typewriter phrases={about.phrases} client:visible />
-								</span>
-							</span>
-						</h2>
-						{about.paragraphs.map((text) => (
-							<p class="mt-5 max-w-142 text-[15px] leading-relaxed text-text-secondary text-pretty first-of-type:mt-6">
-								{text}
-							</p>
-						))}
+	<main>
+		<section class="hero">
+			<picture>
+				<source srcset="/images/landing/nalanda-light.webp" media="(prefers-color-scheme: light)" />
+				<img
+					class="hero-art"
+					src="/images/landing/nalanda-dark.webp"
+					alt=""
+					width="2400"
+					height="1350"
+					fetchpriority="high"
+					aria-hidden="true"
+				/>
+			</picture>
+			<div class="wrap">
+				{
+					callout && (
+						<a href={callout.href} class="callout rise">
+							<b>New</b>
+							<span>{callout.text}</span>
+							<ArrowUpRight />
+						</a>
+					)
+				}
+				<h1 class="rise" style="--i:1">{hero.title}</h1>
+				<p class="hero-lines rise" style="--i:2">{hero.lines.join(" ")}</p>
+				<div class="hero-actions rise" style="--i:3">
+					<a href={hero.links[0].href} class="btn btn-solid">{hero.links[0].label}<ArrowRight /></a>
+					<a href={hero.links[1].href} class="btn btn-ghost"><GithubIcon />{hero.links[1].label}</a>
+				</div>
+				<div class="install-box rise" style="--i:4" data-install>
+					<div class="install-tabs" role="group" aria-label="Package manager">
+						{
+							hero.install.map((item, i) => (
+								<button type="button" class="install-tab" aria-selected={i === 0} data-command={item.command}>
+									{item.label}
+								</button>
+							))
+						}
 					</div>
-					<div class="overflow-hidden border border-border-subtle">
-						<Scene client:visible />
+					<div class="command">
+						<code><span class="prompt">$ </span><span data-command-text>{hero.install[0]!.command}</span></code>
+						<button type="button" class="copy" data-copy aria-label="Copy command">
+							<Copy /><span class="done">Copied</span>
+						</button>
 					</div>
+				</div>
+				<div class="shot rise" style="--i:5">
+					<img
+						src={gallery.screens[0]!.src}
+						alt={gallery.screens[0]!.alt}
+						width="1440"
+						height="900"
+						fetchpriority="high"
+					/>
 				</div>
 			</div>
 		</section>
 
-		<section id="watch" class="border-t border-border-subtle py-12 lg:py-24">
-			<Videos title={showcase.title} videos={showcase.videos} client:visible>
-				{`${showcase.description[0]} `}
-				<span class="sr-only">love</span>
-				<Pixels glyph={HEART} className="heartbeat inline-block h-3 w-auto align-[-0.05em] text-brand" />
-				{` ${showcase.description[1]}`}
-			</Videos>
-		</section>
-
-		<section id="install" class="border-t border-border-subtle">
-			<div class={section}>
-				<div class="flex flex-wrap items-end justify-between gap-x-8">
-					<div>
-						<h2 class={heading}>{install.title}</h2>
-						<p class={lede}>{install.description}</p>
-					</div>
-					<a href={install.cta.href} class={link}>
-						{install.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
-				</div>
-				<ol class="mt-8 border-t border-border-subtle lg:mt-12">
-					<li class={step}>
-						<div>
-							<h3 class={stepTitle}>
-								<span class="text-text-muted">01</span>
-								<SquareTerminal className="size-4 text-brand" />
-								{install.cli.title}
-							</h3>
-							<p class={stepBody}>{install.cli.body}</p>
-							<a href={install.cli.docs.href} class={link}>
-								{install.cli.docs.label}
-								<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-							</a>
-						</div>
-						<div class="min-w-0">
-							<Install client:visible />
-							<p class="mt-3 text-[13px] leading-relaxed text-text-muted text-pretty">{install.cli.note}</p>
-						</div>
-					</li>
-					<li class={step}>
-						<div>
-							<h3 class={stepTitle}>
-								<span class="text-text-muted">02</span>
-								<AppWindow className="size-4 text-brand" />
-								{install.desktop.title}
-								<span class="border border-brand/40 px-1.5 text-[10px] leading-4 text-brand">{install.desktop.channel}</span>
-							</h3>
-							<p class={stepBody}>{install.desktop.body}</p>
-						</div>
-						<div class="min-w-0">
-							<ul class="grid max-w-xl gap-px border border-border-subtle bg-border-subtle sm:grid-cols-3">
-								{
-									install.desktop.platforms.map((platform) => (
-										<li class="flex flex-col bg-surface">
-											<a
-												href={platform.files[0]!.href}
-												class="group flex items-start justify-between gap-3 px-4 pt-4 pb-2 transition-colors hover:bg-surface-2"
-											>
-												<span>
-													<span class="block font-mono text-sm text-text">{platform.name}</span>
-													<span class="mt-0.5 block font-mono text-[11px] text-text-muted">{platform.detail}</span>
-												</span>
-												<Download className="mt-0.5 size-4 shrink-0 text-text-muted transition-colors group-hover:text-brand" />
-											</a>
-											<span class="flex flex-wrap gap-1.5 px-4 pt-1 pb-4">
-												{platform.files.map((file) => (
-													<a
-														href={file.href}
-														class="border border-border-subtle px-1.5 font-mono text-[11px] leading-5 text-text-secondary transition-colors hover:border-brand/60 hover:text-brand"
-													>
-														{file.label}
-													</a>
-												))}
-											</span>
-										</li>
-									))
-								}
-							</ul>
-							<p class="mt-3 text-[13px] leading-relaxed text-text-muted">
-								Verify the files with{" "}
-								<a href={install.desktop.checksums} class="text-text-secondary underline underline-offset-2 hover:text-text">
-									SHA256SUMS
-								</a>
-								, or browse{" "}
-								<a
-									href={install.desktop.releases}
-									class="inline-flex items-center gap-0.5 text-text-secondary underline underline-offset-2 hover:text-text"
-								>
-									the release
-									<ArrowUpRight className="size-3" />
-								</a>
-								.
-							</p>
-						</div>
-					</li>
+		<section id="about" class="section">
+			<div class="wrap">
+				<p class="eyebrow">About</p>
+				<h2 class="title"><span class="dim">{aboutDim}</span> {aboutBright}</h2>
+				{about.paragraphs.slice(1).map((text) => <p class="lead">{text}</p>)}
+				<ol class="rows" aria-label={about.lead.trim()}>
+					{
+						about.phrases.map((phrase, i) => {
+							const Icon = aboutIcons[i]!;
+							return (
+								<li>
+									<span class="n"><Icon /></span>
+									<span>{phrase}</span>
+								</li>
+							);
+						})
+					}
 				</ol>
 			</div>
 		</section>
 
-		<section id="gallery" class="border-t border-border-subtle py-12 lg:py-24">
-			<Screens label={gallery.label} screens={gallery.screens} client:visible />
-		</section>
-
-		<section id="models" class="border-t border-border-subtle">
-			<div class={`${section} grid items-center gap-8 lg:grid-cols-2 lg:gap-16`}>
-				<div>
-					<h2 class={heading}>{models.title}</h2>
-					<p class={lede}>{models.description}</p>
-					<a href={models.cta.href} class={link}>
-						{models.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
-				</div>
-				<ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+		<section id="watch" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Watch</p>
+				<h2 class="title">{showcase.title}</h2>
+				<div class="grid">
 					{
-						models.providers.map((name) => (
-							<li class="border border-border-subtle bg-surface px-3 py-2.5 font-mono text-[13px] text-text-secondary">
-								{name}
-							</li>
-						))
-					}
-				</ul>
-			</div>
-		</section>
-
-		<section id="plugins" class="border-t border-border-subtle">
-			<div class={`${section} grid items-center gap-8 lg:grid-cols-[1.2fr_1fr] lg:gap-16`}>
-				<figure class="order-last min-w-0 border border-border-subtle bg-surface lg:order-first">
-					<figcaption class="border-b border-border-subtle px-4 py-2.5 font-mono text-xs text-text-muted">
-						{plugins.file}
-					</figcaption>
-					<pre class="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-text"><code>{
-						plugins.snippet.split("\n").map((line) =>
-							line.trim().startsWith("//") ? (
-								<span class="text-text-muted">{line}</span>
-							) : (
-								line.split(/("[^"]*")/).map((part) => (part.startsWith('"') ? <span class="text-brand">{part}</span> : part))
-							),
-						).flatMap((line) => [line, "\n"])
-					}</code></pre>
-				</figure>
-				<div>
-					<h2 class={heading}>{plugins.title}</h2>
-					<p class={lede}>{plugins.description}</p>
-					<ul class="mt-6 space-y-2.5 text-sm text-text-secondary">
-						{
-							plugins.points.map((point) => (
-								<li class="flex gap-3">
-									<span class="mt-[0.45em] size-1.5 shrink-0 bg-brand" />
-									{point}
-								</li>
-							))
-						}
-					</ul>
-					<a href={plugins.cta.href} class={link}>
-						{plugins.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
-				</div>
-			</div>
-		</section>
-
-		<section id="sandbox" class="relative isolate overflow-hidden border-t border-border-subtle bg-field">
-			<div aria-hidden="true" class="pointer-events-none absolute inset-0">
-				<Field variant="field" client:visible />
-			</div>
-			<div class={`${section} relative`}>
-				<div data-quiet class="mx-auto max-w-2xl text-center">
-					<h2 class={heading}>{sandbox.title}</h2>
-					<p class={`${lede} mx-auto`}>{sandbox.description}</p>
-				</div>
-				<code data-quiet class={`${command} mx-auto mt-8 max-w-xl`}>
-					<span class="text-text-muted select-none">$ </span>
-					{sandbox.command}
-				</code>
-				<div class="mt-8 grid gap-4 lg:mt-12 lg:grid-cols-3">
-					{
-						sandbox.tiers.map((tier) => (
-							<a data-quiet href={tier.href} class="group flex flex-col border border-border-subtle bg-bg p-6 transition-colors hover:border-border-strong">
-								<h3 class="flex items-center gap-1 font-mono text-sm font-medium tracking-wider text-text uppercase">
-									{tier.name}
-									<ArrowRight className="size-3.5 text-text-muted transition-transform group-hover:translate-x-0.5" />
-								</h3>
-								<p class="mt-3 text-sm leading-relaxed text-text-secondary text-pretty">{tier.body}</p>
-								<ul class="mt-auto flex flex-wrap gap-2 pt-5">
-									{tier.drivers.map((driver) => (
-										<li class="border border-brand/40 px-2 font-mono text-xs leading-6 text-brand">{driver}</li>
-									))}
-								</ul>
+						showcase.videos.map((video) => (
+							<a href={`https://www.youtube.com/watch?v=${video.id}`} class="cell" target="_blank" rel="noopener">
+								<span class="media">
+									<img
+										class="thumb"
+										src={`https://i.ytimg.com/vi/${video.id}/maxresdefault.jpg`}
+										alt=""
+										width="1280"
+										height="720"
+										loading="lazy"
+										decoding="async"
+									/>
+									<span class="play" aria-hidden="true"><Play /></span>
+								</span>
+								<h3>{video.title}</h3>
+								<span class="by">{video.channel}</span>
 							</a>
 						))
 					}
 				</div>
-				<div data-quiet class="mx-auto mt-8 flex max-w-xl flex-col items-center text-center">
-					<p class="text-[13px] leading-relaxed text-text-muted text-pretty">{sandbox.note}</p>
-					<a href={sandbox.cta.href} class={link}>
-						{sandbox.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
+				<p class="caption">
+					{showcase.description[0]} <span aria-hidden="true">♥</span><span class="sr-only">love</span> {showcase.description[1]}
+				</p>
+			</div>
+		</section>
+
+		<section id="install" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Install</p>
+				<h2 class="title"><span class="dim">{install.title}.</span> {installBright}</h2>
+				<p class="lead">{installRest}</p>
+				<div class="grid">
+					<div class="cell">
+						<span class="tag"><Terminal />01 · {install.cli.title}</span>
+						<h3>{install.cli.body}</h3>
+						<div class="install-box" style="width:100%;margin:28px 0 0">
+							<div class="command">
+								<code><span class="prompt">$ </span><span data-command-text>{hero.install[0]!.command}</span></code>
+								<button type="button" class="copy" data-copy aria-label="Copy command">
+									<Copy /><span class="done">Copied</span>
+								</button>
+							</div>
+						</div>
+						<p class="note">{install.cli.note} <a href={install.cli.docs.href}>{install.cli.docs.label}</a></p>
+					</div>
+					<div class="cell">
+						<span class="tag"><Monitor />02 · {install.desktop.title} · {install.desktop.channel}</span>
+						<h3>{install.desktop.body}</h3>
+						<div class="links">
+							{
+								install.desktop.platforms.map((platform) => (
+									<div>
+										<span>{platform.name}</span>{" "}
+										{platform.files.map((file, i) => (
+											<>
+												{i > 0 && ", "}
+												<a href={file.href}>{file.label}</a>
+											</>
+										))}
+									</div>
+								))
+							}
+							<div>
+								<span>Verify</span> <a href={install.desktop.checksums}>SHA256SUMS</a>,{" "}
+								<a href={install.desktop.releases}>the release</a>
+							</div>
+						</div>
+					</div>
+				</div>
+				<a href={install.cta.href} class="more">{install.cta.label} ›</a>
+			</div>
+		</section>
+
+		<section id="gallery" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Desktop</p>
+				<h2 class="title">{gallery.label}</h2>
+				<div class="grid">
+					{
+						gallery.screens.map((screen, i) => {
+							const Icon = screenIcons[i]!;
+							return (
+								<div class="cell">
+									<img src={screen.src} alt={screen.alt} width="1440" height="900" loading="lazy" decoding="async" />
+									<span class="ico"><Icon /></span>
+									<h3>{screen.title}</h3>
+									<p>{screen.body}</p>
+								</div>
+							);
+						})
+					}
 				</div>
 			</div>
 		</section>
 
-		<section id="community" class="border-t border-border-subtle">
-			<div class={section}>
-				<h2 class={heading}>{community.title}</h2>
-				<div class="mt-8 grid gap-px border border-border-subtle bg-border-subtle sm:grid-cols-2 lg:grid-cols-4">
+		<section id="models" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Models</p>
+				<h2 class="title"><span class="dim">{modelsDim}</span> {modelsBright}</h2>
+				<p class="lead">{models.description}</p>
+				<a href={models.cta.href} class="more">{models.cta.label} ›</a>
+				<div class="grid c4 pairs">
+					{
+						models.providers.map((name, i) => {
+							const mark = providerMarks[name];
+							const Fallback = providerFallbacks[name as keyof typeof providerFallbacks];
+							return (
+								<div class={`cell provider${i >= models.providers.length - 2 ? " quiet" : ""}`}>
+									{mark ? <span class="logo" style={`--logo:url(${mark})`} aria-hidden="true" /> : Fallback && <Fallback />}
+									<span>{name}</span>
+								</div>
+							);
+						})
+					}
+				</div>
+			</div>
+		</section>
+
+		<section id="plugins" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Plugins</p>
+				<h2 class="title"><span class="dim">{plugins.title}.</span> {pluginsBright}</h2>
+				<p class="lead">{pluginsRest}</p>
+				<ol class="rows">
+					{
+						plugins.points.map((point, i) => {
+							const Icon = pluginIcons[i]!;
+							return (
+								<li>
+									<span class="n"><Icon /></span>
+									<span>{point}</span>
+								</li>
+							);
+						})
+					}
+				</ol>
+				<figure class="code">
+					<figcaption class="file">{plugins.file}</figcaption>
+					<div class="body">
+						{
+							snippet.map((line, i) => (
+								<div class="line">
+									<span class="ln">{i + 1}</span>
+									<span>
+										{line.split(/("[^"]*")/).map((part) => (part.startsWith('"') ? <span class="str">{part}</span> : part))}
+									</span>
+								</div>
+							))
+						}
+					</div>
+				</figure>
+				<a href={plugins.cta.href} class="more">{plugins.cta.label} ›</a>
+			</div>
+		</section>
+
+		<section id="sandbox" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Sandbox</p>
+				<h2 class="title"><span class="dim">{sandboxDim}</span> {sandboxBright}</h2>
+				<p class="lead">{sandbox.description}</p>
+				<div class="terminal"><span class="prompt">$ </span>{sandbox.command}</div>
+				<div class="grid c3">
+					{
+						sandbox.tiers.map((tier, i) => {
+							const Icon = tierIcons[i]!;
+							return (
+								<a href={tier.href} class="cell">
+									<span class="ico"><Icon /></span>
+									<h3>{tier.name}</h3>
+									<p>{tier.body}</p>
+									<span class="chips">
+										{tier.drivers.map((driver) => <span class="chip">{driver}</span>)}
+									</span>
+								</a>
+							);
+						})
+					}
+				</div>
+				<p class="note">{sandbox.note}</p>
+				<a href={sandbox.cta.href} class="more">{sandbox.cta.label} ›</a>
+			</div>
+		</section>
+
+		<section id="community" class="section">
+			<div class="wrap">
+				<p class="eyebrow">Community</p>
+				<h2 class="title">{community.title}</h2>
+				<div class="grid c4 pairs">
 					{
 						community.links.map((item, i) => {
 							const Icon = communityIcons[i]!;
 							return (
-								<a href={item.href} class="group flex items-start gap-3 bg-bg p-5 transition-colors hover:bg-surface">
-									<Icon className="mt-0.5 size-5 shrink-0 text-brand" />
-									<span>
-										<span class="flex items-center gap-1 text-[15px] font-medium text-text">
-											{item.label}
-											<ArrowRight className="size-3.5 text-text-muted transition-transform group-hover:translate-x-0.5" />
-										</span>
-										<span class="mt-1 block text-[13px] leading-relaxed text-text-secondary">{item.body}</span>
-									</span>
+								<a href={item.href} class="cell">
+									<span class="ico"><Icon /></span>
+									<h3>{item.label}</h3>
+									<p>{item.body}</p>
 								</a>
 							);
 						})
@@ -302,5 +403,57 @@ const communityIcons = [GithubIcon, BookOpen, Newspaper, History];
 		</section>
 	</main>
 
-	<Footer />
+	<footer class="footer">
+		<div class="wrap">
+			<div>
+				<a href="/" class="brand" aria-label="CodeWork home">
+					<svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true">
+						<path fill="currentColor" d="M0 0h10v2H2v6h8v2H0Z"></path>
+						<rect x="8" y="4" width="2" height="2" fill="var(--accent)"></rect>
+					</svg>
+					CodeWork
+				</a>
+				<p>{footer.tagline}</p>
+			</div>
+			<div class="footer-cols">
+				{
+					footer.columns.map((column) => (
+						<div>
+							<h3>{column.title}</h3>
+							<ul>
+								{column.links.map((link) => <li><a href={link.href}>{link.label}</a></li>)}
+							</ul>
+						</div>
+					))
+				}
+			</div>
+		</div>
+	</footer>
 </Layout>
+
+<script>
+	// Install tabs swap the hero command; each copy button copies the command beside it.
+	const timers = new WeakMap<Element, number>();
+
+	document.querySelectorAll<HTMLElement>("[data-install]").forEach((box) => {
+		const text = box.querySelector("[data-command-text]")!;
+		const tabs = box.querySelectorAll<HTMLButtonElement>(".install-tab");
+		tabs.forEach((tab) =>
+			tab.addEventListener("click", () => {
+				tabs.forEach((other) => other.setAttribute("aria-selected", String(other === tab)));
+				text.textContent = tab.dataset.command ?? "";
+			}),
+		);
+	});
+
+	document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((button) =>
+		button.addEventListener("click", async () => {
+			const command = button.closest(".command")?.querySelector("[data-command-text]")?.textContent?.trim();
+			if (!command) return;
+			await navigator.clipboard.writeText(command);
+			button.classList.add("is-copied");
+			clearTimeout(timers.get(button));
+			timers.set(button, window.setTimeout(() => button.classList.remove("is-copied"), 1500));
+		}),
+	);
+</script>
