@@ -463,6 +463,8 @@ export const LocalServerStatus = Schema.Struct({
 	 * `fallback` the one used otherwise (only the built-in server has one).
 	 */
 	home: Schema.Struct({ path: Schema.String, custom: Schema.Boolean, fallback: Schema.NullOr(Schema.String) }),
+	/** The machine's own id from `<home>/machine.json` or its last connection; none before its first run. */
+	machineId: Schema.NullOr(Schema.String),
 	/** None when no `codework` was found. */
 	cli: Schema.NullOr(CliInstall),
 	/** Newest published CLI version for this app's channel when known, null otherwise. */

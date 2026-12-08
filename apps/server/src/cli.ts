@@ -185,6 +185,7 @@ export const statuses = Effect.gen(function* () {
 					rtt: null,
 					isDefault: row.isDefault,
 					home,
+					machineId: row.machineId,
 					cli,
 					latestCliVersion: null,
 					server,

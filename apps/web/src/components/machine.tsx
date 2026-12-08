@@ -102,7 +102,16 @@ function useMachines() {
 
 	const entries: Array<MachineEntry> = statuses.map((status) => {
 		const listed = status.kind === "remote" && status.machineId !== null ? listing.get(status.machineId) : undefined;
-		const availability = availabilityOf(status);
+		const baseAvailability = availabilityOf(status);
+		const relaySeenAt = listed !== undefined && listed.lastSeenAt !== null ? Date.parse(listed.lastSeenAt) : null;
+		const availability: Availability =
+			status.kind === "remote" &&
+			status.accessMode === "owner" &&
+			baseAvailability.kind === "offline" &&
+			baseAvailability.seenAt === null &&
+			relaySeenAt !== null
+				? { kind: "offline", seenAt: relaySeenAt }
+				: baseAvailability;
 		return {
 			id: status.id,
 			name: status.name,

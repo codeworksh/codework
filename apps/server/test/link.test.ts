@@ -1,6 +1,11 @@
+/* @effect-diagnostics nodeBuiltinImport:off -- tests write a local machine.json in a temp home. */
+import { Jws } from "@codeworksh/schema/jws";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, it } from "vite-plus/test";
 import { clerkUser, newRun, secretKey, startRelay } from "../../../infra/relay/test/utils.ts";
 import { addMachine, app, cleanup, codework, freePort, snapshot, tempDir, waitFor, watchOf } from "./fixtures/apps.ts";
@@ -145,3 +150,74 @@ describe.skipIf(secretKey === undefined)("registering a paired machine through R
 		await snapshot("link", JSON.parse(text));
 	}, 180_000);
 });
+
+it("skips duplicating the local machine on reconcileRelay even while the local server is stopped", async () => {
+	try {
+		const appHome = tempDir("reconcile-local-app");
+		const cliHome = join(appHome, "cli");
+		mkdirSync(cliHome, { recursive: true });
+		const localKey = await Effect.runPromise(Jws.generate());
+		const localKeyId = await Effect.runPromise(Jws.thumbprint(Jws.publicOf(localKey)));
+		const localEndpointId = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(localKey)));
+		const localMachineId = randomUUID();
+		writeFileSync(
+			join(cliHome, "machine.json"),
+			JSON.stringify({
+				id: localMachineId,
+				source: "generated",
+				identity: { key: localKey, keyId: localKeyId },
+			}),
+		);
+
+		const remoteKey = await Effect.runPromise(Jws.generate());
+		const remoteEndpointId = await Effect.runPromise(Jws.irohEndpointId(Jws.publicOf(remoteKey)));
+		const remoteMachineId = randomUUID();
+
+		// Start the app server with no local `codework serve` running so `local.identity` stays NULL in app.db.
+		const desk = await app(appHome);
+		await desk.run((rpc) =>
+			rpc["servers.reconcileRelay"]({
+				accountId: randomUUID(),
+				entries: [
+					{
+						access: "owner",
+						workspaceId: randomUUID(),
+						machineId: localMachineId,
+						name: "Local MacBook",
+						endpointId: localEndpointId,
+						irohRelayUrl: null,
+					},
+					{
+						access: "owner",
+						workspaceId: randomUUID(),
+						machineId: remoteMachineId,
+						name: "Remote Linux",
+						endpointId: remoteEndpointId,
+						irohRelayUrl: null,
+					},
+				],
+			}),
+		);
+		await desk.run((rpc) => rpc["servers.check"](undefined));
+		const statuses = await desk.run((rpc) =>
+			rpc["servers.watch"](undefined).pipe(Stream.runHead, Effect.map(Option.getOrThrow)),
+		);
+		const local = statuses.find((status) => status.kind === "local");
+		const remotes = statuses.filter((status) => status.kind === "remote");
+
+		await snapshot("link.local", {
+			local: {
+				serverState: local?.kind === "local" ? local.server._tag : null,
+				machineIdMatches: local?.kind === "local" && local.machineId === localMachineId,
+			},
+			remotes: remotes.map((row) => ({
+				accessMode: row.accessMode,
+				name: row.name,
+				isLocalMachine: row.machineId === localMachineId,
+				isRemoteMachine: row.machineId === remoteMachineId,
+			})),
+		});
+	} finally {
+		await cleanup();
+	}
+}, 60_000);

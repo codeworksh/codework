@@ -12,6 +12,7 @@ import {
 	CodeworkUnavailable,
 	Contract,
 	DesktopConnectorError,
+	LOCAL_SERVER,
 	McpRefused,
 	ModelsError,
 	type OAuthRunEvent,
@@ -309,7 +310,17 @@ export const layer = Contract.Api.toLayer(
 				const unwrap = Stream.flatMap((item: Stream.Success<ReturnType<typeof connect>>) =>
 					"failed" in item ? Stream.fail(item.failed) : Stream.succeed(item.event),
 				);
-				if (serverId === undefined) return Codework.stream(connect).pipe(unwrap);
+				if (serverId === undefined)
+					return Codework.stream(connect).pipe(
+						unwrap,
+						Stream.tap((event) =>
+							event._tag === "Connected"
+								? servers
+										.reached(LOCAL_SERVER, { machineId: event.connected.machineId })
+										.pipe(Effect.andThen(health.check))
+								: Effect.void,
+						),
+					);
 				return Stream.unwrap(
 					paired(serverId).pipe(
 						Effect.map(({ client, unanswered }) =>

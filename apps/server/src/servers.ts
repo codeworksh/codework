@@ -84,6 +84,7 @@ export interface LocalRow {
 	readonly kind: "local";
 	readonly executable: string | null;
 	readonly home: string | null;
+	readonly machineId: string | null;
 	readonly args: string;
 	readonly env: StoredEnv;
 	readonly isDefault: boolean;
@@ -158,6 +159,13 @@ const MachineKey = Schema.fromJsonString(Jws.PublicKey);
 const decodeMachineKey = Schema.decodeUnknownOption(MachineKey);
 const encodeMachineKey = Schema.encodeSync(MachineKey);
 const DeviceKey = Schema.fromJsonString(Jws.PrivateKey);
+const LocalMachineFile = Schema.fromJsonString(
+	Schema.Struct({
+		id: Schema.String,
+		identity: Schema.optional(Schema.Struct({ key: Jws.PublicKey })),
+	}),
+);
+const decodeLocalMachineFile = Schema.decodeUnknownOption(LocalMachineFile);
 
 const isEndpointId = Schema.is(Relay.EndpointId);
 const isAccessMode = Schema.is(AccessMode);
@@ -331,6 +339,21 @@ export const layer = Layer.effect(
 		const fs = yield* FileSystem.FileSystem;
 		const fallback = yield* cliHome.pipe(Effect.orDie);
 
+		// Reads only the public identity fields from `<home>/machine.json` so local deduplication works even
+		// before `codework serve` connects (or while it is stopped).
+		const readLocalIdentity = (
+			homePath: string,
+		): Effect.Effect<{ readonly machineId: string | null; readonly endpointId: string | null }> =>
+			Effect.gen(function* () {
+				const text = yield* fs.readFileString(path.join(homePath, "machine.json")).pipe(Effect.option);
+				if (Option.isNone(text)) return { machineId: null, endpointId: null };
+				const file = Option.getOrUndefined(decodeLocalMachineFile(text.value));
+				if (file === undefined) return { machineId: null, endpointId: null };
+				if (file.identity === undefined) return { machineId: file.id, endpointId: null };
+				const endpointId = yield* Jws.irohEndpointId(file.identity.key).pipe(Effect.orElseSucceed(() => null));
+				return { machineId: file.id, endpointId };
+			});
+
 		// Ids whose sync connection is up, what kept the others from connecting, and the signed-in account +
 		// per-member-row backup workspace scopes: known only while this process runs.
 		const online = new Set<string>();
@@ -434,10 +457,12 @@ export const layer = Layer.effect(
 								} satisfies Row;
 							}
 							const decodedEnv = yield* decodeEnv(env);
+							const local = yield* readLocalIdentity(row.home ?? fallback);
 							return {
 								...row,
 								name,
 								kind: "local",
+								machineId: local.machineId ?? identity,
 								env: decodedEnv,
 								isDefault: isDefault === 1,
 							} satisfies Row;
@@ -618,10 +643,17 @@ export const layer = Layer.effect(
 						SELECT access_mode FROM machine WHERE id = ${id}
 					`.pipe(Effect.orDie);
 					if (self !== undefined && self.accessMode === "paired") {
-						yield* sql`
+						const dropped = yield* sql<{ id: string }>`
 							DELETE FROM machine
 							WHERE access_mode IN ('owner', 'member') AND identity = ${machineId} AND id <> ${id}
+							RETURNING id
 						`.pipe(Effect.orDie);
+						for (const row of dropped) {
+							memberScopes.delete(row.id);
+							scopeRefusals.delete(row.id);
+							online.delete(row.id);
+							mismatches.delete(row.id);
+						}
 					}
 				}
 				online.add(id);
@@ -891,6 +923,7 @@ export const layer = Layer.effect(
 						const existingRows = yield* sql<{
 							id: string;
 							kind: string;
+							home: string | null;
 							identity: string | null;
 							irohEndpointId: string | null;
 							irohRelayUrl: string | null;
@@ -899,11 +932,11 @@ export const layer = Layer.effect(
 							label: string | null;
 							machineKey: string | null;
 						}>`
-							SELECT id, kind, identity, iroh_endpoint_id, iroh_relay_url, access_mode, scope, label, machine_key
+							SELECT id, kind, home, identity, iroh_endpoint_id, iroh_relay_url, access_mode, scope, label, machine_key
 							FROM machine
 						`;
 
-						// Skip machines already local or paired directly on this desktop: the pairing wins.
+						// Skip machines already local or paired directly on this desktop: the local/paired row wins.
 						const ownedIdentities = new Set<string>();
 						const ownedEndpoints = new Set<string>();
 						const existingRelayed: Array<{
@@ -920,6 +953,11 @@ export const layer = Layer.effect(
 							if (row.accessMode === "member" || row.accessMode === "owner") {
 								existingRelayed.push(row);
 								continue;
+							}
+							if (row.kind === "local") {
+								const local = yield* readLocalIdentity(row.home ?? fallback);
+								if (local.machineId !== null) ownedIdentities.add(local.machineId);
+								if (local.endpointId !== null) ownedEndpoints.add(local.endpointId);
 							}
 							if (row.identity !== null) ownedIdentities.add(row.identity);
 							if (row.irohEndpointId !== null) ownedEndpoints.add(row.irohEndpointId);

@@ -200,6 +200,7 @@ function Registered({
 	const navigate = useNavigate();
 	const registry = useContext(RegistryContext);
 	const servers = useAtomValue(serversAtom);
+	const localServer = useAtomValue(defaultServerAtom);
 	const local = useAtomValue(useMachineAtom());
 	const linked = listedOf(useWorkspaceMachines(workspace));
 	const [adding, setAdding] = useState(register);
@@ -209,7 +210,7 @@ function Registered({
 		setAdding(true);
 		void navigate({ to: "/settings/machines", search: {}, replace: true });
 	}, [register, navigate]);
-	const localId = AsyncResult.isSuccess(local) ? local.value.id : null;
+	const localId = (AsyncResult.isSuccess(local) ? local.value.id : null) ?? localServer?.machineId ?? null;
 	const rows = new Map(
 		(AsyncResult.isSuccess(servers) ? servers.value : [])
 			.filter(isOwnRow)
@@ -266,7 +267,13 @@ function Registered({
 										) : machines.stale && !row.online ? (
 											<StatusDot tone="muted">Unavailable</StatusDot>
 										) : (
-											<SeenStatus online={row.online} seenAt={row.seenAt} />
+											<SeenStatus
+												online={row.online}
+												seenAt={
+													row.seenAt ??
+													(machine.lastSeenAt === null ? null : Date.parse(machine.lastSeenAt))
+												}
+											/>
 										)
 									}
 									// A paired machine has one page, wherever its row is.
