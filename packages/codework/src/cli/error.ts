@@ -47,7 +47,7 @@ const isSettingsError = Schema.is(Settings.SettingsError);
 const isSandboxDriverNotRegisteredError = Schema.is(SandboxError.SandboxDriverNotRegisteredError);
 const isSandboxDriverRegistrationError = Schema.is(SandboxError.SandboxDriverRegistrationError);
 const isExecutionError = Schema.is(Client.ExecutionError);
-const isDatabaseOutdatedError = Schema.is(Database.OutdatedError);
+const isDatabaseBootError = Schema.is(Database.BootError);
 
 const credentialHint = (provider: string): string => {
 	switch (provider) {
@@ -208,8 +208,21 @@ export const renderError = (error: unknown): string => {
 	if (isInvalidInputError(error)) {
 		return `error: ${error.message}\n`;
 	}
-	if (isDatabaseOutdatedError(error)) {
-		return `error[database-outdated]: ${error.message}\n`;
+	if (isDatabaseBootError(error)) {
+		const hint =
+			error.code === "database-newer"
+				? "hint: update codework, or run `codework cleanup store --force` to wipe the SQLite store and start fresh"
+				: error.code === "disk-space"
+					? "hint: free up disk space and retry"
+					: "hint: restore a backup or run `codework cleanup store --force` to wipe the SQLite store and start fresh";
+		return (
+			[
+				`error[${error.code}]: ${error.message}`,
+				`database: ${error.dbPath}`,
+				...(error.backupPath === undefined ? [] : [`backup: ${error.backupPath}`]),
+				hint,
+			].join("\n") + "\n"
+		);
 	}
 	if (isOAuthError(error)) {
 		return (

@@ -1026,6 +1026,27 @@ export const Cmd = Spec.make("codework", {
 				}),
 			],
 		}),
+		Spec.make("cleanup", {
+			description: "Clean up local CodeWork state",
+			commands: [
+				Spec.make("store", {
+					description: "Remove only the SQLite store files (codework.db, WAL/SHM, and backups) for this home",
+					params: {
+						force: Flag.Boolean("force").pipe(
+							Flag.withDescription("Confirm removing the SQLite store and its backups"),
+							Flag.withDefault(false),
+						),
+						json: JsonFlag,
+					},
+					examples: [
+						{
+							command: "codework cleanup store --force",
+							description: "Delete codework.db, its WAL/SHM files, and pre-migration backups",
+						},
+					],
+				}),
+			],
+		}),
 		Spec.make("acp", {
 			description: "Start the CodeWork Agent Client Protocol (ACP) server over stdio",
 			examples: [{ command: "codework acp", description: "Start the ACP server on stdio" }],

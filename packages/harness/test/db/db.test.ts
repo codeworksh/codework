@@ -91,13 +91,7 @@ describe("Database", () => {
 				const applied = yield* sql<{ migrationId: number; name: string }>`
 					SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
 				`;
-				expect(applied.map((row) => `${row.migrationId}_${row.name}`)).toEqual([
-					"202610290001_init",
-					"202611140001_usage",
-					"202611140002_boot",
-					"202611260001_space_state",
-					"202612020001_mcp_layers",
-				]);
+				expect(applied.map((row) => `${row.migrationId}_${row.name}`)).toEqual(["1_init"]);
 				const tables = yield* sql<{ name: string }>`
 					SELECT name FROM sqlite_master
 					WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'effect_sql_migrations'
