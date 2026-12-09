@@ -108,7 +108,7 @@ export function Account() {
 	const { email } = me.value.account;
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger className="flex h-7 max-w-64 items-center gap-1.5 rounded-md px-2 text-2xs text-ink-muted outline-none [-webkit-app-region:no-drag] hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-selection-subtle">
+			<DropdownMenuTrigger className="relative flex h-7 max-w-64 touch-manipulation items-center gap-1.5 rounded-md px-2 text-2xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-out outline-none [-webkit-app-region:no-drag] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
 				<span className="truncate">{email}</span>
 				<CaretDownIcon size={11} className="shrink-0" aria-hidden />
 			</DropdownMenuTrigger>

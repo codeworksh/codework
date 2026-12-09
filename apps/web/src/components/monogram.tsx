@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 
+import { cn } from "@/lib/utils";
+
 /** Badge colours, light-theme ink then dark-theme ink; light-dark() follows the theme's color-scheme. */
 const INKS = [
 	["#dc2626", "#f87171"],
@@ -31,12 +33,26 @@ function monogram(name: string) {
 }
 
 /** A coloured two-letter badge for a name; `large` suits a rail of buttons. */
-export function Monogram({ id, name, large = false }: { id: string; name: string; large?: boolean }) {
+export function Monogram({
+	id,
+	name,
+	large = false,
+	className,
+}: {
+	readonly id: string;
+	readonly name: string;
+	readonly large?: boolean;
+	readonly className?: string;
+}) {
 	return (
 		<span
 			aria-hidden
 			style={{ color: inkOf(id) } as CSSProperties}
-			className={`grid shrink-0 place-items-center bg-[color-mix(in_oklab,currentColor_14%,transparent)] font-mono font-bold ${large ? "size-6 rounded-md text-3xs" : "size-4 rounded-sm text-4xs"}`}
+			className={cn(
+				"grid shrink-0 place-items-center bg-[color-mix(in_oklab,currentColor_14%,transparent)] font-mono font-bold select-none",
+				large ? "size-6 rounded-md text-3xs" : "size-4 rounded-sm text-4xs",
+				className,
+			)}
 		>
 			{monogram(name)}
 		</span>
