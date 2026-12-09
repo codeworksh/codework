@@ -19,8 +19,16 @@ export interface Endpoint {
 	readonly token: string;
 }
 
+export interface ServerHandle {
+	readonly endpoint: Endpoint;
+	/** Stops the app server cleanly and resolves once it exits. Safe to call more than once. */
+	readonly stop: () => Promise<void>;
+	/** Signals the server to exit without blocking `before-quit` (used during macOS Squirrel restart). */
+	readonly beginShutdown: () => void;
+}
+
 /** Starts the app server and resolves with its RPC endpoint once it listens. */
-export function startServer(): Promise<Endpoint> {
+export function startServer(): Promise<ServerHandle> {
 	// Electron's own binary in Node mode: no system Node needed, and the child
 	// does not become a second GUI app instance.
 	const child = spawn(process.execPath, [ENTRY], {
@@ -33,21 +41,37 @@ export function startServer(): Promise<Endpoint> {
 		stdio: ["ignore", "pipe", "inherit"],
 	});
 
-	// Quitting waits for the server to stop, asked with SIGTERM and killed if it outlasts the grace, so
-	// the app never leaves it running.
 	let stopping = false;
+	let stopPromise: Promise<void> | undefined;
 	const running = () => child.exitCode === null && child.signalCode === null;
-	app.on("before-quit", (event) => {
-		if (!running()) return;
-		event.preventDefault();
-		if (stopping) return;
+
+	const stop = (): Promise<void> => {
+		if (!running()) return Promise.resolve();
+		if (stopPromise !== undefined) return stopPromise;
 		stopping = true;
-		const force = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS);
-		child.once("exit", () => {
-			clearTimeout(force);
-			app.quit();
+		stopPromise = new Promise<void>((resolve) => {
+			const force = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS);
+			child.once("exit", () => {
+				clearTimeout(force);
+				resolve();
+			});
+			child.kill("SIGTERM");
 		});
+		return stopPromise;
+	};
+
+	const beginShutdown = () => {
+		if (!running() || stopping) return;
+		stopping = true;
 		child.kill("SIGTERM");
+	};
+
+	// Quitting waits for the server to stop, asked with SIGTERM and killed if it outlasts the grace, so
+	// the app never leaves it running. When an update already started shutdown, before-quit proceeds unblocked.
+	app.on("before-quit", (event) => {
+		if (!running() || stopping) return;
+		event.preventDefault();
+		void stop().then(() => app.quit());
 	});
 
 	return new Promise((resolve, reject) => {
@@ -70,7 +94,7 @@ export function startServer(): Promise<Endpoint> {
 				ipcMain.on(SERVER_CHANNEL, (event) => {
 					event.returnValue = endpoint;
 				});
-				resolve(endpoint);
+				resolve({ endpoint, stop, beginShutdown });
 				return;
 			}
 			console.log(`[server] ${line}`);

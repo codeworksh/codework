@@ -12,8 +12,8 @@
 		".": {
 			// Keep vendored and archived repositories outside the root project.
 			"project": ["*.{js,mjs,ts}", "scripts/**/*.mjs"],
-			// release.mjs runs publish.mjs by path.
-			"entry": ["scripts/publish.mjs"],
+			// release.mjs runs publish.mjs by path; update-server.mjs is run directly for local updater tests.
+			"entry": ["scripts/publish.mjs", "scripts/update-server.mjs"],
 			// Example plugins installed at the root so a local run loads them by name.
 			"ignoreDependencies": ["@acme/*"],
 		},

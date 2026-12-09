@@ -1,3 +1,4 @@
+import { InfoIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -16,8 +17,20 @@ import {
 	useCloneActions,
 	useClones,
 } from "./clones";
+import { clearSavedUpdateResult, consumeSavedUpdateResult, saveUpdateResult, useUpdateRun } from "./update-run";
+import {
+	dismissDownloadedVersion,
+	downloadAndInstallUpdate,
+	installDesktopUpdate,
+	isAutoInstallPending,
+	isDownloadedVersionDismissed,
+	sanitizeUpdateError,
+	useDesktopInstallPending,
+	useDesktopUpdateState,
+} from "./updates";
 
 const DONE_TIMEOUT = 8_000;
+const UPDATE_TOAST_ID = "desktop-update";
 
 const toastId = (machineId: string | undefined, path: string) => `project-clone:${machineId ?? ""}:${path}`;
 const renderKey = (clone: Clone) =>
@@ -32,7 +45,7 @@ export function Toasts() {
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "gap-2.5! rounded-[12px]! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
+						toast: "gap-2.5! rounded-[12px]! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
 						title: "font-medium!",
 						description: "text-xs! text-ink-muted!",
 						// The app's own extra-small buttons, primary and quiet.
@@ -46,7 +59,226 @@ export function Toasts() {
 				}}
 			/>
 			<CloneToasts />
+			<UpdateToasts />
 		</>
+	);
+}
+
+/**
+ * Surfaces desktop app updates as a bottom-right toast. Dismissing hides it for that version while
+ * the sidebar footer update button remains available.
+ */
+function UpdateToasts() {
+	const state = useDesktopUpdateState();
+	const installPending = useDesktopInstallPending();
+	const run = useUpdateRun();
+	const dismissedAvailable = useRef<string | null>(null);
+	const lastErrorKey = useRef<string | null>(null);
+	const launchChecked = useRef(false);
+
+	// One-shot post-restart confirmation (or warning if the update did not apply).
+	useEffect(() => {
+		if (launchChecked.current || state === null) return;
+		launchChecked.current = true;
+		const saved = consumeSavedUpdateResult();
+		if (state.notAppliedVersion !== undefined) {
+			toast.warning("Update did not apply", {
+				description: `CodeWork is still on v${state.currentVersion} instead of v${state.notAppliedVersion}.`,
+			});
+			return;
+		}
+		if (saved === null) return;
+		const desktopApplied = saved.desktopVersion !== null && saved.desktopVersion === state.currentVersion;
+		const parts = [
+			desktopApplied ? `Desktop app v${saved.desktopVersion}` : null,
+			saved.cliVersion !== null ? `CodeWork CLI v${saved.cliVersion}` : null,
+		].filter((part): part is string => part !== null);
+		if (parts.length > 0) {
+			toast.success("CodeWork updated", {
+				description: `${parts.join(" and ")} ready.`,
+			});
+		}
+	}, [state]);
+
+	useEffect(() => {
+		const bridge = window.desktopBridge;
+		if (state === null || !state.enabled || bridge === undefined) return;
+		if (run !== null) {
+			toast.dismiss(UPDATE_TOAST_ID);
+			return;
+		}
+		if (installPending) {
+			lastErrorKey.current = null;
+			toast.dismiss(UPDATE_TOAST_ID);
+			return;
+		}
+
+		if (state.errorContext === "download" || state.errorContext === "install") {
+			const errorKey = `${state.errorContext}:${state.message ?? ""}:${state.availableVersion ?? state.downloadedVersion ?? ""}`;
+			if (lastErrorKey.current === errorKey) return;
+			lastErrorKey.current = errorKey;
+			const isInstall = state.errorContext === "install";
+			const version = state.downloadedVersion ?? state.availableVersion ?? "";
+			const description = sanitizeUpdateError(
+				state.message,
+				isInstall
+					? "Could not install the update. Try again later."
+					: "Could not download the update. Try again later.",
+			);
+			toast.custom(
+				(id) => (
+					<UpdatePromptToast
+						tone="error"
+						title={isInstall ? "Could Not Install Update" : "Could Not Download Update"}
+						description={description}
+						actionLabel="Retry"
+						onAction={() => {
+							toast.dismiss(id);
+							lastErrorKey.current = null;
+							if (version !== "") saveUpdateResult({ desktopVersion: version, cliVersion: null });
+							if (isInstall) {
+								void installDesktopUpdate(bridge)
+									.then((result) => {
+										if (result === null || !result.completed) clearSavedUpdateResult();
+									})
+									.catch(() => clearSavedUpdateResult());
+							} else {
+								void downloadAndInstallUpdate(bridge)
+									.then((installed) => {
+										if (!installed) clearSavedUpdateResult();
+									})
+									.catch(() => clearSavedUpdateResult());
+							}
+						}}
+						onDismiss={() => {
+							toast.dismiss(id);
+						}}
+					/>
+				),
+				{ id: UPDATE_TOAST_ID, duration: Number.POSITIVE_INFINITY },
+			);
+			return;
+		}
+		lastErrorKey.current = null;
+
+		if (state.status === "available") {
+			const version = state.availableVersion ?? "";
+			if (dismissedAvailable.current === version) return;
+			toast.custom(
+				(id) => (
+					<UpdatePromptToast
+						title="Update Available"
+						description="A new version of the desktop app is available. The app will relaunch automatically after installing."
+						actionLabel="Install"
+						onAction={() => {
+							dismissedAvailable.current = version;
+							toast.dismiss(id);
+							if (version !== "") saveUpdateResult({ desktopVersion: version, cliVersion: null });
+							void downloadAndInstallUpdate(bridge)
+								.then((installed) => {
+									if (!installed) clearSavedUpdateResult();
+								})
+								.catch(() => clearSavedUpdateResult());
+						}}
+						onDismiss={() => {
+							dismissedAvailable.current = version;
+							toast.dismiss(id);
+						}}
+					/>
+				),
+				{ id: UPDATE_TOAST_ID, duration: Number.POSITIVE_INFINITY },
+			);
+			return;
+		}
+
+		if (state.status === "downloaded") {
+			if (isAutoInstallPending() || !state.canRetry) {
+				toast.dismiss(UPDATE_TOAST_ID);
+				return;
+			}
+			const version = state.downloadedVersion ?? state.availableVersion ?? "";
+			if (isDownloadedVersionDismissed(version)) return;
+			toast.custom(
+				(id) => (
+					<UpdatePromptToast
+						title="Update Ready"
+						description="A new version of the desktop app has downloaded. The app will relaunch automatically after installing."
+						actionLabel="Restart"
+						onAction={() => {
+							dismissDownloadedVersion(version);
+							toast.dismiss(id);
+							if (version !== "") saveUpdateResult({ desktopVersion: version, cliVersion: null });
+							void installDesktopUpdate(bridge)
+								.then((result) => {
+									if (result === null || !result.completed) clearSavedUpdateResult();
+								})
+								.catch(() => clearSavedUpdateResult());
+						}}
+						onDismiss={() => {
+							dismissDownloadedVersion(version);
+							toast.dismiss(id);
+						}}
+					/>
+				),
+				{ id: UPDATE_TOAST_ID, duration: Number.POSITIVE_INFINITY },
+			);
+			return;
+		}
+
+		if (state.status === "downloading" || state.status === "up-to-date") {
+			toast.dismiss(UPDATE_TOAST_ID);
+		}
+	}, [state, run, installPending]);
+
+	return null;
+}
+
+function UpdatePromptToast({
+	tone = "info",
+	title,
+	description,
+	actionLabel,
+	onAction,
+	onDismiss,
+}: {
+	readonly tone?: "info" | "error";
+	readonly title: string;
+	readonly description: string;
+	readonly actionLabel: string;
+	readonly onAction: () => void;
+	readonly onDismiss: () => void;
+}) {
+	return (
+		<div className="flex w-full items-start gap-2.5 text-ui font-normal text-ink">
+			{tone === "error" ? (
+				<WarningCircleIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+			) : (
+				<InfoIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
+			)}
+			<div className="min-w-0 flex-1">
+				<div className="flex items-start justify-between gap-2">
+					<p className="font-medium text-ink">{title}</p>
+					<button
+						type="button"
+						aria-label="Dismiss"
+						onPointerDown={(event) => event.stopPropagation()}
+						onClick={onDismiss}
+						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<XIcon size={13} className="pointer-events-none" aria-hidden />
+					</button>
+				</div>
+				<p className="mt-0.5 text-xs leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{description}</p>
+				<button
+					type="button"
+					onPointerDown={(event) => event.stopPropagation()}
+					onClick={onAction}
+					className="relative mt-2.5 inline-flex h-7 items-center rounded-full border border-edge bg-ink/5 px-3 text-xs font-medium text-ink outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-ink/10 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{actionLabel}
+				</button>
+			</div>
+		</div>
 	);
 }
 

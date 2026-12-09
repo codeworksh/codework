@@ -30,6 +30,8 @@ export class Service extends Context.Service<
 		readonly changes: Stream.Stream<ReadonlyArray<ServerStatus>>;
 		/** Checks every server again; done once the new statuses are out. */
 		readonly check: Effect.Effect<void>;
+		/** Checks every server and forces a fresh GitHub lookup for the newest CLI version. */
+		readonly forceCheck: Effect.Effect<void>;
 		/** Checks the default server soon, as after a call to it failed. */
 		readonly poke: Effect.Effect<void>;
 		readonly settings: Effect.Effect<ServerHealth>;
@@ -184,6 +186,9 @@ export const layer = Layer.effect(
 				Stream.filter((statuses): statuses is ReadonlyArray<ServerStatus> => statuses !== undefined),
 			),
 			check,
+			forceCheck: Effect.sync(() => {
+				latestCheckedAt = 0;
+			}).pipe(Effect.andThen(check)),
 			poke: Queue.offer(pokes, undefined).pipe(Effect.asVoid),
 			settings,
 			setSettings: Effect.fn("Health.setSettings")(function* (next) {

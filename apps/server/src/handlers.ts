@@ -438,7 +438,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 
 			"servers.watch": () => health.changes,
-			"servers.check": () => health.check,
+			"servers.check": () => health.forceCheck,
 			"servers.health": () => health.settings,
 			"servers.setHealth": (settings) => health.setSettings(settings),
 			"servers.add": Effect.fn("servers.add")(function* (input: ServerAdd) {

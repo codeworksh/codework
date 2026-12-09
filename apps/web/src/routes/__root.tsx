@@ -1,5 +1,5 @@
-import { createRootRoute, Outlet, useLocation, useMatches } from "@tanstack/react-router";
-import type { CSSProperties } from "react";
+import { createRootRoute, Outlet, useLocation, useMatches, useNavigate } from "@tanstack/react-router";
+import { type CSSProperties, useEffect } from "react";
 
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { useScrollbars } from "@/hooks/use-scrollbars";
@@ -17,6 +17,8 @@ import { Splash } from "../splash";
 // creating a workspace; its open state carries over.
 function Root() {
 	useScrollbars();
+	const navigate = useNavigate();
+	useEffect(() => window.desktopBridge?.onOpenSettings?.(() => void navigate({ to: "/settings" })), [navigate]);
 	const inSettings = useLocation({ select: (location) => isSettingsPath(location.pathname) });
 	// From the rendered matches, not the location: the location moves first, and the outgoing page,
 	// still shown while the next one loads, needs the sidebar around it.
