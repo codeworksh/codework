@@ -6,6 +6,71 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [Unreleased]
+
+### @codeworksh/desktop
+
+#### Added
+
+- Iroh peer-to-peer client transport: the app server creates a per-install device keypair, binds it with Relay, and connects to your own registered machines (full access) and workspace-shared machines (view-only sync) over encrypted QUIC/Iroh streams without manual port forwarding or tunnels.
+- Workspace email invites and member management: invite teammates by email from Settings → Members, resend with cooldown, cancel pending invites, accept invites via the `/join` flow on `codework.sh` or inside the app, and remove workspace members.
+- Rebuilt Settings → Machines around Paired, Registered, and Shared machines: see connection transport and health, link or unlink machines from workspaces, inspect key fingerprints and request details before approving a pending terminal code, and cancel pending approvals.
+- Challenge-bound registration and two-step terminal approval: desktop-initiated machine registration binds the code to a caller challenge, while manual terminal codes require inspecting the machine's key fingerprint before approval.
+
+#### Changed
+
+- Packaged desktop builds validate that `CLERK_PUBLISHABLE_KEY` is a production key (refusing test keys in production packages) and resolve the production Clerk Frontend API host cleanly.
+- Iroh endpoints start from cached relay lists immediately and refresh Relay in the background so startup does not block on network round-trips.
+
+#### Fixed
+
+- Deduplicated the local machine entry from `<home>/machine.json` and fell back to Relay `lastSeenAt` when local heartbeat metadata is absent.
+- Hardened Iroh sign-out and disconnect teardown so device keys are unbound and peer connections close cleanly.
+- Bounded HTTP pairing ticket and exchange requests with explicit timeouts and rejected HTTP→WS downgrade attempts.
+
+### @codeworksh/cli
+
+#### Added
+
+- Embedded Iroh P2P listener in `codework serve`: advertises the machine's Ed25519 identity key as its Iroh endpoint id, authenticates callers via Relay authority checks, grants the machine's owner full access over Iroh, and admits workspace members with view-only access through the Door actor model.
+- `--allow-insecure-http` flag on `codework serve` (alongside `CODEWORK_ALLOW_INSECURE_HTTP` and `server.allowInsecureHttp`) to explicitly opt into unencrypted non-loopback HTTP/WS traffic; remote plain HTTP/WS is refused by default.
+- Stale machine lock recovery on startup so a crashed server leaves no permanent lock behind, and `codework machine reset --force` confirmation with clear error hints.
+
+#### Changed
+
+- Machines register with Relay by UUID with challenge-bound registration support, bounded handshake deadlines, single-frame Iroh messaging, and server announcement only once the listener is ready to answer.
+- Hardened proxy header (`X-Forwarded-Proto` / `X-Forwarded-For`) parsing, peer tracker caps, and rate-limit handling on both HTTP and Iroh paths.
+
+#### Breaking Changes
+
+- Remote (non-loopback) HTTP and WebSocket connections now require TLS (direct or via a configured `--trusted-proxy`) unless `--allow-insecure-http` is explicitly set.
+
+### @codeworksh/plugin
+
+#### Added
+
+- `server.allowInsecureHttp` option on `Settings.Server` and `Settings.Info` (default `false`).
+
+### @codeworksh/schema
+
+#### Added
+
+- New `@codeworksh/schema/iroh` subpath for Iroh endpoint, relay list, and wire framing schemas.
+- Extended `@codeworksh/schema/relay`, `@codeworksh/schema/door`, `@codeworksh/schema/forwarded`, `@codeworksh/schema/jws`, `@codeworksh/schema/machine`, `@codeworksh/schema/records`, and `@codeworksh/schema/host/principal` for UUID-keyed machines, workspace invites, registration challenges, key fingerprints, Iroh authority checks, and view/owner access modes.
+
+### Relay & Infrastructure
+
+#### Added
+
+- Deployed Relay (`infra/relay`) on Cloudflare Workers backed by libSQL/Turso with Smart Placement and hourly cron pruning of expired pairings, challenges, rate limits, device keys, vouches, and assertions.
+- Managed `iroh-relay` service (`infra/iroh`) deployed in Singapore with Relay-backed `/v1/iroh/auth` admission and `/v1/iroh/relays` discovery.
+- Invite email delivery worker (`infra/mail`) and `codework.sh` join page (`sites/www`) for workspace email invitations.
+- Pinned Clerk `authorizedParties` and `issuer` verification on Relay session tokens, per-IP and per-account rate limiting on registration/inspection/approval, and invite resend cooldowns.
+
+#### Changed
+
+- Optimized Relay Turso queries: added `Accounts.ensureAccount` to skip unused `member JOIN workspace` queries on person routes, promoted `pairing.machine_id` to an indexed column, added covering and expiry indexes, batched vouch inserts, and added transient libSQL retry handling.
+
 ## [@codeworksh/desktop@0.6.0] - 2026-12-02
 
 ### Added
