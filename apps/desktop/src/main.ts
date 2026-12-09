@@ -4,18 +4,22 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "elect
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { HOME_CHANNEL, PICK_FOLDER_CHANNEL, REVEAL_CHANNEL } from "./ipc.ts";
-import { channel, manifest } from "./manifest.ts";
+import { appName, manifest } from "./manifest.ts";
 import { startServer } from "./server.ts";
 
 // Running from the repo Electron would take the package name (`@codeworksh/desktop`); a packaged
-// build is named by its productName. Each build keeps Electron's own data in a folder of its own,
-// named like the app: `codework` for latest, `codeworkcanary`, `codeworkdev`, `codeworklocal`.
-if (!app.isPackaged) app.setName("CodeWork Local");
+// build is named by its productName. Each build keeps Electron's own data in a folder named like
+// the app: `CodeWork`, `CodeWork(Canary)`, `CodeWork(Dev)`, `CodeWork(Local)`.
+const APP_NAME = appName();
+if (!app.isPackaged) app.setName(APP_NAME);
+// Electron preserves parentheses in the User-Agent app token (e.g. `CodeWork(Canary)/...`),
+// which can trip bot-detection checks such as Cloudflare Turnstile during sign-in.
+app.userAgentFallback = app.userAgentFallback.replace(/CodeWork\(([^)]+)\)/g, "CodeWork$1");
 app.setPath(
 	"userData",
 	!app.isPackaged && process.env.CODEWORK_USER_DATA_DIR
 		? path.resolve(process.env.CODEWORK_USER_DATA_DIR)
-		: path.join(app.getPath("appData"), channel() === "latest" ? "codework" : `codework${channel()}`),
+		: path.join(app.getPath("appData"), APP_NAME),
 );
 
 const SCHEME = app.isPackaged ? "codework" : "codeworkdev";
@@ -232,6 +236,12 @@ if (process.platform === "win32" && app.isPackaged) {
 void app.whenReady().then(async () => {
 	// A packaged app's Info.plist names its icon; setting it again would replace one the user chose.
 	if (!app.isPackaged) app.dock?.setIcon(ICON);
+	if (process.platform === "darwin") {
+		app.setAboutPanelOptions({
+			applicationName: APP_NAME,
+			applicationVersion: app.getVersion(),
+		});
+	}
 	protocol.handle(SCHEME, handleRequest);
 	ipcMain.on(HOME_CHANNEL, (event) => {
 		event.returnValue = app.getPath("home");

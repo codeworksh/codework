@@ -12,7 +12,7 @@ Every release is made by CI from one workflow, [publish.yml](../../.github/workf
 
 What each channel ships:
 
-- **canary** publishes every package to npm under the `canary` tag and packages the desktop app as "CodeWork Canary" for macOS arm64, Linux x64 and arm64, and Windows x64 and arm64. It replaces the `nightly` prerelease with those installers. It skips `vp run verify` and builds no CLI binary: canary is push-and-build for quick testing.
+- **canary** publishes every package to npm under the `canary` tag and packages the desktop app as "CodeWork(Canary)" for macOS arm64 (signed and notarized with a Developer ID when the Apple secrets are present; Intel Macs are not supported), Linux x64 and arm64 (AppImage and `.deb`), and Windows x64 and arm64. It updates the `nightly` prerelease in place (binaries and blockmaps first, `.yml` updater manifests last) so in-app auto-updates never hit a 404. It skips `vp run verify` and builds no CLI binary: canary is push-and-build for quick testing.
 - **dev** runs `vp run verify`, publishes every package under the `dev` tag, and replaces the `devel` prerelease with the CLI binaries. The installer's `--dev` flag downloads from `devel`, so it has a fixed URL.
 - **latest** runs `vp run verify` and publishes each package whose manifest version is not on npm yet. It creates a `<pkg>@v<version>` GitHub Release for each package that has none. The CLI's release carries the binaries and is created last, so `releases/latest`, which the installer reads, points at it.
 

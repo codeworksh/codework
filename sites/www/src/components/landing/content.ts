@@ -92,7 +92,6 @@ export const install = {
 				files: [
 					{ label: "AppImage", href: `${NIGHTLY}/codework-desktop-linux-x64.AppImage` },
 					{ label: "DEB", href: `${NIGHTLY}/codework-desktop-linux-x64.deb` },
-					{ label: "pacman", href: `${NIGHTLY}/codework-desktop-linux-x64.pacman` },
 				],
 			},
 			{
@@ -101,7 +100,6 @@ export const install = {
 				files: [
 					{ label: "AppImage", href: `${NIGHTLY}/codework-desktop-linux-arm64.AppImage` },
 					{ label: "DEB", href: `${NIGHTLY}/codework-desktop-linux-arm64.deb` },
-					{ label: "pacman", href: `${NIGHTLY}/codework-desktop-linux-arm64.pacman` },
 				],
 			},
 		],

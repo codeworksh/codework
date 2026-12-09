@@ -62,7 +62,7 @@ Flags after the task name go to the CLI. Any other command runs against the same
 vp run dev:desktop
 ```
 
-[dev.mjs](../../apps/desktop/scripts/dev.mjs) starts the UI on Vite at `127.0.0.1:5173`, watches the Electron and app server bundles, then opens Electron as **CodeWork Local**. Electron main starts the app server, which keeps `app.db` in `<home>/desktop/local/` and connects to the server the home's `service.json` names.
+[dev.mjs](../../apps/desktop/scripts/dev.mjs) starts the UI on Vite at `127.0.0.1:5173`, watches the Electron and app server bundles, then opens Electron as **CodeWork(Local)**. Electron main starts the app server, which keeps `app.db` in `<home>/desktop/local/` and connects to the server the home's `service.json` names.
 
 - A rebuilt Electron or app server bundle restarts Electron, and the app server with it. UI changes hot-reload.
 - Quitting the app window ends the dev session. Ctrl+C in the shell stops every child.
