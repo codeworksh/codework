@@ -4,6 +4,8 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { SERVER_CHANNEL } from "./ipc.ts";
 import { channel } from "./manifest.ts";
+import type { ServerBootError } from "./recovery.ts";
+import type { MigrationProgressEvent } from "./splash.ts";
 
 // The server bundle: in the app's Resources when packaged, else beside this app in the workspace.
 const ENTRY = app.isPackaged
@@ -27,8 +29,24 @@ export interface ServerHandle {
 	readonly beginShutdown: () => void;
 }
 
+export class ServerStartError extends Error {
+	readonly boot: ServerBootError;
+	readonly output: string;
+
+	constructor(boot: ServerBootError, output = "") {
+		super(boot.message);
+		this.name = "ServerStartError";
+		this.boot = boot;
+		this.output = output;
+	}
+}
+
+export interface StartServerOptions {
+	readonly onMigrationProgress?: (progress: MigrationProgressEvent) => void;
+}
+
 /** Starts the app server and resolves with its RPC endpoint once it listens. */
-export function startServer(): Promise<ServerHandle> {
+export function startServer(options: StartServerOptions = {}): Promise<ServerHandle> {
 	// Electron's own binary in Node mode: no system Node needed, and the child
 	// does not become a second GUI app instance.
 	const child = spawn(process.execPath, [ENTRY], {
@@ -38,8 +56,15 @@ export function startServer(): Promise<ServerHandle> {
 			// The app server keeps app.db in the CodeWork home under desktop/<channel>; from the repo, `local`.
 			CODEWORK_CHANNEL: channel(),
 		},
-		stdio: ["ignore", "pipe", "inherit"],
+		stdio: ["ignore", "pipe", "pipe"],
 	});
+
+	const MAX_STARTUP_LINES = 40;
+	const startupOutput: Array<string> = [];
+	const recordOutput = (line: string) => {
+		startupOutput.push(line);
+		if (startupOutput.length > MAX_STARTUP_LINES) startupOutput.shift();
+	};
 
 	let stopping = false;
 	let stopPromise: Promise<void> | undefined;
@@ -76,9 +101,26 @@ export function startServer(): Promise<ServerHandle> {
 
 	return new Promise((resolve, reject) => {
 		let ready = false;
+		let bootError: ServerBootError | undefined;
+
+		createInterface({ input: child.stderr }).on("line", (line) => {
+			if (!ready) recordOutput(line);
+			console.error(line);
+		});
+
 		child.once("exit", (code, signal) => {
 			if (stopping) return;
-			if (!ready) return reject(new Error(`server exited before ready (code ${code}, signal ${signal})`));
+			if (!ready) {
+				return reject(
+					new ServerStartError(
+						bootError ?? {
+							code: "unknown",
+							message: `The app server exited before starting (code ${code ?? "null"}, signal ${signal ?? "null"}).`,
+						},
+						startupOutput.join("\n"),
+					),
+				);
+			}
 			// No restart yet: the app is unusable without its server, so it ends
 			// with it and the dev runner (or the user) starts it again.
 			console.error(`server exited (code ${code}, signal ${signal})`);
@@ -97,6 +139,30 @@ export function startServer(): Promise<ServerHandle> {
 				resolve({ endpoint, stop, beginShutdown });
 				return;
 			}
+			if (!ready && line.startsWith('{"type":"migration"')) {
+				try {
+					const parsed = JSON.parse(line) as {
+						readonly current: number;
+						readonly total: number;
+						readonly id: number;
+						readonly name: string;
+					};
+					options.onMigrationProgress?.(parsed);
+					return;
+				} catch {
+					// Fall through to normal logging on malformed lines.
+				}
+			}
+			if (!ready && line.startsWith('{"type":"boot-error"')) {
+				try {
+					const parsed = JSON.parse(line) as ServerBootError;
+					bootError = parsed;
+					return;
+				} catch {
+					// Fall through to normal logging on malformed lines.
+				}
+			}
+			if (!ready) recordOutput(line);
 			console.log(`[server] ${line}`);
 		});
 	});

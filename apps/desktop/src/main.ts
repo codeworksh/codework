@@ -16,7 +16,9 @@ import {
 } from "./ipc.ts";
 import { appName, manifest } from "./manifest.ts";
 import { setupApplicationMenu } from "./menu.ts";
-import { startServer } from "./server.ts";
+import { createStartupRecovery, readLastStartedVersion, rememberStartedVersion } from "./recovery.ts";
+import { ServerStartError, startServer } from "./server.ts";
+import { createSplash } from "./splash.ts";
 import { createUpdater } from "./updater.ts";
 
 // Running from the repo Electron would take the package name (`@codeworksh/desktop`); a packaged
@@ -269,7 +271,45 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
-	const server = await startServer();
+	const lastStartedVersion = readLastStartedVersion();
+	const splash = createSplash();
+	let server: Awaited<ReturnType<typeof startServer>>;
+	try {
+		server = await startServer({
+			onMigrationProgress: (progress) => splash.update(progress),
+		});
+	} catch (error) {
+		splash.close();
+		const failure =
+			error instanceof ServerStartError
+				? { boot: error.boot, output: error.output }
+				: {
+						boot: {
+							code: "unknown" as const,
+							message: error instanceof Error ? error.message : String(error),
+						},
+						output: error instanceof Error && error.stack ? error.stack : "",
+					};
+		console.error("[desktop] app server failed to start:", failure.boot);
+		let recovery: ReturnType<typeof createStartupRecovery> | undefined;
+		const updater = createUpdater({
+			stopServer: async () => {},
+			beginServerShutdown: () => {},
+			broadcast: (state) => recovery?.onUpdateState(state),
+		});
+		recovery = createStartupRecovery({
+			failure,
+			lastStartedVersion,
+			updater,
+		});
+		recovery.show();
+		void updater.check();
+		// macOS keeps the app running when the recovery window closes; clicking the Dock icon brings it back.
+		app.on("activate", () => recovery.show());
+		return;
+	}
+	splash.close();
+	rememberStartedVersion();
 	const updater = createUpdater({
 		stopServer: server.stop,
 		beginServerShutdown: server.beginShutdown,

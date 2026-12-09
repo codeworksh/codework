@@ -43,6 +43,16 @@ export class DesktopConnectorError extends Schema.TaggedError<DesktopConnectorEr
 	code: optional(Schema.String),
 }) {}
 
+export const MigrationStatus = Schema.Struct({
+	status: Schema.Literals(["idle", "running", "failed"]),
+	completed: Schema.Int,
+	total: Schema.Int,
+	failed: Schema.Int,
+	label: optional(Schema.String),
+	error: optional(Schema.String),
+});
+export type MigrationStatus = typeof MigrationStatus.Type;
+
 export const ConnectorCatalogResponse = Schema.Struct({
 	schemaVersion: Schema.Literal(1),
 	generatedAt: Schema.String,
@@ -1431,6 +1441,13 @@ export const Api = RpcGroup.make(
 		payload: { ...OnMachine, state: Schema.String },
 		success: DevicePollResult,
 		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("migration.watch", {
+		success: MigrationStatus,
+		stream: true,
+	}),
+	Rpc.make("migration.retry", {
+		success: Schema.Void,
 	}),
 	Rpc.make("kv.get", {
 		payload: KvKey,

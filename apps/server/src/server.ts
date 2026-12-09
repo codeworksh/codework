@@ -14,6 +14,7 @@ import { Event } from "./event.ts";
 import { Handlers } from "./handlers.ts";
 import { Health } from "./health.ts";
 import { Kv } from "./kv.ts";
+import { Migrator } from "./migrator.ts";
 import { Servers } from "./servers.ts";
 import { Sync } from "./sync.ts";
 import { Widgets } from "./widgets.ts";
@@ -89,13 +90,17 @@ const exitWithParent = Layer.effectDiscard(
  */
 const database = Layer.unwrap(
 	Effect.gen(function* () {
-		const named = yield* Config.option(Config.String("CODEWORK_DATABASE"));
+		const named = yield* Config.option(Config.String("CODEWORK_DATABASE")).pipe(Effect.orDie);
 		if (Option.isSome(named)) return Db.layer(named.value);
-		const dir = path.join(yield* Servers.cliHome, "desktop", yield* Config.String("CODEWORK_CHANNEL"));
-		yield* (yield* FileSystem.FileSystem).makeDirectory(dir, { recursive: true });
+		const dir = path.join(
+			yield* Servers.cliHome.pipe(Effect.orDie),
+			"desktop",
+			yield* Config.String("CODEWORK_CHANNEL").pipe(Effect.orDie),
+		);
+		yield* (yield* FileSystem.FileSystem).makeDirectory(dir, { recursive: true }).pipe(Effect.orDie);
 		return Db.layer(path.join(dir, "app.db"));
 	}),
-).pipe(Layer.orDie);
+);
 
 const rpc = RpcServer.layerHttp({ group: Contract.Api, path: "/rpc", protocol: "websocket" }).pipe(
 	Layer.provide(Handlers.layer),
@@ -116,9 +121,11 @@ export const layer = Layer.unwrap(
 			// The servers' status is checked from launch, so the first page already has it.
 			Layer.provide(
 				// Health times each check's call over Sync's connections.
-				Health.layer
-					.pipe(Layer.provideMerge(Sync.layer))
-					.pipe(Layer.provideMerge(Layer.mergeAll(Event.layer, Kv.layer, Codework.layer))),
+				Health.layer.pipe(
+					Layer.provideMerge(Sync.layer),
+					Layer.provideMerge(Migrator.layer()),
+					Layer.provideMerge(Layer.mergeAll(Event.layer, Kv.layer, Codework.layer)),
+				),
 			),
 			// The app's servers decide which one its connection goes to, and the handlers manage them too.
 			Layer.provideMerge(Servers.layer),
