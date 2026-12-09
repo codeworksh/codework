@@ -19,6 +19,11 @@ if (channel !== "latest" && channel !== "dev" && channel !== "canary") {
 }
 const { productName, appId, packageName } = CHANNELS[channel];
 
+// A Developer ID certificate, from CSC_LINK in CI or CSC_NAME in the local keychain, signs with the
+// hardened runtime, and the APPLE_API_* key notarizes. Without one the app is signed ad hoc, which
+// Apple silicon needs to run it, and a downloaded build needs its quarantine flag removed.
+const signed = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
+
 export default {
 	appId,
 	productName,
@@ -54,10 +59,14 @@ export default {
 		// A prebuilt icns: electron-builder's own PNG conversion garbles the small sizes, which the
 		// DMG title bar shows.
 		icon: "resources/icon.icns",
-		// Ad-hoc: Apple silicon runs nothing unsigned. A downloaded build still needs its quarantine
-		// flag removed until builds are signed and notarized.
-		identity: "-",
-		hardenedRuntime: false,
+		...(signed
+			? {
+					hardenedRuntime: true,
+					entitlements: "resources/entitlements.mac.plist",
+					entitlementsInherit: "resources/entitlements.mac.plist",
+					notarize: true,
+				}
+			: { identity: "-", hardenedRuntime: false, notarize: false }),
 		// macOS 26 offers Messages and Mail codes in every text field unless the app opts out.
 		extendInfo: { NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true },
 	},

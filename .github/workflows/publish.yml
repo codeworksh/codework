@@ -185,6 +185,25 @@ jobs:
               cache: false
          # The app packages the web app and the app server it builds, so those install too.
          - run: vp install --frozen-lockfile --filter '@codeworksh/desktop...' --filter '@codeworksh/server...'
+         # macOS only: electron-builder on Windows reads CSC_LINK too and would sign with it. The
+         # notarization key goes to a file, since electron-builder takes APPLE_API_KEY as a path.
+         - if: runner.os == 'macOS'
+           env:
+              APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
+              APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
+              APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+              APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+              APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+           run: |
+              key="$RUNNER_TEMP/apple-api-key.p8"
+              (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key")
+              {
+                 echo "CSC_LINK=$APPLE_CSC_LINK"
+                 echo "CSC_KEY_PASSWORD=$APPLE_CSC_KEY_PASSWORD"
+                 echo "APPLE_API_KEY=$key"
+                 echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
+                 echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              } >> "$GITHUB_ENV"
          - working-directory: apps/desktop
            run: vp run package "$CHANNEL" ${{ matrix.args }}
          # Installers only; electron-builder's update blockmaps and unpacked app stay behind.
