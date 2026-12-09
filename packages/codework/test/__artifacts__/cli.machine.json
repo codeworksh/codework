@@ -9,7 +9,8 @@
 			"unregister",
 			"pair",
 			"devices",
-			"revoke"
+			"revoke",
+			"reset"
 		],
 		"errors": []
 	},
@@ -67,6 +68,7 @@
 			"thread",
 			"plugin",
 			"models",
+			"cleanup",
 			"acp"
 		],
 		"errors": [

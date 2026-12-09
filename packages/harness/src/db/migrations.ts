@@ -28,7 +28,7 @@ class DatabaseNewerError extends Schema.TaggedError<DatabaseNewerError>()("Datab
 	newer: Schema.Array(Schema.String),
 }) {
 	override get message(): string {
-		return `This database has migrations this version of CodeWork does not support (${this.newer.join(", ")}). Update CodeWork or run \`codework cleanup store --force\` to start fresh.`;
+		return `This database has migrations this version of CodeWork does not support (${this.newer.join(", ")}).`;
 	}
 }
 

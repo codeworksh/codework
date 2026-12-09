@@ -536,8 +536,7 @@ describe("codework CLI", () => {
 		).toMatchFileSnapshot("./__artifacts__/cli.run-failed.json");
 	}, 60_000);
 
-	// `head` and `tail` were folded into the applied `init` migration, so the migrator never adds them.
-	it("refuses a database created before folded columns, naming the file, and exits 1", async () => {
+	it("refuses an incompatible database, naming the file and cleanup hint, and exits 1", async () => {
 		const home = mkdtempSync(join(tmpdir(), "codework-cli-old-database-"));
 		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
 		const fake = await streaming((_body, response) => {
@@ -552,13 +551,14 @@ describe("codework CLI", () => {
 
 		const file = join(home, "data", "codework.db");
 		const db = new DatabaseSync(file);
-		db.exec("ALTER TABLE thread DROP COLUMN head; ALTER TABLE inbox DROP COLUMN tail;");
+		db.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (99, 'future_schema')");
 		db.close();
 		const result = await runCli(args, options);
 
 		expect(result.status, result.stderr).toBe(1);
 		expect(fake.requests).toHaveLength(1);
 		expect(result.stderr).toContain(file);
+		expect(result.stderr).toContain("codework cleanup store --force");
 		await expect(
 			`${JSON.stringify({ status: result.status, stderr: result.stderr.replaceAll(home, "<home>") }, null, "\t")}\n`,
 		).toMatchFileSnapshot("./__artifacts__/cli.old-database.json");

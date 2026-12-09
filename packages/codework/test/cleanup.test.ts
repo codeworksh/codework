@@ -77,4 +77,36 @@ it("cleans only SQLite store files with --force, refuses without --force or whil
 	const recovered = await serveCli(["--home", dir], { cwd: dir, env });
 	await recovered.stop();
 	expect(existsSync(dbPath)).toBe(true);
+
+	// 7. Refuses :memory: database.
+	const memory = await runCli(["--home", dir, "--database", ":memory:", "cleanup", "store", "--force"], {
+		cwd: dir,
+		env,
+	});
+	expect(memory.status).toBe(1);
+
+	const normalize = (value: string) => value.replaceAll(dir, "<home>");
+	await expect(
+		`${JSON.stringify(
+			{
+				empty: { status: empty.status, removed: JSON.parse(empty.stdout).removed },
+				whileRunning: { status: whileRunning.status, stderr: normalize(whileRunning.stderr) },
+				bootFail: { status: bootFail.status, stderr: normalize(bootFail.stderr) },
+				withoutForce: { status: withoutForce.status, stderr: normalize(withoutForce.stderr) },
+				cleaned: {
+					status: cleaned.status,
+					dbPath: normalize(parsed.dbPath),
+					removed: parsed.removed.map(normalize).toSorted(),
+					kept: {
+						auth: existsSync(authFile),
+						settings: existsSync(settingsFile),
+						machine: existsSync(join(dir, "machine.json")),
+					},
+				},
+				memory: { status: memory.status, stderr: memory.stderr },
+			},
+			null,
+			"\t",
+		)}\n`,
+	).toMatchFileSnapshot("./__artifacts__/cleanup.store.json");
 }, 60_000);
