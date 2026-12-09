@@ -3,9 +3,21 @@ import { storage } from "@clerk/electron/storage";
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "electron";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { HOME_CHANNEL, PICK_FOLDER_CHANNEL, REVEAL_CHANNEL } from "./ipc.ts";
+import {
+	HOME_CHANNEL,
+	OPEN_SETTINGS_CHANNEL,
+	PICK_FOLDER_CHANNEL,
+	REVEAL_CHANNEL,
+	UPDATE_CHECK_CHANNEL,
+	UPDATE_DOWNLOAD_CHANNEL,
+	UPDATE_GET_STATE_CHANNEL,
+	UPDATE_INSTALL_CHANNEL,
+	UPDATE_STATE_CHANNEL,
+} from "./ipc.ts";
 import { appName, manifest } from "./manifest.ts";
+import { setupApplicationMenu } from "./menu.ts";
 import { startServer } from "./server.ts";
+import { createUpdater } from "./updater.ts";
 
 // Running from the repo Electron would take the package name (`@codeworksh/desktop`); a packaged
 // build is named by its productName. Each build keeps Electron's own data in a folder named like
@@ -257,7 +269,42 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
-	await startServer();
+	const server = await startServer();
+	const updater = createUpdater({
+		stopServer: server.stop,
+		beginServerShutdown: server.beginShutdown,
+		broadcast: (state) => {
+			for (const window of BrowserWindow.getAllWindows()) {
+				if (!window.isDestroyed()) window.webContents.send(UPDATE_STATE_CHANNEL, state);
+			}
+		},
+	});
+	ipcMain.handle(UPDATE_GET_STATE_CHANNEL, () => updater.getState());
+	ipcMain.handle(UPDATE_CHECK_CHANNEL, () => updater.check());
+	ipcMain.handle(UPDATE_DOWNLOAD_CHANNEL, () => updater.download());
+	ipcMain.handle(UPDATE_INSTALL_CHANNEL, () => updater.install());
+
+	const activateWindow = () => {
+		const existing = BrowserWindow.getAllWindows()[0];
+		if (existing === undefined) {
+			createMainWindow();
+			return;
+		}
+		if (existing.isMinimized()) existing.restore();
+		existing.focus();
+	};
+	setupApplicationMenu({
+		updater,
+		activateWindow,
+		openSettings: () => {
+			activateWindow();
+			const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+			target?.webContents.send(OPEN_SETTINGS_CHANNEL);
+		},
+	});
+
+	const stopPolling = updater.startPolling();
+	app.on("will-quit", stopPolling);
 	createMainWindow();
 
 	app.on("activate", () => {
