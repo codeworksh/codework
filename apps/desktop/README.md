@@ -30,7 +30,7 @@ From the repository root, with a dev home exported:
 vp run dev:desktop
 ```
 
-This starts the UI on Vite, watches the Electron and app server bundles, and opens Electron as **CodeWork Local**. To package a build, run this from `apps/desktop`:
+This starts the UI on Vite, watches the Electron and app server bundles, and opens Electron as **CodeWork(Local)**. To package a build, run this from `apps/desktop`:
 
 ```sh
 vp run package <canary|dev|latest> [electron-builder args]   # e.g. latest --mac --arm64 --dir

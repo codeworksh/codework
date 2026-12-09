@@ -25,11 +25,12 @@ The UI reaches CodeWork state only through the app server. Account and workspace
 
 Each channel installs side by side with its own identity ([electron.config.ts](../../apps/desktop/electron.config.ts)). A run from the repo is the `local` channel.
 
-| Channel      | Electron data       | App database                      |
-| ------------ | ------------------- | --------------------------------- |
-| latest       | `codework`          | `<home>/desktop/latest/app.db`    |
-| dev, canary  | `codework<channel>` | `<home>/desktop/<channel>/app.db` |
-| local (repo) | `codeworklocal`     | `<home>/desktop/local/app.db`     |
+| Channel      | Electron data      | App database                      |
+| ------------ | ------------------ | --------------------------------- |
+| latest       | `CodeWork`         | `<home>/desktop/latest/app.db`    |
+| dev          | `CodeWork(Dev)`    | `<home>/desktop/dev/app.db`       |
+| canary       | `CodeWork(Canary)` | `<home>/desktop/canary/app.db`    |
+| local (repo) | `CodeWork(Local)`  | `<home>/desktop/local/app.db`     |
 
 `<home>` is `CODEWORK_HOME_DIR`, else `~/.codework`: the same home the built-in local server uses. Running the app from the repo without a throwaway `CODEWORK_HOME_DIR` writes into the real home. Tests name the file directly with `CODEWORK_DATABASE`.
 
