@@ -1,4 +1,10 @@
 {
-	"status": 1,
-	"stderr": "error[database-outdated]: The database at <home>/data/codework.db was created by an older version and lacks thread.head, inbox.tail; delete it, with its -wal and -shm files, to recreate it\n"
+	"preReset": {
+		"status": 1,
+		"stderr": "error[migration-diverged]: Database migration history diverged at 1 (database has \"<missing>\", this version expects \"init\").\ndatabase: <home>/data/codework.db\nhint: restore a backup or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh\n"
+	},
+	"newer": {
+		"status": 1,
+		"stderr": "error[database-newer]: This database has migrations this version of CodeWork does not support (99_future_schema).\ndatabase: <home>/data/codework.db\nhint: update codework, or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh\n"
+	}
 }

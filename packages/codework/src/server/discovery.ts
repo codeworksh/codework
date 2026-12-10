@@ -158,13 +158,14 @@ const start = (path: string, options: Options) =>
 		}
 
 		const log = Registration.log(options.log);
-		const reason = yield* lastLine(log);
+		const reason = yield* lastEntry(log);
+		const hasHint = reason !== undefined && /(?:^|\n)hint:/.test(reason);
 		return yield* new ServerStartError({
 			message: [
 				`could not start a CodeWork server on ${options.host}:${options.port}`,
 				...(reason === undefined ? [] : [`reason: ${reason}`]),
 				`log: ${log}`,
-				"hint: pass --port to use another port",
+				...(hasHint ? [] : ["hint: pass --port to use another port"]),
 			].join("\n"),
 		});
 	}).pipe(Effect.scoped);
@@ -183,14 +184,46 @@ const terminate = (path: string, pid: number) =>
 		if (info?.pid === pid) yield* remove(path);
 	});
 
-const lastLine = (path: string) =>
+const lastEntry = (path: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const text = yield* fs.readFileString(path).pipe(Effect.orElseSucceed(() => ""));
-		return text
-			.split("\n")
-			.map((line) => line.trim())
-			.findLast((line) => line.length > 0);
+		const lines = text.split("\n");
+		let start = -1;
+		for (let i = lines.length - 1; i >= 0; i--) {
+			if (lines[i]!.startsWith("timestamp=")) {
+				start = i;
+				break;
+			}
+		}
+		if (start === -1) {
+			return lines.map((line) => line.trim()).findLast((line) => line.length > 0);
+		}
+		const entry = lines.slice(start).join("\n").trim();
+		const quotedMarker = 'message="';
+		const quotedIdx = entry.indexOf(quotedMarker);
+		if (quotedIdx !== -1) {
+			const rest = entry.slice(quotedIdx + quotedMarker.length);
+			let end = -1;
+			for (let i = 0; i < rest.length; i++) {
+				if (rest[i] === "\\" && i + 1 < rest.length) {
+					i += 1;
+					continue;
+				}
+				if (rest[i] === '"') {
+					end = i;
+					break;
+				}
+			}
+			const raw = end === -1 ? rest : rest.slice(0, end);
+			return raw.replaceAll('\\"', '"').replaceAll("\\\\", "\\").trim();
+		}
+		const plainMarker = "message=";
+		const plainIdx = entry.indexOf(plainMarker);
+		if (plainIdx !== -1) {
+			return entry.slice(plainIdx + plainMarker.length).trim();
+		}
+		return entry;
 	});
 
 /**
