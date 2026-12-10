@@ -15,6 +15,7 @@ import { Route as ShellMetricsRouteImport } from './routes/_shell.metrics'
 import { Route as ShellProjectsRouteImport } from './routes/_shell.projects'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as ShellThreadsRouteImport } from './routes/_shell.threads'
+import { Route as WorkspacesInvitesRouteImport } from './routes/workspaces.invites'
 import { Route as WorkspacesJoinRouteImport } from './routes/workspaces.join'
 import { Route as ShellSettingsIndexRouteImport } from './routes/_shell.settings.index'
 import { Route as ShellSettingsIntegrationsRouteImport } from './routes/_shell.settings.integrations'
@@ -27,6 +28,7 @@ import { Route as ShellSettingsMachinesIndexRouteImport } from './routes/_shell.
 import { Route as ShellSettingsMachinesIdRouteImport } from './routes/_shell.settings.machines.$id'
 import { Route as ShellSettingsMachinesLocalhostRouteImport } from './routes/_shell.settings.machines.localhost'
 import { Route as ShellWorkspacesWorkspaceIdSettingsRouteImport } from './routes/_shell.workspaces.$workspaceId.settings'
+import { Route as ShellWorkspacesWorkspaceIdSettingsMembersRouteImport } from './routes/_shell.workspaces.$workspaceId.settings.members'
 import { Route as ShellWorkspacesWorkspaceIdSettingsAccountProfileRouteImport } from './routes/_shell.workspaces.$workspaceId.settings.account.profile'
 
 const IndexRoute = IndexRouteImport.update({
@@ -57,6 +59,11 @@ const ShellThreadsRoute = ShellThreadsRouteImport.update({
   id: '/threads',
   path: '/threads',
   getParentRoute: () => ShellRoute,
+} as any)
+const WorkspacesInvitesRoute = WorkspacesInvitesRouteImport.update({
+  id: '/workspaces/invites',
+  path: '/workspaces/invites',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const WorkspacesJoinRoute = WorkspacesJoinRouteImport.update({
   id: '/workspaces/join',
@@ -122,6 +129,12 @@ const ShellWorkspacesWorkspaceIdSettingsRoute =
     path: '/workspaces/$workspaceId/settings',
     getParentRoute: () => ShellRoute,
   } as any)
+const ShellWorkspacesWorkspaceIdSettingsMembersRoute =
+  ShellWorkspacesWorkspaceIdSettingsMembersRouteImport.update({
+    id: '/members',
+    path: '/members',
+    getParentRoute: () => ShellWorkspacesWorkspaceIdSettingsRoute,
+  } as any)
 const ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute =
   ShellWorkspacesWorkspaceIdSettingsAccountProfileRouteImport.update({
     id: '/account/profile',
@@ -135,6 +148,7 @@ export interface FileRoutesByFullPath {
   '/projects': typeof ShellProjectsRoute
   '/settings': typeof ShellSettingsRouteWithChildren
   '/threads': typeof ShellThreadsRoute
+  '/workspaces/invites': typeof WorkspacesInvitesRoute
   '/workspaces/join': typeof WorkspacesJoinRoute
   '/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/settings/mcp': typeof ShellSettingsMcpRoute
@@ -147,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/settings/machines/localhost': typeof ShellSettingsMachinesLocalhostRoute
   '/workspaces/$workspaceId/settings': typeof ShellWorkspacesWorkspaceIdSettingsRouteWithChildren
   '/settings/machines/': typeof ShellSettingsMachinesIndexRoute
+  '/workspaces/$workspaceId/settings/members': typeof ShellWorkspacesWorkspaceIdSettingsMembersRoute
   '/workspaces/$workspaceId/settings/account/profile': typeof ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute
 }
 export interface FileRoutesByTo {
@@ -154,6 +169,7 @@ export interface FileRoutesByTo {
   '/metrics': typeof ShellMetricsRoute
   '/projects': typeof ShellProjectsRoute
   '/threads': typeof ShellThreadsRoute
+  '/workspaces/invites': typeof WorkspacesInvitesRoute
   '/workspaces/join': typeof WorkspacesJoinRoute
   '/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/settings/mcp': typeof ShellSettingsMcpRoute
@@ -166,6 +182,7 @@ export interface FileRoutesByTo {
   '/settings/machines/localhost': typeof ShellSettingsMachinesLocalhostRoute
   '/workspaces/$workspaceId/settings': typeof ShellWorkspacesWorkspaceIdSettingsRouteWithChildren
   '/settings/machines': typeof ShellSettingsMachinesIndexRoute
+  '/workspaces/$workspaceId/settings/members': typeof ShellWorkspacesWorkspaceIdSettingsMembersRoute
   '/workspaces/$workspaceId/settings/account/profile': typeof ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute
 }
 export interface FileRoutesById {
@@ -176,6 +193,7 @@ export interface FileRoutesById {
   '/_shell/projects': typeof ShellProjectsRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
   '/_shell/threads': typeof ShellThreadsRoute
+  '/workspaces/invites': typeof WorkspacesInvitesRoute
   '/workspaces/join': typeof WorkspacesJoinRoute
   '/_shell/settings/integrations': typeof ShellSettingsIntegrationsRoute
   '/_shell/settings/mcp': typeof ShellSettingsMcpRoute
@@ -188,6 +206,7 @@ export interface FileRoutesById {
   '/_shell/settings/machines/localhost': typeof ShellSettingsMachinesLocalhostRoute
   '/_shell/workspaces/$workspaceId/settings': typeof ShellWorkspacesWorkspaceIdSettingsRouteWithChildren
   '/_shell/settings/machines/': typeof ShellSettingsMachinesIndexRoute
+  '/_shell/workspaces/$workspaceId/settings/members': typeof ShellWorkspacesWorkspaceIdSettingsMembersRoute
   '/_shell/workspaces/$workspaceId/settings/account/profile': typeof ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute
 }
 export interface FileRouteTypes {
@@ -198,6 +217,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/settings'
     | '/threads'
+    | '/workspaces/invites'
     | '/workspaces/join'
     | '/settings/integrations'
     | '/settings/mcp'
@@ -210,6 +230,7 @@ export interface FileRouteTypes {
     | '/settings/machines/localhost'
     | '/workspaces/$workspaceId/settings'
     | '/settings/machines/'
+    | '/workspaces/$workspaceId/settings/members'
     | '/workspaces/$workspaceId/settings/account/profile'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -217,6 +238,7 @@ export interface FileRouteTypes {
     | '/metrics'
     | '/projects'
     | '/threads'
+    | '/workspaces/invites'
     | '/workspaces/join'
     | '/settings/integrations'
     | '/settings/mcp'
@@ -229,6 +251,7 @@ export interface FileRouteTypes {
     | '/settings/machines/localhost'
     | '/workspaces/$workspaceId/settings'
     | '/settings/machines'
+    | '/workspaces/$workspaceId/settings/members'
     | '/workspaces/$workspaceId/settings/account/profile'
   id:
     | '__root__'
@@ -238,6 +261,7 @@ export interface FileRouteTypes {
     | '/_shell/projects'
     | '/_shell/settings'
     | '/_shell/threads'
+    | '/workspaces/invites'
     | '/workspaces/join'
     | '/_shell/settings/integrations'
     | '/_shell/settings/mcp'
@@ -250,12 +274,14 @@ export interface FileRouteTypes {
     | '/_shell/settings/machines/localhost'
     | '/_shell/workspaces/$workspaceId/settings'
     | '/_shell/settings/machines/'
+    | '/_shell/workspaces/$workspaceId/settings/members'
     | '/_shell/workspaces/$workspaceId/settings/account/profile'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ShellRoute: typeof ShellRouteWithChildren
+  WorkspacesInvitesRoute: typeof WorkspacesInvitesRoute
   WorkspacesJoinRoute: typeof WorkspacesJoinRoute
   SettingsMachinesSetupRoute: typeof SettingsMachinesSetupRoute
 }
@@ -303,6 +329,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/threads'
       preLoaderRoute: typeof ShellThreadsRouteImport
       parentRoute: typeof ShellRoute
+    }
+    '/workspaces/invites': {
+      id: '/workspaces/invites'
+      path: '/workspaces/invites'
+      fullPath: '/workspaces/invites'
+      preLoaderRoute: typeof WorkspacesInvitesRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/workspaces/join': {
       id: '/workspaces/join'
@@ -388,6 +421,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShellWorkspacesWorkspaceIdSettingsRouteImport
       parentRoute: typeof ShellRoute
     }
+    '/_shell/workspaces/$workspaceId/settings/members': {
+      id: '/_shell/workspaces/$workspaceId/settings/members'
+      path: '/members'
+      fullPath: '/workspaces/$workspaceId/settings/members'
+      preLoaderRoute: typeof ShellWorkspacesWorkspaceIdSettingsMembersRouteImport
+      parentRoute: typeof ShellWorkspacesWorkspaceIdSettingsRoute
+    }
     '/_shell/workspaces/$workspaceId/settings/account/profile': {
       id: '/_shell/workspaces/$workspaceId/settings/account/profile'
       path: '/account/profile'
@@ -425,11 +465,14 @@ const ShellSettingsRouteWithChildren = ShellSettingsRoute._addFileChildren(
 )
 
 interface ShellWorkspacesWorkspaceIdSettingsRouteChildren {
+  ShellWorkspacesWorkspaceIdSettingsMembersRoute: typeof ShellWorkspacesWorkspaceIdSettingsMembersRoute
   ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute: typeof ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute
 }
 
 const ShellWorkspacesWorkspaceIdSettingsRouteChildren: ShellWorkspacesWorkspaceIdSettingsRouteChildren =
   {
+    ShellWorkspacesWorkspaceIdSettingsMembersRoute:
+      ShellWorkspacesWorkspaceIdSettingsMembersRoute,
     ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute:
       ShellWorkspacesWorkspaceIdSettingsAccountProfileRoute,
   }
@@ -463,6 +506,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ShellRoute: ShellRouteWithChildren,
+  WorkspacesInvitesRoute: WorkspacesInvitesRoute,
   WorkspacesJoinRoute: WorkspacesJoinRoute,
   SettingsMachinesSetupRoute: SettingsMachinesSetupRoute,
 }

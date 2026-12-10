@@ -1,505 +1,349 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { RemoteServerStatus } from "@codeworksh/contract";
-import { DevicesIcon, DotsThreeIcon, PlusIcon, UsersThreeIcon } from "@phosphor-icons/react";
-import type { Relay } from "@codeworksh/schema/relay";
-import { Option } from "effect";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
+import { DevicesIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { Relay } from "@codeworksh/schema/relay";
+import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { machinesAtom, meAtom, reachAtom, relayFailure } from "../../kernel/relay";
-import { defaultServerAtom } from "../../kernel/servers";
+import { machinesAtom } from "../../kernel/relay";
+import { defaultServerAtom, serversAtom } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { Done, EmptyState, SeenStatus, StatusDot } from "../controls";
-import { stateOf, versionOf } from "./service";
 import { CheckAgain, HealthInterval } from "./health";
-import { isPlain, PairDialog } from "./pair";
+import { isPlain, PairForm } from "./pair";
+import { RegisterForm } from "./register";
+import { stateOf, versionOf } from "./service";
 import {
-	linkText,
+	FormList,
+	FormToggle,
+	type Listed,
+	listedOf,
 	Loaded,
 	MachineRow,
-	RELAY_REFRESH_MS,
+	osName,
+	parseSeenAt,
+	RelayStatus,
 	Status,
+	Subsection,
 	THIS_MACHINE,
-	useMembership,
+	useAccountId,
+	useAccountMachines,
+	useFreshMachines,
 	usePaired,
-	isReachable,
 	useWorkspace,
+	useWorkspaceMachines,
 } from "./shared";
-import { type Target, UnlinkDialog } from "./unlink";
-import { Waiting } from "./waiting";
 
-/** This machine, the machines this computer is paired with, and those of the workspace the app works in. */
-export function MachinesSettings() {
+const THIS_TITLE = "This Machine";
+const THIS_DESCRIPTION = "The computer this application runs on";
+
+/** This machine and the ones paired to it, then the machines on your account, then those shared with you. */
+export function MachinesSettings({ register = false }: { readonly register?: boolean }) {
 	const { ready, workspace } = useWorkspace();
-	const paired = usePaired();
+	useFreshMachines(workspace);
+	const account = useAccountMachines(workspace);
+	const machines = listedOf(account);
 	return (
-		<Page
-			title="Machines"
-			actions={<CheckAgain />}
-			description={
-				workspace === undefined
-					? "Machines this computer is paired with"
-					: `Machines this computer is paired with, and machines linked to ${workspace.name}`
-			}
-		>
-			<ThisMachine workspace={workspace} />
-			<Section title="Status Checks" description="Applies to every machine">
+		<Page title="Machines" actions={<CheckAgain />} description="Pair or register machines to run on them from here">
+			<ThisMachine workspace={workspace}>
+				<Paired listed={machines === "loading" || machines === "unavailable" ? undefined : machines} />
+			</ThisMachine>
+			<Section title="Status Checks">
 				<Group>
 					<HealthInterval />
 				</Group>
 			</Section>
-			<Paired workspace={workspace} ready={ready} />
-			{workspace !== undefined ? (
-				<>
-					<Waiting key={`waiting-${workspace.id}`} workspace={workspace} />
-					<Linked
-						key={`linked-${workspace.id}`}
-						workspace={workspace}
-						paired={AsyncResult.isSuccess(paired) ? paired.value : undefined}
-					/>
-				</>
-			) : (
-				// The workspace's sections hold their place until the account is known.
-				!ready && (
-					<>
-						<Section title=" " description={"\u00a0"}>
-							<Placeholder rows={1} />
-						</Section>
-						<Section title=" " description={"\u00a0"}>
-							<Placeholder rows={2} />
-						</Section>
-					</>
-				)
-			)}
+			<Registered
+				// Without an account there is no list to wait for.
+				machines={!ready ? "loading" : workspace === undefined ? "unavailable" : machines}
+				workspace={workspace}
+				register={register}
+			/>
+			<SharedWithYou ready={ready} workspace={workspace} />
 		</Page>
 	);
 }
 
-/** This machine as one row, opening its own page, as a paired machine's row opens its. */
-function ThisMachine({ workspace }: { readonly workspace: Relay.Workspace | undefined }) {
+/** This machine as one row, opening its own page, with the machines paired to it under it. */
+function ThisMachine({
+	workspace,
+	children,
+}: {
+	readonly workspace: Relay.Workspace | undefined;
+	readonly children: ReactNode;
+}) {
 	const status = useAtomValue(defaultServerAtom);
 	const machine = useAtomValue(useMachineAtom());
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
-	const membership = useMembership(identity?.id ?? null, identity?.workspaces ?? [], workspace);
+	const localMachineId = identity?.id ?? status?.machineId ?? null;
+	const linked = listedOf(useWorkspaceMachines(workspace));
+	const shared =
+		localMachineId !== null &&
+		typeof linked === "object" &&
+		linked.machines.some((item) => item.id.toLowerCase() === localMachineId.toLowerCase());
 	if (status === undefined || AsyncResult.isInitial(machine)) {
 		return (
-			<Section title="This Machine" description="The computer this app runs on">
+			<Section title={THIS_TITLE} description={THIS_DESCRIPTION}>
 				<Placeholder rows={1} />
+				{children}
 			</Section>
 		);
 	}
 	const version = versionOf(status).shown;
 	const { tone, text } = stateOf(status);
 	return (
-		<Section title="This Machine" description="The computer this app runs on">
+		<Section title={THIS_TITLE} description={THIS_DESCRIPTION}>
 			<Loaded>
 				<Group>
 					<MachineRow
 						name={identity === undefined ? status.name : (identity.givenName ?? identity.localHostName)}
-						// As a paired row reads: its link first, so the list shows a machine still to link.
-						description={[
-							workspace === undefined ? undefined : linkText(membership, workspace),
-							version === undefined ? undefined : `v${version}`,
-						]
-							.filter(Boolean)
-							.join(" · ")}
-						id={identity?.id ?? undefined}
+						description={describe(shared && "Shared", version !== undefined && `v${version}`)}
+						id={localMachineId ?? undefined}
 						status={<StatusDot tone={tone}>{text}</StatusDot>}
 						open={THIS_MACHINE}
 					/>
 				</Group>
 			</Loaded>
+			{children}
 		</Section>
 	);
 }
 
-/** The machines this computer reaches with a pairing code, each opening its own page. */
-function Paired({ workspace, ready }: { readonly workspace: Relay.Workspace | undefined; readonly ready: boolean }) {
-	const paired = usePaired();
-	const [pairing, setPairing] = useState(false);
-	const section = useRef<HTMLDivElement>(null);
-	// The dialog unmounts rather than closing, so focus is handed back by hand: to the button that opened
-	// it, or once the empty card's button is gone, to the section's own.
-	const opener = useRef<HTMLElement | null>(null);
-	const close = () => {
-		setPairing(false);
-		requestAnimationFrame(() => {
-			const target = opener.current?.isConnected
-				? opener.current
-				: section.current?.querySelector<HTMLElement>("[data-pair]:not([aria-hidden])");
-			target?.focus();
-		});
-	};
-	const open = (event: { readonly currentTarget: HTMLElement }) => {
-		opener.current = event.currentTarget;
-		setPairing(true);
-	};
-	// The machine paired a moment ago, marked where it landed.
+/** A row's description: what is known of the machine, in order, without the parts that aren't. */
+const describe = (...parts: ReadonlyArray<string | false | null | undefined>) =>
+	parts.filter((part): part is string => typeof part === "string" && part !== "").join(" · ");
+
+/** A list that marks the row just added for a moment, where it landed. */
+function useFresh() {
 	const [fresh, setFresh] = useState<string | null>(null);
 	useEffect(() => {
 		if (fresh === null) return;
 		const timer = setTimeout(() => setFresh(null), 2400);
 		return () => clearTimeout(timer);
 	}, [fresh]);
-	const list = AsyncResult.isSuccess(paired) && ready ? paired.value : undefined;
-	return (
-		<div ref={section}>
-			<Section
-				title="Paired Machines"
-				count={list?.length}
-				description="Reached directly from this computer"
-				action={<PairButton hidden={list === undefined || list.length === 0} onClick={open} />}
-			>
-				{list === undefined ? (
-					AsyncResult.isFailure(paired) ? (
-						<p role="alert" className="text-xs font-book text-ink-muted">
-							The app server did not answer.
-						</p>
-					) : (
-						<Placeholder rows={2} />
-					)
-				) : list.length === 0 ? (
-					<EmptyState
-						icon={<DevicesIcon size={22} aria-hidden />}
-						title="No Paired Machines"
-						description="A machine you pair shows up here, and its threads in the sidebar"
-						action={<PairButton primary onClick={open} />}
-					/>
-				) : (
-					<Loaded>
-						<Group>
-							{list.map((server) => (
-								<PairedRow key={server.id} server={server} workspace={workspace} fresh={server.id === fresh} />
-							))}
-						</Group>
-					</Loaded>
-				)}
-				{pairing && (
-					<PairDialog
-						onClose={close}
-						onPaired={(id) => {
-							close();
-							setFresh(id);
-						}}
-					/>
-				)}
-			</Section>
-		</div>
-	);
+	return [fresh, setFresh] as const;
 }
 
-function PairButton({
-	primary = false,
-	hidden = false,
-	onClick,
-}: {
-	readonly primary?: boolean;
-	/** Held invisible, so the header keeps its height while the empty card offers the button. */
-	readonly hidden?: boolean;
-	readonly onClick: (event: { readonly currentTarget: HTMLElement }) => void;
-}) {
+const freshClass = (fresh: boolean) =>
+	`transition-colors duration-700 ease-out hover:duration-150 motion-reduce:transition-none ${fresh ? "bg-selection-subtle" : ""}`;
+
+/** The machines this computer reaches directly, each opening its own page; pairing opens inline. */
+function Paired({ listed }: { readonly listed: Listed | undefined }) {
+	const paired = usePaired();
+	const [pairing, setPairing] = useState(false);
+	const [fresh, setFresh] = useFresh();
+	const list = AsyncResult.isSuccess(paired) ? paired.value : undefined;
+	const registered = new Map(listed?.machines.map((machine) => [machine.id, machine]));
 	return (
-		<Button
-			size="sm"
-			variant={primary ? "default" : "secondary"}
-			data-pair
-			className={hidden ? "invisible" : undefined}
-			aria-hidden={hidden || undefined}
-			tabIndex={hidden ? -1 : undefined}
-			onClick={onClick}
+		<Subsection
+			title="Paired to This Machine"
+			count={list?.length}
+			action={<FormToggle open={pairing} idle="Pair" onClick={() => setPairing((now) => !now)} />}
 		>
-			<PlusIcon aria-hidden />
-			Pair a Machine
-		</Button>
+			{list === undefined ? (
+				AsyncResult.isFailure(paired) ? (
+					<p role="alert" className="text-xs font-book text-ink-muted">
+						The app server did not answer.
+					</p>
+				) : (
+					<Placeholder rows={1} />
+				)
+			) : list.length === 0 && !pairing ? (
+				<EmptyState icon={<DevicesIcon size={22} aria-hidden />} title="No Paired Machines" />
+			) : (
+				<FormList
+					open={pairing}
+					form={
+						<PairForm
+							onPaired={(id) => {
+								setPairing(false);
+								setFresh(id);
+							}}
+						/>
+					}
+				>
+					{list.map((server) => {
+						const relay = server.machineId === null ? undefined : registered.get(server.machineId);
+						return (
+							<MachineRow
+								key={server.id}
+								name={server.name}
+								// Its page shows the address; the row keeps only whether the route is plain.
+								description={describe(
+									isPlain(server.url) && "Insecure",
+									relay !== undefined && osName(relay.os),
+									server.version !== null && `v${server.version}`,
+								)}
+								status={server.id === fresh ? <Done>Paired</Done> : <Status server={server} />}
+								open={server.id}
+								className={freshClass(server.id === fresh)}
+							/>
+						);
+					})}
+				</FormList>
+			)}
+		</Subsection>
 	);
 }
 
-function PairedRow({
-	server,
+const isOwnRow = (server: ServerStatus): server is RemoteServerStatus =>
+	server.kind === "remote" && server.accessMode !== "member";
+
+/** The machines registered to your account, this one left out: it has its own section. */
+function Registered({
+	machines,
 	workspace,
-	fresh,
+	register,
 }: {
-	readonly server: RemoteServerStatus;
+	readonly machines: Listed | "loading" | "unavailable";
 	readonly workspace: Relay.Workspace | undefined;
-	readonly fresh: boolean;
+	/** Opens the form on arrival, as the composer's Add Machine asks. */
+	readonly register: boolean;
 }) {
-	const membership = useMembership(server.machineId, server.workspaces, workspace);
-	const link = workspace === undefined ? undefined : linkText(membership, workspace);
-	// Its page shows the address; the row keeps only whether the route is plain.
-	const insecure = isPlain(server.url) ? "Insecure" : undefined;
-	return (
-		<MachineRow
-			name={server.name}
-			description={[link, insecure].filter((part) => part !== undefined).join(" · ")}
-			status={fresh ? <Done>Paired</Done> : <Status server={server} />}
-			open={server.id}
-			className={`transition-colors duration-700 ease-out hover:duration-150 motion-reduce:transition-none ${fresh ? "bg-selection-subtle" : ""}`}
+	const navigate = useNavigate();
+	const registry = useContext(RegistryContext);
+	const servers = useAtomValue(serversAtom);
+	const localServer = useAtomValue(defaultServerAtom);
+	const local = useAtomValue(useMachineAtom());
+	const linked = listedOf(useWorkspaceMachines(workspace));
+	const [adding, setAdding] = useState(register);
+	const [added, setAdded] = useState<string | null>(null);
+	useEffect(() => {
+		if (!register) return;
+		setAdding(true);
+		void navigate({ to: "/settings/machines", search: {}, replace: true });
+	}, [register, navigate]);
+	const localId =
+		((AsyncResult.isSuccess(local) ? local.value.id : null) ?? localServer?.machineId ?? null)?.toLowerCase() ?? null;
+	const rows = new Map(
+		(AsyncResult.isSuccess(servers) ? servers.value : [])
+			.filter(isOwnRow)
+			.flatMap((server) => (server.machineId === null ? [] : [[server.machineId, server] as const])),
+	);
+	const shared = new Set(typeof linked === "object" ? linked.machines.map((machine) => machine.id) : []);
+	const title = "Registered Machines";
+	const description = "Machines registered to your account";
+	const action = <FormToggle open={adding} idle="Register" onClick={() => setAdding((now) => !now)} />;
+	const form = (
+		<RegisterForm
+			onRegistered={(name) => {
+				setAdding(false);
+				setAdded(name);
+				registry.refresh(machinesAtom(Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG));
+			}}
 		/>
 	);
-}
-
-const countKey = (workspaceId: string) => `codework.machines.linked.${workspaceId}`;
-
-/** How many machines the workspace last listed, so its placeholder is the size of the list. */
-const lastCount = (workspaceId: string) => {
-	try {
-		return Math.max(1, Number(localStorage.getItem(countKey(workspaceId)) ?? 2) || 1);
-	} catch {
-		return 2;
-	}
-};
-
-const keepCount = (workspaceId: string, count: number) => {
-	try {
-		localStorage.setItem(countKey(workspaceId), String(count));
-	} catch {
-		// Unsaved, the next placeholder is the default size.
-	}
-};
-
-/** Every machine Relay lists in the workspace: this machine first, then the newest. */
-function Linked({
-	workspace,
-	paired,
-}: {
-	readonly workspace: Relay.Workspace;
-	/** The paired machines; unknown until the app server answers, and the list waits for them. */
-	readonly paired: ReadonlyArray<RemoteServerStatus> | undefined;
-}) {
-	const machines = useAtomValue(machinesAtom(workspace.id));
-	const refresh = useAtomRefresh(machinesAtom(workspace.id));
-	const machineAtom = useMachineAtom();
-	const local = useAtomValue(machineAtom);
-	const refreshLocal = useAtomRefresh(machineAtom);
-	const me = useAtomValue(meAtom);
-	const localId = AsyncResult.isSuccess(local) ? local.value.id : null;
-
-	const accountId = AsyncResult.isSuccess(me) ? me.value.account.id : null;
-	// Machines seen when the page opened; any other is new and arrives with a highlight.
-	const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
-	// The relay's list moves with changes made elsewhere; this machine's own record with a terminal's
-	// connect or disconnect, and with a leaving link the relay confirmed.
-	useEffect(() => {
-		const timer = setInterval(() => {
-			refresh();
-			refreshLocal();
-		}, RELAY_REFRESH_MS);
-		return () => clearInterval(timer);
-	}, [refresh, refreshLocal]);
-	// Back in reach: ask now instead of on the next tick.
-	const reach = useAtomValue(reachAtom);
-	useEffect(() => {
-		if (reach === "ok") refresh();
-	}, [reach, refresh]);
-	const listed = AsyncResult.isSuccess(machines) ? machines.value.length : undefined;
-	useEffect(() => {
-		if (listed !== undefined) keepCount(workspace.id, listed);
-	}, [workspace.id, listed]);
-
-	const title = `Linked to ${workspace.name}`;
-	const about = `Machines that belong to ${workspace.name}`;
-	if (AsyncResult.isInitial(machines) || AsyncResult.isInitial(local) || paired === undefined) {
+	if (machines === "loading")
 		return (
-			<Section title={title} description={about}>
-				<Placeholder rows={lastCount(workspace.id)} />
+			<Section title={title} description={description} action={action}>
+				<Placeholder rows={2} />
 			</Section>
 		);
-	}
-	// Out of reach, the list the relay last gave stays, marked as such; with none yet, there is nothing to show.
-	const last = AsyncResult.isFailure(machines) ? Option.getOrUndefined(machines.previousSuccess) : undefined;
-	if (AsyncResult.isFailure(machines) && last === undefined) {
-		return (
-			<Section title={title} description={about}>
-				<EmptyState title="Unavailable" description={relayFailure(machines.cause)} />
-			</Section>
-		);
-	}
-	const stale = last !== undefined;
-	const all = AsyncResult.isSuccess(machines) ? machines.value : (last?.value ?? []);
-	if (seen === null && AsyncResult.isSuccess(machines)) setSeen(new Set(all.map((machine) => machine.id)));
-	// This machine first, then the newest: a machine just added appears where you are looking.
-	const list = [
-		...all.filter((machine) => machine.id === localId),
-		...all.filter((machine) => machine.id !== localId).reverse(),
-	];
-	const byMachine = new Map(
-		paired.flatMap((server) => (server.machineId === null ? [] : [[server.machineId, server] as const])),
-	);
-	const own = AsyncResult.isSuccess(local) ? local.value.workspaces : [];
-	const holds = (links: ReadonlyArray<{ readonly id: string; readonly keyId: string }>, machine: Relay.Machine) =>
-		links.some((link) => link.id === workspace.id && link.keyId === machine.keyId);
-	// This machine, or a paired one that answers and holds the key, ends its own link; Relay removes any other.
-	const unlinkOf = (machine: Relay.Machine): { relation: string; via: Target["via"]; allowed: boolean } => {
-		if (machine.id === localId)
-			return {
-				relation: "This Machine",
-				via: holds(own, machine) ? { kind: "local" } : { kind: "relay" },
-				allowed: true,
-			};
-		const server = byMachine.get(machine.id);
-		if (server !== undefined)
-			return {
-				relation: "Paired",
-				via:
-					isReachable(server) && holds(server.workspaces, machine)
-						? { kind: "paired", serverId: server.id }
-						: { kind: "relay", serverId: server.id },
-				allowed: true,
-			};
-		return {
-			relation: "Not Paired",
-			via: { kind: "relay" },
-			allowed: workspace.role === "owner" || workspace.role === "admin" || machine.accountId === accountId,
-		};
-	};
+	const list =
+		machines === "unavailable" ? [] : machines.machines.filter((machine) => machine.id.toLowerCase() !== localId);
 	return (
-		<Section
-			title={title}
-			count={list.length}
-			description={stale ? "Relay can’t be reached; this is its last status" : about}
-		>
-			<Loaded>
-				{list.length === 0 ? (
-					<EmptyState
-						icon={<UsersThreeIcon size={22} aria-hidden />}
-						title="No Linked Machines"
-						description={`Machines that join ${workspace.name} show up here`}
-					/>
-				) : (
-					<Group>
-						{list.map((machine) => (
-							<LinkedRow
-								key={machine.keyId}
-								machine={machine}
-								workspace={workspace}
-								{...unlinkOf(machine)}
-								fresh={seen !== null && !seen.has(machine.id)}
-								stale={stale}
-								onGone={refresh}
-							/>
-						))}
-					</Group>
-				)}
-			</Loaded>
+		<Section title={title} count={list.length} description={description} action={action}>
+			{added !== null && !adding && <Done key={added}>Registered {added}</Done>}
+			{list.length === 0 && !adding ? (
+				<EmptyState
+					icon={<DevicesIcon size={22} aria-hidden />}
+					title={machines === "unavailable" ? "Unavailable" : "No Registered Machines"}
+				/>
+			) : (
+				<FormList open={adding} form={form}>
+					{machines !== "unavailable" &&
+						list.map((machine) => {
+							const row = rows.get(machine.id);
+							return (
+								<MachineRow
+									key={machine.keyId}
+									name={machine.givenName ?? machine.localHostName}
+									description={describe(
+										shared.has(machine.id) && "Shared",
+										osName(machine.os),
+										`v${machine.version}`,
+									)}
+									status={
+										// A row the app server reaches says how it answers; any other, what Relay last said.
+										row === undefined ? (
+											<RelayStatus machine={machine} stale={machines.stale} />
+										) : row.accessMode === "paired" ? (
+											<Status server={row} />
+										) : machines.stale && !row.online ? (
+											<StatusDot tone="muted">Unavailable</StatusDot>
+										) : (
+											<SeenStatus
+												online={row.online}
+												seenAt={row.seenAt ?? parseSeenAt(machine.lastSeenAt)}
+											/>
+										)
+									}
+									// A paired machine has one page, wherever its row is.
+									open={row?.accessMode === "paired" ? row.id : machine.id}
+								/>
+							);
+						})}
+				</FormList>
+			)}
 		</Section>
 	);
 }
 
-function LinkedRow({
-	machine,
+/** Other people's machines linked to this workspace; held in place, muted, in a personal one. */
+function SharedWithYou({
+	ready,
 	workspace,
-	relation,
-	via,
-	allowed,
-	fresh,
-	stale,
-	onGone,
 }: {
-	readonly machine: Relay.Machine;
-	readonly workspace: Relay.Workspace;
-	/** How it relates to this computer, as the Paired section says how a machine relates to the workspace. */
-	readonly relation: string;
-	readonly via: Target["via"];
-	/** Whether this person may unlink it. */
-	readonly allowed: boolean;
-	readonly fresh: boolean;
-	/** The last list the relay gave, while it can't be reached: online state is unknown and nothing acts. */
-	readonly stale: boolean;
-	readonly onGone: () => void;
+	readonly ready: boolean;
+	readonly workspace: Relay.Workspace | undefined;
 }) {
-	const [leaving, setLeaving] = useState(false);
-	const [tint, setTint] = useState(fresh);
-	const [unlinking, setUnlinking] = useState<Target | null>(null);
-	const trigger = useRef<HTMLButtonElement>(null);
-	const row = useRef<HTMLDivElement>(null);
-	// Where focus goes once the row is gone with its menu: the next row's first control, else the previous
-	// one's, else the last control of the section above.
-	const after = useRef<HTMLElement | null>(null);
-	useEffect(() => {
-		if (!tint) return;
-		const timer = setTimeout(() => setTint(false), 1600);
-		return () => clearTimeout(timer);
-	}, [tint]);
-	const name = machine.givenName ?? machine.localHostName;
-	return (
-		<div
-			ref={row}
-			className={`grid transition-[grid-template-rows,opacity] duration-250 ease-(--ease-out) motion-reduce:transition-none ${leaving ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}
-		>
-			<div className="min-h-0 overflow-hidden">
-				<MachineRow
-					name={name}
-					description={`${relation} · ${machine.os} ${machine.arch} · v${machine.version}`}
-					id={machine.id}
-					status={
-						stale ? (
-							<StatusDot tone="muted">Unknown</StatusDot>
-						) : (
-							<SeenStatus
-								online={machine.online}
-								seenAt={machine.lastSeenAt === null ? null : Date.parse(machine.lastSeenAt)}
-							/>
-						)
-					}
-					menu={
-						!stale &&
-						allowed && (
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										ref={trigger}
-										size="icon-sm"
-										variant="ghost"
-										className="relative before:absolute before:-inset-1.5 before:content-['']"
-										aria-label={`Actions for ${name} (${machine.id})`}
-									>
-										<DotsThreeIcon weight="bold" aria-hidden />
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="w-52">
-									<DropdownMenuItem
-										variant="destructive"
-										onSelect={() =>
-											setUnlinking({
-												name,
-												workspace,
-												machineId: machine.id,
-												keyId: machine.keyId,
-												via,
-											})
-										}
-									>
-										Unlink from {workspace.name}…
-									</DropdownMenuItem>
-								</DropdownMenuContent>
-							</DropdownMenu>
-						)
-					}
-					className={`transition-colors duration-700 ease-out motion-reduce:transition-none ${tint ? "bg-selection-subtle" : ""} ${fresh ? "animate-in duration-300 ease-(--ease-out) fade-in-0 slide-in-from-top-1 motion-reduce:animate-none" : ""}`}
-				/>
+	const accountId = useAccountId();
+	const linked = listedOf(useWorkspaceMachines(workspace));
+	const title = "Shared with You";
+	const description = "Machines shared with you in this workspace";
+	const icon = <UsersThreeIcon size={22} aria-hidden />;
+	if (!ready || (workspace !== undefined && !Relay.isPersonalWorkspace(workspace) && linked === "loading"))
+		return (
+			<Section title={title} description={description}>
+				<Placeholder rows={1} />
+			</Section>
+		);
+	if (workspace === undefined || Relay.isPersonalWorkspace(workspace))
+		return (
+			<div aria-disabled className="text-ink-muted">
+				<Section title={title} description={description}>
+					<EmptyState icon={icon} title="No Shared Machines" muted />
+				</Section>
 			</div>
-			<UnlinkDialog
-				target={unlinking}
-				onClose={() => setUnlinking(null)}
-				onDone={() => {
-					const near = (row.current?.nextElementSibling ?? row.current?.previousElementSibling)?.querySelector(
-						"button",
-					);
-					const above = row.current?.closest("section")?.previousElementSibling?.querySelectorAll("button");
-					after.current = near ?? above?.item(above.length - 1) ?? null;
-					setLeaving(true);
-					setTimeout(onGone, 260);
-				}}
-				returnFocus={() => after.current ?? trigger.current}
-			/>
-		</div>
+		);
+	if (linked === "loading" || linked === "unavailable")
+		return (
+			<Section title={title} description={description}>
+				<EmptyState icon={icon} title="Unavailable" />
+			</Section>
+		);
+	const list = linked.machines.filter((machine) => machine.accountId !== accountId);
+	return (
+		<Section title={title} count={list.length} description={description}>
+			{list.length === 0 ? (
+				<EmptyState icon={icon} title="No Shared Machines" />
+			) : (
+				<Loaded>
+					<Group>
+						{list.map((machine) => (
+							<MachineRow
+								key={machine.keyId}
+								name={machine.givenName ?? machine.localHostName}
+								description={describe(osName(machine.os), `v${machine.version}`)}
+								status={<RelayStatus machine={machine} stale={linked.stale} />}
+								open={machine.id}
+							/>
+						))}
+					</Group>
+				</Loaded>
+			)}
+		</Section>
 	);
 }

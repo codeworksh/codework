@@ -8,25 +8,15 @@ description: Run and review many sessions side by side, on a CodeWork server tha
 
 ## Download
 
-The desktop app ships as **CodeWork Canary**, rebuilt with the latest changes. Expect rough edges.
+The desktop app ships as **CodeWork(Canary)**, rebuilt with the latest changes. Expect rough edges.
 
-| Platform              | Download                                                                                                                                                                                                                                                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS (Apple silicon) | [DMG](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-mac-arm64.dmg) · [ZIP](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-mac-arm64.zip)                                                                                                                                |
-| Linux (x64)           | [AppImage](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-x64.AppImage) · [DEB](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-x64.deb) · [pacman](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-x64.pacman)       |
-| Linux (ARM64)         | [AppImage](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-arm64.AppImage) · [DEB](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-arm64.deb) · [pacman](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-arm64.pacman) |
+| Platform              | Download                                                                                                                                                                                                    |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS (Apple silicon) | [DMG](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-mac-arm64.dmg) · [ZIP](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-mac-arm64.zip) |
+| Linux (x64)           | [AppImage](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-x64.AppImage) · [DEB](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-x64.deb) |
+| Linux (ARM64)         | [AppImage](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-arm64.AppImage) · [DEB](https://github.com/codeworksh/codework/releases/download/nightly/codework-desktop-linux-arm64.deb) |
 
-There's no build for Windows or Intel Macs yet. Verify a download against the release's [SHA256SUMS](https://github.com/codeworksh/codework/releases/download/nightly/SHA256SUMS).
-
-<Callout type="warn">
-	macOS builds aren't notarized yet, so macOS blocks the app after you download it. Move the app to Applications, then
-	clear its quarantine flag:
-
-    ```bash
-    xattr -dr com.apple.quarantine "/Applications/CodeWork Canary.app"
-    ```
-
-</Callout>
+Intel Macs are not supported. Verify a download against the release's [SHA256SUMS](https://github.com/codeworksh/codework/releases/download/nightly/SHA256SUMS).
 
 ## Set it up
 

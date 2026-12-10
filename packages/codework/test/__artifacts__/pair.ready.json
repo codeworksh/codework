@@ -1,0 +1,7 @@
+{
+	"pair right after the line": {
+		"status": 0,
+		"stdout": "<code>\n",
+		"stderr": "machine key: <machine key>\nendpoint id: <endpoint id>\nnote: this code gives the computer that uses it full access to this machine\n"
+	}
+}

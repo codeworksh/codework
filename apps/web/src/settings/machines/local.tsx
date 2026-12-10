@@ -1,10 +1,8 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { LocalServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
-import type { Relay } from "@codeworksh/schema/relay";
-import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
@@ -12,32 +10,29 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
-import { defaultServerAtom, INSTALL } from "../../kernel/servers";
+import { defaultServerAtom, installCommand } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
 import { StatusDot } from "../controls";
+import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
 import {
 	Badge,
+	CliChannelSelector,
 	Install,
+	isChannelMismatch,
+	isDatabaseNewerError,
 	LaunchCommand,
 	SettingInput,
 	stateOf,
+	StoreRecoveryActions,
 	tilde,
 	useConfigure,
 	useServerAction,
 	versionOf,
 } from "./service";
+import { Sharing } from "./sharing";
+import { listedOf, Sub, useAccountMachines, useFreshMachines, useWorkspace } from "./shared";
 import { Variables } from "./variables";
-import {
-	linkText,
-	type Membership,
-	membershipNote,
-	Sub,
-	useMembership,
-	useRefreshMachines,
-	useWorkspace,
-} from "./shared";
-import { type Target, UnlinkDialog } from "./unlink";
 
 const renameAtom = Server.mutation("machine.rename");
 
@@ -53,22 +48,23 @@ export function ThisMachine() {
 	const machineAtom = useMachineAtom();
 	const machine = useAtomValue(machineAtom);
 	const refresh = useAtomRefresh(machineAtom);
-	const { ready, workspace } = useWorkspace();
+	const { workspace } = useWorkspace();
+	useFreshMachines(workspace);
+	const account = listedOf(useAccountMachines(workspace));
+	const deregister = useDeregister();
+	const [removing, setRemoving] = useState(false);
 	const identity = AsyncResult.isSuccess(machine) ? machine.value : undefined;
-	const membership = useMembership(identity?.id ?? null, identity?.workspaces ?? [], workspace);
 	if (status === undefined || AsyncResult.isInitial(machine))
 		return (
 			// The sections the page brings, each the size of its rows, so nothing moves when it lands. A
 			// no-break space holds the title and status lines, which plain whitespace collapses.
 			<Sub title={"\u00a0"} description={"\u00a0"}>
 				<Section title="Machine">
-					<Placeholder rows={4} />
+					<Placeholder rows={5} />
 				</Section>
-				{(!ready || workspace !== undefined) && (
-					<Section title="Workspace">
-						<Placeholder rows={1} />
-					</Section>
-				)}
+				<Section title="Sharing">
+					<Placeholder rows={1} />
+				</Section>
 				<Section title="Server" description="Changes apply the next time it starts">
 					<Placeholder rows={5} />
 				</Section>
@@ -78,7 +74,13 @@ export function ThisMachine() {
 			</Sub>
 		);
 	const name = identity === undefined ? status.name : (identity.givenName ?? identity.localHostName);
-	const link = workspace === undefined ? undefined : linkText(membership, workspace);
+	const machineId = identity?.id ?? null;
+	const listing =
+		typeof account === "object" && machineId !== null
+			? account.machines.find((each) => each.id === machineId)
+			: undefined;
+	// Relay decides the registration; while it can't be asked, there is nothing to offer on it.
+	const registered = typeof account === "object" && machineId !== null ? listing !== undefined : undefined;
 	const { tone, text } = stateOf(status);
 	return (
 		<Sub
@@ -87,31 +89,28 @@ export function ThisMachine() {
 				<span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
 					<StatusDot tone={tone}>{text}</StatusDot>
 					<span aria-hidden>·</span>
-					<span>{link ?? "This Machine"}</span>
+					<span>This Machine</span>
 				</span>
 			}
 		>
 			<Section title="Machine">
 				<Group>
-					<Identity status={status} identity={identity} onRenamed={refresh} />
+					<Identity status={status} identity={identity} endpointId={listing?.endpointId} onRenamed={refresh} />
 				</Group>
 			</Section>
-			{identity !== undefined && workspace !== undefined && (
-				<Section title="Workspace">
-					{!ready || membership === undefined || membership.state === "loading" ? (
-						<Placeholder rows={1} />
-					) : (
-						<Group>
-							<WorkspaceLink
-								name={name}
-								identity={identity}
-								workspace={workspace}
-								membership={membership}
-								// Start leads while the server is stopped; Link steps back so one action stands out.
-								quiet={status.server._tag !== "Running"}
-							/>
-						</Group>
-					)}
+			<Sharing
+				workspace={workspace}
+				machineId={machineId}
+				registered={registered}
+				registration={{ blocked: status.server._tag === "Running" ? null : "Start the server first" }}
+			/>
+			{registered === true && machineId !== null && (
+				<Section title="Remove">
+					<Group>
+						<Row title="Remove From Your Account" description="Your other computers lose access">
+							<RemoveButton onClick={() => setRemoving(true)} />
+						</Row>
+					</Group>
 				</Section>
 			)}
 			<Service status={status} />
@@ -122,31 +121,43 @@ export function ThisMachine() {
 					</div>
 				</Group>
 			</Section>
+			<ConfirmRemove
+				open={removing}
+				title={`Remove ${name} from your account?`}
+				description="Your other computers lose access. You can add it again anytime."
+				run={() => (machineId === null ? Promise.resolve() : deregister(machineId, { kind: "local" }))}
+				onClose={() => setRemoving(false)}
+				onDone={() => setRemoving(false)}
+			/>
 		</Sub>
 	);
 }
 
-/** The label, hostname, id and version; without the server, what the app itself knows. */
+/** The name, hostname, ids and version; without the server, what the app itself knows. */
 function Identity({
 	status,
 	identity,
+	endpointId,
 	onRenamed,
 }: {
 	readonly status: LocalServerStatus;
 	readonly identity: Identity | undefined;
+	/** From its listing on your account; Relay is the one that knows it. */
+	readonly endpointId: string | undefined;
 	readonly onRenamed: () => void;
 }) {
 	const rename = useAtomSet(renameAtom, { mode: "promise" });
 	const [error, setError] = useState<string | null>(null);
 	const hostname = identity?.localHostName ?? status.host;
-	const { cli } = status;
+	const { cli, cliChannel } = status;
 	const { running, installed, shown, update } = versionOf(status);
+	const channelMismatch = !cli?.custom && isChannelMismatch(installed, cliChannel);
 	// The last identity stays on show once the server stops, but only a running one can take a new label.
 	const editable = identity !== undefined && status.server._tag === "Running";
 	return (
 		<>
 			<Row
-				title="Label"
+				title="Name"
 				description={
 					error ??
 					(editable ? "Stored on the machine and shown wherever it appears" : "Start the server to change it")
@@ -154,7 +165,7 @@ function Identity({
 			>
 				{!editable ? (
 					<Input
-						aria-label="Machine label"
+						aria-label="Name"
 						disabled
 						readOnly
 						value={identity?.givenName ?? ""}
@@ -163,7 +174,7 @@ function Identity({
 					/>
 				) : (
 					<SavingInput
-						label="Machine label"
+						label="Name"
 						value={identity.givenName ?? ""}
 						placeholder={identity.localHostName}
 						className={`w-full @min-[560px]:w-64 ${quietField}`}
@@ -176,7 +187,7 @@ function Identity({
 					/>
 				)}
 			</Row>
-			<Row title="Hostname" description="Used when the label is empty">
+			<Row title="Hostname" description="Used when the name is empty">
 				{hostname ? (
 					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-auto @min-[560px]:max-w-64">
 						<CopyCommand command={hostname} label="Copy Hostname" />
@@ -185,22 +196,22 @@ function Identity({
 					<Badge tone="muted">Unknown</Badge>
 				)}
 			</Row>
-			<Row
-				title="ID"
-				description={
-					identity === undefined
-						? "Shown while the server runs"
-						: identity.id === null
-							? "Assigned when the server starts"
-							: "It never changes"
-				}
-			>
+			<Row title="Machine ID" description="Use it to tell machines apart">
 				{identity?.id ? (
-					<div className="w-full shrink-0 @min-[560px]:w-auto">
-						<CopyCommand command={identity.id} label="Copy ID" />
+					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
+						<CopyCommand command={identity.id} label="Copy Machine ID" />
 					</div>
 				) : (
 					<Badge tone="muted">{identity === undefined ? "Unknown" : "Not Assigned"}</Badge>
+				)}
+			</Row>
+			<Row title="Endpoint ID" description="Used for direct and relayed connections">
+				{endpointId ? (
+					<div className="w-full min-w-0 shrink-0 @min-[560px]:w-64">
+						<CopyCommand command={endpointId} label="Copy Endpoint ID" />
+					</div>
+				) : (
+					<Badge tone="muted">Unknown</Badge>
 				)}
 			</Row>
 			<Row
@@ -210,7 +221,11 @@ function Identity({
 						running !== undefined && installed !== undefined && running !== installed
 							? `CLI v${installed} installed · restarting launches v${installed}`
 							: undefined,
-						update !== undefined ? `v${update} available` : undefined,
+						update !== undefined
+							? `v${update} available`
+							: channelMismatch
+								? `${cliChannel === "dev" ? "Dev" : "Latest"} channel selected`
+								: undefined,
 					]
 						.filter(Boolean)
 						.join(" · ") || undefined
@@ -219,88 +234,30 @@ function Identity({
 				{shown !== undefined ? (
 					<span className="flex items-center gap-2">
 						<span className="font-mono text-xs text-ink-muted tabular-nums">v{shown}</span>
-						{update !== undefined && (
-							<Install id={status.id} idle="Update Now" working="Updating…" variant="secondary" />
+						{update !== undefined ? (
+							<Install
+								id={status.id}
+								cliChannel={cliChannel}
+								idle="Update Now"
+								working="Updating…"
+								variant="secondary"
+							/>
+						) : (
+							channelMismatch && (
+								<Install
+									id={status.id}
+									cliChannel={cliChannel}
+									idle={`Install ${cliChannel === "dev" ? "Dev" : "Latest"}`}
+									working="Installing…"
+									variant="secondary"
+								/>
+							)
 						)}
 					</span>
 				) : (
 					<Badge tone="muted">{cli === null ? "Not Installed" : "Unknown"}</Badge>
 				)}
 			</Row>
-		</>
-	);
-}
-
-/** Whether it is in the workspace, and the one action that changes it; linking goes through Setup. */
-function WorkspaceLink({
-	name,
-	identity,
-	workspace,
-	membership,
-	quiet,
-}: {
-	readonly name: string;
-	readonly identity: Identity;
-	readonly workspace: Relay.Workspace;
-	readonly membership: Membership;
-	readonly quiet: boolean;
-}) {
-	const [unlinking, setUnlinking] = useState<Target | null>(null);
-	const action = useRef<HTMLDivElement>(null);
-	const refreshMachines = useRefreshMachines(workspace);
-	const title = linkText(membership, workspace);
-	const machineId = identity.id;
-	return (
-		<>
-			<Row
-				title={
-					<span className="block truncate" title={title}>
-						{title}
-					</span>
-				}
-				description={
-					membershipNote(membership) ??
-					(membership.state === "linked"
-						? `It shows up for everyone in ${workspace.name}`
-						: `Link it to add it to ${workspace.name}`)
-				}
-			>
-				{/* Its control changes with the link; focus comes back to whichever is here. */}
-				<div ref={action} className="contents">
-					{membership.state === "linked" && machineId !== null ? (
-						<Button
-							size="sm"
-							variant="secondary"
-							className="min-w-28"
-							disabled={membership.stale}
-							onClick={() =>
-								setUnlinking({
-									name,
-									workspace,
-									machineId,
-									keyId: membership.keyId,
-									// A key it no longer holds is removed at the relay.
-									via: membership.held ? { kind: "local" } : { kind: "relay" },
-								})
-							}
-						>
-							Unlink…
-						</Button>
-					) : (
-						membership.state === "unlinked" && (
-							<Button size="sm" variant={quiet ? "secondary" : "default"} className="min-w-28" asChild>
-								<Link to="/settings/machines/setup">Link</Link>
-							</Button>
-						)
-					)}
-				</div>
-			</Row>
-			<UnlinkDialog
-				target={unlinking}
-				onClose={() => setUnlinking(null)}
-				onDone={refreshMachines}
-				returnFocus={() => action.current?.querySelector<HTMLElement>("a, button")}
-			/>
 		</>
 	);
 }
@@ -345,13 +302,18 @@ function Service({ status }: { readonly status: LocalServerStatus }) {
 							// The port and pid change with each start; fixed-width digits keep the line still.
 							<span className="tabular-nums">{whereOf(status)}</span>
 						) : (
-							<span role="alert" className="text-destructive">
-								{error}
+							<span className="flex flex-col gap-1.5">
+								<span role="alert" className="text-destructive">
+									{error}
+								</span>
+								{isDatabaseNewerError(error) && (
+									<StoreRecoveryActions serverId={status.id} cliChannel={status.cliChannel} />
+								)}
 							</span>
 						)
 					}
 				>
-					{cli === null && <Install id={status.id} />}
+					{cli === null && <Install id={status.id} cliChannel={status.cliChannel} />}
 					{usable && server._tag === "Stopped" && (
 						<Button
 							size="sm"
@@ -386,10 +348,20 @@ function Service({ status }: { readonly status: LocalServerStatus }) {
 				{cli === null && (
 					<Row title="Install in a Terminal">
 						<div className={field}>
-							<CopyCommand command={INSTALL} />
+							<CopyCommand command={installCommand(status.cliChannel)} />
 						</div>
 					</Row>
 				)}
+				<Row
+					title="CLI Channel"
+					description={
+						cli?.custom
+							? "Applies when Executable uses the managed CLI"
+							: "Dev installs prereleases; Latest installs stable releases"
+					}
+				>
+					<CliChannelSelector channel={status.cliChannel} hasInstalledCli={usable && !cli?.custom} />
+				</Row>
 				<Row
 					title="Executable"
 					description={cli !== null && !cli.custom ? `Found at ${tilde(cli.path)}` : "Path to the codework binary"}

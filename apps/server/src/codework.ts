@@ -1,7 +1,7 @@
 import { Host as Mirror } from "@codeworksh/schema/host";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { NodeSocket } from "@effect/platform-node";
-import { Deferred, Duration, Effect, FileSystem, Layer, Option, Schedule, Schema, Stream } from "effect";
+import { Deferred, Duration, Effect, FileSystem, Latch, Layer, Option, Schedule, Schema, Scope, Stream } from "effect";
 import { RpcClient, RpcSerialization } from "effect/rpc";
 import { Socket } from "effect/socket";
 /* @effect-diagnostics nodeBuiltinImport:off -- a home's registration is a file path. */
@@ -136,47 +136,254 @@ export const layer = local(registration, (socket) =>
 	Servers.Service.use((servers) => Effect.succeed(endOnHomeChange(socket, servers.homeChanges))),
 );
 
-/**
- * A remote server's URL with a fresh ticket for this app's key, taken on every connect. A server that
- * refuses the key (revoked or lapsed) has the pairing dropped from the row, which ends this connection
- * (the sync follows the row), so it waits rather than asking again; so does a row without one. Only a
- * refusal signed with the key it paired with counts: any other answer marks the address as another
- * machine's, and a refusal from a clock past the proof window marks the clocks apart. Neither is
- * connected to; the attempt fails, so the connection tries again later. Interruptible, as {@link waitFor} is.
- */
-const ticketed = (row: Servers.RemoteRow) =>
-	Effect.gen(function* () {
-		const { device, machineKey } = row;
-		if (device === null || machineKey === null) return yield* Effect.never;
-		const servers = yield* Servers.Service;
-		const failed = (cause: unknown) =>
-			new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: "Unknown", cause }) });
-		const answer = yield* Pairing.ticket(row.url, device, servers.deviceKey, machineKey).pipe(
-			Effect.mapError(failed),
-		);
-		switch (answer._tag) {
-			case "Ticket":
-				yield* servers.answered(row.id, null);
-				return { url: row.url, token: answer.ticket };
-			case "Stranger":
-				yield* servers.answered(row.id, { kind: "machine", fingerprint: answer.fingerprint });
-				return yield* Effect.fail(failed("The address answers as a different Machine"));
-			case "Clock":
-				yield* servers.answered(row.id, { kind: "clock", skew: answer.skew });
-				return yield* Effect.fail(failed("This computer's clock differs from the Machine's"));
-			case "Refused":
-				yield* servers.unpair(row.id, device);
-				return yield* Effect.never;
-		}
-	}).pipe(Effect.interruptible);
+const openError = (cause: unknown) =>
+	new Socket.SocketError({ reason: new Socket.SocketOpenError({ kind: "Unknown", cause }) });
 
 /**
- * A connection to one machine's server: a remote one at its URL with a ticket per socket, a local
- * one at what its home registers, read on every connect as {@link layer} does.
+ * Wraps a per-connection `acquire` into a reconnectable `Socket.Socket`: each `reader` acquisition
+ * dials a fresh transport (direct WebSocket or Iroh) and binds `writer` to it while open.
+ */
+const reconnectingSocket = (
+	acquire: Effect.Effect<
+		{ readonly reader: Socket.Reader; readonly writer: Socket.Writer },
+		Socket.SocketError,
+		Scope.Scope
+	>,
+): Socket.Socket => {
+	let currentWriter: Socket.Writer | undefined;
+	const latch = Latch.makeUnsafe(false);
+
+	return Socket.make({
+		reader: Effect.gen(function* () {
+			const scope = yield* Effect.scope;
+			const { reader, writer } = yield* acquire.pipe(Effect.interruptible);
+			currentWriter = writer;
+			latch.openUnsafe();
+			yield* Scope.addFinalizer(
+				scope,
+				Effect.sync(() => {
+					if (currentWriter === writer) {
+						currentWriter = undefined;
+						latch.closeUnsafe();
+					}
+				}),
+			);
+			return reader;
+		}),
+		writer: Effect.succeed({
+			write: (chunk) =>
+				latch.await.pipe(
+					Effect.andThen(
+						Effect.suspend(() =>
+							currentWriter === undefined
+								? Effect.fail(
+										new Socket.SocketError({
+											reason: new Socket.SocketWriteError({ cause: "Socket closed" }),
+										}),
+									)
+								: currentWriter.write(chunk),
+						),
+					),
+				),
+			writeAll: (chunks) =>
+				latch.await.pipe(
+					Effect.andThen(
+						Effect.suspend(() =>
+							currentWriter === undefined
+								? Effect.fail(
+										new Socket.SocketError({
+											reason: new Socket.SocketWriteError({ cause: "Socket closed" }),
+										}),
+									)
+								: currentWriter.writeAll(chunks),
+						),
+					),
+				),
+		}),
+	});
+};
+
+/**
+ * Dials a paired machine: tries its direct WebSocket URL first when it has one (keeping mismatch,
+ * clock-skew and unpair semantics exact), and falls back to Iroh when no URL is set or the direct
+ * route is unreachable.
+ */
+const pairedSocket = (row: Servers.RemoteRow) =>
+	Effect.gen(function* () {
+		const servers = yield* Servers.Service;
+		const makeWs = yield* Socket.WebSocketConstructor;
+
+		const dialWs = (url: string, device: string, machineKey: NonNullable<Servers.RemoteRow["machineKey"]>) =>
+			Effect.gen(function* () {
+				const answer = yield* Pairing.ticket(url, device, servers.deviceKey, machineKey).pipe(
+					Effect.mapError((cause) => ({ _tag: "Transport" as const, cause })),
+				);
+				switch (answer._tag) {
+					case "Ticket": {
+						yield* servers.answered(row.id, null);
+						const wsSocket = yield* open(Effect.succeed({ url, token: answer.ticket }), {
+							openTimeout: "5 seconds",
+						}).pipe(Effect.provideService(Socket.WebSocketConstructor, makeWs));
+						const writer = yield* wsSocket.writer;
+						const reader = yield* wsSocket.reader.pipe(
+							Effect.mapError((cause) => ({ _tag: "Transport" as const, cause })),
+						);
+						return { reader, writer };
+					}
+					case "Stranger":
+						yield* servers.answered(row.id, { kind: "machine", fingerprint: answer.fingerprint });
+						return yield* Effect.fail({
+							_tag: "Terminal" as const,
+							error: openError("The address answers as a different Machine"),
+						});
+					case "Clock":
+						yield* servers.answered(row.id, { kind: "clock", skew: answer.skew });
+						return yield* Effect.fail({
+							_tag: "Terminal" as const,
+							error: openError("This computer's clock differs from the Machine's"),
+						});
+					case "Insecure":
+						return yield* Effect.fail({
+							_tag: "Insecure" as const,
+							reason: answer.reason,
+							error: openError(
+								answer.reason === "public_peer"
+									? "The Machine refused an unencrypted connection from a public IP address"
+									: "The Machine refused an unencrypted connection",
+							),
+						});
+					case "Refused":
+						yield* servers.unpair(row.id, device);
+						return yield* Effect.never;
+				}
+			});
+
+		const dialIroh = (device: string, endpointId: string) =>
+			Effect.gen(function* () {
+				const { socket } = yield* servers.iroh
+					.connect({
+						target: { endpointId, relayUrl: row.irohRelayUrl },
+						hello: { type: "hello", protocol: 1, kind: "device", device },
+					})
+					.pipe(
+						Effect.catch((error) => {
+							if (error.reason === "unauthorized") {
+								return servers.unpair(row.id, device).pipe(Effect.andThen(Effect.never));
+							}
+							return Effect.fail(openError(error));
+						}),
+					);
+				yield* servers.answered(row.id, null);
+				const writer = yield* socket.writer;
+				const reader = yield* socket.reader;
+				return { reader, writer };
+			});
+
+		return reconnectingSocket(
+			Effect.gen(function* () {
+				const { device, machineKey, url, irohEndpointId, secureTransport } = row;
+				if (device === null || machineKey === null) return yield* Effect.never;
+				if (url !== null) {
+					if (secureTransport && URL.parse(url)?.protocol !== "wss:") {
+						// Never downgrade a machine paired over Iroh or wss:// to plain ws://.
+						if (irohEndpointId !== null && servers.iroh.available) {
+							return yield* dialIroh(device, irohEndpointId);
+						}
+						yield* servers.answered(row.id, { kind: "insecure", reason: "tls_required" });
+						return yield* Effect.fail(openError("Refusing to downgrade an encrypted machine to plain ws://"));
+					}
+					type WsFallback =
+						| {
+								readonly _tag: "Insecure";
+								readonly reason: Pairing.InsecureReason;
+								readonly cause: Socket.SocketError;
+						  }
+						| { readonly _tag: "Fallback"; readonly cause: unknown };
+					const wsAttempt = yield* dialWs(url, device, machineKey).pipe(
+						Effect.map((ok) => ({ _tag: "Ok" as const, value: ok })),
+						Effect.catch((failure): Effect.Effect<WsFallback, Socket.SocketError> =>
+							failure._tag === "Terminal"
+								? Effect.fail(failure.error)
+								: failure._tag === "Insecure"
+									? Effect.succeed({
+											_tag: "Insecure" as const,
+											reason: failure.reason,
+											cause: failure.error,
+										})
+									: Effect.succeed({ _tag: "Fallback" as const, cause: failure.cause }),
+						),
+					);
+					if (wsAttempt._tag === "Ok") return wsAttempt.value;
+					if (irohEndpointId !== null && servers.iroh.available) {
+						return yield* dialIroh(device, irohEndpointId).pipe(
+							Effect.tapError(() =>
+								wsAttempt._tag === "Insecure"
+									? servers.answered(row.id, { kind: "insecure", reason: wsAttempt.reason })
+									: Effect.void,
+							),
+						);
+					}
+					if (wsAttempt._tag === "Insecure") {
+						yield* servers.answered(row.id, { kind: "insecure", reason: wsAttempt.reason });
+					}
+					return yield* Effect.fail(openError(wsAttempt.cause));
+				}
+				if (irohEndpointId === null || !servers.iroh.available) {
+					return yield* Effect.fail(openError("No reachable route for paired machine"));
+				}
+				return yield* dialIroh(device, irohEndpointId);
+			}),
+		);
+	});
+
+/**
+ * Dials a machine Relay vouches for, over Iroh only, as the signed-in account. An owner row must be
+ * welcomed as the owner: everything the app does with it assumes full control.
+ */
+const actorSocket = (row: Servers.RemoteRow) =>
+	Effect.gen(function* () {
+		const servers = yield* Servers.Service;
+		return reconnectingSocket(
+			Effect.gen(function* () {
+				const accountId = yield* servers.accountId;
+				const { scope, irohEndpointId, irohRelayUrl } = row;
+				if (accountId === null || scope === null || irohEndpointId === null || !servers.iroh.available) {
+					return yield* Effect.never;
+				}
+				const { principal, socket } = yield* servers.iroh
+					.connect({
+						target: { endpointId: irohEndpointId, relayUrl: irohRelayUrl },
+						hello: {
+							type: "hello",
+							protocol: 1,
+							kind: "actor",
+							actor: { id: accountId, scope },
+						},
+					})
+					.pipe(
+						Effect.tapError((error) =>
+							error.reason === "forbidden" && row.accessMode === "member"
+								? servers.rotateScope(row.id, scope).pipe(Effect.asVoid)
+								: Effect.void,
+						),
+						Effect.mapError(openError),
+					);
+				if (row.accessMode === "owner" && principal !== "owner")
+					return yield* Effect.fail(openError("The machine did not grant this account owner access"));
+				const writer = yield* socket.writer;
+				const reader = yield* socket.reader;
+				return { reader, writer };
+			}),
+		);
+	});
+
+/**
+ * A connection to one machine's server: a paired remote one tries its direct URL then Iroh, an
+ * owner or member remote one uses Iroh only, and a local one reads its home's `service.json`.
  */
 export const machine = (row: Servers.Row) =>
 	row.kind === "remote"
-		? connect(Layer.effect(Socket.Socket, open(ticketed(row))))
+		? connect(Layer.effect(Socket.Socket, row.accessMode === "paired" ? pairedSocket(row) : actorSocket(row)))
 		: local(
 				Effect.gen(function* () {
 					return yield* registrationAt((yield* Servers.Service).homeOf(row).path);

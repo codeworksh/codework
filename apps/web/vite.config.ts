@@ -11,11 +11,27 @@ export default defineConfig({
 		{
 			name: "codework:require-clerk-key",
 			configResolved(config) {
+				if (config.mode === "test") return;
 				const key: unknown = config.env.CLERK_PUBLISHABLE_KEY;
-				if (config.mode === "test" || (typeof key === "string" && key !== "")) return;
-				throw new Error(
-					`CLERK_PUBLISHABLE_KEY is not set. Add it to ${fileURLToPath(new URL("../../.env.local", import.meta.url))}, or export it, and start again.`,
-				);
+				if (typeof key !== "string" || key.trim() === "") {
+					throw new Error(
+						`CLERK_PUBLISHABLE_KEY is not set. Add it to ${fileURLToPath(new URL("../../.env.local", import.meta.url))}, or export it, and start again.`,
+					);
+				}
+				const rawRelay: unknown = config.env.CODEWORK_RELAY_URL;
+				const relayUrl =
+					typeof rawRelay === "string" && rawRelay.trim() !== ""
+						? rawRelay.trim().replace(/\/+$/, "")
+						: "https://relay.codework.sh";
+				if (
+					config.command === "build" &&
+					relayUrl === "https://relay.codework.sh" &&
+					key.trim().startsWith("pk_test_")
+				) {
+					throw new Error(
+						"Refusing to build against production Relay (https://relay.codework.sh) with a Clerk development key (pk_test_*). Set CLERK_PUBLISHABLE_KEY to the production publishable key (pk_live_*).",
+					);
+				}
 			},
 		},
 		// Route components load as split chunks so feature code stays out of the

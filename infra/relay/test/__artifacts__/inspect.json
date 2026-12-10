@@ -1,0 +1,38 @@
+{
+	"inspect": {
+		"status": 200,
+		"machineIdMatches": true,
+		"host": "terminal-box",
+		"givenName": "Build Box",
+		"os": "linux",
+		"arch": "x64",
+		"keyIdMatches": true,
+		"fingerprintMatches": true,
+		"endpointMatches": true,
+		"requestIp": "198.51.100.42",
+		"replaces": false
+	},
+	"bareApprove": {
+		"status": 400,
+		"tag": "Relay.BadRequest"
+	},
+	"mismatchApprove": {
+		"status": 409,
+		"tag": "Relay.Conflict"
+	},
+	"pinnedApprove": {
+		"status": 200
+	},
+	"rateLimits": {
+		"failedCodeAttemptsBefore429": 10,
+		"inspectHit429": true,
+		"approveHit429": {
+			"status": 429,
+			"tag": "Relay.TooManyRequests"
+		},
+		"registerKeyOkCount": 10,
+		"registerKeyHit429": true,
+		"registerIpOkCount": 20,
+		"registerIpHit429": true
+	}
+}

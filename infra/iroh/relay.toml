@@ -1,0 +1,29 @@
+# Production configuration for CodeWork's managed iroh-relay (iroh.sg.codework.sh).
+# Set IROH_RELAY_HTTP_BEARER_TOKEN in the host environment to match Relay's IROH_AUTH_TOKEN.
+enable_relay = true
+enable_quic_addr_discovery = true
+http_bind_addr = "[::]:80"
+enable_metrics = true
+# Bound on private 6pn IPv6 for Fly's Prometheus scraper; port 9090 is not exposed in fly.toml services.
+metrics_bind_addr = "[::]:9090"
+
+[tls]
+https_bind_addr = "[::]:443"
+quic_bind_addr = "[::]:7842"
+hostname = "iroh.sg.codework.sh"
+cert_mode = "LetsEncrypt"
+cert_dir = "/data/certs"
+prod_tls = true
+contact = "ops@codework.sh"
+
+[access.http]
+url = "https://relay.codework.sh/v1/iroh/auth"
+
+[limits]
+accept_conn_limit = 50.0
+accept_conn_burst = 100
+
+[limits.client.rx]
+# 2 MiB/s steady, 8 MiB burst per relayed endpoint.
+bytes_per_second = 2097152
+max_burst_bytes = 8388608

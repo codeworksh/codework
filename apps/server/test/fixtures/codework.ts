@@ -14,6 +14,7 @@ import type * as LLM from "../../../../packages/harness/src/runner/llm.ts";
 import * as Clones from "../../../../packages/codework/src/server/clones.ts";
 import * as ConnectorService from "../../../../packages/codework/src/connector/service.ts";
 import * as Contract from "../../../../packages/codework/src/server/contract.ts";
+import * as Authority from "../../../../packages/codework/src/server/authority.ts";
 import * as Host from "../../../../packages/codework/src/server/host.ts";
 import * as Identity from "../../../../packages/codework/src/server/identity.ts";
 import * as OAuth from "../../../../packages/codework/src/server/oauth.ts";
@@ -227,6 +228,18 @@ const skewed = Layer.effect(
 	}),
 );
 
+const authorityTimings = (() => {
+	const raw = process.env.CODEWORK_FIXTURE_AUTHORITY_MS;
+	if (!raw) return Layer.empty;
+	const [refresh = 500, life = 1500, neg = 250] = raw.split(",").map(Number);
+	return Layer.succeed(Authority.Config, {
+		refreshInterval: `${refresh} millis`,
+		answerLife: `${life} millis`,
+		negativeCacheTtl: `${neg} millis`,
+		requestTimeout: `${Math.min(life, 1000)} millis`,
+	});
+})();
+
 NodeRuntime.runMain(
 	mode === "sweep"
 		? Effect.gen(function* () {
@@ -241,6 +254,7 @@ NodeRuntime.runMain(
 						? older
 						: Server.layer({ host, port: Number(port), harness, identity }).pipe(
 								Layer.provide(skew === 0 ? Layer.empty : skewed),
+								Layer.provide(authorityTimings),
 							),
 				);
 				yield* Effect.sync(() => process.stdout.write(`${JSON.stringify({ type: "ready" })}\n`));

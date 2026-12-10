@@ -22,8 +22,12 @@ const out = join(root, "dist/sea");
 const assets = join(out, "assets");
 const harness = join(root, "../harness/node_modules");
 
-// Resolved by the harness from `CODEWORK_PACKAGES` (see `src/sea.ts`) instead of being bundled.
-const unpacked = ["just-bash", "@silvia-odwyer/photon-node"];
+// Resolved from `CODEWORK_PACKAGES` (see `src/sea.ts`) instead of being bundled.
+const unpacked = [
+	{ name: "just-bash", from: harness, optional: false },
+	{ name: "@silvia-odwyer/photon-node", from: harness, optional: false },
+	{ name: "@number0/iroh", from: join(root, "node_modules"), optional: true },
+];
 // Only run at install, where @mongodb-js/zstd fetches its prebuilt addon.
 // Only run at install, where @mongodb-js/zstd fetches its prebuilt addon; or only serve just-bash's
 // `js-exec`, which the harness leaves off (no `javascript` option).
@@ -69,8 +73,8 @@ mkdirSync(assets, { recursive: true });
 
 await bundle(join(root, "../harness/src/tool/image/worker.ts"), assets, "worker.mjs");
 
-/** Every package `names` needs at runtime, by name, with its directory in pnpm's store. */
-function closure(names) {
+/** Every package `specs` needs at runtime, by name, with its directory in pnpm's store. */
+function closure(specs) {
 	const found = new Map();
 	const visit = (directory) => {
 		const { name, dependencies, optionalDependencies } = JSON.parse(
@@ -90,7 +94,11 @@ function closure(names) {
 			if (!skipped.has(dependency) && existsSync(linked)) visit(realpathSync(linked));
 		}
 	};
-	for (const name of names) visit(realpathSync(join(harness, name)));
+	for (const { name, from, optional } of specs) {
+		const linked = join(from, name);
+		if (optional && !existsSync(linked)) continue;
+		visit(realpathSync(linked));
+	}
 	return found;
 }
 

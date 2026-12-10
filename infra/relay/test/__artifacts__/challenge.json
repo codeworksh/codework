@@ -1,0 +1,35 @@
+{
+	"challenge": {
+		"hasValue": true,
+		"expiresIn": 120
+	},
+	"replay": {
+		"status": 401,
+		"tag": "Relay.Unauthorized"
+	},
+	"expired": {
+		"status": 401,
+		"tag": "Relay.Unauthorized"
+	},
+	"otherInspect": {
+		"status": 404,
+		"tag": "Relay.NotFound"
+	},
+	"otherApprove": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"missingChallengeApprove": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"wrongFlowApprove": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"approved": {
+		"status": 200,
+		"pollStatus": "approved",
+		"machineMatches": true
+	}
+}

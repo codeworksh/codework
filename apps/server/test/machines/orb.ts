@@ -60,7 +60,7 @@ export const machine = (name: string) => {
 		);
 		return JSON.parse(out.trim().split("\n").at(-1)!) as Array<unknown>;
 	};
-	/** A fresh pairing code, as `codework service pair` prints it there. */
+	/** A fresh pairing code, as `codework machine pair` prints it there. */
 	const pair = async () => ((await drive([["device.pair", {}]]))[0] as { code: string }).code;
 	// The suite's own device, which its calls from the Mac take tickets with; paired again once refused.
 	const key = Effect.runPromise(Jws.generate());
@@ -105,7 +105,7 @@ export const machine = (name: string) => {
 		/** Sweeps the store's open runs as a start would, without listening. */
 		sweep: () => script("start.sh", ["sweep"]),
 		stop: (signal: "TERM" | "KILL" = "TERM") => script("stop.sh", [signal]),
-		net: (mode: "cut" | "restore" | "slow" | "fast") => script("net.sh", [mode]),
+		net: (mode: "cut" | "restore" | "udp-cut" | "udp-restore" | "slow" | "fast") => script("net.sh", [mode]),
 		/** A fresh CodeWork home: a new store, keeping the devices paired with it and the key they paired with. */
 		wipe: () =>
 			sh(

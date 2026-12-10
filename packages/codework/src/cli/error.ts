@@ -47,7 +47,7 @@ const isSettingsError = Schema.is(Settings.SettingsError);
 const isSandboxDriverNotRegisteredError = Schema.is(SandboxError.SandboxDriverNotRegisteredError);
 const isSandboxDriverRegistrationError = Schema.is(SandboxError.SandboxDriverRegistrationError);
 const isExecutionError = Schema.is(Client.ExecutionError);
-const isDatabaseOutdatedError = Schema.is(Database.OutdatedError);
+const isDatabaseBootError = Schema.is(Database.BootError);
 
 const credentialHint = (provider: string): string => {
 	switch (provider) {
@@ -197,6 +197,24 @@ const settingsHint = (reason: Settings.SettingsError["reason"]): string => {
 	}
 };
 
+const databaseBootHint = (error: Database.BootError): string => {
+	switch (error.code) {
+		case "database-newer":
+			return "hint: update codework, or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh";
+		case "disk-space":
+			return "hint: free up disk space and retry";
+		case "database-unavailable":
+			return "hint: check file permissions, path, and whether another process holds a lock on the database";
+		case "migration-failed":
+			return error.backupPath !== undefined && !error.message.includes("automatic rollback also failed")
+				? "hint: the database was restored from the backup above; retry after resolving the error, or run `codework cleanup store` (with any --home/--database flags) to start fresh"
+				: "hint: restore from a backup or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh";
+		case "database-corrupt":
+		case "migration-diverged":
+			return "hint: restore a backup or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh";
+	}
+};
+
 /** Render typed SDK errors for humans without exposing Effect causes or provider payloads. */
 export const renderError = (error: unknown): string => {
 	if (isSandboxDriverNotRegisteredError(error)) {
@@ -208,8 +226,15 @@ export const renderError = (error: unknown): string => {
 	if (isInvalidInputError(error)) {
 		return `error: ${error.message}\n`;
 	}
-	if (isDatabaseOutdatedError(error)) {
-		return `error[database-outdated]: ${error.message}\n`;
+	if (isDatabaseBootError(error)) {
+		return (
+			[
+				`error[${error.code}]: ${error.message}`,
+				`database: ${error.dbPath}`,
+				...(error.backupPath === undefined ? [] : [`backup: ${error.backupPath}`]),
+				databaseBootHint(error),
+			].join("\n") + "\n"
+		);
 	}
 	if (isOAuthError(error)) {
 		return (

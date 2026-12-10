@@ -111,6 +111,7 @@ export const codework = async (
 	const args = [fixture, home, String(port), ...(options.older === true ? ["127.0.0.1", "older"] : [])];
 	const proc = spawn(process.execPath, ["--conditions=development", ...args], {
 		env: {
+			CODEWORK_IROH_RELAYS: "",
 			...process.env,
 			...(options.host === undefined ? {} : { CODEWORK_FIXTURE_HOST: options.host ?? "" }),
 			...(options.relay === undefined ? {} : { CODEWORK_RELAY_URL: options.relay }),
@@ -136,9 +137,9 @@ export const codework = async (
 		/** The oldest held reply takes its next step. */
 		release: () => proc.stdin!.write("release\n"),
 		run,
-		/** A fresh pairing code, as `codework service pair` prints it. */
+		/** A fresh pairing code, as `codework machine pair` prints it. */
 		pair: () => run((rpc) => rpc["device.pair"]({})).then(({ code }) => code),
-		/** The fingerprint of its machine key, as `codework service pair` prints it. */
+		/** The fingerprint of its machine key, as `codework machine pair` prints it. */
 		fingerprint: () => run((rpc) => rpc["device.pair"]({})).then(({ fingerprint }) => fingerprint),
 	};
 };
@@ -157,6 +158,7 @@ export const stable = (status: ServerStatus | undefined) => {
 				version: rest.version === null ? null : "<version>",
 				seenAt: rest.seenAt === null ? null : "<time>",
 				fingerprint: rest.fingerprint === null ? null : "<fingerprint>",
+				irohEndpointId: rest.irohEndpointId === null ? null : "<endpoint id>",
 				machineId: rest.machineId === null ? null : "<machine id>",
 			}
 		: rest;
@@ -168,7 +170,13 @@ export type AppRpc = Effect.Success<typeof appClient>;
 /** The app server with its database in `home`; its own CLI home names no CodeWork server. `env` is added to its own. */
 export const app = async (home: string, env: Record<string, string> = {}) => {
 	const proc = spawn(process.execPath, ["--conditions=development", appEntry], {
-		env: { ...process.env, CODEWORK_DATABASE: join(home, "app.db"), CODEWORK_HOME_DIR: join(home, "cli"), ...env },
+		env: {
+			CODEWORK_IROH_RELAYS: "",
+			...process.env,
+			CODEWORK_DATABASE: join(home, "app.db"),
+			CODEWORK_HOME_DIR: join(home, "cli"),
+			...env,
+		},
 		stdio: ["ignore", "pipe", "inherit"],
 	});
 	processes.add(proc);

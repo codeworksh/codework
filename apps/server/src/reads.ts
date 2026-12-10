@@ -38,13 +38,14 @@ const model = (provider: string | null, id: string | null) =>
 
 /** The machine columns a read selects to name it by {@link Servers.nameOf}. */
 export const MACHINE =
-	"machine.kind AS machine_kind, machine.name AS machine_override, machine.label AS machine_label, machine.host AS machine_host, machine.url AS machine_url";
+	"machine.kind AS machine_kind, machine.name AS machine_override, machine.label AS machine_label, machine.host AS machine_host, machine.url AS machine_url, machine.iroh_endpoint_id AS machine_iroh_endpoint_id";
 export interface MachineColumns {
 	readonly machineKind: string;
 	readonly machineOverride: string | null;
 	readonly machineLabel: string | null;
 	readonly machineHost: string | null;
 	readonly machineUrl: string | null;
+	readonly machineIrohEndpointId: string | null;
 }
 export const machineName = (row: MachineColumns) =>
 	Servers.nameOf({
@@ -53,6 +54,7 @@ export const machineName = (row: MachineColumns) =>
 		label: row.machineLabel,
 		host: row.machineHost,
 		url: row.machineUrl,
+		irohEndpointId: row.machineIrohEndpointId,
 	});
 
 /** The machine filter of `sidebar.list`. */

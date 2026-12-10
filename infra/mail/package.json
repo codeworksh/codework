@@ -1,0 +1,23 @@
+{
+	"name": "@codeworksh/mail",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Transactional email Worker on Cloudflare Email Service, at mail.codework.sh.",
+	"type": "module",
+	"scripts": {
+		"dev": "alchemy dev --env-file ../../.env.local",
+		"deploy": "alchemy deploy --stage live --env-file ../../.env.production",
+		"test": "vp test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@codeworksh/schema": "workspace:*",
+		"effect": "4.0.5"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"alchemy": "2.0.0-beta.81",
+		"typescript": "catalog:",
+		"vite-plus": "catalog:"
+	}
+}

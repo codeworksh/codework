@@ -34,7 +34,17 @@ The desktop app signs everyone in and asks Relay for their workspaces, so it nee
 export CODEWORK_RELAY_URL=http://127.0.0.1:8787
 ```
 
-Every checkout shares Relay's one local database, and its README has the fix for when a changed migration leaves that database behind.
+Each checkout keeps its own Relay database, a file under `.scratch/relay`, and Relay's README has the fix for when a changed migration leaves that database behind.
+
+### 1b. Managed `iroh-relay` (Optional, for Relayed P2P)
+
+To exercise relayed Iroh connections locally, start Relay with `IROH_AUTH_TOKEN=dev-secret` and `IROH_RELAYS=http://127.0.0.1:3340`, then run `iroh-relay` with [infra/iroh/dev.toml](../../infra/iroh/dev.toml). The RPC server and desktop app read the relay list from Relay, so their shells need nothing more:
+
+```sh
+IROH_RELAY_HTTP_BEARER_TOKEN=dev-secret iroh-relay --dev --config-path infra/iroh/dev.toml
+```
+
+See [infra/iroh/README.md](../../infra/iroh/README.md) for details.
 
 ### 2. CodeWork RPC Server
 
@@ -52,7 +62,7 @@ Flags after the task name go to the CLI. Any other command runs against the same
 vp run dev:desktop
 ```
 
-[dev.mjs](../../apps/desktop/scripts/dev.mjs) starts the UI on Vite at `127.0.0.1:5173`, watches the Electron and app server bundles, then opens Electron as **CodeWork Local**. Electron main starts the app server, which keeps `app.db` in `<home>/desktop/local/` and connects to the server the home's `service.json` names.
+[dev.mjs](../../apps/desktop/scripts/dev.mjs) starts the UI on Vite at `127.0.0.1:5173`, watches the Electron and app server bundles, then opens Electron as **CodeWork(Local)**. Electron main starts the app server, which keeps `app.db` in `<home>/desktop/local/` and connects to the server the home's `service.json` names.
 
 - A rebuilt Electron or app server bundle restarts Electron, and the app server with it. UI changes hot-reload.
 - Quitting the app window ends the dev session. Ctrl+C in the shell stops every child.

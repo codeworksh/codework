@@ -1,73 +1,108 @@
+import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Effect, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { approveAtom, machinesAtom, relayFailure } from "../kernel/relay";
+import {
+	approveAtom,
+	linkMachineAtom,
+	machinesAtom,
+	machinesKey,
+	relayFailure,
+	requestChallenge,
+} from "../kernel/relay";
 import { Server } from "../kernel/rpc";
-import { defaultServerAtom } from "../kernel/servers";
+import { defaultServerAtom, serversAtom } from "../kernel/servers";
 
-/** This machine (the default CodeWork server) and the workspaces it is connected to. */
+/** This machine (the default CodeWork server) and its Relay registration. */
 export function useMachineAtom() {
 	const home = useAtomValue(defaultServerAtom)?.home.path;
 	return Server.query("machine.info", undefined, { reactivityKeys: ["codework", home] });
 }
 
-/** Disconnects this machine, or a paired one by its `serverId`, from a workspace. */
+/** Deregisters this machine, or a paired one by its `serverId`, from Relay. */
 export const disconnectAtom = Server.mutation("machine.disconnect");
 
 /**
- * A connect of a machine to one workspace, running while something reads it: the latest of its events,
- * the code to approve and then the link. Closing the dialog that reads it cancels the connect. Keyed by
- * `<serverId>/<workspaceId>`, with no server id for this machine.
+ * A registration of a machine with Relay, running while something reads it: requests a single-use
+ * account-bound challenge from Relay, passes it to `machine.connect` so the machine signs it into
+ * its registration JWS, then emits the code and registration alongside that challenge.
  */
-const connectAtom = Atom.family((key: string) => {
-	const [serverId = "", workspaceId = ""] = key.split("/");
-	const payload = serverId === "" ? { workspaceId } : { workspaceId, serverId };
-	return Server.runtime.atom(
-		Stream.unwrap(Server.use((client) => Effect.succeed(client("machine.connect", payload)))),
-	);
-});
+const connectAtom = Atom.family((serverId: string) =>
+	Server.runtime.atom(
+		Stream.unwrap(
+			Effect.gen(function* () {
+				const { challenge } = yield* requestChallenge;
+				const payload = serverId === "" ? { challenge } : { serverId, challenge };
+				const stream = yield* Server.use((client) => Effect.succeed(client("machine.connect", payload)));
+				return stream.pipe(Stream.map((event) => ({ event, challenge })));
+			}),
+		),
+	),
+);
 
 /**
- * Connects this machine, or the paired machine `serverId`, to a workspace while mounted, and approves
- * its code as the signed-in member. After Approve it holds as `approved` until the link arrives, which
- * the relay reports on its next poll a few seconds later, so the code is never approved twice.
- * Unmounting cancels the connect.
+ * Registers this machine, or the paired machine `serverId`, with Relay while mounted, approves its
+ * code as the signed-in account, and links it to `workspace` if it is a shared workspace.
  */
-export function useConnect(workspaceId: string, serverId?: string) {
-	const key = `${serverId ?? ""}/${workspaceId}`;
-	const progress = useAtomValue(connectAtom(key));
-	const restart = useAtomRefresh(connectAtom(key));
+export function useConnect(workspace: Relay.Workspace, serverId?: string) {
+	const progress = useAtomValue(connectAtom(serverId ?? ""));
+	const restart = useAtomRefresh(connectAtom(serverId ?? ""));
+	const servers = useAtomValue(serversAtom);
 	const refreshMachine = useAtomRefresh(useMachineAtom());
-	const refreshMachines = useAtomRefresh(machinesAtom(workspaceId));
+	const refreshMachines = useAtomRefresh(machinesAtom(machinesKey(workspace)));
 	const approve = useAtomSet(approveAtom, { mode: "promise" });
-	const [sent, setSent] = useState<"approving" | "approved" | null>(null);
-	// The approved code stays on screen once the stream moves past it, until the link folds the step.
+	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
+	// For a paired remote server whose key fingerprint is already pinned, echo its keyId so a
+	// compromised paired host cannot forward our challenge to a third machine.
+	const pinnedServer =
+		serverId !== undefined && AsyncResult.isSuccess(servers)
+			? servers.value.find((server) => server.kind === "remote" && server.id === serverId)
+			: undefined;
+	const pinnedKeyId =
+		pinnedServer?.kind === "remote" && pinnedServer.fingerprint?.startsWith("SHA256:")
+			? pinnedServer.fingerprint.slice("SHA256:".length)
+			: undefined;
+	const [sent, setSent] = useState<"approving" | "approved" | "linked" | null>(null);
+	// The approved code stays on screen once the stream moves past it, until the registration finishes.
 	const [approved, setApproved] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | null>(null);
-	const event = AsyncResult.isSuccess(progress) ? progress.value : undefined;
+	const result = AsyncResult.isSuccess(progress) ? progress.value : undefined;
+	const event = result?.event;
+	const challenge = result?.challenge;
 	const failure = AsyncResult.isFailure(progress) ? relayFailure(progress.cause) : null;
-	const linked = event?._tag === "Connected" ? event.connected : undefined;
+	const registered = event?._tag === "Connected" ? event.connected : undefined;
 	const code = event?._tag === "Code" ? event.userCode : approved;
-	// The relay lists it now, and the machine holds the key.
+	const shared = !Relay.isPersonalWorkspace(workspace);
 	useEffect(() => {
-		if (linked === undefined) return;
-		refreshMachine();
-		refreshMachines();
-	}, [linked, refreshMachine, refreshMachines]);
-	const phase =
-		linked !== undefined
-			? "connected"
-			: failure !== null
-				? "failed"
-				: (sent ?? (code === undefined ? "starting" : "code"));
+		if (registered === undefined) return;
+		if (!shared) {
+			refreshMachine();
+			refreshMachines();
+			return;
+		}
+		linkMachine({ workspaceId: workspace.id, machineId: registered.machineId }).then(
+			() => {
+				setSent("linked");
+				refreshMachine();
+				refreshMachines();
+			},
+			(cause: unknown) => setError(relayFailure(cause)),
+		);
+	}, [registered, shared, workspace.id, linkMachine, refreshMachine, refreshMachines]);
+	const connected = registered !== undefined && (!shared || sent === "linked");
+	const phase = connected
+		? "connected"
+		: failure !== null
+			? "failed"
+			: ((sent === "linked" ? "approved" : sent) ?? (code === undefined ? "starting" : "code"));
 	return {
 		phase,
 		code,
 		/** Whether Cancel can still stop it: not once approved. */
 		cancellable: phase !== "approved" && phase !== "connected",
-		linked,
+		linked: connected ? registered : undefined,
 		error: failure ?? error,
 		/** Approves the code, or after a failure starts the connect again for a new one. */
 		act: () => {
@@ -78,11 +113,15 @@ export function useConnect(workspaceId: string, serverId?: string) {
 				restart();
 				return;
 			}
-			if (code === undefined || sent !== null) return;
+			if (code === undefined || challenge === undefined || sent !== null) return;
 			setSent("approving");
 			setApproved(code);
 			setError(null);
-			approve({ userCode: code, workspaceId }).then(
+			approve({
+				userCode: code,
+				challenge,
+				...(pinnedKeyId === undefined ? {} : { keyId: pinnedKeyId }),
+			}).then(
 				() => setSent("approved"),
 				(cause: unknown) => {
 					setError(relayFailure(cause));

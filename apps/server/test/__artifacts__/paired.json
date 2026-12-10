@@ -7,6 +7,10 @@
 		"label": null,
 		"isDefault": false,
 		"url": "<machine url>",
+		"irohEndpointId": "<endpoint id>",
+		"irohRelayUrl": null,
+		"accessMode": "paired",
+		"scope": null,
 		"paired": true,
 		"fingerprint": "<fingerprint>",
 		"mismatch": null,
@@ -14,7 +18,7 @@
 		"seenAt": "<time>",
 		"version": "<version>",
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"round trip": {
 		"while online": "number",
@@ -30,6 +34,10 @@
 			"label": "Build Box",
 			"isDefault": false,
 			"url": "<machine url>",
+			"irohEndpointId": "<endpoint id>",
+			"irohRelayUrl": null,
+			"accessMode": "paired",
+			"scope": null,
 			"paired": true,
 			"fingerprint": "<fingerprint>",
 			"mismatch": null,
@@ -37,7 +45,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"machine.info givenName": "Build Box"
 	},
@@ -51,6 +59,10 @@
 			"label": null,
 			"isDefault": false,
 			"url": "<machine url>",
+			"irohEndpointId": "<endpoint id>",
+			"irohRelayUrl": null,
+			"accessMode": "paired",
+			"scope": null,
 			"paired": true,
 			"fingerprint": "<fingerprint>",
 			"mismatch": null,
@@ -58,7 +70,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"machine.info givenName": null
 	},
@@ -71,6 +83,10 @@
 			"label": null,
 			"isDefault": false,
 			"url": "<machine url>",
+			"irohEndpointId": "<endpoint id>",
+			"irohRelayUrl": null,
+			"accessMode": "paired",
+			"scope": null,
 			"paired": true,
 			"fingerprint": "<fingerprint>",
 			"mismatch": null,
@@ -78,7 +94,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"servers.label": {
 			"_tag": "Server.ServersError",
@@ -93,6 +109,10 @@
 		"label": null,
 		"isDefault": false,
 		"url": "<machine url>",
+		"irohEndpointId": "<endpoint id>",
+		"irohRelayUrl": null,
+		"accessMode": "paired",
+		"scope": null,
 		"paired": true,
 		"fingerprint": "<fingerprint>",
 		"mismatch": null,
@@ -100,7 +120,7 @@
 		"seenAt": "<time>",
 		"version": "<version>",
 		"machineId": "<machine id>",
-		"workspaces": []
+		"relay": null
 	},
 	"servers.update with a name": {
 		"_tag": "Server.ServersError",
@@ -119,6 +139,10 @@
 			"label": null,
 			"isDefault": false,
 			"url": "<machine url>",
+			"irohEndpointId": "<endpoint id>",
+			"irohRelayUrl": null,
+			"accessMode": "paired",
+			"scope": null,
 			"paired": false,
 			"fingerprint": "<fingerprint>",
 			"mismatch": null,
@@ -126,7 +150,7 @@
 			"seenAt": "<time>",
 			"version": "<version>",
 			"machineId": "<machine id>",
-			"workspaces": []
+			"relay": null
 		},
 		"servers.label": {
 			"_tag": "Server.ServersError",

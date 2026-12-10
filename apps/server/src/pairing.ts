@@ -10,14 +10,55 @@ const at = (url: string, path: string) => {
 	return `${protocol === "wss:" ? "https:" : "http:"}//${host}${path}`;
 };
 
-/** `request`'s answer when 200; none for a refused credential (401); any other answer fails. */
+export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("Pairing.TooManyAttempts", {
+	retryAfter: Schema.optional(Schema.Finite),
+}) {}
+
+export type InsecureReason = "tls_required" | "public_peer";
+
+export class InsecureTransport extends Schema.TaggedError<InsecureTransport>()("Pairing.InsecureTransport", {
+	reason: Schema.Literals(["tls_required", "public_peer"]),
+	message: Schema.optional(Schema.String),
+}) {}
+
+const TransportRefusal = Schema.Struct({
+	error: Schema.Literals(["tls_required", "public_peer"]),
+	message: Schema.optional(Schema.String),
+});
+const decodeTransportRefusal = Schema.decodeUnknownEffect(TransportRefusal);
+
+const readTransportRefusal = (response: HttpClientResponse.HttpClientResponse) =>
+	response.json.pipe(Effect.flatMap(decodeTransportRefusal), Effect.option);
+
+/** `request`'s answer when 200; none for a refused credential (401); TooManyAttempts on 429; InsecureTransport on 426/403 refusal; any other answer fails. */
 const send = (request: HttpClientRequest.HttpClientRequest) =>
-	HttpClient.execute(request).pipe(
-		Effect.flatMap((response) =>
-			response.status === 401 ? Effect.succeed(undefined) : HttpClientResponse.filterStatusOk(response),
-		),
-		Effect.provide(FetchHttpClient.layer),
-	);
+	Effect.gen(function* () {
+		const response = yield* HttpClient.execute(request).pipe(Effect.timeout("10 seconds"));
+		if (response.status === 401) return undefined;
+		if (response.status === 429) {
+			const retryAfter = Number(response.headers["retry-after"]);
+			return yield* new TooManyAttempts(Number.isFinite(retryAfter) ? { retryAfter } : {});
+		}
+		if (response.status === 426) {
+			const refusal = yield* readTransportRefusal(response);
+			return yield* new InsecureTransport({
+				reason: Option.isSome(refusal) ? refusal.value.error : "tls_required",
+				...(Option.isSome(refusal) && refusal.value.message !== undefined
+					? { message: refusal.value.message }
+					: {}),
+			});
+		}
+		if (response.status === 403) {
+			const refusal = yield* readTransportRefusal(response);
+			if (Option.isSome(refusal)) {
+				return yield* new InsecureTransport({
+					reason: refusal.value.error,
+					...(refusal.value.message !== undefined ? { message: refusal.value.message } : {}),
+				});
+			}
+		}
+		return yield* HttpClientResponse.filterStatusOk(response);
+	}).pipe(Effect.provide(FetchHttpClient.layer));
 
 const decodeGrant = Schema.decodeUnknownEffect(Wire.Grant);
 const decodeRefusal = Schema.decodeUnknownEffect(Wire.Refusal);
@@ -36,14 +77,15 @@ export const exchange = (url: string, code: string, label: string, key: Jws.Priv
 /**
  * How a server answered a ticket request: a ticket; refused by the machine it paired with (revoked or
  * lapsed); refused by it with a clock past the proof window from this computer's, `skew` ms apart
- * (positive when its is ahead), which refuses every proof until one is set right; or anything not
- * signed for this request with the key it paired with, with the `fingerprint` of the key its reply
- * names, unverified, for people to compare.
+ * (positive when its is ahead), which refuses every proof until one is set right; refused because
+ * plain HTTP/WS is disallowed; or anything not signed for this request with the key it paired with,
+ * with the `fingerprint` of the key its reply names, unverified, for people to compare.
  */
 export type Answer =
 	| { readonly _tag: "Ticket"; readonly ticket: string }
 	| { readonly _tag: "Refused" }
 	| { readonly _tag: "Clock"; readonly skew: number }
+	| { readonly _tag: "Insecure"; readonly reason: InsecureReason }
 	| { readonly _tag: "Stranger"; readonly fingerprint: string | null };
 
 /** A ticket for one socket to the server at `url`, proven with `key` as `device`, signed back with `machine`'s key. */
@@ -64,7 +106,20 @@ export const ticket = Effect.fn("Pairing.ticket")(function* (
 	const jws = yield* Jws.sign(proof, key, { kid: yield* Jws.thumbprint(Jws.publicOf(key)) });
 	const response = yield* HttpClient.execute(
 		HttpClientRequest.post(at(url, Wire.ticketsPath)).pipe(HttpClientRequest.bodyJsonUnsafe({ jws })),
-	).pipe(Effect.provide(FetchHttpClient.layer));
+	).pipe(Effect.timeout("5 seconds"), Effect.provide(FetchHttpClient.layer));
+	if (response.status === 426) {
+		const refusal = yield* readTransportRefusal(response);
+		return {
+			_tag: "Insecure",
+			reason: Option.isSome(refusal) ? refusal.value.error : "tls_required",
+		} satisfies Answer;
+	}
+	if (response.status === 403) {
+		const refusal = yield* readTransportRefusal(response);
+		if (Option.isSome(refusal)) {
+			return { _tag: "Insecure", reason: refusal.value.error } satisfies Answer;
+		}
+	}
 	if (response.status !== 201 && response.status !== 401)
 		return { _tag: "Stranger", fingerprint: null } satisfies Answer;
 	const reply = Option.getOrUndefined(

@@ -43,6 +43,16 @@ export class DesktopConnectorError extends Schema.TaggedError<DesktopConnectorEr
 	code: optional(Schema.String),
 }) {}
 
+export const MigrationStatus = Schema.Struct({
+	status: Schema.Literals(["idle", "running", "failed"]),
+	completed: Schema.Int,
+	total: Schema.Int,
+	failed: Schema.Int,
+	label: optional(Schema.String),
+	error: optional(Schema.String),
+});
+export type MigrationStatus = typeof MigrationStatus.Type;
+
 export const ConnectorCatalogResponse = Schema.Struct({
 	schemaVersion: Schema.Literal(1),
 	generatedAt: Schema.String,
@@ -450,6 +460,9 @@ const ServerNaming = {
 	override: Schema.NullOr(Schema.String),
 };
 
+export const CliChannel = Schema.Literals(["latest", "dev"]);
+export type CliChannel = typeof CliChannel.Type;
+
 /** A local server and how it is set up, with its executable and process as found when listed. */
 export const LocalServerStatus = Schema.Struct({
 	id: Schema.String,
@@ -463,9 +476,13 @@ export const LocalServerStatus = Schema.Struct({
 	 * `fallback` the one used otherwise (only the built-in server has one).
 	 */
 	home: Schema.Struct({ path: Schema.String, custom: Schema.Boolean, fallback: Schema.NullOr(Schema.String) }),
+	/** The machine's own id from `<home>/machine.json` or its last connection; none before its first run. */
+	machineId: Schema.NullOr(Schema.String),
 	/** None when no `codework` was found. */
 	cli: Schema.NullOr(CliInstall),
-	/** Newest published CLI version for this app's channel when known, null otherwise. */
+	/** Release channel used when installing and checking updates for the CLI. */
+	cliChannel: CliChannel,
+	/** Newest published CLI version for the selected channel when known, null otherwise. */
 	latestCliVersion: Schema.NullOr(Schema.String),
 	server: CliServer,
 	/** Extra arguments for `codework service start` and `restart`, as typed. */
@@ -476,7 +493,8 @@ export type LocalServerStatus = typeof LocalServerStatus.Type;
 
 /**
  * What keeps a paired machine from connecting: `machine`, its address answers with another key;
- * `clock`, its clock is past the proof window from this computer's.
+ * `clock`, its clock is past the proof window from this computer's; `insecure`, the server refused
+ * an unencrypted HTTP/WebSocket connection.
  */
 export const Mismatch = Schema.Union([
 	Schema.Struct({
@@ -489,12 +507,25 @@ export const Mismatch = Schema.Union([
 		/** The machine's clock minus this computer's, in milliseconds; positive when the machine is ahead. */
 		skew: Schema.Number,
 	}),
+	Schema.Struct({
+		kind: Schema.Literal("insecure"),
+		/** Why the server refused plain HTTP/WebSocket. */
+		reason: Schema.Literals(["tls_required", "public_peer"]),
+	}),
 ]);
 export type Mismatch = typeof Mismatch.Type;
 
 /**
- * A paired machine: a server on another computer, reached with a pairing code. It has no executable or
- * home here. Its hostname and label are the machine's own, as it last reported them.
+ * How this computer accesses a remote machine: full control as a paired device or as the signed-in
+ * account that owns it, or read-only through a shared workspace.
+ */
+export const AccessMode = Schema.Literals(["paired", "owner", "member"]);
+export type AccessMode = typeof AccessMode.Type;
+
+/**
+ * A remote machine: a paired machine reached with a pairing code (full control, via direct URL and/or
+ * Iroh), a machine the signed-in account owns (full control over Iroh), or a shared workspace member
+ * machine reached read-only over Iroh.
  */
 export const RemoteServerStatus = Schema.Struct({
 	id: Schema.String,
@@ -507,7 +538,16 @@ export const RemoteServerStatus = Schema.Struct({
 	/** The friendly name stored on the machine; none when it has none. */
 	label: Schema.NullOr(Schema.String),
 	isDefault: Schema.Boolean,
-	url: Schema.String,
+	/** Direct WebSocket URL; null when reached over Iroh only. */
+	url: Schema.NullOr(Schema.String),
+	/** The machine's Iroh endpoint id (64-char lowercase hex); derived from its key when paired. */
+	irohEndpointId: Schema.NullOr(Schema.String),
+	/** The machine's home iroh-relay URL, when known. */
+	irohRelayUrl: Schema.NullOr(Schema.String),
+	/** `paired` or `owner` for full access, `member` for read-only workspace access over Iroh. */
+	accessMode: AccessMode,
+	/** The workspace id an `owner` or `member` row connects as; null for `paired` rows. */
+	scope: Schema.NullOr(Schema.String),
 	/** Whether this app's key is paired on it; false once the server refuses it (revoked or lapsed): pair again. */
 	paired: Schema.Boolean,
 	/** The fingerprint of the key it paired with, `SHA256:<thumbprint>`; none on a row from before keys. */
@@ -520,12 +560,10 @@ export const RemoteServerStatus = Schema.Struct({
 	seenAt: Schema.NullOr(Schema.Number),
 	/** The build it last reported; none before it was ever reached. */
 	version: Schema.NullOr(Schema.String),
-	/** The machine's own id, as it last reported it; none before it was reached or before its first connect. */
+	/** The machine's own id, as it last reported it; none before it was reached or before its first run. */
 	machineId: Schema.NullOr(Schema.String),
-	/** The workspaces it is linked to, each with the thumbprint of its key, as it last reported them. */
-	workspaces: Schema.Array(
-		Schema.Struct({ id: Schema.String, keyId: Schema.String, leaving: Schema.optionalKey(Schema.Boolean) }),
-	),
+	/** The Relay registration it last reported, or null when unregistered. */
+	relay: Schema.NullOr(Machine.RelayStatus),
 });
 export type RemoteServerStatus = typeof RemoteServerStatus.Type;
 
@@ -545,20 +583,23 @@ export const CliAction = Schema.Literals(["start", "restart", "stop"]);
 export type CliAction = typeof CliAction.Type;
 
 /**
- * A paired machine: its WebSocket URL and a pairing code from `codework service pair` on that machine;
- * it is named by its own label. Another server on this computer is paired the same way, at localhost.
+ * A paired machine: a direct WebSocket URL and/or an Iroh endpoint id, plus a pairing code from
+ * `codework machine pair` on that machine; it is named by its own label.
  */
 export const ServerAdd = Schema.Struct({
 	kind: Schema.Literal("remote"),
-	url: Schema.String,
+	url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	irohEndpointId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	irohRelayUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	code: Schema.String,
 });
 export type ServerAdd = typeof ServerAdd.Type;
 
 /**
  * Changes to a server; an absent field is left as it is. A `null` path goes back to the one found;
- * a blank `name` removes the override; `env` replaces every variable. `url` and `code` are for a remote
- * server only, the rest for a local one; a `code` pairs again, at the new `url` when given.
+ * a blank `name` removes the override; `env` replaces every variable. `url`, `irohEndpointId`,
+ * `irohRelayUrl` and `code` are for a remote server only, the rest for a local one; a `code` pairs
+ * again, at the new `url` or endpoint id when given.
  */
 export const ServerUpdate = Schema.Struct({
 	id: Schema.String,
@@ -567,10 +608,34 @@ export const ServerUpdate = Schema.Struct({
 	home: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	args: Schema.optionalKey(Schema.String),
 	env: Schema.optionalKey(Schema.Array(CliEnvVar)),
-	url: Schema.optionalKey(Schema.String),
+	url: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	irohEndpointId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	irohRelayUrl: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	code: Schema.optionalKey(Schema.String),
 });
 export type ServerUpdate = typeof ServerUpdate.Type;
+
+/**
+ * One machine Relay lists for the signed-in account: `owner` from its own inventory, with its personal
+ * workspace as `workspaceId`, or `member` from a shared workspace it belongs to.
+ */
+export const RelayMachineEntry = Schema.Struct({
+	access: Schema.Literals(["owner", "member"]),
+	workspaceId: Schema.String,
+	machineId: Schema.String,
+	name: Schema.String,
+	endpointId: Schema.String,
+	irohRelayUrl: Schema.NullOr(Schema.String),
+});
+export type RelayMachineEntry = typeof RelayMachineEntry.Type;
+
+/** Proof binding this desktop's Iroh device key to the signed-in account, plus paired endpoints to vouch for. */
+export const EndpointProof = Schema.Struct({
+	endpointId: Schema.String,
+	jws: Schema.String,
+	vouches: Schema.Array(Schema.String),
+});
+export type EndpointProof = typeof EndpointProof.Type;
 
 export const ServerId = Schema.Struct({ id: Schema.String });
 
@@ -935,7 +1000,7 @@ export const Api = RpcGroup.make(
 		success: ModelList,
 		error: Schema.Union([CodeworkUnavailable, ModelsError]),
 	}),
-	/** The default machine and the workspaces it is connected to. */
+	/** The default machine and its Relay registration. */
 	Rpc.make("machine.info", {
 		success: Machine.Status,
 		error: CodeworkUnavailable,
@@ -946,15 +1011,18 @@ export const Api = RpcGroup.make(
 		success: Machine.Status,
 		error: CodeworkUnavailable,
 	}),
-	/** Disconnects the default machine, or the paired machine `serverId`, from a workspace. */
+	/** Deregisters the default machine, or the paired machine `serverId`, from Relay. */
 	Rpc.make("machine.disconnect", {
-		payload: { ...Machine.Disconnect.fields, serverId: Schema.optionalKey(Schema.String) },
+		payload: { serverId: Schema.optionalKey(Schema.String) },
 		success: Machine.Disconnected,
 		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
 	}),
-	/** Connects the default machine, or the paired machine `serverId`, to a workspace: the code to approve, then the link. */
+	/** Registers the default machine, or the paired machine `serverId`, with Relay: the code to approve, then the registration. */
 	Rpc.make("machine.connect", {
-		payload: { workspaceId: Schema.String, serverId: Schema.optionalKey(Schema.String) },
+		payload: {
+			serverId: Schema.optionalKey(Schema.String),
+			challenge: Schema.optionalKey(Schema.String),
+		},
 		success: Machine.ConnectEvent,
 		error: Schema.Union([CodeworkUnavailable, ServersError, Machine.ConnectError]),
 		stream: true,
@@ -1166,11 +1234,38 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: ServersError,
 	}),
+	/** Selects which CLI release channel is used for installs and update checks. */
+	Rpc.make("servers.setCliChannel", {
+		payload: { channel: CliChannel },
+		success: Schema.Void,
+	}),
+	/** Stops the local server, wipes its SQLite store with `codework cleanup store --force`, and restarts it. */
+	Rpc.make("servers.cleanupStore", {
+		payload: { id: Schema.String },
+		success: Schema.Void,
+		error: ServersError,
+	}),
 	/** Runs `codework service <action>` with a local server's executable, home, arguments and variables. */
 	Rpc.make("servers.service", {
 		payload: { id: Schema.String, action: CliAction },
 		success: Schema.Void,
 		error: ServersError,
+	}),
+	/** Signs an `endpoint.bind` proof for this desktop's device key and lists paired endpoints to vouch for. */
+	Rpc.make("servers.endpointProof", {
+		payload: {
+			accountId: Schema.String,
+			extraVouch: Schema.optionalKey(Schema.Array(Schema.String)),
+		},
+		success: EndpointProof,
+	}),
+	/** Reconciles `owner` and `member` rows against the machines Relay lists for the account (null accountId clears all). */
+	Rpc.make("servers.reconcileRelay", {
+		payload: {
+			accountId: Schema.NullOr(Schema.String),
+			entries: Schema.Array(RelayMachineEntry),
+		},
+		success: Schema.Void,
 	}),
 	/**
 	 * Keeps a thread's detail in sync while it is open: the first open stores its newest page, a
@@ -1362,6 +1457,13 @@ export const Api = RpcGroup.make(
 		payload: { ...OnMachine, state: Schema.String },
 		success: DevicePollResult,
 		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("migration.watch", {
+		success: MigrationStatus,
+		stream: true,
+	}),
+	Rpc.make("migration.retry", {
+		success: Schema.Void,
 	}),
 	Rpc.make("kv.get", {
 		payload: KvKey,

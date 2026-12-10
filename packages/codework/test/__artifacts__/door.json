@@ -28,7 +28,9 @@
 	"sessions made by the refused call": 0,
 	"machineId": {
 		"before": "<generated>",
-		"after": "door-machine"
+		"after": "0196f3a0-0000-7000-8000-000000000001",
+		"corrected before registering": "0196f3a0-0000-7000-8000-000000000003",
+		"changed after registering": "This home is machine 0196f3a0-0000-7000-8000-000000000003; its id can't change to 0196f3a0-0000-7000-8000-000000000004. Use another --home."
 	},
 	"cli": {
 		"start": "<other server>\n",

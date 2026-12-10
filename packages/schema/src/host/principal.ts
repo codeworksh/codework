@@ -1,12 +1,17 @@
 import { Context, Schema } from "effect";
 import { RpcMiddleware } from "effect/rpc";
+import type { ActorRef } from "../actor.ts";
 
 /** Who is calling, decided once per connection by the listener's door. */
 export type Principal =
 	/** Holds the home's token, from this computer: nothing stored about who. */
 	| { readonly kind: "local" }
-	/** A paired device, by the id `codework service devices` lists. */
-	| { readonly kind: "device"; readonly id: string };
+	/** A paired device, by the id `codework machine devices` lists. */
+	| { readonly kind: "device"; readonly id: string }
+	/** The machine's owner, admitted via Relay: what a paired device may do. */
+	| { readonly kind: "owner"; readonly actor: ActorRef; readonly name: string | null }
+	/** A workspace member admitted via Relay: read-only allowlisted RPCs only. */
+	| { readonly kind: "actor"; readonly actor: ActorRef; readonly name: string | null };
 
 export class Current extends Context.Service<Current, Principal>()("@codeworksh/cli/server/principal/Current") {}
 
@@ -14,7 +19,7 @@ export class Unauthorized extends Schema.TaggedError<Unauthorized>()("Server.Una
 	message: Schema.String,
 }) {}
 
-/** A call this caller may not make: only this computer manages who is paired, and only a device leaves. */
+/** A call this caller may not make: read-only actor on a write RPC, device or owner managing devices, or local leaving. */
 export class Forbidden extends Schema.TaggedError<Forbidden>()("Server.Forbidden", {
 	message: Schema.String,
 }) {}
@@ -25,7 +30,7 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()("Server.Forbidden
  */
 export class Door extends RpcMiddleware.Service<Door, { provides: Current }>()(
 	"@codeworksh/cli/server/principal/Door",
-	{ error: Unauthorized },
+	{ error: Schema.Union([Unauthorized, Forbidden]) },
 ) {}
 
 export * as HostPrincipal from "./principal.ts";

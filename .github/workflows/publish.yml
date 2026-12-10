@@ -175,9 +175,6 @@ jobs:
             shell: bash
       steps:
          - uses: actions/checkout@v6
-         # The pacman target packs with bsdtar.
-         - if: runner.os == 'Linux'
-           run: sudo apt-get update && sudo apt-get install -y libarchive-tools
          - uses: voidzero-dev/setup-vp@v1.21.1
            with:
               node-version: 24
@@ -185,19 +182,45 @@ jobs:
               cache: false
          # The app packages the web app and the app server it builds, so those install too.
          - run: vp install --frozen-lockfile --filter '@codeworksh/desktop...' --filter '@codeworksh/server...'
+         # macOS only: electron-builder on Windows reads CSC_LINK too and would sign with it. The
+         # notarization key goes to a file, since electron-builder takes APPLE_API_KEY as a path.
+         - if: runner.os == 'macOS'
+           env:
+              APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
+              APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
+              APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+              APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+              APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+           run: |
+              if [ -n "$APPLE_CSC_LINK" ]; then
+                 key="$RUNNER_TEMP/apple-api-key.p8"
+                 (umask 077 && printf '%s' "$APPLE_API_KEY" > "$key")
+                 {
+                    echo "CSC_LINK=$APPLE_CSC_LINK"
+                    echo "CSC_KEY_PASSWORD=$APPLE_CSC_KEY_PASSWORD"
+                    echo "APPLE_API_KEY=$key"
+                    echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID"
+                    echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+                 } >> "$GITHUB_ENV"
+              fi
          - working-directory: apps/desktop
            run: vp run package "$CHANNEL" ${{ matrix.args }}
-         # Installers only; electron-builder's update blockmaps and unpacked app stay behind.
+         # Both Windows arches emit `<channel>.yml`; suffix each before upload so the nightly job merges them.
+         - if: runner.os == 'Windows'
+           run: mv "apps/desktop/dist/${CHANNEL}.yml" "apps/desktop/dist/${CHANNEL}-${{ matrix.target }}.yml"
          - uses: actions/upload-artifact@v7
            with:
               name: desktop-${{ matrix.target }}
               path: |
                  apps/desktop/dist/codework-desktop-*.dmg
+                 apps/desktop/dist/codework-desktop-*.dmg.blockmap
                  apps/desktop/dist/codework-desktop-*.zip
+                 apps/desktop/dist/codework-desktop-*.zip.blockmap
                  apps/desktop/dist/codework-desktop-*.AppImage
                  apps/desktop/dist/codework-desktop-*.deb
-                 apps/desktop/dist/codework-desktop-*.pacman
                  apps/desktop/dist/codework-desktop-*.exe
+                 apps/desktop/dist/codework-desktop-*.exe.blockmap
+                 apps/desktop/dist/*.yml
               if-no-files-found: error
               retention-days: 1
 
@@ -223,5 +246,6 @@ jobs:
               pattern: desktop-*
               path: release
               merge-multiple: true
-         - run: (cd release && sha256sum codework-desktop-* > SHA256SUMS)
+         - run: node scripts/merge-update-manifests.mjs canary release
+         - run: (cd release && shopt -s nullglob && sha256sum codework-desktop-*.{dmg,zip,AppImage,deb,exe} > SHA256SUMS)
          - run: node scripts/github.mjs canary release

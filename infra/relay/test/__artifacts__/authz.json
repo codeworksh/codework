@@ -1,0 +1,144 @@
+{
+	"personalWorkspace": {
+		"link": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		},
+		"list": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		},
+		"unlink": {
+			"status": 400,
+			"tag": "Relay.BadRequest"
+		}
+	},
+	"nonOwnerLink": {
+		"status": 403,
+		"tag": "Relay.Forbidden"
+	},
+	"endpoints": {
+		"subMismatch": {
+			"status": 401,
+			"tag": "Relay.Unauthorized"
+		},
+		"staleBind": {
+			"status": 401,
+			"tag": "Relay.Unauthorized"
+		}
+	},
+	"irohAuth": {
+		"noAuth": 401,
+		"wrongAuth": 401,
+		"registeredMachine": {
+			"status": 200,
+			"body": "true"
+		},
+		"deviceKey": {
+			"status": 200,
+			"body": "true"
+		},
+		"vouch": {
+			"status": 200,
+			"body": "true"
+		},
+		"unknown": {
+			"status": 200,
+			"body": "false"
+		},
+		"revokedMachine": {
+			"status": 200,
+			"body": "false"
+		}
+	},
+	"checks": {
+		"validMember": {
+			"allowed": true,
+			"access": "view",
+			"name": "Ada Lovelace"
+		},
+		"unboundAttacker": {
+			"allowed": false
+		},
+		"vouchedAsActor": {
+			"allowed": false
+		},
+		"crossAccountKey": {
+			"allowed": false
+		},
+		"personalScope": {
+			"allowed": false
+		},
+		"rootClaim": {
+			"allowed": false
+		},
+		"nonMember": {
+			"allowed": false
+		},
+		"unlinkedMachine": {
+			"allowed": false
+		},
+		"owner": {
+			"unlinkedPersonalScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedSharedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedUnrelatedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"unlinkedNonUuidScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"linkedSharedScope": {
+				"allowed": true,
+				"access": "owner",
+				"name": "Ada Lovelace"
+			},
+			"otherAccountsKey": {
+				"allowed": false
+			},
+			"outsiderOnOwnersMachine": {
+				"allowed": false
+			},
+			"expiredKey": {
+				"allowed": false
+			},
+			"unboundKey": {
+				"allowed": false
+			}
+		},
+		"afterMemberRemoved": {
+			"allowed": false
+		},
+		"afterUnbind": {
+			"allowed": false
+		},
+		"nonAdminUnlink": {
+			"status": 403,
+			"tag": "Relay.Forbidden"
+		},
+		"ownerUnlinkStatus": 204,
+		"afterUnlink": {
+			"allowed": false
+		},
+		"afterRevoke": {
+			"status": 401,
+			"tag": "Relay.MachineRevoked"
+		},
+		"ownerAfterRevoke": {
+			"status": 401,
+			"tag": "Relay.MachineRevoked"
+		},
+		"remainingLinksForRevokedMachine": 0
+	}
+}

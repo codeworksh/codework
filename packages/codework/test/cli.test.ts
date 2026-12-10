@@ -210,6 +210,35 @@ describe("codework CLI", () => {
 		expect(result.stdout).toContain("--port");
 	});
 
+	it("keeps machine commands under machine, and connect for Connectors only", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-machine-"));
+		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+		const section = (text: string, name: string) =>
+			(`\n${text}`.split(`\n${name}\n`)[1] ?? "")
+				.split(/\n[A-Z]+\n/)[0]!
+				.split("\n")
+				.map((line) => line.trim())
+				.filter((line) => line !== "");
+		const shown = (...args: ReadonlyArray<string>) => {
+			const result = runIn(home, {}, ...args);
+			return {
+				status: result.status,
+				description: section(result.stdout, "DESCRIPTION"),
+				subcommands: section(result.stdout, "SUBCOMMANDS").map((line) => line.split(/\s+/)[0]),
+				errors: ["ERRORS", "ERROR"].flatMap((name) => section(result.stdout + result.stderr, name)),
+			};
+		};
+		const result = {
+			machine: shown("machine"),
+			connect: shown("connect"),
+			"connect --machine-id": shown("connect", "--machine-id", "0196f3a0-0000-7000-8000-000000000001"),
+			disconnect: shown("disconnect"),
+			service: shown("service"),
+			"machine.json written": existsSync(join(home, "machine.json")),
+		};
+		await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/cli.machine.json");
+	});
+
 	it("documents models --provider and subcommands", () => {
 		const result = run("models", "--help");
 
@@ -542,9 +571,8 @@ describe("codework CLI", () => {
 		);
 	}, 60_000);
 
-	// `head` and `tail` were folded into the applied `init` migration, so the migrator never adds them.
-	it("refuses a database created before folded columns, naming the file, and exits 1", async () => {
-		const home = mkdtempSync(join(tmpdir(), "codework-cli-old-database-"));
+	it("refuses incompatible (pre-reset and newer) databases, naming the file and cleanup hint, and exits 1", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-incompatible-database-"));
 		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
 		const fake = await streaming((_body, response) => {
 			response.send({ role: "assistant", content: "hello" });
@@ -556,17 +584,39 @@ describe("codework CLI", () => {
 		const created = await runCli(args, options);
 		expect(created.status, created.stderr).toBe(0);
 
+		// 1. Pre-reset date-prefixed database -> error[migration-diverged]
 		const file = join(home, "data", "codework.db");
-		const db = new DatabaseSync(file);
-		db.exec("ALTER TABLE thread DROP COLUMN head; ALTER TABLE inbox DROP COLUMN tail;");
-		db.close();
-		const result = await runCli(args, options);
+		const oldDb = new DatabaseSync(file);
+		oldDb.exec("DELETE FROM effect_sql_migrations");
+		oldDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (202610290001, 'init')");
+		oldDb.close();
+		const oldResult = await runCli(args, options);
+		expect(oldResult.status, oldResult.stderr).toBe(1);
+		expect(oldResult.stderr).toContain("error[migration-diverged]");
+		expect(oldResult.stderr).toContain(file);
+		expect(oldResult.stderr).toContain("codework cleanup store");
 
-		expect(result.status, result.stderr).toBe(1);
+		// 2. Newer database (1_init + 99_future_schema) -> error[database-newer]
+		const newerDb = new DatabaseSync(file);
+		newerDb.exec("DELETE FROM effect_sql_migrations");
+		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'init'), (99, 'future_schema')");
+		newerDb.close();
+		const newerResult = await runCli(args, options);
+
+		expect(newerResult.status, newerResult.stderr).toBe(1);
 		expect(fake.requests).toHaveLength(1);
-		expect(result.stderr).toContain(file);
+		expect(newerResult.stderr).toContain("error[database-newer]");
+		expect(newerResult.stderr).toContain(file);
+		expect(newerResult.stderr).toContain("codework cleanup store");
 		await expect(
-			`${JSON.stringify({ status: result.status, stderr: result.stderr.replaceAll(home, "<home>") }, null, "\t")}\n`,
+			`${JSON.stringify(
+				{
+					preReset: { status: oldResult.status, stderr: oldResult.stderr.replaceAll(home, "<home>") },
+					newer: { status: newerResult.status, stderr: newerResult.stderr.replaceAll(home, "<home>") },
+				},
+				null,
+				"\t",
+			)}\n`,
 		).toMatchFileSnapshot("./__artifacts__/cli.old-database.json");
 	}, 60_000);
 

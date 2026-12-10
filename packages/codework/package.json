@@ -64,6 +64,7 @@
 	},
 	"optionalDependencies": {
 		"@daytona/sdk": "^0.211.2",
+		"@number0/iroh": "1.2.0",
 		"@vercel/sandbox": "^3.3.0"
 	},
 	"engines": {

@@ -96,7 +96,7 @@ Two gaps are accepted. Each prompt at a boundary promotes in its own commit, so 
 
 ## Database Versions
 
-Migrations are code in [migrations.ts](../../packages/harness/src/db/migrations.ts) and run by high-water mark: an id dated before one already applied is silently skipped. Databases from before the thread model are discarded, not upgraded. Columns later folded into the initial migration are checked at open, and a database missing one fails with `OutdatedError`, telling the user to delete it. Add a column that way and it must join the folded list, or old databases fail on their first query instead.
+Migrations are code in [migrations.ts](../../packages/harness/src/db/migrations.ts), keyed as contiguous 1-based `<id>_<snake_case>` entries (`1_init`, `2_...`) so they survive bundling and SEA builds. On open, [db.ts](../../packages/harness/src/db/db.ts) inspects `effect_sql_migrations` read-only before creating WAL files: databases with missing or renamed history (including pre-reset date-prefixed databases) fail with `migration-diverged`, databases ahead of the build fail with `database-newer`, damaged SQLite files fail with `database-corrupt`, and lock or permission failures surface as `database-unavailable` (`BootError`). Before applying pending migrations, [backup.ts](../../packages/harness/src/db/backup.ts) checks free disk space and snapshots the database and WAL sidecars into a fresh timestamped directory under `<dbPath>.backups`; any failure or interrupt during migration rolls back from that snapshot with an atomic `.restore-pending` crash marker, and `codework cleanup store` removes only the SQLite store files and its backups without touching credentials, settings, or machine identity.
 
 ## Compaction
 

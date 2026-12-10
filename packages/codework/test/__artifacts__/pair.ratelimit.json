@@ -1,0 +1,20 @@
+{
+	"peerFailures": [
+		401,
+		401,
+		401,
+		401,
+		401
+	],
+	"lockedOutStatus": 429,
+	"retryAfterValid": true,
+	"voidedCode1Status": 401,
+	"distributedStatuses": [
+		401,
+		401,
+		401,
+		401
+	],
+	"voidedCode2Status": 401,
+	"afterLockoutStatus": 201
+}

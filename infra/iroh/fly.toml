@@ -1,0 +1,55 @@
+# Managed iroh-relay deployment on Fly.io (iroh.sg.codework.sh).
+# TLS is terminated by iroh-relay itself via Let's Encrypt because iroh.sg.codework.sh is
+# two labels under codework.sh and not covered by a *.codework.sh wildcard certificate.
+app = "codework-iroh-sg"
+primary_region = "sin"
+
+[build]
+dockerfile = "Dockerfile"
+
+[mounts]
+source = "iroh_certs"
+destination = "/data"
+
+# Plain HTTP for ACME HTTP-01 challenges and captive-portal probes.
+[[services]]
+protocol = "tcp"
+internal_port = 80
+auto_stop_machines = "off"
+auto_start_machines = true
+min_machines_running = 1
+
+[[services.ports]]
+port = 80
+
+# Raw TCP pass-through on 443 so iroh-relay terminates TLS directly.
+[[services]]
+protocol = "tcp"
+internal_port = 443
+auto_stop_machines = "off"
+auto_start_machines = true
+min_machines_running = 1
+
+[[services.ports]]
+port = 443
+
+[[services.tcp_checks]]
+interval = "30s"
+timeout = "5s"
+grace_period = "10s"
+
+# QUIC Address Discovery (UDP 7842). Requires a dedicated Fly IPv4 address.
+[[services]]
+protocol = "udp"
+internal_port = 7842
+
+[[services.ports]]
+port = 7842
+
+[metrics]
+port = 9090
+path = "/metrics"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

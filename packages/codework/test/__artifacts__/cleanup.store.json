@@ -1,0 +1,37 @@
+{
+	"empty": {
+		"status": 0,
+		"removed": []
+	},
+	"whileRunning": {
+		"status": 1,
+		"stderr": "error: Stop this home's server before cleaning its store: codework service stop --home <home>\n"
+	},
+	"bootFail": {
+		"status": 1,
+		"stderr": "error[database-newer]: This database has migrations this version of CodeWork does not support (99_future_schema).\ndatabase: <home>/data/codework.db\nhint: update codework, or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh\n"
+	},
+	"withoutForce": {
+		"status": 1,
+		"stderr": "error: This will delete the SQLite store at <home>/data/codework.db (and its WAL/SHM/backups). Credentials, settings, machine identity, and paired devices are kept.\nhint: Pass --force to confirm: codework cleanup store --force --home <home>\n"
+	},
+	"cleaned": {
+		"status": 0,
+		"dbPath": "<home>/data/codework.db",
+		"removed": [
+			"<home>/data/codework.db",
+			"<home>/data/codework.db-shm",
+			"<home>/data/codework.db-wal",
+			"<home>/data/codework.db.backups"
+		],
+		"kept": {
+			"auth": true,
+			"settings": true,
+			"machine": true
+		}
+	},
+	"memory": {
+		"status": 1,
+		"stderr": "error: Cannot clean up an in-memory database (:memory:)\n"
+	}
+}

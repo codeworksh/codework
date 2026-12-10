@@ -12,6 +12,7 @@ import {
 	CodeworkUnavailable,
 	Contract,
 	DesktopConnectorError,
+	LOCAL_SERVER,
 	McpRefused,
 	ModelsError,
 	type OAuthRunEvent,
@@ -28,6 +29,7 @@ import { Event } from "./event.ts";
 import { Health } from "./health.ts";
 import { Kv } from "./kv.ts";
 import { Metrics } from "./metrics.ts";
+import { Migrator } from "./migrator.ts";
 import { acquireLoopback } from "./oauth-loopback.ts";
 import { Reads } from "./reads.ts";
 import { Skills } from "./skills.ts";
@@ -79,6 +81,7 @@ export const layer = Contract.Api.toLayer(
 		const kv = yield* Kv.Service;
 		const servers = yield* Servers.Service;
 		const health = yield* Health.Service;
+		const migrator = yield* Migrator.Service;
 		const sync = yield* Sync.Service;
 		const sql = yield* SqlClient.SqlClient;
 		// A failed call is the first sign the default server went down.
@@ -212,19 +215,26 @@ export const layer = Contract.Api.toLayer(
 				Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))),
 			);
 		/**
-		 * The connection to a paired machine, in the app's own words when there is none: refused once it is
-		 * not paired any more, its address answers as another machine or its clock is apart, or not answering.
+		 * The connection to a machine this app controls, paired or owned, in the app's own words when there
+		 * is none: refused once it is not paired any more, its address answers as another machine or its
+		 * clock is apart, or not answering.
 		 */
 		const paired = Effect.fn("paired")(function* (id: string) {
 			const row = yield* servers.get(id);
 			if (row.kind !== "remote")
 				return yield* new ServersError({ message: "Only a paired Machine is reached here." });
-			if (row.device === null)
+			if (row.accessMode === "member")
+				return yield* new ServersError({ message: `${row.name} is view-only through a shared workspace.` });
+			if (row.accessMode === "paired" && row.device === null)
 				return yield* new ServersError({ message: `${row.name} is not paired any more. Pair it again.` });
 			if (row.mismatch?.kind === "machine")
 				return yield* new ServersError({ message: "This address answers as a different Machine. Pair it again." });
 			if (row.mismatch?.kind === "clock")
 				return yield* new ServersError({ message: "This computer’s clock differs from the Machine’s." });
+			if (row.mismatch?.kind === "insecure")
+				return yield* new ServersError({
+					message: `${row.name} refused an unencrypted connection. Clear its Address to use Iroh, use wss:// behind a TLS proxy, or start it with --allow-insecure-http.`,
+				});
 			const unanswered = new ServersError({ message: `${row.name} did not answer.` });
 			const client = yield* sync.client(id).pipe(Effect.mapError(() => unanswered));
 			return { client, unanswered };
@@ -249,6 +259,8 @@ export const layer = Contract.Api.toLayer(
 			...tabs,
 			...desk,
 			...tracking,
+			"sessions.setColor": (input) =>
+				migrator.ensureSession(input.sessionId).pipe(Effect.andThen(tracking["sessions.setColor"](input))),
 
 			"sidebar.list": (input) => Reads.sidebar(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"projects.spaces": (input) => Reads.spaces(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -259,7 +271,10 @@ export const layer = Contract.Api.toLayer(
 				Changes.space(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"changes.diff": (input) => Changes.diff(input, sync.client(input.machineId)),
 			"threads.list": (input) => Reads.threads(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-			"threads.line": (input) => Reads.line(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"threads.line": (input) =>
+				migrator
+					.ensureSession(input.sessionId)
+					.pipe(Effect.andThen(Reads.line(input)), Effect.provideService(SqlClient.SqlClient, sql)),
 			"metrics.usage": (input) => Metrics.usage(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"metrics.hours": (input) => Metrics.hours(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 
@@ -269,10 +284,10 @@ export const layer = Contract.Api.toLayer(
 			"machine.rename": Effect.fn("machine.rename")(function* ({ givenName }) {
 				return yield* call((client) => client("machine.rename", { givenName }));
 			}),
-			// The CLI's own failure (not connected to that workspace) keeps its message.
-			"machine.disconnect": Effect.fn("machine.disconnect")(function* ({ serverId, ...input }) {
+			// The CLI's own failure (not registered with Relay) keeps its message.
+			"machine.disconnect": Effect.fn("machine.disconnect")(function* ({ serverId }) {
 				const disconnect = (client: typeof Client.Service) =>
-					client("machine.disconnect", input).pipe(
+					client("machine.disconnect", {}).pipe(
 						Effect.map((disconnected) => ({ disconnected })),
 						Effect.catchTag("Machine.ConnectError", (failed) => Effect.succeed({ failed })),
 					);
@@ -292,16 +307,31 @@ export const layer = Contract.Api.toLayer(
 			}),
 			// The CLI's own connect failure (the relay unreachable, the code expired) keeps its message; only
 			// a dropped server reads as unavailable, and a paired machine as not answering.
-			"machine.connect": ({ workspaceId, serverId }) => {
+			"machine.connect": ({ serverId, challenge }) => {
+				const payload = challenge === undefined ? {} : { challenge };
 				const connect = (client: typeof Client.Service) =>
-					client("machine.connect", { workspaceId }).pipe(
+					client("machine.connect", payload).pipe(
 						Stream.map((event) => ({ event })),
 						Stream.catchTag("Machine.ConnectError", (failed) => Stream.succeed({ failed })),
 					);
 				const unwrap = Stream.flatMap((item: Stream.Success<ReturnType<typeof connect>>) =>
 					"failed" in item ? Stream.fail(item.failed) : Stream.succeed(item.event),
 				);
-				if (serverId === undefined) return Codework.stream(connect).pipe(unwrap);
+				if (serverId === undefined)
+					return Codework.stream(connect).pipe(
+						unwrap,
+						Stream.tap((event) =>
+							event._tag === "Connected"
+								? servers.list.pipe(
+										Effect.map((rows) => rows.find((row) => row.isDefault)?.id ?? LOCAL_SERVER),
+										Effect.flatMap((defaultId) =>
+											servers.reached(defaultId, { machineId: event.connected.machineId }),
+										),
+										Effect.andThen(health.check),
+									)
+								: Effect.void,
+						),
+					);
 				return Stream.unwrap(
 					paired(serverId).pipe(
 						Effect.map(({ client, unanswered }) =>
@@ -415,7 +445,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 
 			"servers.watch": () => health.changes,
-			"servers.check": () => health.check,
+			"servers.check": () => health.forceCheck,
 			"servers.health": () => health.settings,
 			"servers.setHealth": (settings) => health.setSettings(settings),
 			"servers.add": Effect.fn("servers.add")(function* (input: ServerAdd) {
@@ -491,7 +521,14 @@ export const layer = Contract.Api.toLayer(
 				yield* health.check;
 			}),
 			"servers.install": Effect.fn("servers.install")(function* ({ id }: { readonly id: string }) {
-				yield* Cli.install(yield* servers.getLocal(id)).pipe(Effect.ensuring(health.check));
+				const channel = yield* health.cliChannel;
+				yield* Cli.install(yield* servers.getLocal(id), channel).pipe(Effect.ensuring(health.check));
+			}),
+			"servers.setCliChannel": Effect.fn("servers.setCliChannel")(function* ({ channel }) {
+				yield* health.setCliChannel(channel);
+			}),
+			"servers.cleanupStore": Effect.fn("servers.cleanupStore")(function* ({ id }: { readonly id: string }) {
+				yield* Cli.cleanupStore(yield* servers.getLocal(id)).pipe(Effect.ensuring(health.check));
 			}),
 			"servers.service": Effect.fn("servers.service")(function* ({
 				id,
@@ -503,10 +540,35 @@ export const layer = Contract.Api.toLayer(
 				// Checked again whether it worked or not, so the status shows what the CLI left.
 				yield* Cli.service(yield* servers.getLocal(id), action).pipe(Effect.ensuring(health.check));
 			}),
+			"servers.endpointProof": Effect.fn("servers.endpointProof")(function* ({ accountId, extraVouch }) {
+				return yield* servers.endpointProof(accountId, extraVouch);
+			}),
+			"servers.reconcileRelay": Effect.fn("servers.reconcileRelay")(function* ({ accountId, entries }) {
+				const removed = yield* servers.reconcileRelay(accountId, entries);
+				for (const item of removed) {
+					yield* events.publish({
+						topic: syncTopics.changed,
+						source: "servers",
+						payload: {
+							machineId: item.id,
+							full: true,
+							items: 0,
+							project: [...item.projects],
+							space: [...item.spaces],
+							session: [],
+							thread: [...item.threads],
+							entry: [],
+							inbox: [],
+							removed: [...item.sessions],
+						},
+					});
+				}
+				yield* health.check;
+			}),
 
-			"sync.open": (ref) => sync.open(ref),
+			"sync.open": (ref) => migrator.ensureSession(ref.sessionId).pipe(Effect.andThen(sync.open(ref))),
 			"sync.close": (ref) => sync.close(ref),
-			"sync.page": (input) => sync.page(input),
+			"sync.page": (input) => migrator.ensureSession(input.sessionId).pipe(Effect.andThen(sync.page(input))),
 
 			"connectors.catalog": ({ machineId, ...input }) =>
 				onMachine(machineId)(connectorCall((client) => client("connectors.catalog", input))),
@@ -585,6 +647,9 @@ export const layer = Contract.Api.toLayer(
 				),
 			"connections.oauth.devicePoll": ({ machineId, state }) =>
 				onMachine(machineId)(connectorCall((client) => client("connections.oauth.devicePoll", { state }))),
+
+			"migration.watch": () => migrator.watch,
+			"migration.retry": () => migrator.retry,
 
 			"kv.get": ({ package: pkg, key }) => kv.get(pkg, key),
 			"kv.set": ({ package: pkg, key, value }) => kv.set(pkg, key, value),

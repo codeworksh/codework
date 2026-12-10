@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-linecap="round">
+	<!-- One colour, tiered by opacity: it is drawn as a mask, so the page paints it with a theme token. -->
+	<g stroke-width="2" stroke-dasharray="0.1 4.5" stroke-opacity="0.35">
+		<path d="M22.5 41.5 A28 6 0 0 1 77.5 41.5" />
+		<path d="M20 50 A30 7 0 0 1 80 50" />
+		<path d="M22.5 58.5 A28 6 0 0 1 77.5 58.5" />
+	</g>
+	<g stroke-width="2" stroke-opacity="0.45">
+		<path d="M22.5 41.5 A28 6 0 0 0 77.5 41.5" />
+		<path d="M20 50 A30 7 0 0 0 80 50" />
+		<path d="M22.5 58.5 A28 6 0 0 0 77.5 58.5" />
+		<ellipse cx="50" cy="50" rx="12" ry="30" />
+	</g>
+	<circle cx="50" cy="50" r="30" stroke-width="2.75" />
+	<g transform="rotate(-20 50 50)">
+		<path d="M6 50 A44 11 0 0 1 21.17 41.69 M78.83 41.69 A44 11 0 0 1 94 50" stroke-width="2" stroke-opacity="0.35" />
+		<path d="M6 50 A44 11 0 0 0 86.9 55.99 M92.08 53.22 A44 11 0 0 0 94 50" stroke-width="2.5" stroke-opacity="0.9" />
+		<circle cx="11.9" cy="55.5" r="4" fill="#000" stroke="none" />
+		<circle cx="72" cy="59.5" r="4" fill="#000" stroke="none" />
+		<circle cx="89.9" cy="54.6" r="5" stroke-width="2" stroke-dasharray="2.6 2.6" stroke-opacity="0.75" />
+	</g>
+	<path d="M16 9 V21 M10 15 H22" stroke-width="2.25" stroke-opacity="0.5" />
+	<circle cx="84" cy="84" r="2.25" fill="#000" fill-opacity="0.4" stroke="none" />
+</svg>

@@ -3,22 +3,70 @@ import { storage } from "@clerk/electron/storage";
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "electron";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { HOME_CHANNEL, PICK_FOLDER_CHANNEL, REVEAL_CHANNEL } from "./ipc.ts";
-import { channel, manifest } from "./manifest.ts";
-import { startServer } from "./server.ts";
+import {
+	HOME_CHANNEL,
+	OPEN_SETTINGS_CHANNEL,
+	PICK_FOLDER_CHANNEL,
+	REVEAL_CHANNEL,
+	UPDATE_CHECK_CHANNEL,
+	UPDATE_DOWNLOAD_CHANNEL,
+	UPDATE_GET_STATE_CHANNEL,
+	UPDATE_INSTALL_CHANNEL,
+	UPDATE_STATE_CHANNEL,
+} from "./ipc.ts";
+import { appName, manifest } from "./manifest.ts";
+import { setupApplicationMenu } from "./menu.ts";
+import { createStartupRecovery, readLastStartedVersion, rememberStartedVersion } from "./recovery.ts";
+import { ServerStartError, startServer } from "./server.ts";
+import { createSplash } from "./splash.ts";
+import { createUpdater } from "./updater.ts";
 
 // Running from the repo Electron would take the package name (`@codeworksh/desktop`); a packaged
-// build is named by its productName. Each build keeps Electron's own data in a folder of its own,
-// named like the app: `codework` for latest, `codeworkcanary`, `codeworkdev`, `codeworklocal`.
-if (!app.isPackaged) app.setName("CodeWork Local");
+// build is named by its productName. Each build keeps Electron's own data in a folder named like
+// the app: `CodeWork`, `CodeWork(Canary)`, `CodeWork(Dev)`, `CodeWork(Local)`.
+const APP_NAME = appName();
+if (!app.isPackaged) app.setName(APP_NAME);
+// Electron preserves parentheses in the User-Agent app token (e.g. `CodeWork(Canary)/...`),
+// which can trip bot-detection checks such as Cloudflare Turnstile during sign-in.
+app.userAgentFallback = app.userAgentFallback.replace(/CodeWork\(([^)]+)\)/g, "CodeWork$1");
 app.setPath(
 	"userData",
-	path.join(app.getPath("appData"), channel() === "latest" ? "codework" : `codework${channel()}`),
+	!app.isPackaged && process.env.CODEWORK_USER_DATA_DIR
+		? path.resolve(process.env.CODEWORK_USER_DATA_DIR)
+		: path.join(app.getPath("appData"), APP_NAME),
 );
 
 const SCHEME = app.isPackaged ? "codework" : "codeworkdev";
 const HOST = "app";
 const APP_URL = `${SCHEME}://${HOST}/`;
+const DEEP_LINK_HOST = "open";
+const ALLOWED_DEEP_LINK_ROUTES = new Set(["/workspaces/invites"]);
+
+/** Extracts an allowlisted in-app hash route from `codework://open/...` (ignores Clerk OAuth callbacks). */
+function routeFromDeepLink(raw: string): string | null {
+	try {
+		const url = new URL(raw);
+		if (url.protocol !== `${SCHEME}:` || url.host !== DEEP_LINK_HOST) return null;
+		const pathname = url.pathname.replace(/\/+$/, "") || "/";
+		return ALLOWED_DEEP_LINK_ROUTES.has(pathname) ? pathname : null;
+	} catch {
+		return null;
+	}
+}
+
+let pendingRoute: string | null = process.argv.map(routeFromDeepLink).find((route) => route !== null) ?? null;
+let mainWindow: BrowserWindow | null = null;
+let startupSettled = false;
+
+function focusAndNavigate(route: string) {
+	if (mainWindow === null || mainWindow.isDestroyed()) {
+		pendingRoute = route;
+		return;
+	}
+	if (mainWindow.isMinimized()) mainWindow.restore();
+	mainWindow.focus();
+	void mainWindow.webContents.executeJavaScript(`window.location.hash = ${JSON.stringify(`#${route}`)};`);
+}
 
 // When set (web dev server), the scheme proxies to it; otherwise the bundled
 // `@codeworksh/web` build is served from disk: the app's Resources when packaged,
@@ -165,16 +213,35 @@ function createMainWindow(): BrowserWindow {
 		if (url.startsWith("https:") || url.startsWith("http:")) void shell.openExternal(url);
 		return { action: "deny" };
 	});
-	void window.loadURL(APP_URL);
+	const initialRoute = pendingRoute;
+	pendingRoute = null;
+	mainWindow = window;
+	window.once("closed", () => {
+		if (mainWindow === window) mainWindow = null;
+	});
+	void window.loadURL(initialRoute === null ? APP_URL : `${APP_URL}#${initialRoute}`);
 	return window;
 }
 
-// A second launch (the Start menu, a .desktop file) would start a second app server on the same
-// database, so it focuses the running app's window instead.
+// Handle macOS deep links (`codework://open/workspaces/invites`) on cold launch and while running.
+app.on("open-url", (event, url) => {
+	const route = routeFromDeepLink(url);
+	if (route === null) return;
+	event.preventDefault();
+	focusAndNavigate(route);
+});
+
+// A second launch (the Start menu, a .desktop file, or a deep link on Windows/Linux) would start a
+// second app server on the same database, so it focuses the running app's window instead.
 if (!app.requestSingleInstanceLock()) app.exit();
-app.on("second-instance", () => {
-	const window = BrowserWindow.getAllWindows()[0];
-	if (window === undefined) return;
+app.on("second-instance", (_event, argv) => {
+	const route = argv.map(routeFromDeepLink).find((candidate) => candidate !== null) ?? null;
+	if (route !== null) {
+		focusAndNavigate(route);
+		return;
+	}
+	const window = mainWindow !== null && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getAllWindows()[0];
+	if (window === undefined || window.isDestroyed()) return;
 	if (window.isMinimized()) window.restore();
 	window.focus();
 });
@@ -188,6 +255,12 @@ if (process.platform === "win32" && app.isPackaged) {
 void app.whenReady().then(async () => {
 	// A packaged app's Info.plist names its icon; setting it again would replace one the user chose.
 	if (!app.isPackaged) app.dock?.setIcon(ICON);
+	if (process.platform === "darwin") {
+		app.setAboutPanelOptions({
+			applicationName: APP_NAME,
+			applicationVersion: app.getVersion(),
+		});
+	}
 	protocol.handle(SCHEME, handleRequest);
 	ipcMain.on(HOME_CHANNEL, (event) => {
 		event.returnValue = app.getPath("home");
@@ -203,15 +276,91 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
-	await startServer();
+	const lastStartedVersion = readLastStartedVersion();
+	const splash = createSplash();
+	let server: Awaited<ReturnType<typeof startServer>>;
+	try {
+		server = await startServer({
+			onMigrationProgress: (progress) => splash.update(progress),
+		});
+	} catch (error) {
+		const failure =
+			error instanceof ServerStartError
+				? { boot: error.boot, output: error.output }
+				: {
+						boot: {
+							code: "unknown" as const,
+							message: error instanceof Error ? error.message : String(error),
+						},
+						output: error instanceof Error && error.stack ? error.stack : "",
+					};
+		console.error("[desktop] app server failed to start:", failure.boot);
+		let recovery: ReturnType<typeof createStartupRecovery> | undefined;
+		const updater = createUpdater({
+			stopServer: async () => {},
+			beginServerShutdown: () => {},
+			broadcast: (state) => recovery?.onUpdateState(state),
+		});
+		recovery = createStartupRecovery({
+			failure,
+			lastStartedVersion,
+			updater,
+		});
+		recovery.show();
+		splash.close();
+		startupSettled = true;
+		void updater.check();
+		// macOS keeps the app running when the recovery window closes; clicking the Dock icon brings it back.
+		app.on("activate", () => recovery.show());
+		return;
+	}
+	rememberStartedVersion();
+	const updater = createUpdater({
+		stopServer: server.stop,
+		beginServerShutdown: server.beginShutdown,
+		broadcast: (state) => {
+			if (mainWindow !== null && !mainWindow.isDestroyed()) {
+				mainWindow.webContents.send(UPDATE_STATE_CHANNEL, state);
+			}
+		},
+	});
+	ipcMain.handle(UPDATE_GET_STATE_CHANNEL, () => updater.getState());
+	ipcMain.handle(UPDATE_CHECK_CHANNEL, () => updater.check());
+	ipcMain.handle(UPDATE_DOWNLOAD_CHANNEL, () => updater.download());
+	ipcMain.handle(UPDATE_INSTALL_CHANNEL, () => updater.install());
+
+	const activateWindow = () => {
+		if (mainWindow === null || mainWindow.isDestroyed()) {
+			createMainWindow();
+			return;
+		}
+		if (mainWindow.isMinimized()) mainWindow.restore();
+		mainWindow.focus();
+	};
+	setupApplicationMenu({
+		updater,
+		activateWindow,
+		openSettings: () => {
+			activateWindow();
+			if (mainWindow !== null && !mainWindow.isDestroyed()) {
+				mainWindow.webContents.send(OPEN_SETTINGS_CHANNEL);
+			}
+		},
+	});
+
+	const stopPolling = updater.startPolling();
+	app.on("will-quit", stopPolling);
 	createMainWindow();
+	splash.close();
+	startupSettled = true;
 
 	app.on("activate", () => {
-		if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+		if (mainWindow === null || mainWindow.isDestroyed()) createMainWindow();
 	});
 });
 
 app.on("window-all-closed", () => {
+	if (!startupSettled) return;
 	if (process.platform !== "darwin") app.quit();
 });
 

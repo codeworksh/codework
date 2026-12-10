@@ -13,10 +13,20 @@ import { CopyCommand } from "@/components/copyable";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
 import { Frame } from "./frame";
-import { workspaceAtom } from "./kernel/relay";
-import { defaultServerAtom, INSTALL, installAtom, serviceAtom } from "./kernel/servers";
+import { linkMachineAtom, machinesAtom, machinesKey, relayFailure, workspaceAtom } from "./kernel/relay";
+import { defaultServerAtom, installAtom, installCommand, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
-import { LaunchCommand, SettingInput, tilde, useConfigure, versionOf } from "./settings/machines/service";
+import {
+	CliChannelSelector,
+	isChannelMismatch,
+	isDatabaseNewerError,
+	LaunchCommand,
+	SettingInput,
+	StoreRecoveryActions,
+	tilde,
+	useConfigure,
+	versionOf,
+} from "./settings/machines/service";
 import { Variables } from "./settings/machines/variables";
 import { approveLabel, canAct, CodeSlot, useMachineAtom, useConnect } from "./shell/connect";
 
@@ -66,7 +76,7 @@ export function SetupGate() {
 	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
 	const membership = useMembership(
 		AsyncResult.isSuccess(machine) ? machine.value.id : null,
-		AsyncResult.isSuccess(machine) ? machine.value.workspaces : [],
+		AsyncResult.isSuccess(machine) ? machine.value.relay : null,
 		workspace,
 	);
 	const running = status?.server._tag === "Running";
@@ -110,25 +120,31 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 	const refreshMachine = useAtomRefresh(machineAtom);
 	const install = useAtomSet(installAtom, { mode: "promise" });
 	const service = useAtomSet(serviceAtom, { mode: "promise" });
+	const linkMachine = useAtomSet(linkMachineAtom, { mode: "promise" });
+	const refreshMachines = useAtomRefresh(machinesAtom(workspace === undefined ? "" : machinesKey(workspace)));
 	const [busy, setBusy] = useState<Action | null>(null);
 	const [error, setError] = useState<{ readonly action: Action; readonly message: string } | null>(null);
 	const [connecting, setConnecting] = useState(false);
+	const [linking, setLinking] = useState(false);
+	const [linkError, setLinkError] = useState<string | null>(null);
 
 	const workspaceId = workspace?.id;
 	const workspaceName = workspace?.name ?? "Your Workspace";
 	const cli = status?.cli ?? null;
 	const local = status?.kind === "local" ? status : undefined;
+	const cliChannel = local?.cliChannel ?? "dev";
 	const versions = local === undefined ? undefined : versionOf(local);
 	const installedVersion = versions?.installed;
 	const runningVersion = versions?.running;
 	const updateAvailable = versions?.update;
+	const channelMismatch = !cli?.custom && isChannelMismatch(installedVersion, cliChannel);
 	const running = status?.server._tag === "Running";
 	// The terminal commands reach this server's home: a home chosen in Settings isn't the CLI's default.
 	const home =
 		status !== undefined && "home" in status && status.home.custom ? ` --home ${shellQuoted(status.home.path)}` : "";
 	const membership = useMembership(
 		AsyncResult.isSuccess(machine) ? machine.value.id : null,
-		AsyncResult.isSuccess(machine) ? machine.value.workspaces : [],
+		AsyncResult.isSuccess(machine) ? machine.value.relay : null,
 		workspace,
 	);
 	const connected = membership !== undefined && isLinked(membership);
@@ -204,8 +220,18 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							problem={
 								cli !== null && "failure" in cli ? `codework at ${cli.path} fails to run: ${cli.failure}` : null
 							}
-							command={INSTALL}
+							command={installCommand(cliChannel)}
+							after={local !== undefined && <InstallSettings status={local} />}
 							error={error?.action === "install" ? error.message : null}
+							errorActions={
+								local !== undefined && error?.action === "install" && isDatabaseNewerError(error.message) ? (
+									<StoreRecoveryActions
+										serverId={local.id}
+										cliChannel={local.cliChannel}
+										onRecovered={() => setError(null)}
+									/>
+								) : undefined
+							}
 						>
 							<Button disabled={busy !== null || status === undefined} onClick={() => run("install")}>
 								<BusyLabel
@@ -213,9 +239,11 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 									idle={
 										updateAvailable !== undefined
 											? "Update Now"
-											: installedVersion !== undefined && !cli?.custom
-												? "Reinstall CLI"
-												: "Install CLI"
+											: channelMismatch
+												? `Install ${cliChannel === "dev" ? "Dev" : "Latest"} CLI`
+												: installedVersion !== undefined && !cli?.custom
+													? "Reinstall CLI"
+													: "Install CLI"
 									}
 									working={updateAvailable !== undefined ? "Updating…" : "Installing…"}
 								/>
@@ -247,6 +275,18 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							before={local !== undefined && <LaunchCommand status={local} />}
 							after={local !== undefined && <LaunchSettings status={local} />}
 							error={error !== null && error.action !== "install" ? error.message : null}
+							errorActions={
+								local !== undefined &&
+								error !== null &&
+								error.action !== "install" &&
+								isDatabaseNewerError(error.message) ? (
+									<StoreRecoveryActions
+										serverId={local.id}
+										cliChannel={local.cliChannel}
+										onRecovered={() => setError(null)}
+									/>
+								) : undefined
+							}
 						>
 							<Button disabled={busy !== null} onClick={() => run(restarts ? "restart" : "start")}>
 								{restarts ? (
@@ -259,22 +299,65 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 						<Step
 							index={2}
 							current={current}
-							title={`Link to ${workspaceName}`}
-							summary={`Linked to ${workspaceName}`}
+							title={
+								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
+									? "Register this Machine"
+									: `Link to ${workspaceName}`
+							}
+							summary={
+								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
+									? "Registered with Relay"
+									: `Linked to ${workspaceName}`
+							}
 							line={
 								workspace !== undefined && Relay.isPersonalWorkspace(workspace)
-									? `${name} shows up in your personal ${workspaceName} workspace.`
-									: `${name} shows up in ${workspaceName} for everyone in it.`
+									? `${name} shows up in your machines list.`
+									: `Team members in ${workspaceName} can view sessions on ${name}, but can’t run or change anything on it.`
 							}
 							problem={null}
-							command={`codework connect${workspaceId === undefined ? "" : ` --workspace ${workspaceId}`}${home}`}
-							error={null}
+							command={
+								AsyncResult.isSuccess(machine) &&
+								machine.value.relay !== null &&
+								!machine.value.relay.leaving &&
+								workspace !== undefined &&
+								!Relay.isPersonalWorkspace(workspace)
+									? null
+									: `codework machine register${home}`
+							}
+							error={linkError}
 						>
-							{connecting && workspaceId !== undefined ? (
-								<Connecting workspaceId={workspaceId} onCancel={() => setConnecting(false)} />
+							{AsyncResult.isSuccess(machine) &&
+							machine.value.id !== null &&
+							machine.value.relay !== null &&
+							!machine.value.relay.leaving &&
+							workspace !== undefined &&
+							!Relay.isPersonalWorkspace(workspace) ? (
+								<Button
+									disabled={linking}
+									onClick={() => {
+										const machineId = machine.value.id;
+										if (machineId === null) return;
+										setLinking(true);
+										setLinkError(null);
+										void linkMachine({ workspaceId: workspace.id, machineId }).then(
+											() => {
+												refreshMachines();
+												setLinking(false);
+											},
+											(cause: unknown) => {
+												setLinkError(relayFailure(cause));
+												setLinking(false);
+											},
+										);
+									}}
+								>
+									<BusyLabel busy={linking} idle="Link" working="Linking…" />
+								</Button>
+							) : connecting && workspace !== undefined ? (
+								<Connecting workspace={workspace} onCancel={() => setConnecting(false)} />
 							) : (
-								<Button disabled={workspaceId === undefined} onClick={() => setConnecting(true)}>
-									Link
+								<Button disabled={workspace === undefined} onClick={() => setConnecting(true)}>
+									{workspace !== undefined && Relay.isPersonalWorkspace(workspace) ? "Register" : "Link"}
 								</Button>
 							)}
 						</Step>
@@ -306,8 +389,8 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 type Action = "install" | "start" | "restart";
 
 /** A running connect: its code to check, then Approve. The row keeps its shape through every phase. */
-function Connecting({ workspaceId, onCancel }: { readonly workspaceId: string; readonly onCancel: () => void }) {
-	const connect = useConnect(workspaceId);
+function Connecting({ workspace, onCancel }: { readonly workspace: Relay.Workspace; readonly onCancel: () => void }) {
+	const connect = useConnect(workspace);
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-3">
@@ -337,6 +420,7 @@ function Step({
 	after,
 	reopenable = false,
 	error,
+	errorActions,
 	children,
 }: {
 	readonly index: number;
@@ -354,9 +438,10 @@ function Step({
 	readonly command: string | null;
 	/** Above the step's action. */
 	readonly before?: ReactNode;
-	/** Below the step's action, in place of the terminal. */
+	/** Below the step's action (and after the terminal disclosure when both are shown). */
 	readonly after?: ReactNode;
 	readonly error: string | null;
+	readonly errorActions?: ReactNode;
 	readonly children: ReactNode;
 }) {
 	const done = index < current;
@@ -433,12 +518,11 @@ function Step({
 					<div className="flex flex-col gap-2 pt-3">
 						<div>{children}</div>
 						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+						{errorActions}
 					</div>
-					<div className="pt-3 pb-0.5">
-						{command === null ? (
-							after
-						) : (
-							<>
+					<div className="flex flex-col gap-3 pt-3 pb-0.5">
+						{command !== null && (
+							<div>
 								<Disclosure open={terminal} onToggle={() => setTerminal((shown) => !shown)}>
 									Or use a terminal
 								</Disclosure>
@@ -447,8 +531,9 @@ function Step({
 										<CopyCommand command={command} />
 									</div>
 								</Collapse>
-							</>
+							</div>
 						)}
+						{after !== undefined && after !== false && <div>{after}</div>}
 					</div>
 				</Collapse>
 			</div>
@@ -471,7 +556,7 @@ function Disclosure({
 			type="button"
 			aria-expanded={open}
 			onClick={onToggle}
-			className="relative flex items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+			className="relative flex min-h-6 items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-1.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 		>
 			<CaretRightIcon
 				size={10}
@@ -481,6 +566,40 @@ function Disclosure({
 			/>
 			{children}
 		</button>
+	);
+}
+
+/** Advanced: release channel for CLI installs and updates. */
+function InstallSettings({ status }: { readonly status: LocalServerStatus }) {
+	const [open, setOpen] = useState(false);
+	const labelId = useId();
+	const hasInstalledCli = status.cli !== null && "version" in status.cli;
+	const customExecutable = status.cli?.custom === true;
+	return (
+		<>
+			<Disclosure open={open} onToggle={() => setOpen((shown) => !shown)}>
+				Advanced
+			</Disclosure>
+			<Collapse open={open}>
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3">
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span id={labelId} className="text-xs font-medium text-ink">
+							CLI Channel
+						</span>
+						<span className="text-xs font-book text-pretty text-ink-muted">
+							{customExecutable
+								? "Applies when Executable uses the managed CLI"
+								: "Dev installs prereleases; Latest installs stable releases"}
+						</span>
+					</div>
+					<CliChannelSelector
+						channel={status.cliChannel}
+						hasInstalledCli={hasInstalledCli && !customExecutable}
+						labelId={labelId}
+					/>
+				</div>
+			</Collapse>
+		</>
 	);
 }
 

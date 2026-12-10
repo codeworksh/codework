@@ -1,71 +1,58 @@
 {
-	"first link": {
+	"first register": {
 		"connect events": [
 			"Code",
 			"Connected"
 		],
+		"approve without challenge": 403,
 		"approve status": 200,
-		"app status": [
-			{
-				"id": "<workspace>",
-				"keyId": "<key 1>",
-				"leaving": false
-			}
-		],
+		"app status": {
+			"url": "<relay>"
+		},
 		"relay": [
 			{
 				"id": "<machine id>",
-				"keyId": "<key 1>",
+				"keyId": "<key>",
 				"online": true
 			}
 		]
 	},
-	"unlink with Relay up": {
+	"disconnect with Relay up": {
 		"reply": {
 			"revoked": true,
-			"workspaces": []
+			"relay": null
 		},
-		"app status": [],
+		"app status": null,
 		"relay": []
 	},
-	"second link": {
+	"second register": {
 		"connect events": [
 			"Code",
 			"Connected"
 		],
+		"approve without challenge": 403,
 		"approve status": 200
 	},
-	"unlink with Relay down": {
+	"disconnect with Relay down": {
 		"reply": {
 			"revoked": false,
-			"workspaces": [
-				{
-					"id": "<workspace>",
-					"name": "Ada's Workspace",
-					"keyId": "<key 2>",
-					"leaving": true
-				}
-			]
+			"relay": {
+				"url": "<relay>",
+				"leaving": true
+			}
 		},
-		"app status": [
-			{
-				"id": "<workspace>",
-				"keyId": "<key 2>",
-				"leaving": true
-			}
-		],
-		"machine's own record": [
-			{
-				"id": "<workspace>",
-				"name": "Ada's Workspace",
-				"keyId": "<key 2>",
-				"leaving": true
-			}
-		],
+		"app status": {
+			"url": "<relay>",
+			"leaving": true
+		},
+		"machine's own record": {
+			"url": "<relay>",
+			"leaving": true
+		},
 		"relay row": "not revoked"
 	},
 	"Relay back": {
-		"machine's own record": [],
+		"machine's own record": null,
 		"relay": [],
 		"relay row": "revoked"
 	}

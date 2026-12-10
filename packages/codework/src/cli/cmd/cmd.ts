@@ -454,23 +454,8 @@ export const Cmd = Spec.make("codework", {
 			],
 		}),
 		Spec.make("connect", {
-			description: "Connect this machine to a workspace, or manage external Connectors & Connections",
-			params: {
-				workspace: Flag.String("workspace").pipe(
-					Flag.withDescription("Workspace to connect to; otherwise the approver picks it"),
-					Flag.optional,
-				),
-				machineId: Flag.String("machine-id").pipe(
-					Flag.withDescription("Set this home's machine id instead of generating one, e.g. build-box-1"),
-					Flag.optional,
-				),
-			},
+			description: "Manage external Connectors & Connections",
 			examples: [
-				{ command: "codework connect", description: "Show a code to approve in the CodeWork app" },
-				{
-					command: "codework connect --machine-id build-box-1",
-					description: "Connect with a fixed id, replacing a rebuilt machine's old link",
-				},
 				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
 				{
 					command: "codework connect create app.linear",
@@ -666,15 +651,56 @@ export const Cmd = Spec.make("codework", {
 				}),
 			],
 		}),
-		Spec.make("disconnect", {
-			description: "Disconnect this machine from a workspace",
-			params: {
-				workspace: Flag.String("workspace").pipe(
-					Flag.withDescription("Workspace to leave; optional when only one is connected"),
-					Flag.optional,
-				),
-			},
-			examples: [{ command: "codework disconnect", description: "Leave the only connected workspace" }],
+		Spec.make("machine", {
+			description: "Register this machine with Relay and manage paired devices",
+			commands: [
+				Spec.make("register", {
+					description: "Register this machine with Relay",
+					params: {
+						machineId: Flag.String("machine-id").pipe(
+							Flag.withDescription("Reclaim an existing machine UUID instead of generating one"),
+							Flag.optional,
+						),
+					},
+					examples: [
+						{ command: "codework machine register", description: "Show a code to approve in the CodeWork app" },
+						{
+							command: "codework machine register --machine-id 0196f3a0-0000-7000-8000-000000000001",
+							description: "Register a rebuilt machine under its previous UUID",
+						},
+					],
+				}),
+				Spec.make("unregister", {
+					description: "Unregister this machine from Relay",
+					examples: [
+						{ command: "codework machine unregister", description: "Unregister this machine from Relay" },
+					],
+				}),
+				Spec.make("pair", {
+					description: "Print a one-time code another computer pairs with, valid 10 minutes",
+				}),
+				Spec.make("devices", { description: "List paired devices" }),
+				Spec.make("revoke", {
+					description: "Unpair a device and end its connections",
+					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
+				}),
+				Spec.make("reset", {
+					description: "Replace this home's machine id and identity key (for a copied home)",
+					params: {
+						force: Flag.Boolean("force").pipe(
+							Flag.withAlias("f"),
+							Flag.withDescription("Replace an existing machine identity and clear paired devices"),
+							Flag.withDefault(false),
+						),
+					},
+					examples: [
+						{
+							command: "codework machine reset --force",
+							description: "Give a copied home its own machine id and identity key",
+						},
+					],
+				}),
+			],
 		}),
 		Spec.make("serve", {
 			description: "Start the CodeWork RPC server",
@@ -700,6 +726,12 @@ export const Cmd = Spec.make("codework", {
 					),
 					Flag.atLeast(0),
 				),
+				allowInsecureHttp: Flag.Boolean("allow-insecure-http").pipe(
+					Flag.withDescription(
+						"Allow unencrypted non-loopback HTTP/WS traffic (default: CODEWORK_ALLOW_INSECURE_HTTP, then server.allowInsecureHttp in user settings)",
+					),
+					Flag.optional,
+				),
 			},
 			examples: [
 				{ command: "codework serve", description: "Start the RPC server on 127.0.0.1:7433" },
@@ -707,6 +739,10 @@ export const Cmd = Spec.make("codework", {
 				{
 					command: "codework serve --host 0.0.0.0 --trusted-proxy 10.0.0.0/8",
 					description: "Believe X-Forwarded-Proto from a proxy in 10.0.0.0/8",
+				},
+				{
+					command: "codework serve --host 0.0.0.0 --allow-insecure-http",
+					description: "Permit unencrypted remote HTTP/WS traffic (including public IPs)",
 				},
 			],
 		}),
@@ -717,14 +753,6 @@ export const Cmd = Spec.make("codework", {
 				Spec.make("restart", { description: "Restart the background server", params: ServerAddress }),
 				Spec.make("status", { description: "Show background server status" }),
 				Spec.make("stop", { description: "Stop the background server" }),
-				Spec.make("pair", {
-					description: "Print a one-time code another computer pairs with, valid 10 minutes",
-				}),
-				Spec.make("devices", { description: "List paired devices" }),
-				Spec.make("revoke", {
-					description: "Unpair a device and end its connections",
-					params: { id: Argument.String("device-id").pipe(Argument.withDescription("The device to unpair")) },
-				}),
 			],
 		}),
 		Spec.make("session", {
@@ -994,6 +1022,27 @@ export const Cmd = Spec.make("codework", {
 					examples: [
 						{ command: "codework models refresh", description: "Refresh a catalog older than 15 minutes" },
 						{ command: "codework models refresh --force", description: "Download the catalog now" },
+					],
+				}),
+			],
+		}),
+		Spec.make("cleanup", {
+			description: "Clean up local CodeWork state",
+			commands: [
+				Spec.make("store", {
+					description: "Remove only the SQLite store files (codework.db, WAL/SHM, and backups) for this home",
+					params: {
+						force: Flag.Boolean("force").pipe(
+							Flag.withDescription("Confirm removing the SQLite store and its backups"),
+							Flag.withDefault(false),
+						),
+						json: JsonFlag,
+					},
+					examples: [
+						{
+							command: "codework cleanup store --force",
+							description: "Delete codework.db, its WAL/SHM files, and pre-migration backups",
+						},
 					],
 				}),
 			],

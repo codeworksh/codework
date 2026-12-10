@@ -9,14 +9,16 @@ import { type Rpc, type RpcGroup, RpcSerialization, RpcServer } from "effect/rpc
 import { createServer } from "node:http";
 import * as MachineFile from "../machine/file.ts";
 import * as Heartbeat from "../machine/heartbeat.ts";
-import * as Clones from "./clones.ts";
 import * as ConnectorService from "../connector/service.ts";
+import * as Authority from "./authority.ts";
+import * as Clones from "./clones.ts";
 import * as Contract from "./contract.ts";
 import * as Door from "./door.ts";
 import * as EventFeed from "./feed.ts";
 import * as Handlers from "./handlers.ts";
 import * as Host from "./host.ts";
 import * as Identity from "./identity.ts";
+import * as Iroh from "./iroh.ts";
 import * as OAuth from "./oauth.ts";
 import * as Pairing from "./pairing.ts";
 import * as Principal from "./principal.ts";
@@ -88,7 +90,7 @@ const resumeUnfinished = Layer.effectDiscard(
 );
 
 /**
- * Advertises the listener once it has an address: files the registration later
+ * Advertises the listener once its routes answer: files the registration later
  * invocations discover it through, with the token they call it with, then logs
  * the endpoint, so whoever reads that line finds the server registered.
  */
@@ -98,10 +100,20 @@ const announce = Layer.unwrap(
 		const token = yield* Principal.Token;
 		const global = yield* Global.Service;
 		const identity = yield* Identity.Service;
+		const allowInsecureHttp = yield* Door.AllowInsecureHttp;
 		// A ws server always binds TCP; the guard keeps the logger honest if that ever changes.
 		const address = server.address;
 		const url = `${NetAddress.formatUrlUnsafe(address, "ws")}${Contract.path}`;
-		const listening = Layer.effectDiscard(Effect.log(`codework serve listening on ${url}`));
+		const listening = Layer.effectDiscard(
+			Effect.gen(function* () {
+				if (allowInsecureHttp) {
+					yield* Effect.logWarning(
+						"Unencrypted remote HTTP/WS is enabled (--allow-insecure-http): plain HTTP/WebSocket traffic is permitted without TLS; auth, pairing codes, tickets, Origin checks, and Iroh QUIC remain enforced",
+					);
+				}
+				yield* Effect.log(`codework serve listening on ${url}`);
+			}),
+		);
 		if (!NetAddress.isInetAddress(address)) return listening;
 		return listening.pipe(
 			Layer.provide(
@@ -125,17 +137,28 @@ const trusted = (given: ReadonlyArray<IpNetwork.IpNetwork> | undefined) =>
 			: Effect.succeed(given),
 	);
 
-/** The RPC endpoint for `group` and the pairing routes, behind the door, which turns a refused request away. */
-export const endpoint = <Rpcs extends Rpc.Any>(group: RpcGroup.RpcGroup<Rpcs>) =>
-	RpcServer.layer(group).pipe(
-		Layer.provide(Door.protocol),
+const insecure = (given: boolean | undefined) =>
+	Layer.effect(
+		Door.AllowInsecureHttp,
+		given === undefined
+			? Effect.flatMap(Settings.Service, (settings) => settings.load(undefined)).pipe(
+					Effect.map(({ server }) => server.allowInsecureHttp),
+				)
+			: Effect.succeed(given),
+	);
+
+/** The RPC endpoint for `group`, the pairing routes, and the Iroh listener, all behind the door. */
+export const endpoint = <Rpcs extends Rpc.Any>(group: RpcGroup.RpcGroup<Rpcs>) => {
+	const core = Door.protocol.pipe(Layer.provideMerge(Door.layerConnections), Layer.provideMerge(Pairing.layer));
+	const iroh = Iroh.layer.pipe(Layer.provide(Authority.layer), Layer.provideMerge(core));
+	return RpcServer.layer(group).pipe(
 		Layer.provide(Handlers.layer.pipe(Layer.provide(EventFeed.layer))),
 		Layer.provide(Door.rpc),
 		Layer.merge(Pairing.routes),
 		Layer.merge(Door.listener),
-		Layer.provide(Door.layerConnections),
-		Layer.provide(Pairing.layer),
+		Layer.provideMerge(iroh),
 	);
+};
 
 export const layer = (options: {
 	host: string;
@@ -143,6 +166,8 @@ export const layer = (options: {
 	harness: Harness.Options;
 	/** Proxies besides loopback whose `X-Forwarded-Proto` is believed; the user settings' `server.trustedProxy` without. */
 	trustedProxy?: ReadonlyArray<IpNetwork.IpNetwork>;
+	/** Allow unencrypted non-loopback HTTP/WS traffic; the user settings' `server.allowInsecureHttp` without. */
+	allowInsecureHttp?: boolean;
 	/** Who the server says it is; tests name its host. */
 	identity?: Layer.Layer<Identity.Service>;
 }) => {
@@ -150,17 +175,18 @@ export const layer = (options: {
 		options.harness.home === undefined ? {} : { home: options.harness.home },
 	);
 	const harnessLayer = Harness.layer(options.harness).pipe(Layer.provideMerge(connectorLayer));
-	const app = HttpRouter.serve(endpoint(Contract.Api), { disableListenLog: true }).pipe(
+	const served = Heartbeat.layer.pipe(Layer.provideMerge(endpoint(Contract.Api)));
+	const app = HttpRouter.serve(served, { disableListenLog: true }).pipe(
 		Layer.provideMerge(managedShutdown),
 		Layer.provideMerge(resumeUnfinished),
-		Layer.provideMerge(Heartbeat.layer),
 		Layer.provide(OAuth.layer(options.harness.home === undefined ? {} : { home: options.harness.home })),
 		Layer.provide(Host.layer),
 		Layer.provide(Clones.layer),
 		Layer.provide(trusted(options.trustedProxy)),
 	);
-	return app.pipe(
-		Layer.provideMerge(announce),
+	return announce.pipe(
+		Layer.provideMerge(app),
+		Layer.provide(insecure(options.allowInsecureHttp)),
 		Layer.provideMerge(NodeHttpServer.layer(createServer, { host: options.host, port: options.port })),
 		Layer.provide(RpcSerialization.layerNdjson),
 		Layer.provide(options.identity ?? Identity.layer),

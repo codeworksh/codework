@@ -7,13 +7,14 @@ import { NodeServices } from "@effect/platform-node";
 import { Clock, Context, Duration, Effect, FileSystem, Layer, Option, Path, Semaphore, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type * as IpNetwork from "effect/net/IpNetwork";
+import * as NetAddress from "effect/net/NetAddress";
 import * as Private from "../framework/private.ts";
 import * as MachineFile from "../machine/file.ts";
 import type { DeviceInfo } from "./contract.ts";
 
 /**
  * How another computer becomes a device of this machine, as a key pairs over SSH. A person reads it a
- * pairing code from `codework service pair`, which it exchanges at `POST /api/v1/devices` with its public
+ * pairing code from `codework machine pair`, which it exchanges at `POST /api/v1/devices` with its public
  * key, and gets back this machine's identity key. For each socket it opens it then signs a proof with its
  * key at `POST /api/v1/tickets`, and gets back a ticket signed with the identity key, which it offers where
  * a local client offers the home's token. Codes, tickets and spent nonces live in memory; devices persist in
@@ -24,6 +25,14 @@ const codeLife = Duration.toMillis("10 minutes");
 const ticketLife = Duration.toMillis("60 seconds");
 /** How long a device may go without taking a ticket before it is refused. */
 const idleLife = Duration.toMillis("30 days");
+/** Failed pairing attempts before a live code is voided. */
+const maxCodeAttempts = 5;
+/** Failed pairing attempts from one peer within {@link attemptWindow} before it is locked out. */
+const maxPeerAttempts = 5;
+const attemptWindow = Duration.toMillis("10 minutes");
+const lockoutLife = Duration.toMillis("5 minutes");
+/** Upper bound on tracked peers so a spoofed-IP or random-endpoint flood cannot grow memory unboundedly. */
+const maxTrackedPeers = 10_000;
 
 /** Crockford's base32: no I, L, O or U, so a code read aloud is typed back right. */
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -58,18 +67,31 @@ const decodeNonce = Schema.decodeUnknownEffect(
 /** `<home>/devices.json`: written by its server alone. */
 export const file = (home: string) => `${home}/devices.json`;
 
-/** One-time secrets held until used or expired; each is taken at most once. */
+/** One-time secrets held until used, voided, or expired; each is taken at most once. */
 const passes = <A>() => {
-	let held: ReadonlyArray<{ readonly secret: string; readonly expiresAt: number; readonly value: A }> = [];
+	let held: ReadonlyArray<{
+		readonly secret: string;
+		readonly expiresAt: number;
+		readonly value: A;
+		failures: number;
+	}> = [];
 	return {
 		issue: (secret: string, expiresAt: number, value: A) => {
-			held = [...held, { secret, expiresAt, value }];
+			held = [...held, { secret, expiresAt, value, failures: 0 }];
 		},
 		take: (given: string, now: number) => {
 			held = held.filter((pass) => pass.expiresAt > now);
 			const found = held.find((pass) => Door.matches(given, pass.secret));
 			held = held.filter((pass) => pass !== found);
 			return found?.value;
+		},
+		/** Counts a wrong code against every live pass and voids any that reach `limit`. */
+		recordFailure: (now: number, limit: number) => {
+			held = held.filter((pass) => {
+				if (pass.expiresAt <= now) return false;
+				pass.failures += 1;
+				return pass.failures < limit;
+			});
 		},
 		drop: (value: A) => {
 			held = held.filter((pass) => pass.value !== value);
@@ -80,15 +102,25 @@ const passes = <A>() => {
 export class Service extends Context.Service<
 	Service,
 	{
-		/** A fresh pairing code, `XXXXX-XXXXX`, and the fingerprint of the key the device will keep. */
-		readonly code: Effect.Effect<{ readonly code: string; readonly expiresAt: number; readonly fingerprint: string }>;
-		/** A new device holding `key` for a live code, which is spent, and the identity key; none for any other code. */
+		/** A fresh pairing code, `XXXXX-XXXXX`, fingerprint and Iroh endpoint id of the machine's identity key. */
+		readonly code: Effect.Effect<{
+			readonly code: string;
+			readonly expiresAt: number;
+			readonly fingerprint: string;
+			readonly endpointId: string;
+		}>;
+		/** A new device holding `key` for a live code, which is spent, and the identity key; refused or rate-limited otherwise. */
 		readonly exchange: (
 			code: string,
 			label: string,
 			key: Jws.PublicKey,
 			encrypted: boolean,
-		) => Effect.Effect<typeof Wire.Device.Type | undefined>;
+			peer?: string,
+		) => Effect.Effect<
+			| { readonly _tag: "Paired"; readonly device: typeof Wire.Device.Type }
+			| { readonly _tag: "Refused" }
+			| { readonly _tag: "RateLimited"; readonly retryAfterSeconds: number }
+		>;
 		/**
 		 * A signed {@link Wire.Grant} for a good proof. Any other, or an unknown, revoked or idle device, is
 		 * refused: with a signed {@link Wire.Refusal} when the proof names a nonce, else with nothing.
@@ -101,6 +133,12 @@ export class Service extends Context.Service<
 		>;
 		/** The device a live ticket was issued to, spending it; none otherwise. */
 		readonly redeem: (ticket: string) => Effect.Effect<string | undefined>;
+		/**
+		 * Admits a paired device directly over an authenticated transport (Iroh QUIC) whose handshake
+		 * already proved the peer holds `key`: checks stored key equality and 30-day idle life, and
+		 * updates `seenAt` under the same lock as {@link ticket}.
+		 */
+		readonly admit: (deviceId: string, key: Jws.PublicKey) => Effect.Effect<boolean>;
 		readonly list: Effect.Effect<ReadonlyArray<DeviceInfo>>;
 		/** Forgets a device and its tickets; false when none has `id`. */
 		readonly revoke: (id: string) => Effect.Effect<boolean>;
@@ -126,6 +164,8 @@ export const layer = Layer.effect(
 			yield* Effect.logWarning(`${path}: ${stored.length - devices.length} device(s) must pair again`);
 		const codes = passes<true>();
 		const tickets = passes<string>();
+		/** Per-peer failed pairing attempt counters and temporary lockouts. */
+		const peerAttempts = new Map<string, { failures: number; windowStart: number; blockedUntil: number }>();
 		/** Each proof's nonce, until its proof is past the window. */
 		const nonces = new Map<string, number>();
 		// One write at a time, each from the list the last one left.
@@ -169,12 +209,52 @@ export const layer = Layer.effect(
 				const expiresAt = (yield* Clock.currentTimeMillis) + codeLife;
 				const key = Jws.publicOf((yield* identity).key);
 				codes.issue(code, expiresAt, true);
-				return { code: `${code.slice(0, 5)}-${code.slice(5)}`, expiresAt, fingerprint: yield* fingerprint(key) };
+				return {
+					code: `${code.slice(0, 5)}-${code.slice(5)}`,
+					expiresAt,
+					fingerprint: yield* fingerprint(key),
+					endpointId: yield* Jws.irohEndpointId(key).pipe(Effect.orDie),
+				};
 			}),
-			exchange: (code, label, key, encrypted) =>
+			exchange: (code, label, key, encrypted, peer) =>
 				Effect.gen(function* () {
 					const now = yield* Clock.currentTimeMillis;
-					if (codes.take(normalize(code), now) === undefined) return undefined;
+					for (const [addr, state] of peerAttempts) {
+						if (state.blockedUntil <= now && now - state.windowStart > attemptWindow) {
+							peerAttempts.delete(addr);
+						}
+					}
+					if (peer !== undefined) {
+						const state = peerAttempts.get(peer);
+						if (state !== undefined && state.blockedUntil > now) {
+							return {
+								_tag: "RateLimited" as const,
+								retryAfterSeconds: Math.max(1, Math.ceil((state.blockedUntil - now) / 1000)),
+							};
+						}
+					}
+					if (codes.take(normalize(code), now) === undefined) {
+						codes.recordFailure(now, maxCodeAttempts);
+						if (peer !== undefined) {
+							const existing = peerAttempts.get(peer);
+							const state =
+								existing === undefined || now - existing.windowStart > attemptWindow
+									? { failures: 0, windowStart: now, blockedUntil: 0 }
+									: existing;
+							state.failures += 1;
+							if (state.failures >= maxPeerAttempts) {
+								state.blockedUntil = now + lockoutLife;
+								state.failures = 0;
+							}
+							if (!peerAttempts.has(peer) && peerAttempts.size >= maxTrackedPeers) {
+								const oldest = peerAttempts.keys().next().value;
+								if (oldest !== undefined) peerAttempts.delete(oldest);
+							}
+							peerAttempts.set(peer, state);
+						}
+						return { _tag: "Refused" as const };
+					}
+					if (peer !== undefined) peerAttempts.delete(peer);
 					const machine = Jws.publicOf((yield* identity).key);
 					const device: Device = {
 						id: `dev_${(yield* random(10)).toLowerCase()}`,
@@ -185,7 +265,7 @@ export const layer = Layer.effect(
 						encrypted,
 					};
 					yield* lock.withPermit(Effect.suspend(() => save([...devices, device])));
-					return { id: device.id, machine };
+					return { _tag: "Paired" as const, device: { id: device.id, machine } };
 				}),
 			ticket: (proof, encrypted) =>
 				Effect.gen(function* () {
@@ -229,6 +309,26 @@ export const layer = Layer.effect(
 					const id = tickets.take(ticket, now);
 					return devices.some((device) => device.id === id) ? id : undefined;
 				}),
+			admit: (deviceId, key) =>
+				lock.withPermit(
+					Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis;
+						const device = devices.find((each) => each.id === deviceId);
+						if (
+							device === undefined ||
+							device.key.kty !== key.kty ||
+							device.key.crv !== key.crv ||
+							!Door.matches(device.key.x, key.x) ||
+							now - device.seenAt > idleLife
+						) {
+							return false;
+						}
+						yield* save(
+							devices.map((each) => (each === device ? { ...device, seenAt: now, encrypted: true } : each)),
+						);
+						return true;
+					}),
+				),
 			list: Effect.suspend(() =>
 				Effect.forEach(devices, ({ id, label, key, createdAt, seenAt, encrypted }) =>
 					Effect.map(fingerprint(key), (fingerprint) => ({
@@ -277,13 +377,23 @@ export const routes = HttpRouter.use((router) =>
 				const request = yield* HttpServerRequest.HttpServerRequest;
 				const body = yield* HttpServerRequest.schemaBodyJson(Wire.Exchange).pipe(Effect.option);
 				if (body._tag === "None") return HttpServerResponse.empty({ status: 400 });
-				const device = yield* pairing.exchange(
+				const clientIp = Forwarded.client(request, trusted) ?? Forwarded.peer(request);
+				const peer = clientIp === undefined ? "unknown" : NetAddress.formatIp(clientIp);
+				const result = yield* pairing.exchange(
 					body.value.code,
 					body.value.label,
 					body.value.key,
 					Forwarded.encrypted(request, trusted),
+					peer,
 				);
-				return device === undefined ? refused : HttpServerResponse.jsonUnsafe(device, { status: 201 });
+				if (result._tag === "Paired") return HttpServerResponse.jsonUnsafe(result.device, { status: 201 });
+				if (result._tag === "RateLimited") {
+					return HttpServerResponse.empty({
+						status: 429,
+						headers: { "retry-after": String(result.retryAfterSeconds) },
+					});
+				}
+				return refused;
 			}),
 		);
 		yield* router.add(

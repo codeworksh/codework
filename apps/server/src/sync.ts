@@ -91,9 +91,11 @@ const duplicated = () =>
 	});
 
 /** The route a connection is made from: a change reconnects the machine. */
-const routeOf = (row: Servers.Row) =>
+const routeOf = (row: Servers.Row, accountId: string | null) =>
 	row.kind === "remote"
-		? `remote ${row.url} ${row.device} ${row.machineKey?.x}`
+		? row.accessMode !== "paired"
+			? `${row.accessMode} ${row.irohEndpointId ?? ""} ${row.irohRelayUrl ?? ""} ${row.scope ?? ""} ${accountId ?? ""}`
+			: `paired ${row.url ?? ""} ${row.irohEndpointId ?? ""} ${row.irohRelayUrl ?? ""} ${row.device} ${row.machineKey?.x}`
 		: `local ${row.home ?? ""} ${row.executable ?? ""}`;
 
 /**
@@ -370,10 +372,17 @@ export const layer = Layer.effect(
 		const connected = (row: Servers.Row, client: Connection) =>
 			Effect.gen(function* () {
 				const machineId = row.id;
+				const isMember = row.kind === "remote" && row.accessMode === "member";
 				const info = yield* client("server.info", {});
-				// Only a remote machine is named by its label; one that fails to read its record still syncs, keeping the stored one.
-				const asked = row.kind === "remote" ? yield* Effect.exit(client("machine.info", {})) : undefined;
-				const own = asked !== undefined && Exit.isSuccess(asked) ? Servers.factsOf(asked.value) : {};
+				// Only a paired remote machine is asked for `machine.info`; member rows skip it (not on read allowlist).
+				const asked =
+					row.kind === "remote" && !isMember ? yield* Effect.exit(client("machine.info", {})) : undefined;
+				const own =
+					asked !== undefined && Exit.isSuccess(asked)
+						? Servers.factsOf(asked.value)
+						: info.machineId === undefined
+							? {}
+							: { machineId: info.machineId };
 				yield* servers.reached(machineId, { host: info.host?.name ?? null, version: info.version, ...own });
 				const [machine] = yield* sql<{
 					storeId: string | null;
@@ -431,7 +440,7 @@ export const layer = Layer.effect(
 								}),
 							);
 							full = false;
-							if (wasFull || spaces || !following) {
+							if (!isMember && (wasFull || spaces || !following)) {
 								following = true;
 								yield* FiberHandle.run(daemons, followDaemons(machineId, client));
 							}
@@ -520,8 +529,16 @@ export const layer = Layer.effect(
 		/** A machine for as long as it is configured: connected, and reconnected after any drop. */
 		const follow = (row: Servers.Row) =>
 			Effect.gen(function* () {
-				// Nothing to connect with until it is paired again.
-				if (row.kind === "remote" && row.device === null) return yield* Effect.never;
+				const isMember = row.kind === "remote" && row.accessMode === "member";
+				// Nothing to connect with until a paired row is paired, or an owner or member row has an account + scope.
+				if (row.kind === "remote" && row.accessMode === "paired" && row.device === null) return yield* Effect.never;
+				if (
+					row.kind === "remote" &&
+					row.accessMode !== "paired" &&
+					((yield* servers.accountId) === null || row.scope === null || row.irohEndpointId === null)
+				) {
+					return yield* Effect.never;
+				}
 				const context = yield* Layer.build(Codework.machine(row)).pipe(
 					Effect.provideService(FileSystem.FileSystem, fs),
 					Effect.provideService(Servers.Service, servers),
@@ -534,7 +551,7 @@ export const layer = Layer.effect(
 					}),
 				);
 				yield* Effect.addFinalizer(() => servers.lost(row.id));
-				yield* Effect.forkScoped(followUsage(row.id, client));
+				if (!isMember) yield* Effect.forkScoped(followUsage(row.id, client));
 				yield* connected(row, client).pipe(
 					Effect.catchCause((cause) =>
 						servers
@@ -554,8 +571,9 @@ export const layer = Layer.effect(
 		yield* servers.watch.pipe(
 			Stream.runForEach((rows) =>
 				Effect.gen(function* () {
+					const accountId = yield* servers.accountId;
 					for (const row of rows) {
-						const route = routeOf(row);
+						const route = routeOf(row, accountId);
 						if (routes.get(row.id) === route) continue;
 						routes.set(row.id, route);
 						yield* FiberMap.run(machines, row.id, follow(row));

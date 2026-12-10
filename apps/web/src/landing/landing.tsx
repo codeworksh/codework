@@ -1,6 +1,6 @@
 import { RegistryContext, useAtom, useAtomSet } from "@effect/atom-react";
 import { Option, Schema } from "effect";
-import { CaretDownIcon, FolderIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, FolderIcon, PlusIcon } from "@phosphor-icons/react";
 import { useContext, useState } from "react";
 
 import { NoticeSlot } from "@/components/banner";
@@ -128,7 +128,11 @@ export function Landing() {
 					>
 						<FolderIcon className="size-3.5 shrink-0" aria-hidden />
 						<span className="truncate">{placeLabel(place)}</span>
-						<CaretDownIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+						{place.kind === "none" ? (
+							<PlusIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+						) : (
+							<CaretDownIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+						)}
 					</button>
 					{error !== undefined && <span className="ml-auto truncate text-2xs text-destructive">{error}</span>}
 				</div>

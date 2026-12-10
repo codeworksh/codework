@@ -1,27 +1,26 @@
-import { useAtomSet } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { PairingRefused, type RemoteServerStatus } from "@codeworksh/contract";
-import { type ComponentProps, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { AsyncResult } from "effect/reactivity";
+import { type ComponentProps, type FormEvent, useId, useRef, useState } from "react";
 
+import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
 import { Button } from "@/components/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
+import { bindEndpointAtom, meAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { updateAtom } from "../../kernel/servers";
-import { DialogRow, quietField } from "../blocks";
+import { quietField } from "../blocks";
 import { Failure } from "./shared";
 
 const addAtom = Server.mutation("servers.add");
+const endpointProofAtom = Server.mutation("servers.endpointProof");
 
-const PAIR_COMMAND = "codework service pair";
+const ENDPOINT_ID = /^[0-9a-f]{64}$/i;
+const isEndpointId = (typed: string) => ENDPOINT_ID.test(typed.trim());
+
+const PAIR_COMMAND = "codework machine pair";
 
 const PORT = 7433;
 
@@ -60,13 +59,14 @@ export const urlOf = (typed: string) => {
 	return `${ws}://${host}${at === undefined ? "" : `:${at}`}/rpc/v1`;
 };
 
-/** Whether a URL reaches its machine without TLS. */
-export const isPlain = (url: string) => url.startsWith("ws:");
+/** Whether a URL reaches its machine without TLS (Iroh-only connections are always encrypted). */
+export const isPlain = (url: string | null) => url !== null && URL.parse(url)?.protocol === "ws:";
 
 export const NOT_ENCRYPTED = "This connection is not encrypted";
 
 /** Where a paired machine is, as `host:port`, with its scheme when it is not the one the host defaults to. */
-export const addressOf = (url: string) => {
+export const addressOf = (url: string | null) => {
+	if (url === null) return "";
 	if (!URL.canParse(url)) return url;
 	const { protocol, host } = new URL(url);
 	return urlOf(host).startsWith(protocol) ? host : `${protocol}//${host}`;
@@ -187,90 +187,96 @@ function CodeInput({
 	);
 }
 
-/** The line under a field for its failure or warning, held while empty so nothing below moves. */
-const Message = ({ children }: { readonly children: ReactNode }) => <div className="min-h-4">{children}</div>;
+/** A field's small label, stacked above it, as the Providers forms have them. */
+const LABEL = "text-xs font-medium text-ink-muted";
+const HINT = "text-2xs text-ink-muted";
+const FIELD = `h-8 bg-frame-top ${quietField}`;
 
-/** Pairs a new machine; nothing is stored until its code is accepted. */
-export function PairDialog({ onClose, onPaired }: { onClose: () => void; onPaired: (id: string) => void }) {
+/** Pairs a new machine by direct address or Iroh endpoint ID; nothing is stored until its code is accepted. */
+export function PairForm({ onPaired }: { onPaired: (id: string) => void }) {
 	const add = useAtomSet(addAtom, { mode: "promise" });
+	const getProof = useAtomSet(endpointProofAtom, { mode: "promise" });
+	const bindEndpoint = useAtomSet(bindEndpointAtom, { mode: "promise" });
+	const me = useAtomValue(meAtom);
+	const accountId = AsyncResult.isSuccess(me) ? me.value.account.id : null;
 	const form = usePairForm();
 	const [address, setAddress] = useState("");
 	const [code, setCode] = useState("");
+	const byEndpoint = isEndpointId(address);
 	const submit = form.submit({
 		check: () =>
-			urlOf(address) === "" ? { field: "address", text: "Enter the machine’s address." } : checkCode(code),
-		pair: () => add({ payload: { kind: "remote", url: urlOf(address), code } }),
-		done: onPaired,
+			!byEndpoint && urlOf(address) === ""
+				? { field: "address", text: "Enter the machine’s address or 64-character endpoint ID." }
+				: checkCode(code),
+		pair: async () => {
+			if (byEndpoint) {
+				const endpointId = address.trim().toLowerCase();
+				if (accountId !== null) {
+					await getProof({ payload: { accountId, extraVouch: [endpointId] } })
+						.then(({ jws, vouches }) => bindEndpoint({ jws, vouch: vouches }))
+						.catch(() => undefined);
+				}
+				return add({ payload: { kind: "remote", irohEndpointId: endpointId, code } });
+			}
+			return add({ payload: { kind: "remote", url: urlOf(address), code } });
+		},
+		done: (id) => {
+			setAddress("");
+			setCode("");
+			onPaired(id);
+		},
 		other: "address",
 	});
 	return (
-		<Dialog open onOpenChange={(next) => !next && !form.busy && onClose()}>
-			<DialogContent
-				className="gap-5 text-sm sm:max-w-2xl"
-				onOpenAutoFocus={(event) => {
-					// The first field, not the copy button before it.
-					event.preventDefault();
-					form.address.current?.focus();
-				}}
-			>
-				<DialogHeader>
-					<DialogTitle>Pair a Machine</DialogTitle>
-					<DialogDescription>Only this computer reaches it.</DialogDescription>
-				</DialogHeader>
-				<form noValidate onSubmit={submit} className="flex min-w-0 flex-col gap-5">
-					<div className="flex flex-col divide-y divide-edge rounded-xl border border-edge">
-						<DialogRow top title="Run on the Machine" description="It prints a code, valid 10 minutes">
-							<CopyCommand command={PAIR_COMMAND} />
-						</DialogRow>
-						<DialogRow
-							top
-							title="Address"
-							description="Where this computer reaches it"
-							htmlFor={form.field("address").id}
-						>
-							<Input
-								{...form.field("address")}
-								value={address}
-								placeholder="host or host:port"
-								className={`${quietField} font-mono text-xs md:text-xs`}
-								onChange={(event) => {
-									setAddress(event.target.value);
-									form.clear("address");
-								}}
-							/>
-							<Message>
-								{form.error("address") ||
-									(isPlain(urlOf(address)) && <p className="text-xs text-warning">{NOT_ENCRYPTED}</p>)}
-							</Message>
-						</DialogRow>
-						<DialogRow
-							top
-							title="Pairing Code"
-							description="The code that command printed"
-							htmlFor={form.field("code").id}
-						>
-							<CodeInput
-								{...form.field("code")}
-								value={code}
-								onChange={(next) => {
-									setCode(next);
-									form.clear("code");
-								}}
-							/>
-							<Message>{form.error("code")}</Message>
-						</DialogRow>
-					</div>
-					<DialogFooter>
-						<Button type="button" variant="ghost" disabled={form.busy} onClick={onClose}>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={form.busy}>
-							{form.busy ? "Pairing…" : "Pair Machine"}
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<form noValidate onSubmit={submit} className="flex flex-col gap-4">
+			<div className="flex flex-col gap-1.5">
+				<span className={LABEL}>Run on the Machine</span>
+				<CopyCommand command={PAIR_COMMAND} />
+			</div>
+			<div className="flex flex-col gap-1.5">
+				<label htmlFor={form.field("address").id} className={LABEL}>
+					Address or Endpoint ID
+				</label>
+				<Input
+					{...form.field("address")}
+					data-autofocus
+					value={address}
+					placeholder="host:port or endpoint ID"
+					className={`${FIELD} font-mono text-xs md:text-xs`}
+					onChange={(event) => {
+						setAddress(event.target.value);
+						form.clear("address");
+					}}
+				/>
+				{form.error("address") ||
+					(!byEndpoint && isPlain(urlOf(address)) ? (
+						<p className="text-xs text-warning">{NOT_ENCRYPTED}</p>
+					) : (
+						<span className={HINT}>Direct address or endpoint ID from codework machine pair</span>
+					))}
+			</div>
+			<div className="flex flex-col gap-1.5">
+				<label htmlFor={form.field("code").id} className={LABEL}>
+					Pairing Code
+				</label>
+				<CodeInput
+					{...form.field("code")}
+					value={code}
+					className="h-8 bg-frame-top"
+					onChange={(next) => {
+						setCode(next);
+						form.clear("code");
+					}}
+				/>
+				{form.error("code") || <span className={HINT}>The code as shown</span>}
+			</div>
+			<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+				<span className={HINT}>Only this computer reaches it</span>
+				<Button type="submit" size="sm" className="min-w-24" disabled={form.busy}>
+					<BusyLabel busy={form.busy} idle="Pair" working="Pairing…" />
+				</Button>
+			</div>
+		</form>
 	);
 }
 

@@ -23,5 +23,8 @@
 		"@types/node": "catalog:",
 		"typescript": "catalog:",
 		"vite-plus": "catalog:"
+	},
+	"optionalDependencies": {
+		"@number0/iroh": "1.2.0"
 	}
 }

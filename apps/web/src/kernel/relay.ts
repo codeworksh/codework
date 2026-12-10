@@ -213,65 +213,269 @@ export const createWorkspaceAtom = runtime.fn((name: string, get) =>
 	}),
 );
 
-/** Approves a machine's connect code for a workspace the account belongs to. */
-export const approveAtom = runtime.fn((input: { readonly userCode: string; readonly workspaceId: string }) =>
+/** The cache key for `machinesAtom`: `"local"` for the personal workspace, else the shared workspace id. */
+export const machinesKey = (workspace: Relay.Workspace) =>
+	Relay.isPersonalWorkspace(workspace) ? Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG : workspace.id;
+
+/** Issues a short-lived, single-use challenge bound to the signed-in account for desktop-started connects. */
+export const requestChallenge = Effect.gen(function* () {
+	if ((yield* currentToken()) === null) return yield* pending();
+	const client = yield* Client;
+	return yield* client.me.challenge();
+}).pipe(Effect.provide(Client.layer));
+
+/** Inspects a pending machine registration code, returning identity and origin details before approval. */
+export const inspectAtom = runtime.fn((input: { readonly userCode: string }) =>
 	Effect.gen(function* () {
 		const client = yield* Client;
-		return yield* client.workspace.approve({
-			params: { workspaceId: input.workspaceId },
-			payload: { userCode: input.userCode },
-		});
+		return yield* client.me.inspect({ payload: { userCode: input.userCode } });
 	}),
 );
 
-/** The machines connected to a workspace, as the relay last heard from them. */
-export const machinesAtom = Atom.family((workspaceId: string) =>
-	runtime.atom(
-		Effect.gen(function* () {
-			const client = yield* Client;
-			return yield* client.workspace.machines({ params: { workspaceId } });
-		}),
-	),
-);
-
-/** A workspace's pending connects: machines that ran `codework connect --workspace` and wait for approval. */
-export const pairingsAtom = Atom.family((workspaceId: string) =>
-	runtime.atom(
-		Effect.gen(function* () {
-			const client = yield* Client;
-			return yield* client.workspace.pairings({ params: { workspaceId } });
-		}),
-	),
-);
-
-/** Turns a pending connect away. */
-export const declineAtom = runtime.fn((input: { readonly userCode: string; readonly workspaceId: string }) =>
-	Effect.gen(function* () {
-		const client = yield* Client;
-		return yield* client.workspace.decline({
-			params: { workspaceId: input.workspaceId },
-			payload: { userCode: input.userCode },
-		});
-	}),
-);
-
-/** Disconnects another machine from a workspace, as its owner or a workspace owner or admin. */
-export const removeMachineAtom = runtime.fn(
+/** Approves a machine's registration code for the signed-in account, pinned by keyId or challenge. */
+export const approveAtom = runtime.fn(
 	(input: {
-		readonly workspaceId: string;
-		readonly machineId: string;
-		readonly keyId: string;
-		readonly afterDisconnect: boolean;
+		readonly userCode: string;
+		readonly keyId?: string | undefined;
+		readonly challenge?: string | undefined;
 	}) =>
 		Effect.gen(function* () {
 			const client = yield* Client;
-			const remove = client.workspace.remove({
-				params: { workspaceId: input.workspaceId, machineId: input.machineId },
-				payload: { keyId: input.keyId },
+			return yield* client.me.approve({
+				payload: {
+					userCode: input.userCode,
+					...(input.keyId === undefined ? {} : { keyId: input.keyId }),
+					...(input.challenge === undefined ? {} : { challenge: input.challenge }),
+				},
 			});
-			// The machine may already have revoked this key before its acknowledgement was lost.
+		}),
+);
+
+/**
+ * The machines for a workspace key: `"local"` reads the account's owned machines from `GET /v1/machines`;
+ * a shared workspace id reads its linked machines from `GET /v1/workspaces/:wid/machines`.
+ */
+export const machinesAtom = Atom.family((key: string) =>
+	runtime.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return key === Relay.DEFAULT_PERSONAL_WORKSPACE_SLUG
+				? yield* client.me.machines()
+				: yield* client.workspace.machines({ params: { workspaceId: key } });
+		}),
+	),
+);
+
+/** Links an owned machine to a shared workspace. */
+export const linkMachineAtom = runtime.fn((input: { readonly workspaceId: string; readonly machineId: string }) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.workspace.link({
+			params: { workspaceId: input.workspaceId },
+			payload: { machineId: input.machineId },
+		});
+	}),
+);
+
+/** Unlinks a machine from a shared workspace, as its owner or a workspace owner or admin. */
+export const unlinkMachineAtom = runtime.fn((input: { readonly workspaceId: string; readonly machineId: string }) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.workspace.unlink({
+			params: { workspaceId: input.workspaceId, machineId: input.machineId },
+		});
+	}),
+);
+
+/** Deregisters a machine owned by this account on Relay, removing its links across all workspaces. */
+export const removeMachineAtom = runtime.fn(
+	(input: { readonly machineId: string; readonly afterDisconnect: boolean }) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const remove = client.me.remove({ params: { machineId: input.machineId } });
+			// The machine may already have revoked itself before its acknowledgement was lost.
 			return yield* input.afterDisconnect
 				? remove.pipe(Effect.catchTag("Relay.NotFound", () => Effect.void))
 				: remove;
 		}),
+);
+
+/** Binds this desktop's Iroh device key to the signed-in account and upserts vouched endpoints. */
+export const bindEndpointAtom = runtime.fn((input: { readonly jws: string; readonly vouch: ReadonlyArray<string> }) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.me.endpoints({ payload: { jws: input.jws, vouch: [...input.vouch] } });
+	}),
+);
+
+/** Unbinds this desktop's Iroh device key from the signed-in account (e.g. on sign-out). */
+export const unbindEndpointAtom = runtime.fn((endpointId: string) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		return yield* client.me.unbind({ params: { endpointId } }).pipe(Effect.ignore);
+	}),
+);
+
+/**
+ * Fetches the account's own machines and every shared workspace's linked machines in parallel, for the
+ * app server's owner and member rows. An owned machine names the personal workspace as its scope.
+ */
+export const fetchRelayMachinesAtom = runtime.fn(
+	(input: { readonly personalWorkspaceId: string; readonly sharedWorkspaceIds: ReadonlyArray<string> }) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const owned = client.me.machines().pipe(
+				Effect.map((machines) =>
+					machines.map((machine) => ({
+						access: "owner" as const,
+						workspaceId: input.personalWorkspaceId,
+						machineId: machine.id,
+						name: machine.givenName ?? machine.localHostName ?? "",
+						endpointId: machine.endpointId,
+						irohRelayUrl: machine.irohRelayUrl,
+					})),
+				),
+			);
+			const shared = Effect.forEach(
+				input.sharedWorkspaceIds,
+				(workspaceId) =>
+					client.workspace.machines({ params: { workspaceId } }).pipe(
+						Effect.map((machines) =>
+							machines.map((machine) => ({
+								access: "member" as const,
+								workspaceId,
+								machineId: machine.id,
+								name: machine.givenName ?? machine.localHostName ?? "",
+								endpointId: machine.endpointId,
+								irohRelayUrl: machine.irohRelayUrl,
+							})),
+						),
+						// Only Relay's own refusal means no machines; out of reach, the fetch fails and the
+						// rows already here stay.
+						Effect.catchTags({
+							"Relay.Forbidden": () => Effect.succeed([]),
+							"Relay.BadRequest": () => Effect.succeed([]),
+						}),
+					),
+				{ concurrency: 4 },
+			);
+			const [mine, lists] = yield* Effect.all([owned, shared], { concurrency: 2 });
+			return [...mine, ...lists.flat()];
+		}),
+);
+
+/** Live pending workspace invites matching the signed-in person's Clerk-verified email(s). */
+export const myInvitesAtom = runtime
+	.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			if ((yield* currentToken()) === null) return [] as ReadonlyArray<Relay.PendingInvite>;
+			return yield* client.me.invites().pipe(Effect.catchIf(isTransient, () => Effect.succeed([])));
+		}),
+	)
+	.pipe(Atom.keepAlive);
+
+/** Accepts a pending invite, switches into the joined workspace, and refreshes account/invite state. */
+export const acceptInviteAtom = runtime.fn((inviteId: string, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		const workspace = yield* client.me.accept({ params: { inviteId } });
+		get.set(chosenAtom, workspace.id);
+		get.refresh(meAtom);
+		get.refresh(myInvitesAtom);
+		return workspace;
+	}),
+);
+
+/** Declines a pending invite and refreshes pending invites. */
+export const declineInviteAtom = runtime.fn((inviteId: string, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.me.decline({ params: { inviteId } });
+		get.refresh(myInvitesAtom);
+	}),
+);
+
+/** Members of a shared workspace. */
+export const workspaceMembersAtom = Atom.family((workspaceId: string) =>
+	runtime.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return yield* client.workspace.members({ params: { workspaceId } });
+		}),
+	),
+);
+
+/** Pending invites of a shared workspace (for owners and admins). */
+export const workspaceInvitesAtom = Atom.family((workspaceId: string) =>
+	runtime.atom(
+		Effect.gen(function* () {
+			const client = yield* Client;
+			return yield* client.workspace.invites({ params: { workspaceId } });
+		}),
+	),
+);
+
+/** Sends an email invite to a shared workspace (defaults to `member`). */
+export const createInviteAtom = runtime.fn(
+	(input: { readonly workspaceId: string; readonly email: string; readonly role?: typeof Relay.Role.Type }, get) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const invite = yield* client.workspace.invite({
+				params: { workspaceId: input.workspaceId },
+				payload: input.role === undefined ? { email: input.email } : { email: input.email, role: input.role },
+			});
+			get.refresh(workspaceInvitesAtom(input.workspaceId));
+			return invite;
+		}),
+);
+
+/** Resends a pending workspace invite, extending its expiry and re-triggering email delivery. */
+export const resendInviteAtom = runtime.fn((input: { readonly workspaceId: string; readonly inviteId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		const invite = yield* client.workspace.resend({
+			params: { workspaceId: input.workspaceId, inviteId: input.inviteId },
+		});
+		get.refresh(workspaceInvitesAtom(input.workspaceId));
+		return invite;
+	}),
+);
+
+/** Revokes a pending workspace invite. */
+export const revokeInviteAtom = runtime.fn((input: { readonly workspaceId: string; readonly inviteId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.workspace.revoke({
+			params: { workspaceId: input.workspaceId, inviteId: input.inviteId },
+		});
+		get.refresh(workspaceInvitesAtom(input.workspaceId));
+	}),
+);
+
+/** Updates a member's role in a shared workspace. */
+export const updateMemberRoleAtom = runtime.fn(
+	(input: { readonly workspaceId: string; readonly accountId: string; readonly role: typeof Relay.Role.Type }, get) =>
+		Effect.gen(function* () {
+			const client = yield* Client;
+			const updated = yield* client.workspace.role({
+				params: { workspaceId: input.workspaceId, accountId: input.accountId },
+				payload: { role: input.role },
+			});
+			get.refresh(workspaceMembersAtom(input.workspaceId));
+			get.refresh(meAtom);
+			return updated;
+		}),
+);
+
+/** Removes a member or leaves a shared workspace (`accountId === self`). */
+export const removeMemberAtom = runtime.fn((input: { readonly workspaceId: string; readonly accountId: string }, get) =>
+	Effect.gen(function* () {
+		const client = yield* Client;
+		yield* client.workspace.remove({
+			params: { workspaceId: input.workspaceId, accountId: input.accountId },
+		});
+		get.refresh(workspaceMembersAtom(input.workspaceId));
+		get.refresh(meAtom);
+	}),
 );

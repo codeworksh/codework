@@ -1,0 +1,26 @@
+{
+	"staleLockRecovery": {
+		"deadPidRecovered": true,
+		"expiredBoundRecovered": true,
+		"bareLockRecovered": true
+	},
+	"refusedWithoutForce": {
+		"status": 1,
+		"stderr": "error: This home is already machine <old-machine-id>\nhint: Pass --force to replace its identity, Relay registration, and paired devices: codework machine reset --force --home <home>\n",
+		"unchanged": true
+	},
+	"copiedHomeReset": {
+		"status": 0,
+		"stdout": "Reset machine identity from <old-machine-id> to <new-machine-id>\n",
+		"idChanged": true,
+		"keyChanged": true,
+		"relayCleared": true,
+		"givenNameCleared": true,
+		"devicesCleared": true,
+		"originalUntouched": true
+	},
+	"refusedWhileRunning": {
+		"status": 1,
+		"stderr": "error: Stop this home's server before resetting its identity: codework service stop --home <home>\n"
+	}
+}

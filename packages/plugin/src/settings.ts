@@ -178,6 +178,8 @@ export const TrustedProxy = Schema.String.check(
 export const Server = Schema.Struct({
 	/** Peers whose `X-Forwarded-Proto` is believed, besides loopback. */
 	trustedProxy: Schema.optional(Schema.Array(TrustedProxy)),
+	/** Allow unencrypted non-loopback HTTP/WS traffic. */
+	allowInsecureHttp: Schema.optional(Schema.Boolean),
 });
 
 export const Patch = Schema.Struct({
@@ -271,7 +273,10 @@ export interface Info {
 	readonly retry: RetryPolicy;
 	readonly mcp: McpSettings;
 	/** From the user settings file alone. */
-	readonly server: { readonly trustedProxy: ReadonlyArray<string> };
+	readonly server: {
+		readonly trustedProxy: ReadonlyArray<string>;
+		readonly allowInsecureHttp: boolean;
+	};
 }
 
 /** Let aikit supply model-aware generation defaults. */
@@ -286,5 +291,5 @@ export const defaults: Info = {
 	},
 	retry: { maxRetries: 3, baseDelayMs: 2_000, maxDelayMs: 60_000 },
 	mcp: { servers: [], errors: [] },
-	server: { trustedProxy: [] },
+	server: { trustedProxy: [], allowInsecureHttp: false },
 };

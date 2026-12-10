@@ -17,6 +17,7 @@ export default defineConfig({
 			"src/host/principal.ts",
 			"src/host/records.ts",
 			"src/ids.ts",
+			"src/iroh.ts",
 			"src/jws.ts",
 			"src/location.ts",
 			"src/machine.ts",

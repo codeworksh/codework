@@ -7,7 +7,6 @@ import { describe, expect } from "vite-plus/test";
 import * as Context from "../src/context/context.ts";
 import * as Control from "../src/control.ts";
 import * as Database from "../src/db/db.ts";
-import { migrations } from "../src/db/migrations.ts";
 import type { TallyRow, UsageRow } from "../src/db/schema.sql.ts";
 import * as Store from "../src/db/store.ts";
 import * as Sync from "../src/effect/sync.ts";
@@ -506,20 +505,21 @@ describe("usage rollup", () => {
 	);
 
 	it(
-		"migrates entries written before the rollup, skipping an envelope it cannot read",
+		"backfills entries while skipping an envelope it cannot read",
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+			const store = yield* Store.Service;
 			const { sessionId, threads } = yield* scenario;
 			const live = yield* rollup;
-			yield* sql`DROP TABLE usage`;
-			yield* sql`DROP TABLE tally`;
+			yield* sql`DELETE FROM usage`;
+			yield* sql`DELETE FROM tally`;
 			yield* sql`UPDATE store SET rev = rev + 1`;
 			yield* sql`
 				INSERT INTO entry (id, session_id, thread_id, seq, committed_seq, type, state, data, created_at, updated_at, rev)
 				VALUES ('legacy', ${sessionId}, ${threads.main}, 1000000, 1000000, 'assistant', 'committed', '{}', 0, 0,
 					(SELECT rev FROM store))
 			`;
-			yield* sql.withTransaction(migrations["202611140001_usage"]);
+			yield* store.write(Usage.backfill(store.rev));
 			const migrated = yield* rollup;
 			expect(byKey(plain(migrated.usage))).toEqual(byKey(plain(live.usage)));
 			expect(byKey(plain(migrated.tally))).toEqual(byKey(plain(live.tally)));

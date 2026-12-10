@@ -54,6 +54,7 @@ import * as Door from "./door.ts";
 import * as EventFeed from "./feed.ts";
 import * as Host from "./host.ts";
 import * as Identity from "./identity.ts";
+import * as Iroh from "./iroh.ts";
 import * as OAuth from "./oauth.ts";
 import * as Pairing from "./pairing.ts";
 import * as MessagePart from "./part.ts";
@@ -299,6 +300,7 @@ export const layer = Contract.Api.toLayer(
 		const store = yield* Store.Service;
 		const global = yield* Global.Service;
 		const pairing = yield* Pairing.Service;
+		const iroh = yield* Iroh.Service;
 		const connections = yield* Door.Connections;
 		/** Forgets a device and ends its open connections; false when none has `id`. */
 		const forget = (id: string) =>
@@ -383,8 +385,8 @@ export const layer = Contract.Api.toLayer(
 		return Contract.Api.of({
 			"server.info": Effect.fnUntraced(function* () {
 				const head = yield* store.head;
-				// Read per call, so a `codework connect` made while the server runs shows without a restart. An
-				// unreadable file reads as none: this is the health probe, and must still answer.
+				// Read per call, so a `codework machine register` made while the server runs shows without a
+				// restart. An unreadable file reads as none: this is the health probe, and must still answer.
 				const machine = yield* MachineFile.read(global.home).pipe(
 					Effect.provide(NodeServices.layer),
 					Effect.orElseSucceed(() => Option.none<MachineFile.Machine>()),
@@ -734,7 +736,13 @@ export const layer = Contract.Api.toLayer(
 				MachineRelay.rename(global.home, givenName).pipe(
 					// The relay hears the new name now rather than on the next beat; a miss is retried then.
 					Effect.tap(() =>
-						MachineRelay.heartbeat(global.home).pipe(
+						iroh.homeRelayUrl.pipe(
+							Effect.flatMap((irohRelayUrl) =>
+								MachineRelay.heartbeat(global.home, {
+									irohRelayUrl,
+									onRevoked: connections.endAllActors,
+								}),
+							),
 							Effect.provide(NodeServices.layer),
 							Effect.ignore,
 							Effect.forkDetach,
@@ -743,8 +751,9 @@ export const layer = Contract.Api.toLayer(
 					Effect.provide(NodeServices.layer),
 					Effect.orDie,
 				),
-			"machine.disconnect": ({ workspaceId, keyId }) =>
-				MachineRelay.disconnect(global.home, workspaceId, keyId).pipe(
+			"machine.disconnect": () =>
+				connections.endAllActors.pipe(
+					Effect.andThen(MachineRelay.disconnect(global.home)),
 					Effect.flatMap(({ revoked }) =>
 						MachineRelay.status(global.home).pipe(Effect.map((status) => ({ status, revoked }))),
 					),
@@ -755,16 +764,22 @@ export const layer = Contract.Api.toLayer(
 							Effect.fail(new Machine.ConnectError({ message: `Could not disconnect: ${String(error)}` })),
 					),
 				),
-			"machine.connect": ({ workspaceId }) =>
+			"machine.connect": ({ challenge }) =>
 				Stream.callback<Machine.ConnectEvent, Machine.ConnectError>((queue) =>
 					MachineRelay.connect({
 						home: global.home,
-						workspaceId,
+						challenge,
 						onCode: (userCode) => Queue.offer(queue, { _tag: "Code", userCode }).pipe(Effect.asVoid),
 					}).pipe(
-						// The workspace sees it online now rather than on the next beat; a miss is retried then.
+						// Relay sees it online now rather than on the next beat; a miss is retried then.
 						Effect.tap(() =>
-							MachineRelay.heartbeat(global.home).pipe(
+							iroh.homeRelayUrl.pipe(
+								Effect.flatMap((irohRelayUrl) =>
+									MachineRelay.heartbeat(global.home, {
+										irohRelayUrl,
+										onRevoked: connections.endAllActors,
+									}),
+								),
 								Effect.provide(NodeServices.layer),
 								Effect.ignore,
 								Effect.forkDetach,
@@ -784,7 +799,14 @@ export const layer = Contract.Api.toLayer(
 						Effect.forkScoped,
 					),
 				),
-			"device.pair": () => Principal.local(pairing.code),
+			"device.pair": () =>
+				Principal.local(
+					Effect.gen(function* () {
+						const issued = yield* pairing.code;
+						const irohRelayUrl = yield* iroh.homeRelayUrl;
+						return { ...issued, irohRelayUrl };
+					}),
+				),
 			"device.list": () => Principal.local(pairing.list),
 			"device.revoke": ({ id }) => Principal.local(Effect.map(forget(id), (applied) => ({ applied }))),
 			"device.leave": () =>

@@ -1,5 +1,5 @@
 import { Global, Settings } from "@codeworksh/harness/effect";
-import { Config, Effect, FileSystem, Layer, Logger } from "effect";
+import { Config, Effect, FileSystem, Layer, Logger, Option } from "effect";
 import * as Runtime from "../../../framework/runtime.ts";
 import * as Registration from "../../../server/registration.ts";
 import * as Server from "../../../server/server.ts";
@@ -36,16 +36,46 @@ const trustedProxy = Effect.fn(function* (flag: ReadonlyArray<string>) {
 	});
 });
 
+/**
+ * Whether `--allow-insecure-http` (or `--no-allow-insecure-http`) was passed, else `CODEWORK_ALLOW_INSECURE_HTTP`;
+ * absent from both leaves the user settings' `server.allowInsecureHttp` (default `false`).
+ */
+const allowInsecureHttp = Effect.fn(function* (flag: Option.Option<boolean>) {
+	if (Option.isSome(flag)) return flag.value;
+	const raw = (yield* Config.String("CODEWORK_ALLOW_INSECURE_HTTP").pipe(Config.withDefault(""))).trim();
+	if (raw === "") return undefined;
+	const normalized = raw.toLowerCase();
+	if (normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on") return true;
+	if (normalized === "0" || normalized === "false" || normalized === "no" || normalized === "off") return false;
+	return yield* new InvalidInputError({
+		message: `CODEWORK_ALLOW_INSECURE_HTTP: "${raw}" must be a boolean (true/false/1/0)`,
+	});
+});
+
 export default Runtime.handler(
 	Cmd.commands.serve,
-	Effect.fn("CLI.serve", { level: "Info" })(function* ({ host, port, service, trustedProxy: flag }) {
+	Effect.fn("CLI.serve", { level: "Info" })(function* ({
+		host,
+		port,
+		service,
+		trustedProxy: flag,
+		allowInsecureHttp: insecureFlag,
+	}) {
 		const shared = yield* Cmd.spec;
 		const harness = { ...harnessOptions(shared), watchModels: true };
-		const serve = Effect.flatMap(trustedProxy(flag), (trusted) =>
-			Layer.launch(
-				Server.layer({ host, port, harness, ...(trusted === undefined ? {} : { trustedProxy: trusted }) }),
-			),
-		);
+		const serve = Effect.gen(function* () {
+			const trusted = yield* trustedProxy(flag);
+			const insecure = yield* allowInsecureHttp(insecureFlag);
+			return yield* Layer.launch(
+				Server.layer({
+					host,
+					port,
+					harness,
+					...(trusted === undefined ? {} : { trustedProxy: trusted }),
+					...(insecure === undefined ? {} : { allowInsecureHttp: insecure }),
+				}),
+			);
+		});
 		if (!service) return yield* serve.pipe(Effect.catch(report));
 
 		// A background server has no terminal: its log, and the reason it stopped, go to a

@@ -1,0 +1,14 @@
+{
+	"local": {
+		"serverState": "Stopped",
+		"machineIdMatches": true
+	},
+	"remotes": [
+		{
+			"accessMode": "owner",
+			"name": "Remote Linux",
+			"isLocalMachine": false,
+			"isRemoteMachine": true
+		}
+	]
+}

@@ -1,74 +1,77 @@
 # Relay
 
-Relay ([infra/relay](../../infra/relay)) is the cloud API for accounts, workspaces and machines. It records who belongs to a workspace and which machines are linked to it, and shows whether each machine is online. It never runs an agent, never carries RPC traffic, never stores how to reach a machine, and never grants access to a machine. This page holds the trust model behind it and the rules that span Relay, the CLI and the desktop app.
+Relay ([infra/relay](../../infra/relay)) is the cloud API and authorization server for accounts, workspaces, machines and endpoint keys. It records who belongs to a workspace, which registered machines are linked to shared workspaces, and whether each machine is online. It answers access checks for machine owners and read-only workspace members, and admits endpoints to managed `iroh-relay` hosts ([infra/iroh](../../infra/iroh)). It never runs an agent and never carries RPC payloads. This page holds the trust model and the rules that span Relay, the CLI and the desktop app.
 
-## Linked Is Not Paired
+## Registered, Linked and Paired
 
-These are two separate relationships, and neither implies the other.
+Three relationships stay distinct:
 
-| Relationship | Made with                                 | Grants                                   |
-| ------------ | ----------------------------------------- | ---------------------------------------- |
-| Paired       | a one-time code from the machine's server | full authority over that server          |
-| Linked       | `codework connect`, approved by a member  | a listing in the workspace, nothing more |
+| Relationship | Made with                                                  | Grants                                                                                       |
+| ------------ | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Paired       | a one-time code from the machine's server                  | full root authority over that server, offline and without Relay                              |
+| Registered   | `codework machine register`, approved by a person          | ownership: the owner's signed-in computers get `owner` access, as a paired device, over Iroh |
+| Linked       | `POST /v1/workspaces/:wid/machines` by the machine's owner | read-only view access (`view`) to that machine for members of that shared workspace          |
 
-The server's door admits only the home's token from loopback or a paired device's ticket ([door.ts](../../packages/codework/src/server/door.ts)). Nothing from Relay is checked there. A workspace member who can see a machine in Relay still cannot call it without pairing. Pairing is covered in [server](./09_server.md).
+The machine holds no workspace state. `<home>/machine.json` stores only its UUID, its Ed25519 identity key, its optional given name, and the single Relay URL it registered with (`relay: { url, leaving? }`). Linking and unlinking happen solely in Relay; the machine is never told.
 
-The desktop app links a machine it has already paired: it calls `machine.connect` on that machine over RPC, then approves the code itself as the signed-in member ([connect.tsx](../../apps/web/src/shell/connect.tsx)). Relay alone decides whether a machine is in a workspace. The machine's own record only says whether it still holds the key Relay lists, and whether it is leaving ([shared.tsx](../../apps/web/src/settings/machines/shared.tsx)).
+## Trust Model
 
-## One Contract, Two Kinds of Caller
+Relay decides who may reach a registered machine over Iroh, and with which access:
 
-The API is declared once in [packages/schema/src/relay.ts](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and the desktop renderer call it with typed clients. `@codeworksh/schema` is published, and the CLI depends on it.
+- Relay can grant control. Registering a machine trusts Relay to say who its owner is, so a compromised Relay, or anyone who can sign in as the owner, controls every machine that account registered and that is online. We accept this so an owner never has to pair with their own machines. Pairing remains the way to grant control without Relay or an account.
+- A compromised Relay or a stolen member account can read sessions on machines linked to that member's workspaces.
+- The machine still holds two invariants without trusting Relay: no actor can claim root (`local` / `local`), and an unregistered machine, or one whose owner unregisters it (`codework machine unregister`), refuses every actor and stays reachable by root (loopback and paired devices) only.
+- Authorization fails closed: each owner and member connection refreshes its answer from Relay at half-life and closes if Relay refuses, cannot be reached within the answer's lifetime, or grants a different access than before. While Relay is down, owner and member connections end and paired devices carry on unaffected.
 
-People call with a Clerk session token as a bearer ([clerk.ts](../../infra/relay/src/clerk.ts)). Relay takes only the verified subject from it, and reads the person's email and name from Clerk once, on their first call. The `account` row is keyed by that subject, so a change of auth vendor migrates users and nothing else. Clerk being unreachable is `Unavailable` (try again), never `Unauthorized`. The desktop app shows the two differently. CORS admits only the desktop renderer's origins ([http.ts](../../infra/relay/src/http.ts)), so the renderer talks to Relay directly, not through the app server.
+## One Contract, Three Kinds of Caller
 
-A person's first call to `/v1/me` creates their account and a personal workspace (`slug = 'local'`, named from `personalWorkspaceName` when supplied by the client, else `Personal Workspace`) in which they are the sole `owner`. Two concurrent first calls create exactly one account and workspace, because the unique subject makes the loser insert nothing ([accounts.ts](../../infra/relay/src/accounts.ts)). A workspace keeps its global UUID `id` on the wire, with `slug` unique on `(account_id, slug)`: `local` is personal (no invites, permanent), while `POST /v1/workspaces` generates a unique slug (`slug.ts`, ending in the UUID's last 8 chars) for team workspaces and refuses `local`. On the machine side, single-user work says `local`; Relay calls and `machine.json` links use the workspace UUID, and the outer layer maps between them.
+The API is declared once in [packages/schema/src/relay.ts](../../packages/schema/src/relay.ts). Relay implements it, and the CLI and desktop renderer call it with typed clients.
 
-Machines never hold a session. Every machine request body is one compact JWS ([jws.ts](../../packages/schema/src/jws.ts), Ed25519 over WebCrypto so the same code signs in Node and verifies in any runtime). Its claims name the operation in `op`, so a signature made for one endpoint is refused by every other. Each request carries `iat` and is refused outside a short freshness window. A machine with a skewed clock therefore sees its heartbeats refused, and its server logs a warning rather than treating that as a revoke. `revoke` also carries a `jti`, kept in the database so a replay is refused across every Relay instance. Heartbeats are idempotent and carry none.
+- **People** call with a Clerk session token as a bearer ([clerk.ts](../../infra/relay/src/clerk.ts)). `Clerk.verify` pins `authorizedParties` to the desktop renderer origins (`codework://app`, `codeworkdev://app`, overridable via `CLERK_AUTHORIZED_PARTIES`) and pins `issuer` from `CLERK_PUBLISHABLE_KEY` (or `CLERK_ISSUER`), rejecting tokens minted for any other origin or Clerk instance while keeping person, machine, and `iroh-relay` verification on separate verifiers and routes. Relay takes only the verified subject from the token and reads email and name from Clerk once on first call. Clerk being unreachable is `Unavailable`, never `Unauthorized`. CORS admits the same desktop renderer origins ([http.ts](../../infra/relay/src/http.ts)), so the renderer talks to Relay directly.
+- **Machines** never hold a session. Every machine request body is one compact Ed25519 JWS ([jws.ts](../../packages/schema/src/jws.ts)) signed with the machine's identity key. Claims name the operation in `op` and carry `iat` checked against a short freshness window. `revoke` also carries a `jti` persisted in Relay's database to prevent replay across instances.
+- **Managed `iroh-relay` hosts** call `POST /v1/iroh/auth` with a shared bearer token (`IROH_AUTH_TOKEN`) and `X-Iroh-Endpoint-Id`. Relay answers `200` with body `true` for a live registered machine, a live `devkey`, or a live `vouch`.
+- **Anyone** may read `GET /v1/iroh/relays`, the `iroh-relay` hosts Relay's operator runs: a code default, replaced by `IROH_RELAYS`. The list is public because admission is per endpoint. Machines and the desktop app server read it from their Relay before binding their Iroh endpoint and keep the last answer (`<home>/relays.json`, the app server's `kv`), so clients name no relay host and a new region is a Relay deploy, not a client release. `CODEWORK_IROH_RELAYS` overrides it on a client; a changed list applies at the next start.
 
-## Identity Key and Link Keys
+A person's first call to `/v1/me` creates their account and a permanent personal workspace (`slug = 'local'`). `local` holds no `link` rows: personal inventory comes directly from `GET /v1/machines`, and Relay refuses linking to `local` or granting `view` through it. Team workspaces get a unique slug (`slug.ts`) and hold shared `link` rows.
 
-A home has two kinds of key, both in `<home>/machine.json` ([file.ts](../../packages/codework/src/machine/file.ts)). That file holds private keys, so it is written 0600, atomically, under a lock shared by `serve` and `codework connect`. `serve` creates it, with the machine's id and identity key, as it starts, so the local machine has an id before it links or pairs. `codework connect --machine-id` can still replace a generated id that no workspace has seen, which is how a rebuilt machine takes its old id back. Once linked, the id is fixed.
+## Machine Identity, Registration and Rebuilds
 
-- The **identity key**: one per home. It vouches for link keys, and it signs pairing tickets on the server.
-- A **link key**: one per workspace link. Every request for that link is signed with it and names it by thumbprint.
+One Ed25519 identity key in `<home>/machine.json` ([file.ts](../../packages/codework/src/machine/file.ts)) serves every purpose: signing pairing tickets, deriving the Iroh endpoint id (lowercase hex of the 32-byte public key), and signing Relay requests. `serve` creates `machine.json` with a generated UUID and key on first start.
 
-A thumbprint finds exactly one link row, so one home linked to three workspaces is three rows. Leaving one workspace revokes one key and leaves the others working.
+- **Register (`codework machine register`):** [machine/relay.ts](../../packages/codework/src/machine/relay.ts) submits the machine UUID and identity key to Relay (`POST /v1/machines`), gets a short user code, prints its key fingerprint and endpoint id, and polls with that key. Relay captures the requesting IP (`CF-Connecting-IP` on Workers, `Forwarded.client` / socket peer on Node) on the pending pairing row.
+  - **Desktop-started registration (challenge-response):** The desktop app first requests a short-lived, single-use challenge bound to the signed-in account (`POST /v1/machines/challenges`) and passes it to `machine.connect`. The machine signs the challenge into its `machine.register` JWS; Relay atomically consumes the challenge and binds the pairing row to that account and challenge. `POST /v1/machines/approve` with a `challenge` succeeds only when the pairing was created with that exact challenge by the approving account, preventing silent approval of a stranger's code.
+  - **Terminal code approval (inspect → confirm):** When approving a code printed in a terminal, Settings → Machines first calls `POST /v1/machines/inspect` to display the pending machine's host name, OS/arch, machine ID, key fingerprint, Iroh endpoint ID, requesting IP, and replacement flag before final confirmation. Confirming echoes the inspected `keyId` into `POST /v1/machines/approve`, which requires either `challenge` or `keyId` (`400 BadRequest` for bare `{ userCode }`), refuses any `keyId` mismatch with `409 Conflict`, and refuses another account's challenge-bound code with `403 Forbidden`.
+  - **Rate limiting:** Relay enforces SQLite-backed fixed-window limits (`429 TooManyRequests`) on `POST /v1/machines` (per IP and per identity key), `POST /v1/machines/challenges` (per account), and `POST /v1/machines/inspect` / `POST /v1/machines/approve` (per account, per IP, and per-account failed code attempts).
+- **Rebuilt machines (`--machine-id <uuid>`):** A home that has not registered yet may claim an existing UUID with `--machine-id <uuid>` (UUIDs only). Only that machine's existing owner may approve the replacement, which swaps the identity key and endpoint id on the existing `machine` row while keeping its workspace links intact. Relay refuses a known key under a different UUID.
+- **Unregister (`codework machine unregister`):** Revokes the machine (`revoked_at` set) and deletes all of its `link` rows so the machine's UUID keeps its owner for future re-registration while owners' computers and members lose access immediately. If Relay is unreachable, the machine writes `leaving: true`, drops every owner and member connection immediately, and retries `revoke` on each heartbeat until confirmed.
 
-At connect, the identity key signs an `identity.bind` claim naming the new link key's thumbprint, embedded in the pairing request ([relay.ts in schema](../../packages/schema/src/relay.ts)). A copied public key proves nothing, and a binding made for one link cannot serve another. Relay stores the identity key's thumbprint on each link. Rows that share it, in any workspace, are one machine. A key registers once. Relay refuses a key that already backs a link or a connect.
+## Access Check and Endpoint Keys
 
-## Connect and Approval
+- **`devkey` (`POST /v1/endpoints`):** On sign-in, the desktop app server signs `{ op: "endpoint.bind", sub: accountId, iat }` with its install's `deviceKey` (embedding its public JWK) and posts it under the signed-in person's Clerk token. Relay verifies the signature, freshness, and `sub === caller.accountId` before binding that Iroh endpoint id to the account. Sign-out calls `DELETE /v1/endpoints/:endpointId`.
+- **`vouch` (`POST /v1/endpoints`):** A signed-in account may vouch for paired peers' endpoint ids (capped per account) so unregistered machines can still use the managed `iroh-relay` for pairing and root access. Vouches admit to `iroh-relay` only and never authorize `check`.
+- **`POST /v1/machines/check`:** The single place Relay authorizes access to a machine. The machine signs `{ endpoint, actor }`, and `endpoint` must be bound in a live `devkey` to `actor.id`. If that account owns the machine, Relay answers `owner` and asks nothing of `actor.scope`: ownership is a fact about the account and the machine, so no workspace membership or link is involved. Otherwise it answers `view` only when `actor.scope` is a shared workspace (`slug !== 'local'`) the account belongs to and the machine is linked to it, and refuses anything else. A revoked or replaced machine gets `MachineRevoked`, which tells it to clear its local `relay` state and drop every owner and member connection.
 
-[machine/relay.ts](../../packages/codework/src/machine/relay.ts) runs the machine's side and [machines.ts](../../infra/relay/src/machines.ts) runs Relay's.
+## Roles and Invites
 
-1. The machine makes a fresh link key and registers it with a pairing request. Relay answers with a short code for a person to type.
-2. The machine polls, each poll signed with the new key. Only the process that holds the key learns the outcome.
-3. A member approves the code in the app. Approval only marks the pairing.
-4. The machine's next signed poll activates the link. A key nobody holds anymore therefore never replaces a working link.
-5. The machine saves the link under the lock. If another connect saved a different key for that workspace in the meantime, it polls once more before replacing it.
+Owners, admins and members belong to shared workspaces; personal (`local`) workspaces refuse all invite and member operations. Only a machine's owner may register a replacement for its UUID, unregister it, or link it to a shared workspace. Both the machine's owner and a workspace owner or admin may unlink it from that workspace.
 
-A pending connect stays listed and approvable only while its machine keeps polling. A connect that stops is never linked. A connect started without a workspace is never listed to any workspace. Whoever types its code picks the workspace. A code started for one workspace cannot be approved in another.
+- **Invites are email-only and explicit.** Owners and admins invite by email (defaulting to `member`; admins cannot invite or promote to `owner`, and duplicate pending invites return `409 Conflict` rather than silently extending expiry). Invitees never auto-join: Relay matches pending invites against the caller's Clerk-verified email addresses ([clerk.ts](../../infra/relay/src/clerk.ts)), and the invitee explicitly accepts or declines.
+- **Last-owner invariant and machine cleanup.** Removing a member, leaving a workspace, or demoting a role refuses to leave a shared workspace without an owner. Removing or leaving deletes that account's `link` rows in that workspace inside the same transaction so departed members' machines are unlinked immediately.
+- **Email delivery is swappable and best-effort.** [mailer.ts](../../infra/relay/src/mailer.ts) posts to `MAIL_URL` ([infra/mail](../../infra/mail)) with `MAIL_AUTH_TOKEN` when configured, or logs and succeeds when unset. Mail failures never roll back an invite.
 
-A machine's id is generated once per home, or set with `--machine-id` so a rebuilt machine replaces its old link. A home's id never changes. When a connect for an id already in the workspace activates, it replaces that link, and every other connect for the same machine and workspace is superseded. The replaced link keeps its owner. A new link, or one that was revoked, belongs to the approver.
+## Heartbeats
 
-Links remember the Relay they were made with. `CODEWORK_RELAY_URL` changes where new connects go. Heartbeats and revokes for an existing link still go to its own Relay.
-
-## Roles
-
-People are owners, admins or members of a workspace. Today the code draws one line: a member may manage only machines they own, while an owner or admin may manage any. Approving a brand new machine needs only membership. Replacing or removing another person's machine needs owner or admin.
-
-A link whose owner is no longer a member of the workspace is refused as revoked, like a removed one.
-
-## Heartbeats and Leaving
-
-The heartbeat runs in the RPC server, not in the CLI ([heartbeat.ts](../../packages/codework/src/machine/heartbeat.ts)). A machine shows online only while its server runs, and `codework connect` says so when none is running. The server re-reads `machine.json` on every beat, so a connect made while it runs is picked up without a restart. A heartbeat failure is never fatal. Local work never waits on Relay.
-
-Every way in has a way out:
-
-- **`codework disconnect`** (or `machine.disconnect` over RPC) asks Relay to revoke the link, signed with the link key. If Relay cannot be reached, the link is kept, marked leaving, with its key. Each heartbeat asks again until Relay confirms. Relay lists the link until then, and the machine reports it as leaving.
-- **Removal by a person** in the app revokes the link in Relay. The machine learns on its next heartbeat and drops the link.
-
-Either way, the machine removes a link only while it still holds the refused or revoked key. A reconnect that saved a new key in the meantime keeps its link.
+The heartbeat runs in the RPC server ([heartbeat.ts](../../packages/codework/src/machine/heartbeat.ts)), sending one signed request per machine (carrying its current host facts and home `iroh-relay` URL). A heartbeat failure is never fatal; local work never waits on Relay. If Relay answers `MachineRevoked`, the server clears `relay` from `machine.json` and drops every owner and member connection.
 
 ## Running Relay
 
-Relay is an Effect `HttpApi` over Postgres through `@effect/sql-pg`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. The routes do not depend on the runtime that serves them. [compose.yaml](../../infra/relay/compose.yaml) runs the local Postgres; production is managed Postgres behind Hyperdrive. The E2E suite in [test](../../infra/relay/test) runs real connects against a real Relay and Postgres.
+Relay is an Effect `HttpApi` over libSQL through `@effect/sql-libsql`, with migrations shipped as code ([migrations.ts](../../infra/relay/src/migrations.ts)). [main.ts](../../infra/relay/src/main.ts) is the Node entry for development and the E2E suite. Production is [worker.ts](../../infra/relay/src/worker.ts) on Cloudflare Workers at `relay.codework.sh`, deployed by [alchemy.run.ts](../../infra/relay/alchemy.run.ts). Both entries serve the same `routes` from [http.ts](../../infra/relay/src/http.ts), so nothing in the handlers may assume Node. Locally the database is a file (`.scratch/relay/relay.db` unless `DATABASE_URL` names another); production is a separate Turso database (`DATABASE_URL` plus `DATABASE_AUTH_TOKEN`). Remote URLs go over HTTP. On Workers, the `workerd` export condition picks `@libsql/client`'s web build, which can't open a file. Managed `iroh-relay` configuration lives in [infra/iroh](../../infra/iroh).
+
+The Node entry migrates when it starts. The Worker never does: every cold isolate would race to apply the same migrations. The deploy runs [migrate.ts](../../infra/relay/src/migrate.ts) against the database before it uploads the Worker. The Worker that is still live runs against the new schema until the upload finishes, so a migration must leave the schema usable by the code already deployed.
+
+SQLite shapes a few rules:
+
+- **Serialization replaces row locks.** libSQL write transactions begin immediately and hold the database's single write lock until they commit, across every Relay instance. There are no row locks to take, so any read-then-write that must not race (activation, approval, linking, the device key and vouch caps) goes in `sql.withTransaction`. A read outside a transaction can be stale by the time a later statement runs.
+- **Ids are text.** Relay generates uuidv7 ids itself, and lowercases ids from requests before querying ([sqlite.ts](../../infra/relay/src/sqlite.ts)), because text compares exactly: an id in another case would match no row.
+- **Times are ISO-8601 UTC text with milliseconds**, written by `strftime` from the database clock, so comparing the text compares the times. Mix in no other format.
+- **Foreign keys are enforced** by both the local client and Turso, so `ON DELETE CASCADE` holds. Relay deletes no accounts, workspaces or machines today.

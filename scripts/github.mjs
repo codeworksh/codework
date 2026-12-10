@@ -58,28 +58,51 @@ if (channel === "canary") {
 	// The desktop app is private: it ships as installers, so it is not among the published packages.
 	const desktop = JSON.parse(readFileSync(resolve(root, "apps/desktop/package.json"), "utf8"));
 	const version = releaseVersion(desktop.version, channel, releaseId(channel));
-	gh("release", "delete", "nightly", "--cleanup-tag", "--yes");
-	ghOrThrow(
-		"release",
-		"create",
-		"nightly",
-		...assets,
-		"--prerelease",
-		"--latest=false",
-		"--target",
-		sha,
-		"--title",
-		`desktop@v${version}`,
-		"--notes",
-		[
-			`CodeWork Canary desktop build ${version}, from ${sha}. Replaced on every canary push.`,
-			"",
-			"macOS builds are not signed or notarized yet. After installing, run:",
-			'`xattr -dr com.apple.quarantine "/Applications/CodeWork Canary.app"`',
-			"",
-			"Windows builds are not signed yet, so SmartScreen warns on install: choose More info, then Run anyway.",
-		].join("\n"),
-	);
+	const title = `desktop@v${version}`;
+	const notes = [
+		`CodeWork(Canary) desktop build ${version}, from ${sha}. Replaced on every canary push.`,
+		"",
+		"macOS (Apple silicon) builds are signed and notarized.",
+		"",
+		"Windows builds are not signed yet, so SmartScreen warns on install: choose More info, then Run anyway.",
+	].join("\n");
+	// Upload binaries and blockmaps before update manifests so auto-updaters never see a manifest
+	// naming an asset that has not finished uploading, and update in place so the feed never 404s.
+	const manifests = assets.filter((file) => file.endsWith(".yml"));
+	const binaries = assets.filter((file) => !file.endsWith(".yml"));
+	if (gh("release", "view", "nightly").ok) {
+		if (binaries.length > 0) ghOrThrow("release", "upload", "nightly", ...binaries, "--clobber");
+		if (manifests.length > 0) ghOrThrow("release", "upload", "nightly", ...manifests, "--clobber");
+		ghOrThrow(
+			"api",
+			"-X",
+			"PATCH",
+			"repos/{owner}/{repo}/git/refs/tags/nightly",
+			"-f",
+			`sha=${sha}`,
+			"-F",
+			"force=true",
+		);
+		ghOrThrow("release", "edit", "nightly", "--title", title, "--notes", notes);
+	} else {
+		ghOrThrow(
+			"release",
+			"create",
+			"nightly",
+			...binaries,
+			...manifests,
+			"--draft",
+			"--prerelease",
+			"--latest=false",
+			"--target",
+			sha,
+			"--title",
+			title,
+			"--notes",
+			notes,
+		);
+		ghOrThrow("release", "edit", "nightly", "--draft=false");
+	}
 } else if (channel === "dev") {
 	const version = releaseVersion(cli.version, channel, releaseId(channel));
 	gh("release", "delete", "devel", "--cleanup-tag", "--yes");

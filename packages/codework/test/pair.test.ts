@@ -17,6 +17,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer as createNetServer, type AddressInfo, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vite-plus/test";
@@ -24,6 +25,8 @@ import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Client from "../src/server/client.ts";
 import type { IndexItem } from "../src/server/contract.ts";
 import * as Pairing from "../src/server/pairing.ts";
+import * as Iroh from "../src/server/iroh.ts";
+import loadBinding from "../src/server/iroh-binding.ts";
 import * as Server from "../src/server/server.ts";
 import { models, runCli, serveCli } from "./fixtures/cli.ts";
 import { connect, registered } from "./utils/client.ts";
@@ -48,12 +51,17 @@ const ahead = (real: Clock.Clock, by: () => number): Clock.Clock => ({
 });
 
 /** A server of `dir` on `host`, reading the time from `clock`. */
-const serve = (dir: string, clock: Clock.Clock, host = "127.0.0.1") =>
+const serve = (dir: string, clock: Clock.Clock, host = "127.0.0.1", allowInsecureHttp?: boolean) =>
 	Server.layer({
 		host,
 		port: 0,
+		...(allowInsecureHttp === undefined ? {} : { allowInsecureHttp }),
 		harness: { home: dir, hostCwd: dir, database: join(dir, "store.db"), plugins: [], llm: immediateOpen() },
-	}).pipe(Layer.provide(Layer.succeed(Clock.Clock, clock)));
+	}).pipe(
+		Layer.provide(Layer.succeed(Clock.Clock, clock)),
+		// No relay: what the server prints must not depend on which relays Relay lists today.
+		Layer.provide(Layer.succeed(Iroh.Testing, { offline: true, load: loadBinding })),
+	);
 
 const port = Effect.gen(function* () {
 	const address = (yield* HttpServer.HttpServer).address;
@@ -234,7 +242,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 	});
 	/** A device paired through the CLI's code, named `name` in the artifact, and its key's fingerprint. */
 	const pairDevice = Effect.fn(function* (base: string, name: string) {
-		const code = (yield* cli("service", "pair")).stdout.trim();
+		const code = (yield* cli("machine", "pair")).stdout.trim();
 		const paired = yield* routes(base).pair(code, name);
 		secrets.push(paired.key.d);
 		names.set(paired.id, `<${name}>`);
@@ -253,11 +261,12 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			const filed = yield* registered(local);
 			secrets.push(filed.token);
 			const rpc = yield* connect(local);
-			const { fingerprint } = yield* rpc["device.pair"]({});
+			const { fingerprint, endpointId } = yield* rpc["device.pair"]({});
 			names.set(fingerprint, "<machine key>");
+			names.set(endpointId, "<endpoint id>");
 
 			// Codes: a person types one back in any case, with or without its dash; each works once.
-			const printed = yield* cli("service", "pair");
+			const printed = yield* cli("machine", "pair");
 			const code = printed.stdout.trim();
 			const exchange = {
 				"pair prints": scrubbed(printed),
@@ -272,7 +281,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			names.set(yield* Jws.fingerprint(Jws.publicOf(laptop.key)).pipe(Effect.orDie), "<Laptop key>");
 			const printedKey = (yield* Jws.fingerprint(laptop.machine).pipe(Effect.orDie)) === fingerprint;
 			const used = yield* http.pairStatus({ code, label: "Again" });
-			const stale = (yield* cli("service", "pair")).stdout.trim();
+			const stale = (yield* cli("machine", "pair")).stdout.trim();
 			yield* forward("10 minutes");
 			const expired = yield* http.pairStatus({ code: stale, label: "Late" });
 
@@ -332,7 +341,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			yield* forward("1 day");
 			yield* forward("1 second");
 			const idleTicket = yield* http.refusal(idle, yield* http.prove(idle));
-			const devices = yield* cli("service", "devices");
+			const devices = yield* cli("machine", "devices");
 			// Another paired device's key is no proof for this one.
 			const borrowed = yield* http.refusal(laptop, yield* http.prove(laptop, { key: tablet.key }));
 
@@ -342,7 +351,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			const desktopFeed = yield* follow(desktopRpc);
 			const tabletFeed = yield* follow(tabletRpc);
 			const queued = yield* http.ticket(desktop);
-			const revoked = yield* cli("service", "revoke", desktop.id);
+			const revoked = yield* cli("machine", "revoke", desktop.id);
 			const ended = yield* Fiber.await(desktopFeed.fiber).pipe(Effect.timeout("5 seconds"));
 			const after = yield* rpc["session.create"]({});
 			yield* Effect.gen(function* () {
@@ -356,12 +365,12 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 					tabletFeed.fiber.pollUnsafe() === undefined ? "live" : "ended",
 				"a ticket it took before": yield* upgrade(listening, queued),
 				"a new ticket": yield* http.refusal(desktop, yield* http.prove(desktop)),
-				"revoke again": scrubbed(yield* cli("service", "revoke", desktop.id)),
-				devices: scrubbed(yield* cli("service", "devices")),
+				"revoke again": scrubbed(yield* cli("machine", "revoke", desktop.id)),
+				devices: scrubbed(yield* cli("machine", "devices")),
 			};
 
 			// What a restart must forget.
-			const pending = (yield* cli("service", "pair")).stdout.trim();
+			const pending = (yield* cli("machine", "pair")).stdout.trim();
 			const unspent = yield* http.ticket(tablet);
 			const proof = yield* http.prove(tablet);
 
@@ -446,7 +455,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 				"a ticket from before": yield* upgrade(listening, first.unspent),
 				// Spent nonces live in memory: a proof from before the restart, still in its window, is good once.
 				"an unspent proof from before": yield* http.ticketStatus(first.proof),
-				"a device paired before keys": (yield* cli("service", "devices")).stdout.includes("dev_old")
+				"a device paired before keys": (yield* cli("machine", "devices")).stdout.includes("dev_old")
 					? "listed"
 					: "dropped",
 			};
@@ -459,7 +468,7 @@ it("a paired device takes a ticket per socket, calls as a device, and is cut off
 			),
 		);
 	}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
-	const noServer = await Effect.runPromise(cli("service", "pair"));
+	const noServer = await Effect.runPromise(cli("machine", "pair"));
 
 	const text = `${JSON.stringify({ ...first.artifact, restart: restarted, "pair with no server": scrubbed(noServer) }, null, "\t")}\n`;
 	for (const secret of secrets) expect(text).not.toContain(secret);
@@ -578,17 +587,17 @@ it.skipIf(lan === undefined)(
 					"the home's token from another address": yield* upgrade(listening, token, lan),
 					"a ticket from another address": yield* upgrade(listening, yield* http.ticket(paired), lan),
 				};
-			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
 		}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
 		await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.remote.json");
 	},
 	60_000,
 );
 
-/** `codework service devices` of `dir`'s server, with each device id named and each time scrubbed. */
+/** `codework machine devices` of `dir`'s server, with each device id named and each time scrubbed. */
 const devicesOf = (dir: string, names: ReadonlyMap<string, string>) =>
 	Effect.promise(() =>
-		runCli(["--home", dir, "service", "devices"], {
+		runCli(["--home", dir, "machine", "devices"], {
 			cwd: dir,
 			env: { ...process.env, HOME: dir, CODEWORK_MODELS_FILE: models },
 		}),
@@ -675,7 +684,7 @@ it.skipIf(lan === undefined)(
 						...refused,
 					},
 				};
-			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0")));
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
 		}).pipe(Effect.scoped, Effect.timeout("60 seconds"), Effect.runPromise);
 		const text = `${JSON.stringify(result.artifact, null, "\t")}\n`;
 		for (const secret of result.secrets) expect(text).not.toContain(secret);
@@ -711,16 +720,16 @@ it.skipIf(lan === undefined)(
 			const served = await serveCli(["--home", dir], {
 				cwd,
 				env,
-				serve: ["--host", "0.0.0.0", ...(options.flags ?? [])],
+				serve: ["--host", "0.0.0.0", "--allow-insecure-http", ...(options.flags ?? [])],
 			});
-			const code = (await runCli(["--home", dir, "service", "pair"], { cwd, env })).stdout.trim();
+			const code = (await runCli(["--home", dir, "machine", "pair"], { cwd, env })).stdout.trim();
 			const response = await fetch(`http://${lan}:${new URL(served.url).port}${Wire.devicesPath}`, {
 				method: "POST",
 				headers: { "content-type": "application/json", "x-forwarded-proto": "https" },
 				body: JSON.stringify({ code, label: "Laptop", key: Jws.publicOf(await Effect.runPromise(Jws.generate())) }),
 			});
 			expect(response.status).toBe(201);
-			const listed = (await runCli(["--home", dir, "service", "devices"], { cwd, env })).stdout;
+			const listed = (await runCli(["--home", dir, "machine", "devices"], { cwd, env })).stdout;
 			await served.stop();
 			return listed.trim().split("\n").at(-1)?.split(/\s+/).at(-1);
 		};
@@ -755,4 +764,154 @@ it.skipIf(lan === undefined)(
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.trust.json");
 	},
 	180_000,
+);
+
+it("a server announces itself only once it answers: pairing right after the line works while Relay stalls", async () => {
+	const dir = home("stalled");
+	// Accepts and never answers, so the server's Relay lookup runs to its timeout.
+	const sockets = new Set<Socket>();
+	const stalled = createNetServer((socket) => void sockets.add(socket));
+	await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
+	onTestFinished(
+		() =>
+			new Promise<void>((resolve) => {
+				for (const socket of sockets) socket.destroy();
+				stalled.close(() => resolve());
+			}),
+	);
+	const env: NodeJS.ProcessEnv = {
+		...process.env,
+		HOME: dir,
+		CODEWORK_MODELS_FILE: models,
+		CODEWORK_RELAY_URL: `http://127.0.0.1:${(stalled.address() as AddressInfo).port}`,
+	};
+	delete env["CODEWORK_IROH_RELAYS"];
+	const started = performance.now();
+	const served = await serveCli(["--home", dir], { cwd: dir, env });
+	expect(performance.now() - started).toBeLessThan(4_000);
+	const done = await runCli(["--home", dir, "machine", "pair"], { cwd: dir, env });
+	await served.stop();
+	const artifact = {
+		"pair right after the line": {
+			status: done.status,
+			stdout: done.stdout.replace(/\b[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}\b/g, "<code>"),
+			stderr: done.stderr
+				.replace(/SHA256:\S+/, "<machine key>")
+				.replace(/(endpoint id: )[0-9a-f]{64}/, "$1<endpoint id>"),
+		},
+	};
+	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ready.json");
+}, 60_000);
+
+it("limits pairing code attempts per peer and per code, honoring X-Forwarded-For from a trusted proxy", async () => {
+	const dir = home("ratelimit");
+	let offset = 0;
+	const server = Effect.gen(function* () {
+		const real = yield* Clock.Clock;
+		const clock = ahead(real, () => offset);
+		return yield* Effect.gen(function* () {
+			const base = `http://127.0.0.1:${yield* port}`;
+			const pairing = yield* Pairing.Service;
+			const key = Jws.publicOf(yield* Jws.generate());
+			const encodeExchange = Schema.encodeEffect(Schema.fromJsonString(Wire.Exchange));
+			const attempt = (code: string, headers: Record<string, string> = {}) =>
+				Effect.gen(function* () {
+					const body = yield* encodeExchange({ code, label: "Prober", key }).pipe(Effect.orDie);
+					return yield* Effect.promise(() =>
+						fetch(`${base}${Wire.devicesPath}`, {
+							method: "POST",
+							headers: { "content-type": "application/json", "x-forwarded-proto": "https", ...headers },
+							body,
+						}),
+					);
+				});
+
+			// 1. Single peer (forwarded via loopback proxy) fails 5 times -> voids code and locks out that peer.
+			const code1 = (yield* pairing.code).code;
+			const peerFailures: Array<number> = [];
+			for (let i = 0; i < 5; i++) {
+				// Spoofed prefix ("1.1.1.1") is ignored; rightmost untrusted IP ("203.0.113.10") is counted.
+				const res = yield* attempt("WRONG-00001", { "x-forwarded-for": `1.1.1.${i}, 203.0.113.10` });
+				peerFailures.push(res.status);
+			}
+			// 6th attempt from same peer gets 429 with Retry-After, even with a brand-new valid code.
+			const code2 = (yield* pairing.code).code;
+			const lockedOut = yield* attempt(code2, { "x-forwarded-for": "203.0.113.10" });
+			const retryAfter = Number(lockedOut.headers.get("retry-after"));
+
+			// A different peer is NOT locked out, but code1 was already voided by the 5 failures.
+			const voidedCode1 = yield* attempt(code1, { "x-forwarded-for": "203.0.113.20" });
+
+			// 2. Distributed brute force across 5 distinct IPs voids code2 without locking out any single IP.
+			// (Note: 203.0.113.20 already caused 1 failure above, so 4 more distinct IPs reach 5 on code2.)
+			const distributedStatuses: Array<number> = [];
+			for (let i = 1; i <= 4; i++) {
+				const res = yield* attempt("WRONG-DIST1", { "x-forwarded-for": `203.0.113.${30 + i}` });
+				distributedStatuses.push(res.status);
+			}
+			const voidedCode2 = yield* attempt(code2, { "x-forwarded-for": "203.0.113.99" });
+
+			// 3. After lockout expires (5+ minutes), the previously locked-out peer can pair with a fresh code.
+			offset += Duration.toMillis("6 minutes");
+			const code3 = (yield* pairing.code).code;
+			const afterLockout = yield* attempt(code3, { "x-forwarded-for": "203.0.113.10" });
+
+			return {
+				peerFailures,
+				lockedOutStatus: lockedOut.status,
+				retryAfterValid: retryAfter > 0 && retryAfter <= 300,
+				voidedCode1Status: voidedCode1.status,
+				distributedStatuses,
+				voidedCode2Status: voidedCode2.status,
+				afterLockoutStatus: afterLockout.status,
+			};
+		}).pipe(Effect.provide(serve(dir, clock)));
+	});
+	const artifact = await Effect.runPromise(server);
+	await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/pair.ratelimit.json");
+}, 60_000);
+
+it.skipIf(lan === undefined)(
+	"ignores forged X-Forwarded-For headers from an untrusted peer when rate-limiting pairing attempts",
+	async () => {
+		const dir = home("ratelimit-untrusted");
+		const server = Effect.gen(function* () {
+			const real = yield* Clock.Clock;
+			return yield* Effect.gen(function* () {
+				const base = `http://${lan}:${yield* port}`;
+				const pairing = yield* Pairing.Service;
+				const key = Jws.publicOf(yield* Jws.generate());
+				const encodeExchange = Schema.encodeEffect(Schema.fromJsonString(Wire.Exchange));
+				const attempt = (code: string, forwardedFor: string) =>
+					Effect.gen(function* () {
+						const body = yield* encodeExchange({ code, label: "Spoofer", key }).pipe(Effect.orDie);
+						return yield* Effect.promise(() =>
+							fetch(`${base}${Wire.devicesPath}`, {
+								method: "POST",
+								headers: { "content-type": "application/json", "x-forwarded-for": forwardedFor },
+								body,
+							}),
+						);
+					});
+
+				// 5 wrong attempts from the non-loopback peer, each rotating a forged X-Forwarded-For.
+				const failures: Array<number> = [];
+				for (let i = 1; i <= 5; i++) {
+					failures.push((yield* attempt("WRONG-FORGE", `198.51.100.${i}`)).status);
+				}
+				// Attempt 6 offers a valid code with another forged X-Forwarded-For, but the real peer is locked out.
+				const validCode = (yield* pairing.code).code;
+				const sixth = yield* attempt(validCode, "198.51.100.99");
+				return {
+					failures,
+					sixthWithValidCodeAndForgedHeader: sixth.status,
+				};
+			}).pipe(Effect.provide(serve(dir, real, "0.0.0.0", true)));
+		});
+		const artifact = await Effect.runPromise(server);
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/pair.ratelimit.untrusted.json",
+		);
+	},
+	60_000,
 );

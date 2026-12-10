@@ -1,0 +1,10 @@
+{
+	"failures": [
+		401,
+		401,
+		401,
+		401,
+		401
+	],
+	"sixthWithValidCodeAndForgedHeader": 429
+}

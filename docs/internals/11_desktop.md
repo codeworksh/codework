@@ -12,7 +12,7 @@ Main starts the app server with Electron's own binary and `ELECTRON_RUN_AS_NODE`
 
 Lifetimes are tied together:
 
-- There is no restart. If the app server exits, the app quits.
+- There is no restart. If the app server exits before ready, the app opens the startup recovery window; once ready, if it exits, the app quits.
 - Quitting waits for the app server to stop, and kills it if it outlasts a grace period.
 - The app server watches its parent and stops itself once orphaned. Windows never reparents an orphan, so it asks whether the parent pid still runs.
 - A single-instance lock stops a second launch, which would start a second app server on the same database.
@@ -25,11 +25,12 @@ The UI reaches CodeWork state only through the app server. Account and workspace
 
 Each channel installs side by side with its own identity ([electron.config.ts](../../apps/desktop/electron.config.ts)). A run from the repo is the `local` channel.
 
-| Channel      | Electron data       | App database                      |
-| ------------ | ------------------- | --------------------------------- |
-| latest       | `codework`          | `<home>/desktop/latest/app.db`    |
-| dev, canary  | `codework<channel>` | `<home>/desktop/<channel>/app.db` |
-| local (repo) | `codeworklocal`     | `<home>/desktop/local/app.db`     |
+| Channel      | Electron data      | App database                      |
+| ------------ | ------------------ | --------------------------------- |
+| latest       | `CodeWork`         | `<home>/desktop/latest/app.db`    |
+| dev          | `CodeWork(Dev)`    | `<home>/desktop/dev/app.db`       |
+| canary       | `CodeWork(Canary)` | `<home>/desktop/canary/app.db`    |
+| local (repo) | `CodeWork(Local)`  | `<home>/desktop/local/app.db`     |
 
 `<home>` is `CODEWORK_HOME_DIR`, else `~/.codework`: the same home the built-in local server uses. Running the app from the repo without a throwaway `CODEWORK_HOME_DIR` writes into the real home. Tests name the file directly with `CODEWORK_DATABASE`.
 
@@ -48,9 +49,11 @@ Every server the app knows is a row of the `machine` table ([servers.ts](../../a
 - **Local** rows are found through a home. Each needs its own home, because a home's `service.json` names one server. The built-in `local` row uses the CLI home and cannot be removed.
 - **Default** is always a local row. The app's main connection reads `service.json` again on every connect, so a restart on a new port is picked up. A change of the default's home ends the connection, and the reconnect reads the new one ([codework.ts](../../apps/server/src/codework.ts)).
 - **Reachable** means the WebSocket opens. The registered pid proves nothing, since the server may run on another OS, as one in WSL does for the Windows app.
-- **Remote** rows are paired with a one-time code ([pairing.ts](../../apps/server/src/pairing.ts)). The app has one device key per install, kept in app.db. Every socket takes a fresh ticket, and the reply must be signed with the machine key it paired with.
+- **Remote (`paired`)** rows are paired with a one-time code over a direct WebSocket URL or an Iroh endpoint id ([pairing.ts](../../apps/server/src/pairing.ts), [iroh.ts](../../apps/server/src/iroh.ts)). The app has one `deviceKey` per install, kept in `app.db`, which also backs its single Iroh client endpoint. A paired row with a URL tries its direct WebSocket first (preserving key-mismatch, clock-skew and unpair semantics) and falls back to Iroh when unreachable; an Iroh-only paired row dials Iroh directly.
+- **Remote (`owner` and `member`)** rows come from Relay. [relay-sync.tsx](../../apps/web/src/shell/relay-sync.tsx) binds the desktop's `deviceKey` to Relay (`POST /v1/endpoints`, vouching for paired peers) and reconciles the account's own machines (`GET /v1/machines`) and its shared workspaces' machine lists into `app.db` (`servers.reconcileRelay`). Both dial Iroh only, with an `actor` hello as the signed-in account. An `owner` row is the account's own registered machine: it needs no pairing, shows in every workspace, and once the machine's welcome says `owner` it syncs and takes commands as a paired row does; any other welcome is a failed connection. A `member` row is a machine someone linked for a workspace the account belongs to: it skips `usage.sync`, `event.subscribe` and `machine.info`, and renders view-only in the UI ([view.tsx](../../apps/web/src/widgets/session/view.tsx)).
+- **One row per machine.** Reconciliation skips machines that are local or paired directly, since a pairing works without Relay. Owning a machine outranks seeing it through a shared workspace. A machine listed in several shared workspaces collapses into one `member` row, which rotates to a backup workspace `scope` on `forbidden`. Owner and member rows are deleted (with their mirror and a `sync/changed` notice) when the machine leaves Relay's lists, as on unregister or unlink, and on sign-out. Pairing with a machine that has an owner or member row upgrades that row in place to `paired`.
 
-A refused ticket drops the pairing and the connection waits until the user pairs again. A reply signed by another key, or a clock outside the proof window, is recorded as a mismatch and retried. Mismatches live in memory only.
+A refused ticket or unauthorized Iroh device handshake drops a paired row's pairing and waits until the user pairs again. A WebSocket reply signed by another key, or a clock outside the proof window, is recorded as a mismatch and retried. Mismatches live in memory only. Mutations and host commands targeting a `member` row are rejected by the app server.
 
 The app does no WSL discovery. On Windows the preload omits the folder picker and reveal, since their Windows paths mean nothing to a server in WSL, and the user sets up the connection by hand.
 

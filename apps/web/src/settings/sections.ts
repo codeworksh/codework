@@ -6,6 +6,7 @@ import {
 	PlugsConnectedIcon,
 	PuzzlePieceIcon,
 	UserIcon,
+	UsersIcon,
 } from "@phosphor-icons/react";
 
 /** Whether a path is a settings page: the app's own, or the account's and workspace's under a workspace. */
@@ -15,6 +16,7 @@ export const isSettingsPath = (pathname: string) =>
 export interface SettingsSection {
 	readonly to:
 		| "/workspaces/$workspaceId/settings/account/profile"
+		| "/workspaces/$workspaceId/settings/members"
 		| "/settings/providers"
 		| "/settings/mcp"
 		| "/settings/integrations"
@@ -23,7 +25,9 @@ export interface SettingsSection {
 	readonly label: string;
 	readonly icon: Icon;
 	/** Sidebar heading the section sits under. */
-	readonly group: "Personal" | "Connectors" | "Application";
+	readonly group: "Personal" | "Workspace" | "Connectors" | "Application";
+	/** Only shown for shared workspaces (hidden for the personal local workspace). */
+	readonly sharedOnly?: boolean;
 	/** Extra words the search matches, beyond the label. */
 	readonly keywords: readonly string[];
 }
@@ -35,6 +39,14 @@ const sections: readonly SettingsSection[] = [
 		icon: UserIcon,
 		group: "Personal",
 		keywords: ["account", "name", "email", "picture", "photo", "avatar"],
+	},
+	{
+		to: "/workspaces/$workspaceId/settings/members",
+		label: "Members",
+		icon: UsersIcon,
+		group: "Workspace",
+		sharedOnly: true,
+		keywords: ["members", "team", "invite", "invites", "roles", "owner", "admin", "remove", "leave", "people"],
 	},
 	{
 		to: "/settings/providers",
@@ -92,6 +104,11 @@ const sections: readonly SettingsSection[] = [
 			"link",
 			"linked",
 			"unlink",
+			"register",
+			"registered",
+			"share",
+			"shared",
+			"remove",
 			"workspace",
 			"connect",
 			"online",

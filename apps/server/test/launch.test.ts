@@ -1,6 +1,7 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite starts real CodeWork servers from temp homes. */
 import { Effect, Option, Stream } from "effect";
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, it } from "vite-plus/test";
@@ -248,3 +249,91 @@ it("says so when the CLI leaves the server running after a stop or restart", { t
 
 	await snapshot("blind", { stop, afterStop, restart, afterRestart, realStop, afterRealStop });
 });
+
+it(
+	"selects CLI channel (defaulting canary to dev), passes --dev to the installer, and resets local store",
+	{ timeout: 180_000 },
+	async () => {
+		const appHome = tempDir("channel-app");
+		const osHome = tempDir("channel-os");
+		const bin = tempDir("channel-bin");
+		const installDir = join(osHome, "bin");
+		const home = tempDir("channel-home");
+		started.add(home);
+		mkdirSync(installDir, { recursive: true });
+
+		const installLog = join(bin, "install.log");
+		const codework = wrapper(bin);
+		const port = await freePort();
+
+		// Local HTTP server acting as codework.sh/install: logs its args and installs the wrapper binary.
+		const scriptServer = createServer((_req, res) => {
+			res.writeHead(200, { "content-type": "text/plain" });
+			res.end(
+				[
+					"#!/bin/sh",
+					`printf '%s\\n' "$*" >> '${installLog}'`,
+					'mkdir -p "$CODEWORK_INSTALL_DIR"',
+					`cp '${codework.file}' "$CODEWORK_INSTALL_DIR/codework"`,
+					'chmod +x "$CODEWORK_INSTALL_DIR/codework"',
+					"",
+				].join("\n"),
+			);
+		});
+		await new Promise<void>((resolve) => scriptServer.listen(0, "127.0.0.1", () => resolve()));
+		const addr = scriptServer.address();
+		const scriptUrl = `http://127.0.0.1:${typeof addr === "object" && addr !== null ? addr.port : 0}/install`;
+
+		try {
+			const desk = await app(appHome, {
+				HOME: osHome,
+				SHELL: "/usr/bin/false",
+				CODEWORK_CHANNEL: "canary",
+				CODEWORK_INSTALL_DIR: installDir,
+				CODEWORK_INSTALL_SCRIPT: scriptUrl,
+				CODEWORK_RELEASE_URL: "",
+				CODEWORK_MODELS_FILE: models,
+			});
+			await desk.run((rpc) => rpc["servers.update"]({ id: Contract.LOCAL_SERVER, home, args: `--port ${port}` }));
+
+			const initial = await desk.run(localOf);
+			await desk.run((rpc) => rpc["servers.install"]({ id: Contract.LOCAL_SERVER }));
+			await waitFor(
+				async () => ((await desk.run(localOf)).server._tag === "Running" ? true : undefined),
+				"dev install to start server",
+				60_000,
+			);
+
+			await desk.run((rpc) => rpc["servers.setCliChannel"]({ channel: "latest" }));
+			const switched = await desk.run(localOf);
+			await desk.run((rpc) => rpc["servers.install"]({ id: Contract.LOCAL_SERVER }));
+			await waitFor(
+				async () => ((await desk.run(localOf)).server._tag === "Running" ? true : undefined),
+				"latest install to restart server",
+				60_000,
+			);
+
+			const dbBefore = existsSync(join(home, "data", "codework.db"));
+			await desk.run((rpc) => rpc["servers.cleanupStore"]({ id: Contract.LOCAL_SERVER }));
+			await waitFor(
+				async () => ((await desk.run(localOf)).server._tag === "Running" ? true : undefined),
+				"cleanupStore to restart server",
+				60_000,
+			);
+			const afterCleanup = await desk.run(localOf);
+
+			await desk.run((rpc) => rpc["servers.service"]({ id: Contract.LOCAL_SERVER, action: "stop" }));
+
+			const installCalls = readFileSync(installLog, "utf8").trim().split("\n");
+			await snapshot("channel", {
+				initialChannel: initial.cliChannel,
+				switchedChannel: switched.cliChannel,
+				installCalls,
+				dbBefore,
+				afterCleanupServer: afterCleanup.server._tag,
+			});
+		} finally {
+			scriptServer.close();
+		}
+	},
+);

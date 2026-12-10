@@ -573,7 +573,7 @@ export const Api = RpcGroup.make(
 			McpEditError,
 		]),
 	}),
-	/** This machine and the workspaces it is connected to. */
+	/** This machine and its Relay registration. */
 	Rpc.make("machine.info", {
 		payload: {},
 		success: Machine.Status,
@@ -583,18 +583,15 @@ export const Api = RpcGroup.make(
 		payload: { givenName: Schema.String },
 		success: Machine.Status,
 	}),
-	/** Leaves a workspace: the relay revokes this machine's link, and the machine forgets it. */
+	/** Deregisters this machine from Relay, or marks it leaving if Relay cannot be reached. */
 	Rpc.make("machine.disconnect", {
-		payload: Machine.Disconnect,
+		payload: {},
 		success: Machine.Disconnected,
 		error: Machine.ConnectError,
 	}),
-	/**
-	 * Connects this machine to a workspace: the code a member approves, then the link once they have.
-	 * `workspaceId` is the workspace it is meant for; without one the approver picks it.
-	 */
+	/** Registers this machine with Relay: the code to approve, then the registration once approved. */
 	Rpc.make("machine.connect", {
-		payload: { workspaceId: Schema.optional(Schema.String) },
+		payload: { challenge: optional(Schema.String) },
 		success: Machine.ConnectEvent,
 		error: Machine.ConnectError,
 		stream: true,
@@ -606,7 +603,13 @@ export const Api = RpcGroup.make(
 	 */
 	Rpc.make("device.pair", {
 		payload: {},
-		success: Schema.Struct({ code: Schema.String, expiresAt: Schema.Finite, fingerprint: Schema.String }),
+		success: Schema.Struct({
+			code: Schema.String,
+			expiresAt: Schema.Finite,
+			fingerprint: Schema.String,
+			endpointId: Schema.String,
+			irohRelayUrl: Schema.NullOr(Schema.String),
+		}),
 		error: Forbidden,
 	}),
 	/** Every paired device, oldest first. Local callers only. */

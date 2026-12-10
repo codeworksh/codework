@@ -1,0 +1,92 @@
+{
+	"machine": {
+		"status": 0,
+		"description": [
+			"Register this machine with Relay and manage paired devices"
+		],
+		"subcommands": [
+			"register",
+			"unregister",
+			"pair",
+			"devices",
+			"revoke",
+			"reset"
+		],
+		"errors": []
+	},
+	"connect": {
+		"status": 0,
+		"description": [
+			"Manage external Connectors & Connections"
+		],
+		"subcommands": [
+			"discover",
+			"categories",
+			"create",
+			"login",
+			"list",
+			"status",
+			"disconnect",
+			"remove"
+		],
+		"errors": []
+	},
+	"connect --machine-id": {
+		"status": 1,
+		"description": [
+			"Manage external Connectors & Connections"
+		],
+		"subcommands": [
+			"discover",
+			"categories",
+			"create",
+			"login",
+			"list",
+			"status",
+			"disconnect",
+			"remove"
+		],
+		"errors": [
+			"Unrecognized flag: --machine-id in command codework connect",
+			"Unknown subcommand \"0196f3a0-0000-7000-8000-000000000001\" for \"codework connect\""
+		]
+	},
+	"disconnect": {
+		"status": 1,
+		"description": [
+			"CodeWork Command Line Interface"
+		],
+		"subcommands": [
+			"auth",
+			"mcp",
+			"run",
+			"connect",
+			"machine",
+			"serve",
+			"service",
+			"session",
+			"thread",
+			"plugin",
+			"models",
+			"cleanup",
+			"acp"
+		],
+		"errors": [
+			"Unknown subcommand \"disconnect\" for \"codework\""
+		]
+	},
+	"service": {
+		"status": 0,
+		"description": [
+			"Manage the background server"
+		],
+		"subcommands": [
+			"start",
+			"restart",
+			"status",
+			"stop"
+		],
+		"errors": []
+	},
+	"machine.json written": false
+}

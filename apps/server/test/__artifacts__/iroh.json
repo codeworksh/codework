@@ -1,0 +1,38 @@
+{
+	"proofValid": true,
+	"wrongCodeTag": "Server.PairingRefused",
+	"irohOnlySynced": true,
+	"fallbackSynced": true,
+	"memberRowCount": 1,
+	"initialMemberScope": "ws_team",
+	"memberLabelError": "Server.ServersError",
+	"rotatedToBackupAndSynced": true,
+	"memberRowsAfterUnlink": 0,
+	"sessionsBAfterUnlink": 0,
+	"upgradedSameRowId": true,
+	"upgradedMode": "paired",
+	"upgradedScope": null,
+	"upgradedHasDevice": true,
+	"owner": {
+		"rowCount": 1,
+		"scope": "ws_personal",
+		"identityIsC": true,
+		"synced": true,
+		"readItsRecord": true,
+		"labelOnMachine": "Renamed C",
+		"hostInfo": "ok",
+		"status": {
+			"accessMode": "owner",
+			"paired": false,
+			"online": true
+		},
+		"pairedAStays": "paired",
+		"rowsAfterLeaving": 0,
+		"sessionsAfterLeaving": 0
+	},
+	"ghostCountBeforeSignOut": 1,
+	"memberCountAfterSignOut": 0,
+	"ownerCountBeforeSignOut": 1,
+	"ownerCountAfterSignOut": 0,
+	"pairedCountAfterSignOut": 2
+}
