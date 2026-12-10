@@ -460,6 +460,9 @@ const ServerNaming = {
 	override: Schema.NullOr(Schema.String),
 };
 
+export const CliChannel = Schema.Literals(["latest", "dev"]);
+export type CliChannel = typeof CliChannel.Type;
+
 /** A local server and how it is set up, with its executable and process as found when listed. */
 export const LocalServerStatus = Schema.Struct({
 	id: Schema.String,
@@ -477,7 +480,9 @@ export const LocalServerStatus = Schema.Struct({
 	machineId: Schema.NullOr(Schema.String),
 	/** None when no `codework` was found. */
 	cli: Schema.NullOr(CliInstall),
-	/** Newest published CLI version for this app's channel when known, null otherwise. */
+	/** Release channel used when installing and checking updates for the CLI. */
+	cliChannel: CliChannel,
+	/** Newest published CLI version for the selected channel when known, null otherwise. */
 	latestCliVersion: Schema.NullOr(Schema.String),
 	server: CliServer,
 	/** Extra arguments for `codework service start` and `restart`, as typed. */
@@ -1225,6 +1230,17 @@ export const Api = RpcGroup.make(
 	}),
 	/** Installs codework with the install script, into its default folder, then starts the local server `id`. */
 	Rpc.make("servers.install", {
+		payload: { id: Schema.String },
+		success: Schema.Void,
+		error: ServersError,
+	}),
+	/** Selects which CLI release channel is used for installs and update checks. */
+	Rpc.make("servers.setCliChannel", {
+		payload: { channel: CliChannel },
+		success: Schema.Void,
+	}),
+	/** Stops the local server, wipes its SQLite store with `codework cleanup store --force`, and restarts it. */
+	Rpc.make("servers.cleanupStore", {
 		payload: { id: Schema.String },
 		success: Schema.Void,
 		error: ServersError,

@@ -1,4 +1,4 @@
-import type { LocalServerStatus, ServerStatus } from "@codeworksh/contract";
+import type { CliChannel, LocalServerStatus, ServerStatus } from "@codeworksh/contract";
 import { Effect, Schedule, Stream } from "effect";
 import { AsyncResult, Atom, Reactivity } from "effect/reactivity";
 
@@ -7,11 +7,20 @@ import { Server } from "./rpc";
 /** Starts, restarts or stops a server through its CLI. */
 export const serviceAtom = Server.mutation("servers.service");
 
-/** The install script, for running it by hand. */
-export const INSTALL = "curl -fsSL https://codework.sh/install | sh";
+/** The install script command for a chosen CLI release channel. */
+export const installCommand = (channel: CliChannel) =>
+	channel === "dev"
+		? "curl -fsSL https://codework.sh/install | sh -s -- --dev"
+		: "curl -fsSL https://codework.sh/install | sh";
 
-/** Runs the install script for a server whose CLI is missing. */
+/** Runs the install script for a server using the selected CLI channel. */
 export const installAtom = Server.mutation("servers.install");
+
+/** Updates the CLI release channel used for installs and update checks. */
+export const setCliChannelAtom = Server.mutation("servers.setCliChannel");
+
+/** Stops a local server, resets its SQLite store (`codework cleanup store --force`), and restarts it. */
+export const cleanupStoreAtom = Server.mutation("servers.cleanupStore");
 
 /** Checks every local server and refreshes the latest published CLI version. */
 export const checkServersAtom = Server.mutation("servers.check");

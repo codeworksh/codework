@@ -14,9 +14,19 @@ import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
 import { Frame } from "./frame";
 import { linkMachineAtom, machinesAtom, machinesKey, relayFailure, workspaceAtom } from "./kernel/relay";
-import { defaultServerAtom, INSTALL, installAtom, serviceAtom } from "./kernel/servers";
+import { defaultServerAtom, installAtom, installCommand, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
-import { LaunchCommand, SettingInput, tilde, useConfigure, versionOf } from "./settings/machines/service";
+import {
+	CliChannelSelector,
+	isChannelMismatch,
+	isDatabaseNewerError,
+	LaunchCommand,
+	SettingInput,
+	StoreRecoveryActions,
+	tilde,
+	useConfigure,
+	versionOf,
+} from "./settings/machines/service";
 import { Variables } from "./settings/machines/variables";
 import { approveLabel, canAct, CodeSlot, useMachineAtom, useConnect } from "./shell/connect";
 
@@ -122,10 +132,12 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 	const workspaceName = workspace?.name ?? "Your Workspace";
 	const cli = status?.cli ?? null;
 	const local = status?.kind === "local" ? status : undefined;
+	const cliChannel = local?.cliChannel ?? "dev";
 	const versions = local === undefined ? undefined : versionOf(local);
 	const installedVersion = versions?.installed;
 	const runningVersion = versions?.running;
 	const updateAvailable = versions?.update;
+	const channelMismatch = !cli?.custom && isChannelMismatch(installedVersion, cliChannel);
 	const running = status?.server._tag === "Running";
 	// The terminal commands reach this server's home: a home chosen in Settings isn't the CLI's default.
 	const home =
@@ -208,8 +220,18 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							problem={
 								cli !== null && "failure" in cli ? `codework at ${cli.path} fails to run: ${cli.failure}` : null
 							}
-							command={INSTALL}
+							command={installCommand(cliChannel)}
+							after={local !== undefined && <InstallSettings status={local} />}
 							error={error?.action === "install" ? error.message : null}
+							errorActions={
+								local !== undefined && error?.action === "install" && isDatabaseNewerError(error.message) ? (
+									<StoreRecoveryActions
+										serverId={local.id}
+										cliChannel={local.cliChannel}
+										onRecovered={() => setError(null)}
+									/>
+								) : undefined
+							}
 						>
 							<Button disabled={busy !== null || status === undefined} onClick={() => run("install")}>
 								<BusyLabel
@@ -217,9 +239,11 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 									idle={
 										updateAvailable !== undefined
 											? "Update Now"
-											: installedVersion !== undefined && !cli?.custom
-												? "Reinstall CLI"
-												: "Install CLI"
+											: channelMismatch
+												? `Install ${cliChannel === "dev" ? "Dev" : "Latest"} CLI`
+												: installedVersion !== undefined && !cli?.custom
+													? "Reinstall CLI"
+													: "Install CLI"
 									}
 									working={updateAvailable !== undefined ? "Updating…" : "Installing…"}
 								/>
@@ -251,6 +275,18 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							before={local !== undefined && <LaunchCommand status={local} />}
 							after={local !== undefined && <LaunchSettings status={local} />}
 							error={error !== null && error.action !== "install" ? error.message : null}
+							errorActions={
+								local !== undefined &&
+								error !== null &&
+								error.action !== "install" &&
+								isDatabaseNewerError(error.message) ? (
+									<StoreRecoveryActions
+										serverId={local.id}
+										cliChannel={local.cliChannel}
+										onRecovered={() => setError(null)}
+									/>
+								) : undefined
+							}
 						>
 							<Button disabled={busy !== null} onClick={() => run(restarts ? "restart" : "start")}>
 								{restarts ? (
@@ -384,6 +420,7 @@ function Step({
 	after,
 	reopenable = false,
 	error,
+	errorActions,
 	children,
 }: {
 	readonly index: number;
@@ -401,9 +438,10 @@ function Step({
 	readonly command: string | null;
 	/** Above the step's action. */
 	readonly before?: ReactNode;
-	/** Below the step's action, in place of the terminal. */
+	/** Below the step's action (and after the terminal disclosure when both are shown). */
 	readonly after?: ReactNode;
 	readonly error: string | null;
+	readonly errorActions?: ReactNode;
 	readonly children: ReactNode;
 }) {
 	const done = index < current;
@@ -480,12 +518,11 @@ function Step({
 					<div className="flex flex-col gap-2 pt-3">
 						<div>{children}</div>
 						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+						{errorActions}
 					</div>
-					<div className="pt-3 pb-0.5">
-						{command === null ? (
-							after
-						) : (
-							<>
+					<div className="flex flex-col gap-3 pt-3 pb-0.5">
+						{command !== null && (
+							<div>
 								<Disclosure open={terminal} onToggle={() => setTerminal((shown) => !shown)}>
 									Or use a terminal
 								</Disclosure>
@@ -494,8 +531,9 @@ function Step({
 										<CopyCommand command={command} />
 									</div>
 								</Collapse>
-							</>
+							</div>
 						)}
+						{after !== undefined && after !== false && <div>{after}</div>}
 					</div>
 				</Collapse>
 			</div>
@@ -518,7 +556,7 @@ function Disclosure({
 			type="button"
 			aria-expanded={open}
 			onClick={onToggle}
-			className="relative flex items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+			className="relative flex min-h-6 items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-1.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 		>
 			<CaretRightIcon
 				size={10}
@@ -528,6 +566,40 @@ function Disclosure({
 			/>
 			{children}
 		</button>
+	);
+}
+
+/** Advanced: release channel for CLI installs and updates. */
+function InstallSettings({ status }: { readonly status: LocalServerStatus }) {
+	const [open, setOpen] = useState(false);
+	const labelId = useId();
+	const hasInstalledCli = status.cli !== null && "version" in status.cli;
+	const customExecutable = status.cli?.custom === true;
+	return (
+		<>
+			<Disclosure open={open} onToggle={() => setOpen((shown) => !shown)}>
+				Advanced
+			</Disclosure>
+			<Collapse open={open}>
+				<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3">
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<span id={labelId} className="text-xs font-medium text-ink">
+							CLI Channel
+						</span>
+						<span className="text-xs font-book text-pretty text-ink-muted">
+							{customExecutable
+								? "Applies when Executable uses the managed CLI"
+								: "Dev installs prereleases; Latest installs stable releases"}
+						</span>
+					</div>
+					<CliChannelSelector
+						channel={status.cliChannel}
+						hasInstalledCli={hasInstalledCli && !customExecutable}
+						labelId={labelId}
+					/>
+				</div>
+			</Collapse>
+		</>
 	);
 }
 

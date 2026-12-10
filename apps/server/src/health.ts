@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Layer, Option, Queue, Schema, Semaphore, Stream, SubscriptionRef } from "effect";
-import { DEFAULT_SERVER_HEALTH, ServerHealth, type ServerStatus } from "@codeworksh/contract";
+import { CliChannel, DEFAULT_SERVER_HEALTH, ServerHealth, type ServerStatus } from "@codeworksh/contract";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { Cli } from "./cli.ts";
 import { Codework } from "./codework.ts";
@@ -16,7 +16,8 @@ const RELEASE_TTL_MS = Duration.toMillis(Duration.hours(1));
 const RELEASE_RETRY_MS = Duration.toMillis(Duration.minutes(5));
 
 const decodeHealth = Schema.decodeUnknownOption(ServerHealth);
-const store = { package: "@codeworksh/server", key: "health" };
+const decodeCliChannel = Schema.decodeUnknownOption(CliChannel);
+const store = { package: "@codeworksh/server", key: "health", cliChannelKey: "cliChannel" };
 
 /**
  * The servers' status, held so every reader sees the same one: checked at launch, every `interval`,
@@ -36,6 +37,8 @@ export class Service extends Context.Service<
 		readonly poke: Effect.Effect<void>;
 		readonly settings: Effect.Effect<ServerHealth>;
 		readonly setSettings: (settings: ServerHealth) => Effect.Effect<void>;
+		readonly cliChannel: Effect.Effect<CliChannel>;
+		readonly setCliChannel: (channel: CliChannel) => Effect.Effect<void>;
 	}
 >()("@codeworksh/server/health/Service") {}
 
@@ -65,6 +68,12 @@ export const layer = Layer.effect(
 			);
 		// In memory only: a round trip is as old as the check that took it.
 		const trips = new Map<string, number | null>();
+		const defaultCliChannel = yield* Cli.defaultChannel;
+		let activeCliChannel: CliChannel = yield* kv
+			.get(store.package, store.cliChannelKey)
+			.pipe(
+				Effect.map((saved) => Option.getOrElse(Option.flatMap(saved, decodeCliChannel), () => defaultCliChannel)),
+			);
 		let latestCliVersion: string | null = null;
 		let latestCheckedAt = 0;
 		// A machine not answering now has no round trip, whatever the last timing said.
@@ -73,7 +82,12 @@ export const layer = Layer.effect(
 		const withMeasured = (statuses: ReadonlyArray<ServerStatus>) =>
 			statuses.map((status) =>
 				status.kind === "local"
-					? { ...status, rtt: answering(status) ? (trips.get(status.id) ?? null) : null, latestCliVersion }
+					? {
+							...status,
+							rtt: answering(status) ? (trips.get(status.id) ?? null) : null,
+							cliChannel: activeCliChannel,
+							latestCliVersion,
+						}
 					: { ...status, rtt: answering(status) ? (trips.get(status.id) ?? null) : null },
 			);
 		const timings = yield* Queue.sliding<void>(1);
@@ -92,8 +106,9 @@ export const layer = Layer.effect(
 			const ttl = latestCliVersion === null ? RELEASE_RETRY_MS : RELEASE_TTL_MS;
 			if (latestCheckedAt !== 0 && Date.now() - latestCheckedAt < ttl) return false;
 			latestCheckedAt = Date.now();
-			const next = yield* Cli.latestVersion;
-			if (next === null || next === latestCliVersion) return false;
+			const requestedChannel = activeCliChannel;
+			const next = yield* Cli.latestVersion(requestedChannel);
+			if (requestedChannel !== activeCliChannel || next === null || next === latestCliVersion) return false;
 			latestCliVersion = next;
 			return true;
 		});
@@ -194,6 +209,14 @@ export const layer = Layer.effect(
 			setSettings: Effect.fn("Health.setSettings")(function* (next) {
 				yield* kv.set(store.package, store.key, next);
 				yield* Queue.offer(settingsChanged, undefined);
+			}),
+			cliChannel: Effect.sync(() => activeCliChannel),
+			setCliChannel: Effect.fn("Health.setCliChannel")(function* (next) {
+				yield* kv.set(store.package, store.cliChannelKey, next);
+				activeCliChannel = next;
+				latestCliVersion = null;
+				latestCheckedAt = 0;
+				yield* check;
 			}),
 		});
 	}),

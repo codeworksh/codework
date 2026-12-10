@@ -4,7 +4,14 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import os from "node:os";
 import path from "node:path";
 import { Codework } from "./codework.ts";
-import { type CliAction, type CliInstall, type CliServer, ServersError, type ServerStatus } from "@codeworksh/contract";
+import {
+	type CliAction,
+	type CliChannel,
+	type CliInstall,
+	type CliServer,
+	ServersError,
+	type ServerStatus,
+} from "@codeworksh/contract";
 import { Jws } from "@codeworksh/schema/jws";
 import { Servers } from "./servers.ts";
 
@@ -187,6 +194,7 @@ export const statuses = Effect.gen(function* () {
 					home,
 					machineId: row.machineId,
 					cli,
+					cliChannel: "latest",
 					latestCliVersion: null,
 					server,
 					args: row.args,
@@ -246,51 +254,55 @@ const installScript = Config.String("CODEWORK_INSTALL_SCRIPT").pipe(
 	Effect.orDie,
 );
 
-const channel = Config.String("CODEWORK_CHANNEL").pipe(Config.withDefault("latest"), Effect.orDie);
+/** Default CLI release channel for this desktop app build. */
+export const defaultChannel = Config.String("CODEWORK_CHANNEL").pipe(
+	Config.withDefault("latest"),
+	Config.map((value): CliChannel => (value === "dev" || value === "canary" || value === "local" ? "dev" : "latest")),
+	Effect.orDie,
+);
 
 // Overridable for tests; set to empty string to skip the network check.
 const releaseUrl = Config.String("CODEWORK_RELEASE_URL").pipe(Config.option, Effect.orDie);
 
 const parseReleaseVersion = (text: string | null) => /cli@v(\d+\.\d+\.\d+\S*)/.exec(text ?? "")?.[1] ?? null;
 
-/** Newest published CLI version for this app's channel, or null when offline or unreachable. */
-export const latestVersion = Effect.gen(function* () {
-	const override = yield* releaseUrl;
-	if (Option.isSome(override) && override.value === "") return null;
-	const currentChannel = yield* channel;
-	const isDev = currentChannel === "dev" || currentChannel === "canary";
-	const url = Option.getOrElse(override, () =>
-		isDev
-			? "https://api.github.com/repos/codeworksh/codework/releases/tags/devel"
-			: "https://github.com/codeworksh/codework/releases/latest",
-	);
-	return yield* Effect.tryPromise(async () => {
-		if (isDev) {
+/** Newest published CLI version for `cliChannel`, or null when offline or unreachable. */
+export const latestVersion = (cliChannel: CliChannel) =>
+	Effect.gen(function* () {
+		const override = yield* releaseUrl;
+		if (Option.isSome(override) && override.value === "") return null;
+		const isDev = cliChannel === "dev";
+		const url = Option.getOrElse(override, () =>
+			isDev
+				? "https://api.github.com/repos/codeworksh/codework/releases/tags/devel"
+				: "https://github.com/codeworksh/codework/releases/latest",
+		);
+		return yield* Effect.tryPromise(async () => {
+			if (isDev) {
+				const response = await fetch(url, {
+					headers: { accept: "application/vnd.github+json", "user-agent": "codework" },
+					signal: AbortSignal.timeout(5_000),
+				});
+				if (!response.ok) return null;
+				const body = (await response.json()) as { readonly name?: unknown };
+				return typeof body.name === "string" ? parseReleaseVersion(body.name) : null;
+			}
 			const response = await fetch(url, {
-				headers: { accept: "application/vnd.github+json", "user-agent": "codework" },
+				method: "HEAD",
+				redirect: "manual",
 				signal: AbortSignal.timeout(5_000),
 			});
-			if (!response.ok) return null;
-			const body = (await response.json()) as { readonly name?: unknown };
-			return typeof body.name === "string" ? parseReleaseVersion(body.name) : null;
-		}
-		const response = await fetch(url, {
-			method: "HEAD",
-			redirect: "manual",
-			signal: AbortSignal.timeout(5_000),
-		});
-		return parseReleaseVersion(response.headers.get("location"));
-	}).pipe(Effect.orElseSucceed(() => null));
-});
+			return parseReleaseVersion(response.headers.get("location"));
+		}).pipe(Effect.orElseSucceed(() => null));
+	});
 
 /**
  * Installs codework the way the install command does, into the install script's folder, then starts
  * or restarts `row`. The shell's startup file is left alone: the app finds the binary in that folder
- * by itself. A development or canary build of the app installs the newest development build.
+ * by itself.
  */
-export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow) {
+export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow, cliChannel: CliChannel) {
 	const url = yield* installScript;
-	const currentChannel = yield* channel;
 	const script = yield* Effect.tryPromise({
 		try: () =>
 			fetch(url).then((response) => {
@@ -306,13 +318,34 @@ export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow
 						: `Couldn't download the installer: ${error instanceof Error ? error.message : String(error)}`,
 			}),
 	});
-	const flags = ["--no-modify-path", ...(currentChannel === "dev" || currentChannel === "canary" ? ["--dev"] : [])];
+	const flags = ["--no-modify-path", ...(cliChannel === "dev" ? ["--dev"] : [])];
 	const { output, code } = yield* run("sh", ["-c", script, "install", ...flags], "300 seconds", {
 		CODEWORK_INSTALL_DIR: yield* installDir,
 	}).pipe(Effect.mapError((error) => new ServersError({ message: `Couldn't install codework: ${error.message}` })));
 	if (code !== 0) return yield* new ServersError({ message: `Couldn't install codework: ${reason(output, code)}` });
 	const home = (yield* Servers.Service).homeOf(row).path;
 	yield* service(row, Option.isSome(yield* liveAt(home)) ? "restart" : "start");
+});
+
+/** Stops `row` if running, wipes only its SQLite store (`codework cleanup store --force`), and starts it again. */
+export const cleanupStore = Effect.fn("Cli.cleanupStore")(function* (row: Servers.LocalRow) {
+	const servers = yield* Servers.Service;
+	const cli = yield* executableOf(row, found);
+	if (cli === null || !("version" in cli))
+		return yield* new ServersError({ message: "No working codework CLI was found." });
+	const home = servers.homeOf(row).path;
+	if (Option.isSome(yield* liveAt(home))) yield* service(row, "stop");
+	const env = Object.fromEntries(row.env.map(({ name, value }) => [name, value]));
+	const { file, prefix } = row.executable === null ? { file: cli.path, prefix: [] } : split(row.executable);
+	const { output, code } = yield* run(file, [...prefix, "cleanup", "store", "--force"], "30 seconds", {
+		...env,
+		CODEWORK_HOME_DIR: home,
+	}).pipe(
+		Effect.mapError((error) => new ServersError({ message: `Couldn't reset the local store: ${error.message}` })),
+	);
+	if (code !== 0)
+		return yield* new ServersError({ message: `Couldn't reset the local store: ${reason(output, code)}` });
+	yield* service(row, "start");
 });
 
 export * as Cli from "./cli.ts";

@@ -1,13 +1,24 @@
 import { shellQuoted } from "@codeworksh/schema/shell";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
 import { useAtomSet } from "@effect/atom-react";
-import { type CliAction, type LocalServerStatus, type ServerUpdate } from "@codeworksh/contract";
-import { type ReactNode, useState } from "react";
+import { type CliAction, type CliChannel, type LocalServerStatus, type ServerUpdate } from "@codeworksh/contract";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
+import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/utils";
-import { installAtom, serviceAtom, updateAtom } from "../../kernel/servers";
+import { cleanupStoreAtom, installAtom, serviceAtom, setCliChannelAtom, updateAtom } from "../../kernel/servers";
 import { quietField as field, SavingInput } from "../blocks";
 
 /** The pieces of this machine's CodeWork server that its page and Setup share. */
@@ -72,6 +83,264 @@ function isNewerVersion(candidate: string, current: string): boolean {
 	if (a.pre === undefined) return true;
 	if (b.pre === undefined) return false;
 	return a.pre.localeCompare(b.pre, "en", { numeric: true }) > 0;
+}
+
+/** Whether the installed CLI build comes from a different release channel than `channel`. */
+export function isChannelMismatch(installed: string | undefined, channel: CliChannel): boolean {
+	if (installed === undefined) return false;
+	const isDevBuild = /-dev\./i.test(installed);
+	return channel === "dev" ? !isDevBuild : isDevBuild;
+}
+
+/** Whether a CLI startup error indicates the local SQLite store has newer migrations than the CLI supports. */
+export function isDatabaseNewerError(message: string | null): boolean {
+	if (message === null) return false;
+	return /migrations this version of codework does not support|cleanup store/i.test(message);
+}
+
+const CLI_CHANNELS: ReadonlyArray<{ readonly id: CliChannel; readonly label: string }> = [
+	{ id: "dev", label: "Dev" },
+	{ id: "latest", label: "Latest" },
+];
+
+const segmentedButton = (active: boolean) =>
+	`relative inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100 ${
+		active ? "bg-frame-top text-ink shadow-xs" : "text-ink-muted hover:text-ink"
+	}`;
+
+/**
+ * Segmented Dev / Latest CLI channel selector. Switching down from Dev to Latest while a CLI is already
+ * installed prompts first so the user knows an older CLI may reject a newer local store.
+ */
+export function CliChannelSelector({
+	channel,
+	hasInstalledCli,
+	labelId,
+}: {
+	readonly channel: CliChannel;
+	readonly hasInstalledCli: boolean;
+	readonly labelId?: string;
+}) {
+	const setCliChannel = useAtomSet(setCliChannelAtom, { mode: "promise" });
+	const [saving, setSaving] = useState(false);
+	const [confirmDowngrade, setConfirmDowngrade] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+	const apply = (next: CliChannel) => {
+		setSaving(true);
+		setError(null);
+		return setCliChannel({ payload: { channel: next } })
+			.then(
+				() => {
+					setConfirmDowngrade(false);
+				},
+				(cause: unknown) => {
+					setError(messageOf(cause));
+				},
+			)
+			.finally(() => setSaving(false));
+	};
+
+	const select = (next: CliChannel) => {
+		if (next === channel || saving) return;
+		if (channel === "dev" && next === "latest" && hasInstalledCli) {
+			setError(null);
+			setConfirmDowngrade(true);
+			return;
+		}
+		void apply(next);
+	};
+
+	const onKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+		if (saving) return;
+		let targetIndex: number | undefined;
+		if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+			targetIndex = (index + 1) % CLI_CHANNELS.length;
+		} else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+			targetIndex = (index - 1 + CLI_CHANNELS.length) % CLI_CHANNELS.length;
+		} else if (event.key === "Home") {
+			targetIndex = 0;
+		} else if (event.key === "End") {
+			targetIndex = CLI_CHANNELS.length - 1;
+		}
+		if (targetIndex === undefined) return;
+		event.preventDefault();
+		const target = CLI_CHANNELS[targetIndex];
+		if (target === undefined) return;
+		buttonRefs.current[targetIndex]?.focus();
+		select(target.id);
+	};
+
+	return (
+		<>
+			<div className="flex shrink-0 flex-col items-start gap-1 @min-[560px]:items-end">
+				<div
+					role="radiogroup"
+					aria-label={labelId === undefined ? "CLI Channel" : undefined}
+					aria-labelledby={labelId}
+					className="inline-flex items-center gap-0.5 rounded-lg bg-selection p-0.5"
+				>
+					{CLI_CHANNELS.map((option, index) => {
+						const active = channel === option.id;
+						return (
+							<button
+								key={option.id}
+								ref={(node) => {
+									buttonRefs.current[index] = node;
+								}}
+								type="button"
+								role="radio"
+								aria-checked={active}
+								tabIndex={active ? 0 : -1}
+								disabled={saving}
+								onClick={() => select(option.id)}
+								onKeyDown={(event) => onKeyDown(index, event)}
+								className={segmentedButton(active)}
+							>
+								{option.label}
+							</button>
+						);
+					})}
+				</div>
+				{error !== null && !confirmDowngrade && <span className="text-xs text-destructive">{error}</span>}
+			</div>
+			<AlertDialog
+				open={confirmDowngrade}
+				onOpenChange={(open) => {
+					if (open || saving) return;
+					setConfirmDowngrade(false);
+					setError(null);
+				}}
+			>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle className="text-balance">Switch CLI channel to Latest?</AlertDialogTitle>
+						<AlertDialogDescription>
+							Latest installs the stable CLI release. If Dev already migrated your local store, an older CLI
+							won’t start until you switch back to Dev or reset the local store.
+						</AlertDialogDescription>
+						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							disabled={saving}
+							onClick={(event) => {
+								event.preventDefault();
+								void apply("latest");
+							}}
+						>
+							<BusyLabel busy={saving} idle="Switch to Latest" working="Switching…" />
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+		</>
+	);
+}
+
+/**
+ * Recovery actions shown when starting the local CLI fails because the SQLite store has newer migrations
+ * than the installed CLI supports: either switch back to Dev (non-destructive) or reset the local store.
+ */
+export function StoreRecoveryActions({
+	serverId,
+	cliChannel,
+	onRecovered,
+}: {
+	readonly serverId: string;
+	readonly cliChannel: CliChannel;
+	readonly onRecovered?: () => void;
+}) {
+	const setCliChannel = useAtomSet(setCliChannelAtom, { mode: "promise" });
+	const install = useAtomSet(installAtom, { mode: "promise" });
+	const cleanupStore = useAtomSet(cleanupStoreAtom, { mode: "promise" });
+	const [busy, setBusy] = useState<"dev" | "reset" | null>(null);
+	const [confirmReset, setConfirmReset] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const switchToDev = () => {
+		setBusy("dev");
+		setError(null);
+		setCliChannel({ payload: { channel: "dev" } })
+			.then(() => install({ payload: { id: serverId } }))
+			.then(() => onRecovered?.())
+			.catch((cause: unknown) => setError(messageOf(cause)))
+			.finally(() => setBusy(null));
+	};
+
+	const resetStore = () => {
+		setBusy("reset");
+		setError(null);
+		cleanupStore({ payload: { id: serverId } })
+			.then(() => {
+				setConfirmReset(false);
+				onRecovered?.();
+			})
+			.catch((cause: unknown) => setError(messageOf(cause)))
+			.finally(() => setBusy(null));
+	};
+
+	return (
+		<>
+			<span className="flex flex-col gap-1.5 pt-1">
+				<span className="flex flex-wrap items-center gap-2">
+					{cliChannel !== "dev" && (
+						<Button size="sm" variant="secondary" disabled={busy !== null} onClick={switchToDev}>
+							<BusyLabel busy={busy === "dev"} idle="Switch Back to Dev" working="Switching…" />
+						</Button>
+					)}
+					<Button
+						size="sm"
+						variant="outline"
+						className="text-destructive hover:text-destructive"
+						disabled={busy !== null}
+						onClick={() => {
+							setError(null);
+							setConfirmReset(true);
+						}}
+					>
+						Reset Local Store…
+					</Button>
+				</span>
+				{error !== null && !confirmReset && <span className="text-xs text-destructive">{error}</span>}
+			</span>
+			<AlertDialog
+				open={confirmReset}
+				onOpenChange={(open) => {
+					if (open || busy === "reset") return;
+					setConfirmReset(false);
+					setError(null);
+				}}
+			>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle className="text-balance">Reset local store?</AlertDialogTitle>
+						<AlertDialogDescription>
+							This deletes your local SQLite store (sessions, threads, and backups) using{" "}
+							<code className="font-mono text-ink">codework cleanup store --force</code> and restarts the server.
+							Your credentials, settings, and machine identity stay intact.
+						</AlertDialogDescription>
+						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={busy === "reset"}>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={busy === "reset"}
+							onClick={(event) => {
+								event.preventDefault();
+								resetStore();
+							}}
+						>
+							<BusyLabel busy={busy === "reset"} idle="Reset Local Store" working="Resetting…" />
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+		</>
+	);
 }
 
 /** The running server's version when one answers, else the installed CLI's, plus any available update. */
@@ -186,11 +455,13 @@ export function SettingInput({
 /** Runs the install command for the user, then starts or restarts this server; the status shows the result. */
 export function Install({
 	id,
+	cliChannel,
 	idle = "Install CodeWork",
 	working = "Installing…",
 	variant,
 }: {
 	readonly id: string;
+	readonly cliChannel?: CliChannel;
 	readonly idle?: string;
 	readonly working?: string;
 	readonly variant?: "default" | "secondary";
@@ -212,9 +483,12 @@ export function Install({
 						.finally(() => setInstalling(false));
 				}}
 			>
-				{installing ? working : idle}
+				<BusyLabel busy={installing} idle={idle} working={working} />
 			</Button>
 			{error !== null && <span className="text-sm text-destructive">{error}</span>}
+			{cliChannel !== undefined && isDatabaseNewerError(error) && (
+				<StoreRecoveryActions serverId={id} cliChannel={cliChannel} onRecovered={() => setError(null)} />
+			)}
 		</span>
 	);
 }
