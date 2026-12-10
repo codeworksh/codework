@@ -13,26 +13,31 @@ const CleanupStoreOutput = Schema.Struct({
 	removed: Schema.Array(Schema.String),
 });
 
-const storeCandidates = (dbPath: string) => [
-	dbPath,
-	`${dbPath}-wal`,
-	`${dbPath}-shm`,
-	`${dbPath}.restore-pending`,
-	Database.Backup.defaultBackupRoot(dbPath),
-];
-
 export default Runtime.handler(
 	Cmd.commands.cleanup.commands.store,
 	Effect.fn("CLI.cleanup.store")(function* ({ force, json }) {
 		const spec = yield* Cmd.spec;
 		const paths = yield* Service.home(spec);
-		const dbPath = Option.isSome(spec.database)
-			? Database.resolveDatabaseLocation(spec.database.value, paths.data)
-			: yield* Database.path(paths.data);
+		const configured = Option.isSome(spec.database) ? spec.database.value : yield* Database.locationConfig;
 
-		if (dbPath === ":memory:") {
+		if (configured === ":memory:") {
 			return yield* new InvalidInputError({
 				message: "Cannot clean up an in-memory database (:memory:)",
+			});
+		}
+
+		if (Database.Backup.isInvalidDatabasePath(configured)) {
+			return yield* new InvalidInputError({
+				message: `Database path "${configured}" must point to a file, not a directory`,
+			});
+		}
+
+		const dbPath = Database.resolveDatabaseLocation(configured, paths.data);
+		const fs = yield* FileSystem.FileSystem;
+		const stat = yield* fs.stat(dbPath).pipe(Effect.option);
+		if (Option.isSome(stat) && stat.value.type === "Directory") {
+			return yield* new InvalidInputError({
+				message: `Database path "${dbPath}" is a directory`,
 			});
 		}
 
@@ -52,9 +57,8 @@ export default Runtime.handler(
 			});
 		}
 
-		const fs = yield* FileSystem.FileSystem;
 		const existing: Array<string> = [];
-		for (const candidate of storeCandidates(dbPath)) {
+		for (const candidate of Database.Backup.storeCandidates(dbPath)) {
 			if (yield* fs.exists(candidate)) existing.push(candidate);
 		}
 

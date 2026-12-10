@@ -536,8 +536,8 @@ describe("codework CLI", () => {
 		).toMatchFileSnapshot("./__artifacts__/cli.run-failed.json");
 	}, 60_000);
 
-	it("refuses an incompatible database, naming the file and cleanup hint, and exits 1", async () => {
-		const home = mkdtempSync(join(tmpdir(), "codework-cli-old-database-"));
+	it("refuses incompatible (pre-reset and newer) databases, naming the file and cleanup hint, and exits 1", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-incompatible-database-"));
 		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
 		const fake = await streaming((_body, response) => {
 			response.send({ role: "assistant", content: "hello" });
@@ -549,18 +549,39 @@ describe("codework CLI", () => {
 		const created = await runCli(args, options);
 		expect(created.status, created.stderr).toBe(0);
 
+		// 1. Pre-reset date-prefixed database -> error[migration-diverged]
 		const file = join(home, "data", "codework.db");
-		const db = new DatabaseSync(file);
-		db.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (99, 'future_schema')");
-		db.close();
-		const result = await runCli(args, options);
+		const oldDb = new DatabaseSync(file);
+		oldDb.exec("DELETE FROM effect_sql_migrations");
+		oldDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (202610290001, 'init')");
+		oldDb.close();
+		const oldResult = await runCli(args, options);
+		expect(oldResult.status, oldResult.stderr).toBe(1);
+		expect(oldResult.stderr).toContain("error[migration-diverged]");
+		expect(oldResult.stderr).toContain(file);
+		expect(oldResult.stderr).toContain("codework cleanup store");
 
-		expect(result.status, result.stderr).toBe(1);
+		// 2. Newer database (1_init + 99_future_schema) -> error[database-newer]
+		const newerDb = new DatabaseSync(file);
+		newerDb.exec("DELETE FROM effect_sql_migrations");
+		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'init'), (99, 'future_schema')");
+		newerDb.close();
+		const newerResult = await runCli(args, options);
+
+		expect(newerResult.status, newerResult.stderr).toBe(1);
 		expect(fake.requests).toHaveLength(1);
-		expect(result.stderr).toContain(file);
-		expect(result.stderr).toContain("codework cleanup store --force");
+		expect(newerResult.stderr).toContain("error[database-newer]");
+		expect(newerResult.stderr).toContain(file);
+		expect(newerResult.stderr).toContain("codework cleanup store");
 		await expect(
-			`${JSON.stringify({ status: result.status, stderr: result.stderr.replaceAll(home, "<home>") }, null, "\t")}\n`,
+			`${JSON.stringify(
+				{
+					preReset: { status: oldResult.status, stderr: oldResult.stderr.replaceAll(home, "<home>") },
+					newer: { status: newerResult.status, stderr: newerResult.stderr.replaceAll(home, "<home>") },
+				},
+				null,
+				"\t",
+			)}\n`,
 		).toMatchFileSnapshot("./__artifacts__/cli.old-database.json");
 	}, 60_000);
 

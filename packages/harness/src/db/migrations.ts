@@ -42,13 +42,27 @@ class MigrationDivergedError extends Schema.TaggedError<MigrationDivergedError>(
 	}
 }
 
-export class DatabaseCorruptError extends Schema.TaggedError<DatabaseCorruptError>()("Database.DatabaseCorruptError", {
+class DatabaseCorruptError extends Schema.TaggedError<DatabaseCorruptError>()("Database.DatabaseCorruptError", {
 	dbPath: Schema.String,
 }) {
 	override get message(): string {
 		return `Database at ${this.dbPath} appears damaged or is not a valid SQLite file.`;
 	}
 }
+
+class DatabaseUnavailableError extends Schema.TaggedError<DatabaseUnavailableError>()(
+	"Database.DatabaseUnavailableError",
+	{
+		dbPath: Schema.String,
+		reason: Schema.String,
+	},
+) {
+	override get message(): string {
+		return `Could not open database at ${this.dbPath}: ${this.reason}`;
+	}
+}
+
+export const corruptDatabaseMessage = (dbPath: string): string => new DatabaseCorruptError({ dbPath }).message;
 
 export const isDamagedSqliteError = (error: unknown): boolean => {
 	const stack: Array<unknown> = [error];
@@ -60,9 +74,16 @@ export const isDamagedSqliteError = (error: unknown): boolean => {
 		if (typeof current === "object") {
 			const record = current as Record<string, unknown>;
 			const errcode = record.errcode;
-			if (errcode === 11 || errcode === 26) return true;
+			if (typeof errcode === "number" && ((errcode & 0xff) === 11 || (errcode & 0xff) === 26)) return true;
 			const code = typeof record.code === "string" ? record.code : "";
-			if (code === "SQLITE_CORRUPT" || code === "SQLITE_NOTADB") return true;
+			if (
+				code === "SQLITE_CORRUPT" ||
+				code.startsWith("SQLITE_CORRUPT_") ||
+				code === "SQLITE_NOTADB" ||
+				code.startsWith("SQLITE_NOTADB_")
+			) {
+				return true;
+			}
 			const errstr = typeof record.errstr === "string" ? record.errstr : "";
 			const message = typeof record.message === "string" ? record.message : "";
 			const text = `${errstr} ${message}`.toLowerCase();
@@ -74,6 +95,7 @@ export const isDamagedSqliteError = (error: unknown): boolean => {
 				return true;
 			}
 			if ("cause" in record) stack.push(record.cause);
+			if ("reason" in record) stack.push(record.reason);
 			if ("error" in record) stack.push(record.error);
 		} else if (typeof current === "string") {
 			const lower = current.toLowerCase();
@@ -484,7 +506,7 @@ export const migrations: MigrationRecord = {
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */
-export const parseManifest = (record: MigrationRecord): ReadonlyArray<ManifestEntry> => {
+const parseManifest = (record: MigrationRecord): ReadonlyArray<ManifestEntry> => {
 	const parsed: Array<ManifestEntry> = [];
 	for (const key of Object.keys(record)) {
 		const match = /^(\d+)_(.+)$/.exec(key);
@@ -501,24 +523,24 @@ export const parseManifest = (record: MigrationRecord): ReadonlyArray<ManifestEn
 };
 
 const manifest = parseManifest(migrations);
-void manifest;
 
-/** Validates recorded migration rows against `expectedManifest`, catching downgrades and history collisions. */
+/** Returns the validated manifest for `record`, reusing the pre-parsed default manifest. */
+export const resolveManifest = (record: MigrationRecord): ReadonlyArray<ManifestEntry> =>
+	record === migrations ? manifest : parseManifest(record);
+
+/** Validates recorded migration rows against `expectedManifest`, catching history divergence before downgrades. */
 export const validateHistory = (
 	recorded: ReadonlyArray<RecordedMigration>,
 	expectedManifest: ReadonlyArray<ManifestEntry>,
-	throughId?: number,
 ): DatabaseNewerError | MigrationDivergedError | undefined => {
+	if (recorded.length === 0) return undefined;
 	const head = expectedManifest.at(-1)?.[0] ?? 0;
-	const newer = recorded.filter((row) => row.id > head).map((row) => `${row.id}_${row.name}`);
-	if (newer.length > 0) {
-		const dbHead = Math.max(...recorded.map((row) => row.id));
-		return new DatabaseNewerError({ dbHead, buildHead: head, newer });
-	}
-	const latestRecordedId = recorded.length === 0 ? 0 : Math.max(...recorded.map((row) => row.id));
+	const latestRecordedId = Math.max(...recorded.map((row) => row.id));
+	const prefixEnd = Math.min(head, latestRecordedId);
 	const expectedById = new Map<number, string>(expectedManifest);
+
 	for (const row of recorded) {
-		if (throughId !== undefined && row.id > throughId) continue;
+		if (row.id > head) continue;
 		const expectedName = expectedById.get(row.id);
 		if (expectedName === undefined || expectedName !== row.name) {
 			return new MigrationDivergedError({
@@ -528,12 +550,18 @@ export const validateHistory = (
 			});
 		}
 	}
+
 	const recordedIds = new Set(recorded.map((row) => row.id));
 	for (const [id, name] of expectedManifest) {
-		if (id >= latestRecordedId) break;
+		if (id > prefixEnd) break;
 		if (!recordedIds.has(id)) {
 			return new MigrationDivergedError({ id, recordedName: "<missing>", expectedName: name });
 		}
+	}
+
+	const newer = recorded.filter((row) => row.id > head).map((row) => `${row.id}_${row.name}`);
+	if (newer.length > 0) {
+		return new DatabaseNewerError({ dbHead: latestRecordedId, buildHead: head, newer });
 	}
 	return undefined;
 };
@@ -548,13 +576,15 @@ export interface OfflineInspection {
  * Inspects an on-disk SQLite database read-only before opening `SqliteClient`, so we can refuse
  * newer/corrupt files and snapshot existing databases before any write or WAL creation.
  */
-export const inspectOffline = (dbPath: string): Effect.Effect<OfflineInspection, DatabaseCorruptError> =>
+export const inspectOffline = (
+	dbPath: string,
+): Effect.Effect<OfflineInspection, DatabaseCorruptError | DatabaseUnavailableError> =>
 	Effect.try({
 		try: () => {
 			if (!existsSync(dbPath)) return { exists: false, recorded: [], head: 0 };
 			let db: DatabaseSync | undefined;
 			try {
-				db = new DatabaseSync(dbPath, { readOnly: true });
+				db = new DatabaseSync(dbPath, { readOnly: true, timeout: 5_000 });
 				const hasTable = db
 					.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'")
 					.get();
@@ -573,7 +603,13 @@ export const inspectOffline = (dbPath: string): Effect.Effect<OfflineInspection,
 				}
 			}
 		},
-		catch: () => new DatabaseCorruptError({ dbPath }),
+		catch: (error) =>
+			isDamagedSqliteError(error)
+				? new DatabaseCorruptError({ dbPath })
+				: new DatabaseUnavailableError({
+						dbPath,
+						reason: error instanceof Error ? error.message : String(error),
+					}),
 	});
 
 /** Reads `effect_sql_migrations` via the live `SqlClient`. */
@@ -591,7 +627,6 @@ export const readRecorded = Effect.fn("Database.Migrations.readRecorded")(functi
 
 export interface RunOptions {
 	readonly record?: MigrationRecord;
-	readonly toId?: number;
 	readonly onProgress?: (progress: MigrationProgress) => Effect.Effect<void>;
 }
 
@@ -601,15 +636,13 @@ export interface RunOptions {
  */
 export const run = Effect.fn("Database.Migrations.run")(function* (options: RunOptions = {}) {
 	const record = options.record ?? migrations;
-	const expected = parseManifest(record);
+	const expected = resolveManifest(record);
 	const recorded = yield* readRecorded();
-	const problem = validateHistory(recorded, expected, options.toId);
+	const problem = validateHistory(recorded, expected);
 	if (problem !== undefined) return yield* problem;
 
 	const latestRecordedId = recorded.length === 0 ? 0 : Math.max(...recorded.map((row) => row.id));
-	const pending = expected.filter(
-		([id]) => id > latestRecordedId && (options.toId === undefined || id <= options.toId),
-	);
+	const pending = expected.filter(([id]) => id > latestRecordedId);
 	if (pending.length === 0) return [] as ReadonlyArray<ManifestEntry>;
 
 	const executed: Array<ManifestEntry> = [];

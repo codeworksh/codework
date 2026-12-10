@@ -1,5 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-node";
-import { Cause, Config, Effect, Layer, Predicate, Schema, String as Str } from "effect";
+import { Cause, Config, Effect, Layer, Predicate, Schedule, Schema, String as Str } from "effect";
 import { SqlClient } from "effect/sql";
 import { uuidv7 } from "uuidv7";
 import * as Global from "../global.ts";
@@ -13,14 +13,14 @@ import * as Store from "./store.ts";
 export { SqlClient, SqlSchema } from "effect/sql";
 export * as Backup from "./backup.ts";
 
-export const BootErrorCode = Schema.Literals([
+const BootErrorCode = Schema.Literals([
 	"database-newer",
 	"database-corrupt",
+	"database-unavailable",
 	"migration-diverged",
 	"migration-failed",
 	"disk-space",
 ]);
-export type BootErrorCode = typeof BootErrorCode.Type;
 
 export class BootError extends Schema.TaggedError<BootError>()("Database.BootError", {
 	code: BootErrorCode,
@@ -38,11 +38,74 @@ export interface LayerOptions {
 const JOURNAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 
 const failureMessage = (error: unknown): string => {
-	if (error instanceof Error && error.message.length > 0) return error.message;
-	if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") {
-		return error.message;
+	const parts: Array<string> = [];
+	const seen = new Set<unknown>();
+	const queue: Array<unknown> = [error];
+	while (queue.length > 0) {
+		const current = queue.shift();
+		if (current == null || seen.has(current)) continue;
+		seen.add(current);
+		let message: string | undefined;
+		if (current instanceof Error && current.message.trim().length > 0) {
+			message = current.message.trim();
+		} else if (
+			typeof current === "object" &&
+			"message" in current &&
+			typeof current.message === "string" &&
+			current.message.trim().length > 0
+		) {
+			message = current.message.trim();
+		} else if (typeof current === "string" && current.trim().length > 0) {
+			message = current.trim();
+		}
+		if (message !== undefined && !parts.some((existing) => existing.includes(message))) {
+			parts.push(message);
+		}
+		if (typeof current === "object") {
+			const record = current as Record<string, unknown>;
+			if ("reason" in record) queue.push(record.reason);
+			if ("cause" in record) queue.push(record.cause);
+			if ("error" in record) queue.push(record.error);
+		}
 	}
-	return String(error);
+	return parts.length > 0 ? parts.join(": ") : String(error);
+};
+
+const isSqliteBusyError = (error: unknown): boolean => {
+	const stack: Array<unknown> = [error];
+	const seen = new Set<unknown>();
+	while (stack.length > 0) {
+		const current = stack.pop();
+		if (current == null || seen.has(current)) continue;
+		seen.add(current);
+		if (typeof current === "object") {
+			const record = current as Record<string, unknown>;
+			const errcode = record.errcode;
+			if (typeof errcode === "number" && ((errcode & 0xff) === 5 || (errcode & 0xff) === 6)) return true;
+			const code = typeof record.code === "string" ? record.code : "";
+			if (
+				code === "SQLITE_BUSY" ||
+				code.startsWith("SQLITE_BUSY_") ||
+				code === "SQLITE_LOCKED" ||
+				code.startsWith("SQLITE_LOCKED_")
+			) {
+				return true;
+			}
+			const tag = typeof record._tag === "string" ? record._tag : "";
+			if (tag === "LockTimeoutError") return true;
+			const errstr = typeof record.errstr === "string" ? record.errstr : "";
+			const message = typeof record.message === "string" ? record.message : "";
+			const text = `${errstr} ${message}`.toLowerCase();
+			if (text.includes("database is locked") || text.includes("database table is locked")) return true;
+			if ("cause" in record) stack.push(record.cause);
+			if ("reason" in record) stack.push(record.reason);
+			if ("error" in record) stack.push(record.error);
+		} else if (typeof current === "string") {
+			const lower = current.toLowerCase();
+			if (lower.includes("database is locked") || lower.includes("database table is locked")) return true;
+		}
+	}
+	return false;
 };
 
 // PRAGMAs and migrations run once during layer construction; the node:sqlite client holds a single
@@ -57,7 +120,14 @@ const applyPragmas = Effect.gen(function* () {
 	if (Number(pageCount[0]?.pageCount ?? 0) === 0) {
 		yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
 	}
-	yield* sql`PRAGMA journal_mode = WAL`;
+	// SQLite does not apply busy_timeout to journal_mode transitions; retry brief lock contention up to 5s.
+	yield* sql`PRAGMA journal_mode = WAL`.pipe(
+		Effect.retry({
+			while: isSqliteBusyError,
+			times: 100,
+			schedule: Schedule.spaced("50 millis"),
+		}),
+	);
 	yield* sql`PRAGMA synchronous = NORMAL`;
 	yield* sql`PRAGMA checkpoint_fullfsync = ON`;
 	yield* sql`PRAGMA cache_size = -64000`;
@@ -75,13 +145,37 @@ export function layer(
 	const sqlite = Layer.unwrap(
 		Effect.gen(function* () {
 			const record = options.migrations ?? Migrations.migrations;
-			const expected = Migrations.parseManifest(record);
+			const expected = Migrations.resolveManifest(record);
 			const head = expected.at(-1)?.[0] ?? 0;
 			const isMemory = location === ":memory:";
 			const backupRoot = options.backupRoot ?? Backup.defaultBackupRoot(location);
 
 			if (!isMemory) {
-				yield* fileSystem.makeDirectory(posix.dirname(location), { recursive: true }).pipe(Effect.orDie);
+				if (Backup.isInvalidDatabasePath(location)) {
+					return yield* new BootError({
+						code: "database-unavailable",
+						message: `Database path "${location}" must point to a file, not a directory.`,
+						dbPath: location,
+					});
+				}
+				const existingInfo = yield* fileSystem.stat(location).pipe(Effect.option);
+				if (existingInfo._tag === "Some" && existingInfo.value.type === "Directory") {
+					return yield* new BootError({
+						code: "database-unavailable",
+						message: `Database path "${location}" is a directory.`,
+						dbPath: location,
+					});
+				}
+				yield* fileSystem.makeDirectory(posix.dirname(location), { recursive: true }).pipe(
+					Effect.mapError(
+						(error) =>
+							new BootError({
+								code: "database-unavailable",
+								message: `Could not create database directory for ${location}: ${failureMessage(error)}`,
+								dbPath: location,
+							}),
+					),
+				);
 			}
 
 			let backupPath: string | undefined;
@@ -102,7 +196,9 @@ export function layer(
 					Effect.mapError(
 						(error) =>
 							new BootError({
-								code: "database-corrupt",
+								code: Predicate.isTagged(error, "Database.DatabaseCorruptError")
+									? "database-corrupt"
+									: "database-unavailable",
 								message: error.message,
 								dbPath: location,
 							}),
@@ -138,7 +234,9 @@ export function layer(
 							Effect.mapError(
 								(error) =>
 									new BootError({
-										code: "migration-failed",
+										code: Predicate.isTagged(error, "Database.DiskSpaceError")
+											? "disk-space"
+											: "migration-failed",
 										message: error.message,
 										dbPath: location,
 									}),
@@ -146,6 +244,22 @@ export function layer(
 						);
 					}
 				}
+			}
+
+			let setupCompleted = false;
+			let rollbackAttempted = false;
+			if (backupPath !== undefined) {
+				const rollbackTarget = backupPath;
+				// Registered before SqliteClient so LIFO scope teardown closes SQLite first,
+				// then restores the backup even when layer construction is interrupted.
+				yield* Effect.addFinalizer(() =>
+					setupCompleted || rollbackAttempted
+						? Effect.void
+						: Effect.suspend(() => {
+								rollbackAttempted = true;
+								return Backup.restore(location, rollbackTarget).pipe(Effect.ignore);
+							}),
+				);
 			}
 
 			const setup = Effect.gen(function* () {
@@ -156,6 +270,7 @@ export function layer(
 				});
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`INSERT INTO boot (id, rev) SELECT ${uuidv7()}, rev FROM store`;
+				setupCompleted = true;
 			});
 
 			const failSqlite = (
@@ -171,46 +286,63 @@ export function layer(
 			}).pipe(
 				Layer.tap((context) => setup.pipe(Effect.provide(context))),
 				Layer.catchCause((cause) =>
-					Cause.hasInterrupts(cause)
-						? failSqlite(Effect.interrupt)
-						: failSqlite(
-								Effect.gen(function* () {
-									if (backupPath !== undefined) {
-										yield* Backup.restore(location, backupPath).pipe(Effect.ignore);
-									}
-									const error = Cause.squash(cause);
-									if (Predicate.isTagged(error, "Database.DatabaseNewerError")) {
-										return yield* new BootError({
-											code: "database-newer",
-											message: failureMessage(error),
-											dbPath: location,
-											...(backupPath === undefined ? {} : { backupPath }),
-										});
-									}
-									if (Predicate.isTagged(error, "Database.MigrationDivergedError")) {
-										return yield* new BootError({
-											code: "migration-diverged",
-											message: failureMessage(error),
-											dbPath: location,
-											...(backupPath === undefined ? {} : { backupPath }),
-										});
-									}
-									if (Migrations.isDamagedSqliteError(error)) {
-										return yield* new BootError({
-											code: "database-corrupt",
-											message: new Migrations.DatabaseCorruptError({ dbPath: location }).message,
-											dbPath: location,
-											...(backupPath === undefined ? {} : { backupPath }),
-										});
-									}
+					failSqlite(
+						Effect.uninterruptible(
+							Effect.gen(function* () {
+								let restoreError: string | undefined;
+								if (backupPath !== undefined && !rollbackAttempted) {
+									rollbackAttempted = true;
+									restoreError = yield* Backup.restore(location, backupPath).pipe(
+										Effect.as(undefined),
+										Effect.catch((error) => Effect.succeed(error.message)),
+									);
+								}
+								if (Cause.hasInterruptsOnly(cause)) {
+									return yield* Effect.interrupt;
+								}
+								const rollbackNote =
+									restoreError === undefined ? "" : ` (automatic rollback also failed: ${restoreError})`;
+								const error = Cause.squash(cause);
+								if (Predicate.isTagged(error, "Database.DatabaseNewerError")) {
 									return yield* new BootError({
-										code: "migration-failed",
-										message: `Database migration failed: ${failureMessage(error)}`,
+										code: "database-newer",
+										message: `${failureMessage(error)}${rollbackNote}`,
 										dbPath: location,
 										...(backupPath === undefined ? {} : { backupPath }),
 									});
-								}),
-							),
+								}
+								if (Predicate.isTagged(error, "Database.MigrationDivergedError")) {
+									return yield* new BootError({
+										code: "migration-diverged",
+										message: `${failureMessage(error)}${rollbackNote}`,
+										dbPath: location,
+										...(backupPath === undefined ? {} : { backupPath }),
+									});
+								}
+								if (Migrations.isDamagedSqliteError(error)) {
+									return yield* new BootError({
+										code: "database-corrupt",
+										message: `${Migrations.corruptDatabaseMessage(location)}${rollbackNote}`,
+										dbPath: location,
+										...(backupPath === undefined ? {} : { backupPath }),
+									});
+								}
+								if (backupPath === undefined && isSqliteBusyError(error)) {
+									return yield* new BootError({
+										code: "database-unavailable",
+										message: `Database at ${location} is busy or locked: ${failureMessage(error)}`,
+										dbPath: location,
+									});
+								}
+								return yield* new BootError({
+									code: "migration-failed",
+									message: `Database migration failed: ${failureMessage(error)}${rollbackNote}`,
+									dbPath: location,
+									...(backupPath === undefined ? {} : { backupPath }),
+								});
+							}),
+						),
+					),
 				),
 				Layer.tap(() => (isMemory ? Effect.void : Backup.pruneOld(backupRoot))),
 			);

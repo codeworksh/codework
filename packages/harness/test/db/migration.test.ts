@@ -1,7 +1,17 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- tests inspect SQLite backup files and raw databases in temp directories. */
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Fiber, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,10 +27,14 @@ const tempDir = (prefix: string) => {
 	return dir;
 };
 
+const extractFail = <E>(exit: Exit.Exit<unknown, E>): E | undefined =>
+	Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : undefined;
+
 describe("Database migrations and backups", () => {
 	it("sets incremental auto_vacuum and WAL on fresh DBs, snapshots before upgrades, and reports progress", async () => {
 		const dir = tempDir("upgrade");
 		const dbPath = path.join(dir, "codework.db");
+		const backupRoot = Backup.defaultBackupRoot(dbPath);
 
 		// 1. Fresh DB at 1_init
 		await Effect.gen(function* () {
@@ -79,12 +93,17 @@ describe("Database migrations and backups", () => {
 			{ current: 1, total: 2, id: 2, name: "add_project_note" },
 			{ current: 2, total: 2, id: 3, name: "add_project_note_idx" },
 		]);
-		expect(existsSync(path.join(dir, "backups", "1-to-3", "database"))).toBe(true);
+		expect(backupRoot).toBe(`${dbPath}.backups`);
+		const snapshots = readdirSync(backupRoot);
+		expect(snapshots).toHaveLength(1);
+		expect(snapshots[0]).toMatch(/^1-to-3-\d+$/);
+		expect(existsSync(path.join(backupRoot, snapshots[0]!, "database"))).toBe(true);
 	});
 
-	it("rolls back automatically when a migration fails and recovers interrupted restores on next boot", async () => {
+	it("rolls back automatically on failure, preserves newer writes across retry upgrades, and recovers interrupted restores", async () => {
 		const dir = tempDir("rollback");
 		const dbPath = path.join(dir, "codework.db");
+		const backupRoot = Backup.defaultBackupRoot(dbPath);
 
 		await Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
@@ -107,49 +126,171 @@ describe("Database migrations and backups", () => {
 			}),
 		};
 
-		const exit = await Effect.scoped(Layer.build(Database.layer(dbPath, { migrations: failing }))).pipe(
+		const firstExit = await Effect.scoped(Layer.build(Database.layer(dbPath, { migrations: failing }))).pipe(
 			Effect.exit,
 			Effect.runPromise,
 		);
-		expect(Exit.isFailure(exit)).toBe(true);
-		if (Exit.isFailure(exit)) {
-			const err = exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : undefined;
-			expect(err?._tag).toBe("Database.BootError");
-			expect(err?.code).toBe("migration-failed");
-			expect(err?.backupPath).toBe(path.join(dir, "backups", "1-to-3"));
-		}
+		const firstErr = extractFail(firstExit);
+		expect(firstErr?._tag).toBe("Database.BootError");
+		expect(firstErr?.code).toBe("migration-failed");
+		expect(firstErr?.message).toContain("nonexistent_table_boom");
+		expect(firstErr?.backupPath).toMatch(
+			new RegExp(`^${backupRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/1-to-3-\\d+$`),
+		);
 
-		// Verify DB rolled back to clean 1_init with original project intact and no temp_col
+		// Write newer user data at head=1 after the first failed upgrade.
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const rev = (yield* sql<{ readonly rev: number }>`UPDATE store SET rev = rev + 1 RETURNING rev`)[0]!.rev;
+			yield* sql`
+				INSERT INTO project (id, name, status, created_at, updated_at, rev)
+				VALUES ('prj_after_rollback', 'written-later', 'active', 2000, 2000, ${rev})
+			`;
+		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
+
+		// Retry the same failing 1 -> 3 upgrade: must take a fresh snapshot, never reusing the stale one.
+		const secondExit = await Effect.scoped(Layer.build(Database.layer(dbPath, { migrations: failing }))).pipe(
+			Effect.exit,
+			Effect.runPromise,
+		);
+		const secondErr = extractFail(secondExit);
+		expect(secondErr?.code).toBe("migration-failed");
+		expect(secondErr?.backupPath).toBeDefined();
+		expect(secondErr?.backupPath).not.toBe(firstErr?.backupPath);
+
+		// Verify DB rolled back to clean 1_init with BOTH prj_keep and prj_after_rollback intact and no temp_col.
 		const checkDb = new DatabaseSync(dbPath, { readOnly: true });
 		try {
 			expect(checkDb.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
 			expect(checkDb.prepare("SELECT migration_id, name FROM effect_sql_migrations").all()).toEqual([
 				{ migration_id: 1, name: "init" },
 			]);
-			expect(checkDb.prepare("SELECT id, name FROM project").all()).toEqual([{ id: "prj_keep", name: "keep-me" }]);
+			expect(checkDb.prepare("SELECT id, name FROM project ORDER BY id").all()).toEqual([
+				{ id: "prj_after_rollback", name: "written-later" },
+				{ id: "prj_keep", name: "keep-me" },
+			]);
 			const cols = checkDb.prepare("PRAGMA table_info(project)").all() as Array<{ readonly name: string }>;
 			expect(cols.some((col) => col.name === "temp_col")).toBe(false);
 		} finally {
 			checkDb.close();
 		}
 
-		// Simulate an interrupted restore: corrupt the live DB and leave `.restore-pending` pointing at the backup.
+		// Empty/corrupt .restore-pending must fail loudly instead of silently opening a half-restored DB.
+		writeFileSync(`${dbPath}.restore-pending`, "   ");
+		const emptyMarkerExit = await Effect.scoped(Layer.build(Database.layer(dbPath))).pipe(
+			Effect.exit,
+			Effect.runPromise,
+		);
+		expect(extractFail(emptyMarkerExit)?.code).toBe("migration-failed");
+		expect(extractFail(emptyMarkerExit)?.message).toContain("empty or corrupt");
+
+		// Simulate an interrupted restore: corrupt the live DB and leave `.restore-pending` pointing at the latest backup.
 		writeFileSync(dbPath, "corrupted mid-restore");
-		writeFileSync(`${dbPath}.restore-pending`, path.join(dir, "backups", "1-to-3"));
+		writeFileSync(`${dbPath}.restore-pending`, secondErr!.backupPath!);
 
 		await Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
-			const rows = yield* sql<{ readonly id: string }>`SELECT id FROM project`;
-			expect(rows).toEqual([{ id: "prj_keep" }]);
+			const rows = yield* sql<{ readonly id: string }>`SELECT id FROM project ORDER BY id`;
+			expect(rows).toEqual([{ id: "prj_after_rollback" }, { id: "prj_keep" }]);
 		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
 
 		expect(existsSync(`${dbPath}.restore-pending`)).toBe(false);
 	});
 
-	it("blocks boot with typed BootError on newer DB, divergent history, and corrupt files", async () => {
+	it("preserves uncheckpointed WAL writes and cleans stray journal across rollback, and rolls back on interrupt", async () => {
+		const dir = tempDir("wal-and-interrupt");
+		const sourcePath = path.join(dir, "source.db");
+
+		// Bootstrap source DB at 1_init.
+		await Effect.void.pipe(Effect.provide(Database.layer(sourcePath)), Effect.runPromise);
+
+		// Write an uncheckpointed row into source.db's WAL and copy db + -wal + -shm while still uncheckpointed.
+		const targetPath = path.join(dir, "target.db");
+		const raw = new DatabaseSync(sourcePath);
+		try {
+			raw.exec("PRAGMA wal_autocheckpoint = 0");
+			raw.exec("UPDATE store SET rev = rev + 1");
+			raw.exec(
+				"INSERT INTO project (id, name, status, created_at, updated_at, rev) VALUES ('prj_wal', 'in-wal', 'active', 1000, 1000, (SELECT rev FROM store))",
+			);
+			expect(existsSync(`${sourcePath}-wal`)).toBe(true);
+			copyFileSync(sourcePath, targetPath);
+			copyFileSync(`${sourcePath}-wal`, `${targetPath}-wal`);
+			if (existsSync(`${sourcePath}-shm`)) copyFileSync(`${sourcePath}-shm`, `${targetPath}-shm`);
+		} finally {
+			raw.close();
+		}
+
+		const failing: MigrationRecord = {
+			...Migrations.migrations,
+			"2_partial": Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient;
+				yield* sql`ALTER TABLE project ADD COLUMN bad_col TEXT`;
+				// Plant a stray -journal file during migration that restore must clean up.
+				writeFileSync(`${targetPath}-journal`, "stray journal");
+			}),
+			"3_fail": Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient;
+				yield* sql`SELECT * FROM missing_table_wal`;
+			}),
+		};
+
+		const failExit = await Effect.scoped(Layer.build(Database.layer(targetPath, { migrations: failing }))).pipe(
+			Effect.exit,
+			Effect.runPromise,
+		);
+		expect(extractFail(failExit)?.code).toBe("migration-failed");
+		expect(existsSync(`${targetPath}-journal`)).toBe(false);
+
+		// Uncheckpointed WAL row must survive snapshot + failed upgrade + rollback.
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const rows = yield* sql<{ readonly id: string }>`SELECT id FROM project`;
+			expect(rows).toEqual([{ id: "prj_wal" }]);
+		}).pipe(Effect.provide(Database.layer(targetPath)), Effect.runPromise);
+
+		// Interrupting mid-migration after step 2 commits must roll back to head=1 (not strand at step 2).
+		let enteredStep3 = false;
+		const interruptible: MigrationRecord = {
+			...Migrations.migrations,
+			"2_committed_before_interrupt": Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient;
+				yield* sql`ALTER TABLE project ADD COLUMN stranded_col TEXT`;
+			}),
+			"3_wait": Effect.suspend(() => {
+				enteredStep3 = true;
+				return Effect.never as Migrations.MigrationEffect;
+			}),
+		};
+
+		const interrupted = await Effect.gen(function* () {
+			const fiber = yield* Effect.forkChild(
+				Effect.scoped(Layer.build(Database.layer(targetPath, { migrations: interruptible }))),
+			);
+			while (!enteredStep3) {
+				yield* Effect.sleep("10 millis");
+			}
+			yield* Fiber.interrupt(fiber);
+			return yield* Fiber.await(fiber);
+		}).pipe(Effect.runPromise);
+
+		expect(Exit.isFailure(interrupted)).toBe(true);
+		const afterInterrupt = new DatabaseSync(targetPath, { readOnly: true });
+		try {
+			expect(afterInterrupt.prepare("SELECT migration_id, name FROM effect_sql_migrations").all()).toEqual([
+				{ migration_id: 1, name: "init" },
+			]);
+			const cols = afterInterrupt.prepare("PRAGMA table_info(project)").all() as Array<{ readonly name: string }>;
+			expect(cols.some((col) => col.name === "stranded_col")).toBe(false);
+		} finally {
+			afterInterrupt.close();
+		}
+	});
+
+	it("blocks boot with typed BootError on newer DB, divergent/pre-reset/gap history, corrupt files, and unavailable paths", async () => {
 		const dir = tempDir("guards");
 
-		// 1. Newer DB (migration_id > HEAD)
+		// 1. Newer DB (valid prefix 1_init + migration_id > HEAD)
 		const newerPath = path.join(dir, "newer.db");
 		const newerDb = new DatabaseSync(newerPath);
 		newerDb.exec(
@@ -158,80 +299,213 @@ describe("Database migrations and backups", () => {
 		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'init'), (99, 'future')");
 		newerDb.close();
 
-		const newerExit = await Effect.scoped(Layer.build(Database.layer(newerPath))).pipe(
-			Effect.exit,
-			Effect.runPromise,
-		);
-		expect(Exit.isFailure(newerExit)).toBe(true);
-		if (Exit.isFailure(newerExit)) {
-			const err = newerExit.cause.reasons[0]?._tag === "Fail" ? newerExit.cause.reasons[0].error : undefined;
-			expect(err?.code).toBe("database-newer");
-		}
+		expect(
+			extractFail(await Effect.scoped(Layer.build(Database.layer(newerPath))).pipe(Effect.exit, Effect.runPromise))
+				?.code,
+		).toBe("database-newer");
 
-		// 2. Divergent history (id 1 renamed)
+		// 2. Pre-reset date-prefixed DB (202610290001_init) must classify as migration-diverged, NOT database-newer.
+		const preResetPath = path.join(dir, "prereset.db");
+		const preResetDb = new DatabaseSync(preResetPath);
+		preResetDb.exec(
+			"CREATE TABLE effect_sql_migrations (migration_id integer primary key not null, created_at datetime not null default current_timestamp, name varchar(255) not null)",
+		);
+		preResetDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (202610290001, 'init')");
+		preResetDb.close();
+
+		const preResetErr = extractFail(
+			await Effect.scoped(Layer.build(Database.layer(preResetPath))).pipe(Effect.exit, Effect.runPromise),
+		);
+		expect(preResetErr?.code).toBe("migration-diverged");
+		expect(preResetErr?.message).toContain("<missing>");
+
+		// 3. Diverged prefix with extra newer row ((1, 'other'), (2, 'extra')) -> migration-diverged, NOT database-newer.
 		const divergedPath = path.join(dir, "diverged.db");
 		const divergedDb = new DatabaseSync(divergedPath);
 		divergedDb.exec(
 			"CREATE TABLE effect_sql_migrations (migration_id integer primary key not null, created_at datetime not null default current_timestamp, name varchar(255) not null)",
 		);
-		divergedDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'different_init')");
+		divergedDb.exec(
+			"INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'different_init'), (2, 'extra')",
+		);
 		divergedDb.close();
 
-		const divergedExit = await Effect.scoped(Layer.build(Database.layer(divergedPath))).pipe(
-			Effect.exit,
-			Effect.runPromise,
-		);
-		expect(Exit.isFailure(divergedExit)).toBe(true);
-		if (Exit.isFailure(divergedExit)) {
-			const err = divergedExit.cause.reasons[0]?._tag === "Fail" ? divergedExit.cause.reasons[0].error : undefined;
-			expect(err?.code).toBe("migration-diverged");
-		}
+		expect(
+			extractFail(
+				await Effect.scoped(Layer.build(Database.layer(divergedPath))).pipe(Effect.exit, Effect.runPromise),
+			)?.code,
+		).toBe("migration-diverged");
 
-		// 3. Corrupt file
+		// 4. Missing migration gap (1_init, 3_third against manifest 1..3) -> migration-diverged (<missing>).
+		const gapProblem = Migrations.validateHistory(
+			[
+				{ id: 1, name: "init" },
+				{ id: 3, name: "third" },
+			],
+			[
+				[1, "init"],
+				[2, "second"],
+				[3, "third"],
+			],
+		);
+		expect(gapProblem?._tag).toBe("Database.MigrationDivergedError");
+		expect(gapProblem?.message).toContain("<missing>");
+
+		// 5. Corrupt file
 		const corruptPath = path.join(dir, "corrupt.db");
 		writeFileSync(corruptPath, "not a sqlite database at all");
-		const corruptExit = await Effect.scoped(Layer.build(Database.layer(corruptPath))).pipe(
-			Effect.exit,
-			Effect.runPromise,
-		);
-		expect(Exit.isFailure(corruptExit)).toBe(true);
-		if (Exit.isFailure(corruptExit)) {
-			const err = corruptExit.cause.reasons[0]?._tag === "Fail" ? corruptExit.cause.reasons[0].error : undefined;
-			expect(err?.code).toBe("database-corrupt");
+		expect(
+			extractFail(await Effect.scoped(Layer.build(Database.layer(corruptPath))).pipe(Effect.exit, Effect.runPromise))
+				?.code,
+		).toBe("database-corrupt");
+
+		// 6. Extended SQLite corruption codes and nested reason objects in isDamagedSqliteError
+		expect(Migrations.isDamagedSqliteError({ errcode: 267 })).toBe(true); // SQLITE_CORRUPT_VTAB
+		expect(Migrations.isDamagedSqliteError({ errcode: 779 })).toBe(true); // SQLITE_CORRUPT_INDEX
+		expect(Migrations.isDamagedSqliteError({ code: "SQLITE_CORRUPT_SEQUENCE" })).toBe(true);
+		expect(Migrations.isDamagedSqliteError({ reason: { cause: { errcode: 26 } } })).toBe(true);
+		expect(Migrations.isDamagedSqliteError({ errcode: 5, message: "database is locked" })).toBe(false);
+
+		// 7. Directory path or unreadable DB must surface database-unavailable, NOT database-corrupt.
+		const dirAsDb = path.join(dir, "a-directory");
+		mkdirSync(dirAsDb);
+		expect(
+			extractFail(await Effect.scoped(Layer.build(Database.layer(dirAsDb))).pipe(Effect.exit, Effect.runPromise))
+				?.code,
+		).toBe("database-unavailable");
+
+		if (process.platform !== "win32" && process.getuid?.() !== 0) {
+			const unreadablePath = path.join(dir, "unreadable.db");
+			await Effect.void.pipe(Effect.provide(Database.layer(unreadablePath)), Effect.runPromise);
+			chmodSync(unreadablePath, 0o000);
+			onTestFinished(() => chmodSync(unreadablePath, 0o600));
+			expect(
+				extractFail(
+					await Effect.scoped(Layer.build(Database.layer(unreadablePath))).pipe(Effect.exit, Effect.runPromise),
+				)?.code,
+			).toBe("database-unavailable");
 		}
 	});
 
-	it("prunes old backups keeping the newest 3 and cleanupStore only deletes SQLite store files", async () => {
+	it("checks disk space, tolerates unsupported statfs, and handles :memory: migrations with zero FS side effects", async () => {
+		const dir = tempDir("space-memory");
+		const dbPath = path.join(dir, "codework.db");
+		const backupRoot = Backup.defaultBackupRoot(dbPath);
+		writeFileSync(dbPath, "x".repeat(4096));
+
+		// Insufficient free space -> DiskSpaceError
+		const lowSpaceExit = await Backup.checkSpace(dbPath, backupRoot, {
+			marginBytes: Number.MAX_SAFE_INTEGER,
+		}).pipe(Effect.exit, Effect.runPromise);
+		expect(extractFail(lowSpaceExit)?._tag).toBe("Database.DiskSpaceError");
+
+		// Uses frsize over bsize when present
+		const frsizeExit = await Backup.checkSpace(dbPath, backupRoot, {
+			marginBytes: 0,
+			readStatfs: async () => ({ bavail: 1, bsize: 1024 * 1024, frsize: 512 }),
+		}).pipe(Effect.exit, Effect.runPromise);
+		expect(extractFail(frsizeExit)?._tag).toBe("Database.DiskSpaceError");
+
+		// Unsupported statfs (ENOSYS/EOPNOTSUPP/EPERM) does not brick boot
+		for (const code of ["ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EPERM"]) {
+			const err = Object.assign(new Error(code), { code });
+			await Effect.runPromise(
+				Backup.checkSpace(dbPath, backupRoot, {
+					readStatfs: async () => {
+						throw err;
+					},
+				}),
+			);
+		}
+
+		// :memory: multi-step and failing migrations leave zero FS side effects
+		const beforeCwd = readdirSync(process.cwd()).toSorted();
+		const memMigrations: MigrationRecord = {
+			...Migrations.migrations,
+			"2_mem_col": Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient;
+				yield* sql`ALTER TABLE project ADD COLUMN mem_col TEXT`;
+			}),
+		};
+		await Effect.gen(function* () {
+			const recorded = yield* Migrations.readRecorded();
+			expect(recorded).toEqual([
+				{ id: 1, name: "init" },
+				{ id: 2, name: "mem_col" },
+			]);
+		}).pipe(Effect.provide(Database.layer(":memory:", { migrations: memMigrations })), Effect.runPromise);
+
+		const memFailExit = await Effect.scoped(
+			Layer.build(
+				Database.layer(":memory:", {
+					migrations: {
+						...Migrations.migrations,
+						"2_fail": Effect.gen(function* () {
+							const sql = yield* SqlClient.SqlClient;
+							yield* sql`SELECT * FROM missing_mem_table`;
+						}),
+					},
+				}),
+			),
+		).pipe(Effect.exit, Effect.runPromise);
+		expect(extractFail(memFailExit)?.code).toBe("migration-failed");
+		expect(existsSync(path.join(process.cwd(), ":memory:.backups"))).toBe(false);
+		expect(readdirSync(process.cwd()).toSorted()).toEqual(beforeCwd);
+	});
+
+	it("prunes old backups deterministically and cleanupStore scopes strictly to dbPath", async () => {
 		const dir = tempDir("prune-cleanup");
 		const dbPath = path.join(dir, "codework.db");
-		const backupRoot = path.join(dir, "backups");
+		const backupRoot = Backup.defaultBackupRoot(dbPath);
+		const unrelatedBackups = path.join(dir, "backups");
 		mkdirSync(backupRoot, { recursive: true });
+		mkdirSync(path.join(unrelatedBackups, "keep-me"), { recursive: true });
 
+		// Create 5 backups with identical mtimeMs to verify deterministic name-descending tie-breaking,
+		// plus a non-backup subdir (without `database`) and a stray staging dot-dir.
+		const sameTime = Date.now() / 1000;
 		for (let i = 1; i <= 5; i++) {
-			const b = path.join(backupRoot, `0-to-${i}`);
+			const b = path.join(backupRoot, `1-to-2-170000000000${i}`);
 			mkdirSync(b, { recursive: true });
 			writeFileSync(path.join(b, "database"), `snap-${i}`);
-			const t = (Date.now() - (6 - i) * 10_000) / 1000;
-			utimesSync(b, t, t);
+			utimesSync(b, sameTime, sameTime);
 		}
+		mkdirSync(path.join(backupRoot, "not-a-backup"), { recursive: true });
 		mkdirSync(path.join(backupRoot, ".stray.tmp-123"), { recursive: true });
 
 		await Effect.runPromise(Backup.pruneOld(backupRoot, 3));
-		expect(readdirSync(backupRoot).toSorted()).toEqual(["0-to-3", "0-to-4", "0-to-5"]);
+		expect(readdirSync(backupRoot).toSorted()).toEqual([
+			"1-to-2-1700000000003",
+			"1-to-2-1700000000004",
+			"1-to-2-1700000000005",
+			"not-a-backup",
+		]);
 
-		// Create store files + unrelated sibling file
+		// Create store files + sibling DB + unrelated backups/ dir + keep.json
 		writeFileSync(dbPath, "db");
 		writeFileSync(`${dbPath}-wal`, "wal");
 		writeFileSync(`${dbPath}-shm`, "shm");
+		writeFileSync(`${dbPath}-journal`, "journal");
+		const otherDb = path.join(dir, "other.db");
+		writeFileSync(otherDb, "other");
 		const keepFile = path.join(dir, "keep.json");
 		writeFileSync(keepFile, '{"keep":true}');
 
 		const cleaned = await Effect.runPromise(Backup.cleanupStore(dbPath));
-		expect(cleaned.removed).toHaveLength(4);
+		expect(cleaned.removed).toHaveLength(5);
 		expect(existsSync(dbPath)).toBe(false);
 		expect(existsSync(`${dbPath}-wal`)).toBe(false);
 		expect(existsSync(`${dbPath}-shm`)).toBe(false);
+		expect(existsSync(`${dbPath}-journal`)).toBe(false);
 		expect(existsSync(backupRoot)).toBe(false);
+		expect(existsSync(unrelatedBackups)).toBe(true);
+		expect(existsSync(otherDb)).toBe(true);
 		expect(existsSync(keepFile)).toBe(true);
+
+		// cleanupStore refuses directories and traversal segments
+		const dirExit = await Backup.cleanupStore(dir).pipe(Effect.exit, Effect.runPromise);
+		expect(Exit.isFailure(dirExit)).toBe(true);
+		const dotDotExit = await Backup.cleanupStore(path.join(dir, "..")).pipe(Effect.exit, Effect.runPromise);
+		expect(Exit.isFailure(dotDotExit)).toBe(true);
 	});
 });

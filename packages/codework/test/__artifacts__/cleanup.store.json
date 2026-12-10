@@ -9,7 +9,7 @@
 	},
 	"bootFail": {
 		"status": 1,
-		"stderr": "error[database-newer]: This database has migrations this version of CodeWork does not support (99_future_schema).\ndatabase: <home>/data/codework.db\nhint: update codework, or run `codework cleanup store --force` to wipe the SQLite store and start fresh\n"
+		"stderr": "error[database-newer]: This database has migrations this version of CodeWork does not support (99_future_schema).\ndatabase: <home>/data/codework.db\nhint: update codework, or run `codework cleanup store` (with any --home/--database flags) to wipe the SQLite store and start fresh\n"
 	},
 	"withoutForce": {
 		"status": 1,
@@ -19,10 +19,10 @@
 		"status": 0,
 		"dbPath": "<home>/data/codework.db",
 		"removed": [
-			"<home>/data/backups",
 			"<home>/data/codework.db",
 			"<home>/data/codework.db-shm",
-			"<home>/data/codework.db-wal"
+			"<home>/data/codework.db-wal",
+			"<home>/data/codework.db.backups"
 		],
 		"kept": {
 			"auth": true,
