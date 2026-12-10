@@ -16,17 +16,24 @@ This file is the canonical source for unreleased changes and published release n
 - Workspace email invites and member management: invite teammates by email from Settings → Members, resend with cooldown, cancel pending invites, accept invites via the `/join` flow on `codework.sh` or inside the app, and remove workspace members.
 - Rebuilt Settings → Machines around Paired, Registered, and Shared machines: see connection transport and health, link or unlink machines from workspaces, inspect key fingerprints and request details before approving a pending terminal code, and cancel pending approvals.
 - Challenge-bound registration and two-step terminal approval: desktop-initiated machine registration binds the code to a caller challenge, while manual terminal codes require inspecting the machine's key fingerprint before approval.
+- Desktop auto-updates with signed macOS arm64 builds, release channel feeds (`latest`, `dev`, `canary`), native update menu, and sidebar update status.
+- Safe `app.db` migrations with pre-migration backups, automatic rollback, startup upgrade splash, startup recovery window, and a resumable background data migrator.
 
 #### Changed
 
 - Packaged desktop builds validate that `CLERK_PUBLISHABLE_KEY` is a production key (refusing test keys in production packages) and resolve the production Clerk Frontend API host cleanly.
 - Iroh endpoints start from cached relay lists immediately and refresh Relay in the background so startup does not block on network round-trips.
+- Redesigned the workspace invites page with split cards.
 
 #### Fixed
 
 - Deduplicated the local machine entry from `<home>/machine.json` and fell back to Relay `lastSeenAt` when local heartbeat metadata is absent.
 - Hardened Iroh sign-out and disconnect teardown so device keys are unbound and peer connections close cleanly.
 - Bounded HTTP pairing ticket and exchange requests with explicit timeouts and rejected HTTP→WS downgrade attempts.
+
+#### Breaking Changes
+
+- Collapsed pre-production `app.db` migrations into a single `1_init` baseline.
 
 ### @codeworksh/cli
 
@@ -35,6 +42,8 @@ This file is the canonical source for unreleased changes and published release n
 - Embedded Iroh P2P listener in `codework serve`: advertises the machine's Ed25519 identity key as its Iroh endpoint id, authenticates callers via Relay authority checks, grants the machine's owner full access over Iroh, and admits workspace members with view-only access through the Door actor model.
 - `--allow-insecure-http` flag on `codework serve` (alongside `CODEWORK_ALLOW_INSECURE_HTTP` and `server.allowInsecureHttp`) to explicitly opt into unencrypted non-loopback HTTP/WS traffic; remote plain HTTP/WS is refused by default.
 - Stale machine lock recovery on startup so a crashed server leaves no permanent lock behind, and `codework machine reset --force` confirmation with clear error hints.
+- `codework cleanup store [--force] [--json]` to delete only the SQLite store files (`codework.db`, WAL/SHM, and backups) while keeping credentials, settings, machine identity, and paired devices.
+- Safe `codework.db` migrations with per-database backups (`<db>.backups`), automatic rollback, and downgrade/corruption guards.
 
 #### Changed
 
@@ -44,6 +53,7 @@ This file is the canonical source for unreleased changes and published release n
 #### Breaking Changes
 
 - Remote (non-loopback) HTTP and WebSocket connections now require TLS (direct or via a configured `--trusted-proxy`) unless `--allow-insecure-http` is explicitly set.
+- Collapsed pre-production `codework.db` migrations into `1_init` (reset existing pre-prod homes with `codework cleanup store --force`).
 
 ### @codeworksh/plugin
 

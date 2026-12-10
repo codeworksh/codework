@@ -2,13 +2,13 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { nowDefault } from "./sqlite.ts";
 
-// Migrations ship as code (Migrator.fromRecord), keyed "YYYYMMDD<2-digit counter>_<label>". Only the
+// Migrations ship as code (Migrator.fromRecord), keyed "<integer>_<label>". Only the
 // numeric prefix orders them, and it must be greater than every id already applied.
 //
 // SQLite types, as db.ts describes: ids are UUID text the relay generates (uuidv7), JSON is text checked
 // with json_valid, and times are ISO-8601 UTC text. STRICT makes a value of the wrong type an error.
 export const migrations = {
-	"2026120401_init": Effect.gen(function* () {
+	"1_init": Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
 
 		// One row per person, keyed by the auth vendor's subject so a vendor switch migrates users only.
@@ -42,6 +42,33 @@ export const migrations = {
 			) STRICT
 		`;
 		yield* sql`CREATE INDEX member_account ON member (account_id)`;
+
+		// Email-only workspace invitations. Role and status are validated in application code rather than DB CHECKs.
+		yield* sql`
+			CREATE TABLE invite (
+				id           TEXT NOT NULL PRIMARY KEY,
+				workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+				email        TEXT NOT NULL,
+				role         TEXT NOT NULL,
+				invited_by   TEXT NOT NULL REFERENCES account(id),
+				status       TEXT NOT NULL,
+				expires_at   TEXT NOT NULL,
+				created_at   TEXT NOT NULL ${sql.literal(nowDefault)},
+				last_sent_at TEXT,
+				resolved_at  TEXT,
+				resolved_by  TEXT REFERENCES account(id)
+			) STRICT
+		`;
+		yield* sql`
+			CREATE UNIQUE INDEX invite_workspace_email_pending
+			ON invite (workspace_id, email)
+			WHERE status = 'pending'
+		`;
+		yield* sql`
+			CREATE INDEX invite_email_pending
+			ON invite (email)
+			WHERE status = 'pending'
+		`;
 
 		// One row per registered machine, keyed by its UUID. Its identity key proves who speaks for it
 		// and also serves as its Iroh endpoint id. Deregistering sets revoked_at and deletes its links,
@@ -84,92 +111,27 @@ export const migrations = {
 		// a live machine. seen_at is the poll's lease.
 		yield* sql`
 			CREATE TABLE pairing (
-				id          TEXT NOT NULL PRIMARY KEY,
-				user_code   TEXT NOT NULL UNIQUE,
-				machine     TEXT NOT NULL CHECK (json_valid(machine)),
-				key         TEXT NOT NULL CHECK (json_valid(key)),
-				key_id      TEXT NOT NULL,
-				endpoint_id TEXT NOT NULL,
-				status      TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'active', 'superseded')),
-				approved_by TEXT REFERENCES account(id),
-				connected   TEXT CHECK (json_valid(connected)),
-				seen_at     TEXT NOT NULL ${sql.literal(nowDefault)},
-				expires_at  TEXT NOT NULL,
-				created_at  TEXT NOT NULL ${sql.literal(nowDefault)}
+				id           TEXT NOT NULL PRIMARY KEY,
+				user_code    TEXT NOT NULL UNIQUE,
+				machine      TEXT NOT NULL CHECK (json_valid(machine)),
+				machine_id   TEXT,
+				key          TEXT NOT NULL CHECK (json_valid(key)),
+				key_id       TEXT NOT NULL,
+				endpoint_id  TEXT NOT NULL,
+				status       TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'active', 'superseded')),
+				requested_by TEXT REFERENCES account(id),
+				challenge    TEXT,
+				request_ip   TEXT,
+				approved_by  TEXT REFERENCES account(id),
+				connected    TEXT CHECK (json_valid(connected)),
+				seen_at      TEXT NOT NULL ${sql.literal(nowDefault)},
+				expires_at   TEXT NOT NULL,
+				created_at   TEXT NOT NULL ${sql.literal(nowDefault)}
 			) STRICT
 		`;
 		yield* sql`CREATE INDEX pairing_key_id ON pairing (key_id)`;
-
-		// Proven desktop device keys bound to an account via signed JWS (sub === caller.accountId).
-		yield* sql`
-			CREATE TABLE devkey (
-				endpoint_id TEXT NOT NULL PRIMARY KEY,
-				account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-				expires_at  TEXT NOT NULL
-			) STRICT
-		`;
-		yield* sql`CREATE INDEX devkey_account ON devkey (account_id)`;
-
-		// Per-account relay allowlist for unlinked machines. Admitted to iroh-relay only; acts for nobody.
-		yield* sql`
-			CREATE TABLE vouch (
-				account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-				endpoint_id TEXT NOT NULL,
-				expires_at  TEXT NOT NULL,
-				PRIMARY KEY (account_id, endpoint_id)
-			) STRICT
-		`;
-		yield* sql`CREATE INDEX vouch_endpoint ON vouch (endpoint_id)`;
-
-		// Signed requests that change state carry a jti accepted once, across every relay instance.
-		yield* sql`
-			CREATE TABLE assertion (
-				jti        TEXT NOT NULL PRIMARY KEY,
-				expires_at TEXT NOT NULL
-			) STRICT
-		`;
-	}),
-	"2026120701_invites": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-
-		// Email-only workspace invitations. Role and status are validated in application code rather than DB CHECKs.
-		yield* sql`
-			CREATE TABLE invite (
-				id           TEXT NOT NULL PRIMARY KEY,
-				workspace_id TEXT NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
-				email        TEXT NOT NULL,
-				role         TEXT NOT NULL,
-				invited_by   TEXT NOT NULL REFERENCES account(id),
-				status       TEXT NOT NULL,
-				expires_at   TEXT NOT NULL,
-				created_at   TEXT NOT NULL ${sql.literal(nowDefault)},
-				resolved_at  TEXT,
-				resolved_by  TEXT REFERENCES account(id)
-			) STRICT
-		`;
-		yield* sql`
-			CREATE UNIQUE INDEX invite_workspace_email_pending
-			ON invite (workspace_id, email)
-			WHERE status = 'pending'
-		`;
-		yield* sql`
-			CREATE INDEX invite_email_pending
-			ON invite (email)
-			WHERE status = 'pending'
-		`;
-	}),
-	"2026120801_invite_resend_cooldown": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-
-		yield* sql`ALTER TABLE invite ADD COLUMN last_sent_at TEXT`;
-		yield* sql`UPDATE invite SET last_sent_at = created_at WHERE last_sent_at IS NULL`;
-	}),
-	"2026120802_device_code_binding": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
-
-		yield* sql`ALTER TABLE pairing ADD COLUMN requested_by TEXT REFERENCES account(id)`;
-		yield* sql`ALTER TABLE pairing ADD COLUMN challenge TEXT`;
-		yield* sql`ALTER TABLE pairing ADD COLUMN request_ip TEXT`;
+		yield* sql`CREATE INDEX pairing_machine_status ON pairing (machine_id, status)`;
+		yield* sql`CREATE INDEX pairing_expires ON pairing (expires_at)`;
 
 		yield* sql`
 			CREATE TABLE registration_challenge (
@@ -190,19 +152,37 @@ export const migrations = {
 			) STRICT
 		`;
 		yield* sql`CREATE INDEX rate_limit_reset ON rate_limit (reset_at)`;
-	}),
-	"2026120901_indexes_and_pairing_machine_id": Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient;
 
-		// Promote machine_id to a normalized indexed column so registration and activation never scan JSON.
-		yield* sql`ALTER TABLE pairing ADD COLUMN machine_id TEXT`;
-		yield* sql`UPDATE pairing SET machine_id = lower(machine->>'id') WHERE machine_id IS NULL`;
-		yield* sql`CREATE INDEX pairing_machine_status ON pairing (machine_id, status)`;
-		yield* sql`CREATE INDEX pairing_expires ON pairing (expires_at)`;
-		yield* sql`CREATE INDEX assertion_expires ON assertion (expires_at)`;
+		// Proven desktop device keys bound to an account via signed JWS (sub === caller.accountId).
+		yield* sql`
+			CREATE TABLE devkey (
+				endpoint_id TEXT NOT NULL PRIMARY KEY,
+				account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				expires_at  TEXT NOT NULL
+			) STRICT
+		`;
+		yield* sql`CREATE INDEX devkey_account ON devkey (account_id)`;
 		yield* sql`CREATE INDEX devkey_expires ON devkey (expires_at)`;
+
+		// Per-account relay allowlist for unlinked machines. Admitted to iroh-relay only; acts for nobody.
+		yield* sql`
+			CREATE TABLE vouch (
+				account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+				endpoint_id TEXT NOT NULL,
+				expires_at  TEXT NOT NULL,
+				PRIMARY KEY (account_id, endpoint_id)
+			) STRICT
+		`;
 		// Covering index for /v1/iroh/auth so expired vouches are filtered without table lookups.
-		yield* sql`DROP INDEX IF EXISTS vouch_endpoint`;
 		yield* sql`CREATE INDEX vouch_endpoint_expires ON vouch (endpoint_id, expires_at)`;
+
+		// Signed requests that change state carry a jti accepted once, across every relay instance.
+		yield* sql`
+			CREATE TABLE assertion (
+				jti        TEXT NOT NULL PRIMARY KEY,
+				expires_at TEXT NOT NULL
+			) STRICT
+		`;
+		yield* sql`CREATE INDEX assertion_expires ON assertion (expires_at)`;
 	}),
 };
