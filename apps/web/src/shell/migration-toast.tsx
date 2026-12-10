@@ -20,10 +20,9 @@ const migrationAtom = Server.runtime
 
 const retryMigrationAtom = Server.mutation("migration.retry");
 
-function runningDescription(state: MigrationStatus): string {
-	const count =
-		state.total > 0 ? `${state.completed.toLocaleString()} of ${state.total.toLocaleString()}` : "In progress";
-	return `${count}. You can keep working while this finishes.`;
+function runningTitle(state: MigrationStatus): string {
+	const base = state.label ?? "Updating Local Data";
+	return state.total > 0 ? `${base} — ${state.completed.toLocaleString()} of ${state.total.toLocaleString()}` : base;
 }
 
 /** Non-blocking toast following background `app.db` data migrations, with retry on per-session failures. */
@@ -47,9 +46,9 @@ export function MigrationToasts() {
 		if (state.status === "running") {
 			showingSuccess.current = false;
 			if (dismissedStatus.current === "running") return;
-			toast.loading(state.label ?? "Updating Local Data", {
+			toast.loading(runningTitle(state), {
 				id: MIGRATION_TOAST_ID,
-				description: runningDescription(state),
+				description: "Syncing local data… Keep working.",
 				duration: Number.POSITIVE_INFINITY,
 				className: "tabular-nums",
 				action: undefined,
@@ -65,13 +64,10 @@ export function MigrationToasts() {
 		if (state.status === "failed") {
 			showingSuccess.current = false;
 			if (dismissedStatus.current === "failed") return;
-			const failedText =
-				state.failed === 1
-					? "1 item could not be updated."
-					: `${state.failed.toLocaleString()} items could not be updated.`;
+			const failedText = state.failed === 1 ? "1 item failed." : `${state.failed.toLocaleString()} items failed.`;
 			toast.error("Some Data Could Not Update", {
 				id: MIGRATION_TOAST_ID,
-				description: state.error ? `${failedText} ${state.error}` : failedText,
+				description: failedText,
 				duration: Number.POSITIVE_INFINITY,
 				onDismiss: () => {
 					if (previousStatus.current === "failed") {
@@ -83,10 +79,8 @@ export function MigrationToasts() {
 					onClick: (event) => {
 						event.preventDefault();
 						dismissedStatus.current = null;
-						void retry({ payload: undefined }).catch((error: unknown) => {
-							const detail =
-								error instanceof Error && error.message ? error.message : "Could not restart data update.";
-							toast.error("Retry Failed", { description: detail });
+						void retry({ payload: undefined }).catch(() => {
+							toast.error("Retry Failed", { description: "Try again in a moment." });
 						});
 					},
 				},
@@ -98,7 +92,7 @@ export function MigrationToasts() {
 			showingSuccess.current = true;
 			toast.success("Local Data Updated", {
 				id: MIGRATION_TOAST_ID,
-				description: "All sessions are ready.",
+				description: "Sync complete. You're all set.",
 				duration: DONE_TIMEOUT_MS,
 				action: undefined,
 				onDismiss: () => {

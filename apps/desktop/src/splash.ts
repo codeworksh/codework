@@ -27,7 +27,7 @@ function buildSplashHtml(dark: boolean, text: string): string {
 	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-const formatProgress = ({ current, total }: MigrationProgressEvent) => `Upgrading database (${current} of ${total})`;
+const formatProgress = ({ current, total }: MigrationProgressEvent) => `Upgrading (${current} of ${total})…`;
 
 /**
  * Lightweight dark/light splash shown only when `apps/server` emits startup migration progress.
@@ -36,7 +36,7 @@ const formatProgress = ({ current, total }: MigrationProgressEvent) => `Upgradin
 export function createSplash(): SplashController {
 	let window: BrowserWindow | null = null;
 	let loaded = false;
-	let latestText = "Upgrading database…";
+	let latestText = "Upgrading…";
 
 	const applyLabel = (target: BrowserWindow, text: string) => {
 		void target.webContents
