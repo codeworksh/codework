@@ -6,11 +6,81 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
-## [Unreleased]
+## [@codeworksh/desktop@0.7.0] - 2026-12-10
 
-### @codeworksh/aikit
+### Added
 
-#### Added
+- Iroh peer-to-peer client transport: the app server creates a per-install device keypair, binds it with Relay, and connects to your own registered machines (full access) and workspace-shared machines (view-only sync) over encrypted QUIC/Iroh streams without manual port forwarding or tunnels.
+- Workspace email invites and member management: invite teammates by email from Settings → Members, resend with cooldown, cancel pending invites, accept invites via the `/join` flow on `codework.sh` or inside the app, and remove workspace members.
+- Rebuilt Settings → Machines around Paired, Registered, and Shared machines: see connection transport and health, link or unlink machines from workspaces, inspect key fingerprints and request details before approving a pending terminal code, and cancel pending approvals.
+- Challenge-bound registration and two-step terminal approval: desktop-initiated machine registration binds the code to a caller challenge, while manual terminal codes require inspecting the machine's key fingerprint before approval.
+- Desktop auto-updates with signed macOS arm64 builds, release channel feeds (`latest`, `dev`, `canary`), native update menu, and sidebar update status.
+- Safe `app.db` migrations with pre-migration backups, automatic rollback, startup upgrade splash, startup recovery window, and a resumable background data migrator.
+- CLI release channel selector (`Dev` / `Latest`) in Set Up CodeWork (under Advanced) and Settings → Machines → This Machine, with downgrade warnings and local store reset recovery (`codework cleanup store --force`).
+
+### Changed
+
+- Packaged desktop builds validate that `CLERK_PUBLISHABLE_KEY` is a production key (refusing test keys in production packages) and resolve the production Clerk Frontend API host cleanly.
+- Iroh endpoints start from cached relay lists immediately and refresh Relay in the background so startup does not block on network round-trips.
+- Redesigned the workspace invites page with split cards.
+
+### Fixed
+
+- Deduplicated the local machine entry from `<home>/machine.json` and fell back to Relay `lastSeenAt` when local heartbeat metadata is absent.
+- Hardened Iroh sign-out and disconnect teardown so device keys are unbound and peer connections close cleanly.
+- Bounded HTTP pairing ticket and exchange requests with explicit timeouts and rejected HTTP→WS downgrade attempts.
+
+### Breaking Changes
+
+- Collapsed pre-production `app.db` migrations into a single `1_init` baseline.
+
+## [@codeworksh/cli@0.11.0] - 2026-12-10
+
+### Added
+
+- Embedded Iroh P2P listener in `codework serve`: advertises the machine's Ed25519 identity key as its Iroh endpoint id, authenticates callers via Relay authority checks, grants the machine's owner full access over Iroh, and admits workspace members with view-only access through the Door actor model (backed by Relay on Cloudflare Workers + libSQL/Turso, managed `iroh-relay` in Singapore, and invite email delivery via `infra/mail` + `codework.sh/join`).
+- `--allow-insecure-http` flag on `codework serve` (alongside `CODEWORK_ALLOW_INSECURE_HTTP` and `server.allowInsecureHttp`) to explicitly opt into unencrypted non-loopback HTTP/WS traffic; remote plain HTTP/WS is refused by default.
+- Stale machine lock recovery on startup so a crashed server leaves no permanent lock behind, and `codework machine reset --force` confirmation with clear error hints.
+- `codework cleanup store [--force] [--json]` to delete only the SQLite store files (`codework.db`, WAL/SHM, and backups) while keeping credentials, settings, machine identity, and paired devices.
+
+### Changed
+
+- Machines register with Relay by UUID with challenge-bound registration support, bounded handshake deadlines, single-frame Iroh messaging, and server announcement only once the listener is ready to answer.
+- Hardened proxy header (`X-Forwarded-Proto` / `X-Forwarded-For`) parsing, peer tracker caps, and rate-limit handling on both HTTP and Iroh paths.
+
+### Breaking Changes
+
+- Remote (non-loopback) HTTP and WebSocket connections now require TLS (direct or via a configured `--trusted-proxy`) unless `--allow-insecure-http` is explicitly set.
+- Collapsed pre-production `codework.db` migrations into `1_init` (reset existing pre-prod homes with `codework cleanup store --force`).
+
+## [@codeworksh/harness@0.11.0] - 2026-12-10
+
+### Added
+
+- Safe `codework.db` migrations with offline read-only inspection, per-database backups (`<db>.backups`), atomic `.restore-pending` automatic rollback on migration failure, and downgrade/divergence/corruption guards.
+- Tool execution surfaces `argumentsError` back to the model when a tool call's final argument JSON is malformed instead of running the tool with empty `{}` arguments.
+- User-only `server.allowInsecureHttp` setting validation (`Settings.Server` and `Settings.Info`).
+
+### Breaking Changes
+
+- Collapsed pre-production `codework.db` migrations into a single `1_init` baseline.
+
+## [@codeworksh/plugin@0.7.0] - 2026-12-10
+
+### Added
+
+- `server.allowInsecureHttp` option on `Settings.Server` and `Settings.Info` (default `false`).
+
+## [@codeworksh/schema@0.2.0] - 2026-12-10
+
+### Added
+
+- New `@codeworksh/schema/iroh` subpath for Iroh endpoint, relay list, and wire framing schemas.
+- Extended `@codeworksh/schema/relay`, `@codeworksh/schema/door`, `@codeworksh/schema/forwarded`, `@codeworksh/schema/jws`, `@codeworksh/schema/machine`, `@codeworksh/schema/records`, and `@codeworksh/schema/host/principal` for UUID-keyed machines, workspace invites, registration challenges, key fingerprints, Iroh authority checks, and view/owner access modes.
+
+## [@codeworksh/aikit@0.15.0] - 2026-12-10
+
+### Added
 
 - Changing the thinking level mid-conversation keeps the prompt cache on models with the new `supportsMidConvoEffort` compat flag: the GPT-6 family on OpenAI, OpenAI Codex and GitHub Copilot Responses, and current Claude models on Anthropic and GitHub Copilot Messages. The top-level effort stays fixed and the level travels inside the conversation, as `configuration_update` items on Responses and effort-only system messages on the Anthropic wire. Flagged Claude models no longer take `temperature`. Claude on OpenRouter is not covered.
 - GitHub Copilot models served over Chat Completions (`gemini-3.8-flash`, `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-4-neon`, `kimi-k3`) take a reasoning level, report reasoning tokens, and keep their reasoning across turns. `modelgen` sets the new `supportsReasoningEffort` compat flag on the chat models that list efforts.
@@ -21,7 +91,7 @@ This file is the canonical source for unreleased changes and published release n
 - `supportsMidConvoSystemMessages` on Claude Fable 5.2 (`claude-fable-5-2` on Anthropic, `claude-fable-5.2` on GitHub Copilot), on GPT-6.2 for OpenAI and GitHub Copilot, and on GitHub Copilot's `gpt-5.3-codex`, `mai-code-1.1-flash`, `mai-code-2` and `mai-code-2-flash`.
 - Claude models on GitHub Copilot take tools added mid-conversation (`supportsAdditionalTools`).
 
-#### Changed
+### Changed
 
 - `aikit modelgen` reads models.dev's v2 API and keeps chat models only. Image, video, audio, speech and realtime models no longer ship as chat models, and an OpenAI model must be served on Responses. The bundled baseline catalog is regenerated.
 - The AI SDK is upgraded to `ai` 7.1.0 with the latest `@ai-sdk/*` provider packages.
@@ -32,13 +102,13 @@ This file is the canonical source for unreleased changes and published release n
 - `gpt-6.1-terra`, `gpt-6.2-astra` and `gpt-6.2-sol` have a 272,000 context window on OpenAI, like the other GPT-6 models.
 - Streamed tool-call arguments are parsed incrementally. Each delta is read once, so a large `write` or `edit` no longer costs quadratic time: 500 KB of arguments took 36 s and now takes about 4 ms.
 
-#### Removed
+### Removed
 
 - Deprecated Gemini models from the Google and Vertex catalogs, and deprecated Claude models from the Anthropic catalog. `modelgen` skips the entries models.dev marks deprecated on those providers.
 - `claude-sonnet-4.6` on GitHub Copilot, which answers `model_deprecated` for it.
 - `gpt-5.3-codex-spark` on OpenAI Codex, which answers `model_not_found` for it on a ChatGPT account.
 
-#### Fixed
+### Fixed
 
 - OpenAI Codex reads the system prompt from the prompt cache again on GPT-6.2. The prompt is sent as the first developer item in `input`, and no top-level `instructions` is sent: from GPT-6.2 on the backend places `instructions` after the conversation, so every new turn missed the cache.
 - Replayed tool calls on OpenAI Codex and GitHub Copilot Responses carry `status: "completed"`. Without it GPT-6.2 dropped the reasoning that followed them.
@@ -55,84 +125,10 @@ This file is the canonical source for unreleased changes and published release n
 - A stream that ends before the provider's completion signal is an error and is retried, instead of counting as a finished turn.
 - `isContextOverflow` matches `request_too_large` only as a whole error code, treats `decoded body exceeds N bytes` as an overflow, and reads an HTTP 413 as one. A 413 is never retried.
 
-#### Breaking Changes
+### Breaking Changes
 
 - The provider id `google-vertex-anthropic` is gone. Claude on Vertex is `google-vertex/<model>`.
 - `azure-cognitive-services` is no longer in the catalog; models.dev's v2 API does not list it.
-
-### @codeworksh/desktop
-
-#### Added
-
-- Iroh peer-to-peer client transport: the app server creates a per-install device keypair, binds it with Relay, and connects to your own registered machines (full access) and workspace-shared machines (view-only sync) over encrypted QUIC/Iroh streams without manual port forwarding or tunnels.
-- Workspace email invites and member management: invite teammates by email from Settings → Members, resend with cooldown, cancel pending invites, accept invites via the `/join` flow on `codework.sh` or inside the app, and remove workspace members.
-- Rebuilt Settings → Machines around Paired, Registered, and Shared machines: see connection transport and health, link or unlink machines from workspaces, inspect key fingerprints and request details before approving a pending terminal code, and cancel pending approvals.
-- Challenge-bound registration and two-step terminal approval: desktop-initiated machine registration binds the code to a caller challenge, while manual terminal codes require inspecting the machine's key fingerprint before approval.
-- Desktop auto-updates with signed macOS arm64 builds, release channel feeds (`latest`, `dev`, `canary`), native update menu, and sidebar update status.
-- Safe `app.db` migrations with pre-migration backups, automatic rollback, startup upgrade splash, startup recovery window, and a resumable background data migrator.
-- CLI release channel selector (`Dev` / `Latest`) in Set Up CodeWork (under Advanced) and Settings → Machines → This Machine, with downgrade warnings and local store reset recovery (`codework cleanup store --force`).
-
-#### Changed
-
-- Packaged desktop builds validate that `CLERK_PUBLISHABLE_KEY` is a production key (refusing test keys in production packages) and resolve the production Clerk Frontend API host cleanly.
-- Iroh endpoints start from cached relay lists immediately and refresh Relay in the background so startup does not block on network round-trips.
-- Redesigned the workspace invites page with split cards.
-
-#### Fixed
-
-- Deduplicated the local machine entry from `<home>/machine.json` and fell back to Relay `lastSeenAt` when local heartbeat metadata is absent.
-- Hardened Iroh sign-out and disconnect teardown so device keys are unbound and peer connections close cleanly.
-- Bounded HTTP pairing ticket and exchange requests with explicit timeouts and rejected HTTP→WS downgrade attempts.
-
-#### Breaking Changes
-
-- Collapsed pre-production `app.db` migrations into a single `1_init` baseline.
-
-### @codeworksh/cli
-
-#### Added
-
-- Embedded Iroh P2P listener in `codework serve`: advertises the machine's Ed25519 identity key as its Iroh endpoint id, authenticates callers via Relay authority checks, grants the machine's owner full access over Iroh, and admits workspace members with view-only access through the Door actor model.
-- `--allow-insecure-http` flag on `codework serve` (alongside `CODEWORK_ALLOW_INSECURE_HTTP` and `server.allowInsecureHttp`) to explicitly opt into unencrypted non-loopback HTTP/WS traffic; remote plain HTTP/WS is refused by default.
-- Stale machine lock recovery on startup so a crashed server leaves no permanent lock behind, and `codework machine reset --force` confirmation with clear error hints.
-- `codework cleanup store [--force] [--json]` to delete only the SQLite store files (`codework.db`, WAL/SHM, and backups) while keeping credentials, settings, machine identity, and paired devices.
-- Safe `codework.db` migrations with per-database backups (`<db>.backups`), automatic rollback, and downgrade/corruption guards.
-
-#### Changed
-
-- Machines register with Relay by UUID with challenge-bound registration support, bounded handshake deadlines, single-frame Iroh messaging, and server announcement only once the listener is ready to answer.
-- Hardened proxy header (`X-Forwarded-Proto` / `X-Forwarded-For`) parsing, peer tracker caps, and rate-limit handling on both HTTP and Iroh paths.
-
-#### Breaking Changes
-
-- Remote (non-loopback) HTTP and WebSocket connections now require TLS (direct or via a configured `--trusted-proxy`) unless `--allow-insecure-http` is explicitly set.
-- Collapsed pre-production `codework.db` migrations into `1_init` (reset existing pre-prod homes with `codework cleanup store --force`).
-
-### @codeworksh/plugin
-
-#### Added
-
-- `server.allowInsecureHttp` option on `Settings.Server` and `Settings.Info` (default `false`).
-
-### @codeworksh/schema
-
-#### Added
-
-- New `@codeworksh/schema/iroh` subpath for Iroh endpoint, relay list, and wire framing schemas.
-- Extended `@codeworksh/schema/relay`, `@codeworksh/schema/door`, `@codeworksh/schema/forwarded`, `@codeworksh/schema/jws`, `@codeworksh/schema/machine`, `@codeworksh/schema/records`, and `@codeworksh/schema/host/principal` for UUID-keyed machines, workspace invites, registration challenges, key fingerprints, Iroh authority checks, and view/owner access modes.
-
-### Relay & Infrastructure
-
-#### Added
-
-- Deployed Relay (`infra/relay`) on Cloudflare Workers backed by libSQL/Turso with Smart Placement and hourly cron pruning of expired pairings, challenges, rate limits, device keys, vouches, and assertions.
-- Managed `iroh-relay` service (`infra/iroh`) deployed in Singapore with Relay-backed `/v1/iroh/auth` admission and `/v1/iroh/relays` discovery.
-- Invite email delivery worker (`infra/mail`) and `codework.sh` join page (`sites/www`) for workspace email invitations.
-- Pinned Clerk `authorizedParties` and `issuer` verification on Relay session tokens, per-IP and per-account rate limiting on registration/inspection/approval, and invite resend cooldowns.
-
-#### Changed
-
-- Optimized Relay Turso queries: added `Accounts.ensureAccount` to skip unused `member JOIN workspace` queries on person routes, promoted `pairing.machine_id` to an indexed column, added covering and expiry indexes, batched vouch inserts, and added transient libSQL retry handling.
 
 ## [@codeworksh/desktop@0.6.0] - 2026-12-02
 
