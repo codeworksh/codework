@@ -31,6 +31,8 @@ export function MigrationToasts() {
 	const result = useAtomValue(migrationAtom);
 	const retry = useAtomSet(retryMigrationAtom, { mode: "promise" });
 	const previousStatus = useRef<MigrationStatus["status"]>("idle");
+	const dismissedStatus = useRef<MigrationStatus["status"] | null>(null);
+	const showingSuccess = useRef(false);
 
 	useEffect(() => {
 		if (!AsyncResult.isSuccess(result)) return;
@@ -38,18 +40,31 @@ export function MigrationToasts() {
 		const prev = previousStatus.current;
 		previousStatus.current = state.status;
 
+		if (prev !== state.status) {
+			dismissedStatus.current = null;
+		}
+
 		if (state.status === "running") {
+			showingSuccess.current = false;
+			if (dismissedStatus.current === "running") return;
 			toast.loading(state.label ?? "Updating Local Data", {
 				id: MIGRATION_TOAST_ID,
 				description: runningDescription(state),
 				duration: Number.POSITIVE_INFINITY,
 				className: "tabular-nums",
 				action: undefined,
+				onDismiss: () => {
+					if (previousStatus.current === "running") {
+						dismissedStatus.current = "running";
+					}
+				},
 			});
 			return;
 		}
 
 		if (state.status === "failed") {
+			showingSuccess.current = false;
+			if (dismissedStatus.current === "failed") return;
 			const failedText =
 				state.failed === 1
 					? "1 item could not be updated."
@@ -58,11 +73,21 @@ export function MigrationToasts() {
 				id: MIGRATION_TOAST_ID,
 				description: state.error ? `${failedText} ${state.error}` : failedText,
 				duration: Number.POSITIVE_INFINITY,
+				onDismiss: () => {
+					if (previousStatus.current === "failed") {
+						dismissedStatus.current = "failed";
+					}
+				},
 				action: {
 					label: "Retry",
 					onClick: (event) => {
 						event.preventDefault();
-						void retry({ payload: undefined }).catch(() => undefined);
+						dismissedStatus.current = null;
+						void retry({ payload: undefined }).catch((error: unknown) => {
+							const detail =
+								error instanceof Error && error.message ? error.message : "Could not restart data update.";
+							toast.error("Retry Failed", { description: detail });
+						});
 					},
 				},
 			});
@@ -70,16 +95,25 @@ export function MigrationToasts() {
 		}
 
 		if (prev === "running" || prev === "failed") {
+			showingSuccess.current = true;
 			toast.success("Local Data Updated", {
 				id: MIGRATION_TOAST_ID,
 				description: "All sessions are ready.",
 				duration: DONE_TIMEOUT_MS,
 				action: undefined,
+				onDismiss: () => {
+					showingSuccess.current = false;
+				},
+				onAutoClose: () => {
+					showingSuccess.current = false;
+				},
 			});
 			return;
 		}
 
-		toast.dismiss(MIGRATION_TOAST_ID);
+		if (!showingSuccess.current) {
+			toast.dismiss(MIGRATION_TOAST_ID);
+		}
 	}, [result, retry]);
 
 	return null;

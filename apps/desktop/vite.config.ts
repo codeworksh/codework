@@ -25,4 +25,7 @@ const bundle = (entry: string) => ({
 
 export default defineConfig({
 	pack: [bundle("src/main.ts"), bundle("src/preload.ts")],
+	test: {
+		include: ["test/**/*.test.ts"],
+	},
 });

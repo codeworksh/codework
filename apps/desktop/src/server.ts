@@ -14,6 +14,58 @@ const ENTRY = app.isPackaged
 
 // How long the server gets to stop by itself on quit before it is killed.
 const STOP_GRACE_MS = 5000;
+const EXIT_DRAIN_MS = 500;
+
+const BOOT_ERROR_CODES = new Set<ServerBootError["code"]>([
+	"database-newer",
+	"database-corrupt",
+	"database-open",
+	"migration-diverged",
+	"migration-failed",
+	"disk-space",
+	"unknown",
+]);
+
+function parseBootError(line: string): ServerBootError | undefined {
+	const parsed: unknown = JSON.parse(line);
+	if (typeof parsed !== "object" || parsed === null) return undefined;
+	const record = parsed as Record<string, unknown>;
+	if (record.type !== "boot-error") return undefined;
+	if (typeof record.code !== "string" || typeof record.message !== "string") return undefined;
+	const code: ServerBootError["code"] = BOOT_ERROR_CODES.has(record.code as ServerBootError["code"])
+		? (record.code as ServerBootError["code"])
+		: "unknown";
+	return {
+		code,
+		message: record.message,
+		...(typeof record.dbPath === "string" ? { dbPath: record.dbPath } : {}),
+		...(typeof record.backupPath === "string" ? { backupPath: record.backupPath } : {}),
+	};
+}
+
+function parseMigrationProgress(line: string): MigrationProgressEvent | undefined {
+	const parsed: unknown = JSON.parse(line);
+	if (typeof parsed !== "object" || parsed === null) return undefined;
+	const record = parsed as Record<string, unknown>;
+	if (record.type !== "migration") return undefined;
+	if (
+		typeof record.current !== "number" ||
+		typeof record.total !== "number" ||
+		typeof record.id !== "number" ||
+		typeof record.name !== "string" ||
+		!Number.isFinite(record.current) ||
+		!Number.isFinite(record.total) ||
+		!Number.isFinite(record.id)
+	) {
+		return undefined;
+	}
+	return {
+		current: record.current,
+		total: record.total,
+		id: record.id,
+		name: record.name,
+	};
+}
 
 /** Where the renderer reaches the app server, and the token its door takes. */
 export interface Endpoint {
@@ -101,25 +153,64 @@ export function startServer(options: StartServerOptions = {}): Promise<ServerHan
 
 	return new Promise((resolve, reject) => {
 		let ready = false;
+		let settled = false;
 		let bootError: ServerBootError | undefined;
+		let exitInfo: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
+		let stdoutClosed = false;
+		let stderrClosed = false;
+		let exitTimer: ReturnType<typeof setTimeout> | undefined;
 
-		createInterface({ input: child.stderr }).on("line", (line) => {
+		const finishStartupFailure = () => {
+			if (settled || ready || stopping || exitInfo === undefined) return;
+			settled = true;
+			if (exitTimer !== undefined) {
+				clearTimeout(exitTimer);
+				exitTimer = undefined;
+			}
+			reject(
+				new ServerStartError(
+					bootError ?? {
+						code: "unknown",
+						message: `The app server exited before starting (code ${exitInfo.code ?? "null"}, signal ${exitInfo.signal ?? "null"}).`,
+					},
+					startupOutput.join("\n"),
+				),
+			);
+		};
+
+		const maybeFinishStartupFailure = () => {
+			if (exitInfo !== undefined && stdoutClosed && stderrClosed) {
+				finishStartupFailure();
+			}
+		};
+
+		const stderrRl = createInterface({ input: child.stderr });
+		stderrRl.on("line", (line) => {
 			if (!ready) recordOutput(line);
 			console.error(line);
+		});
+		stderrRl.once("close", () => {
+			stderrClosed = true;
+			maybeFinishStartupFailure();
+		});
+
+		const stdoutRl = createInterface({ input: child.stdout });
+		stdoutRl.once("close", () => {
+			stdoutClosed = true;
+			maybeFinishStartupFailure();
 		});
 
 		child.once("exit", (code, signal) => {
 			if (stopping) return;
 			if (!ready) {
-				return reject(
-					new ServerStartError(
-						bootError ?? {
-							code: "unknown",
-							message: `The app server exited before starting (code ${code ?? "null"}, signal ${signal ?? "null"}).`,
-						},
-						startupOutput.join("\n"),
-					),
-				);
+				exitInfo = { code, signal };
+				if (stdoutClosed && stderrClosed) {
+					finishStartupFailure();
+				} else {
+					exitTimer = setTimeout(finishStartupFailure, EXIT_DRAIN_MS);
+					exitTimer.unref();
+				}
+				return;
 			}
 			// No restart yet: the app is unusable without its server, so it ends
 			// with it and the dev runner (or the user) starts it again.
@@ -127,10 +218,15 @@ export function startServer(options: StartServerOptions = {}): Promise<ServerHan
 			app.quit();
 		});
 
-		createInterface({ input: child.stdout }).on("line", (line) => {
+		stdoutRl.on("line", (line) => {
 			// The ready line carries the token, so it is the one line never echoed.
 			if (!ready && line.startsWith('{"type":"ready"')) {
 				ready = true;
+				settled = true;
+				if (exitTimer !== undefined) {
+					clearTimeout(exitTimer);
+					exitTimer = undefined;
+				}
 				const { port, token } = JSON.parse(line) as { port: number; token: string };
 				const endpoint: Endpoint = { url: `ws://127.0.0.1:${port}/rpc`, token };
 				ipcMain.on(SERVER_CHANNEL, (event) => {
@@ -141,23 +237,22 @@ export function startServer(options: StartServerOptions = {}): Promise<ServerHan
 			}
 			if (!ready && line.startsWith('{"type":"migration"')) {
 				try {
-					const parsed = JSON.parse(line) as {
-						readonly current: number;
-						readonly total: number;
-						readonly id: number;
-						readonly name: string;
-					};
-					options.onMigrationProgress?.(parsed);
-					return;
+					const parsed = parseMigrationProgress(line);
+					if (parsed !== undefined) {
+						options.onMigrationProgress?.(parsed);
+						return;
+					}
 				} catch {
 					// Fall through to normal logging on malformed lines.
 				}
 			}
 			if (!ready && line.startsWith('{"type":"boot-error"')) {
 				try {
-					const parsed = JSON.parse(line) as ServerBootError;
-					bootError = parsed;
-					return;
+					const parsed = parseBootError(line);
+					if (parsed !== undefined) {
+						bootError = parsed;
+						return;
+					}
 				} catch {
 					// Fall through to normal logging on malformed lines.
 				}

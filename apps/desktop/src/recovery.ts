@@ -2,62 +2,27 @@ import { app, BrowserWindow, clipboard, nativeTheme, shell } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { appName, channel } from "./manifest.ts";
+import {
+	RELEASES_URL,
+	reinstallUrl,
+	resolveRecoveryOffer,
+	type ServerBootError,
+	type StartupRecoveryOffer,
+} from "./recovery-offer.ts";
 import type { UpdateState } from "./update-state.ts";
 import type { DesktopUpdater } from "./updater.ts";
 
-const RELEASES_URL = "https://github.com/codeworksh/codework/releases";
+export type { ServerBootError };
+
 const LAST_STARTED_VERSION_FILE = "desktop-last-started-version";
 // Action buttons are plain links to this host; will-navigate intercepts them so the page runs with javascript: false.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
-const RECOVERY_ACTIONS = ["update", "reinstall", "releases", "copy", "quit"] as const;
+const RECOVERY_ACTIONS = ["update", "check", "reinstall", "releases", "copy", "quit"] as const;
 type RecoveryAction = (typeof RECOVERY_ACTIONS)[number];
-
-export interface ServerBootError {
-	readonly code:
-		| "database-newer"
-		| "database-corrupt"
-		| "migration-diverged"
-		| "migration-failed"
-		| "disk-space"
-		| "unknown";
-	readonly message: string;
-	readonly dbPath?: string;
-	readonly backupPath?: string;
-}
 
 interface StartupFailure {
 	readonly boot: ServerBootError;
 	readonly output: string;
-}
-
-type StartupRecoveryOffer =
-	| { readonly _tag: "Checking" }
-	| { readonly _tag: "Update"; readonly version: string }
-	| { readonly _tag: "Downloading"; readonly version: string; readonly percent: number | null }
-	| { readonly _tag: "Reinstall"; readonly version: string }
-	| { readonly _tag: "Releases" };
-
-/** Prefer a newer build, then the last build that started on this machine, then the releases page. */
-function resolveRecoveryOffer(update: UpdateState, lastStartedVersion: string | null): StartupRecoveryOffer {
-	if (update.status === "downloading" && update.availableVersion !== null) {
-		return {
-			_tag: "Downloading",
-			version: update.availableVersion,
-			percent: update.downloadPercent,
-		};
-	}
-	const updateVersion = update.downloadedVersion ?? (update.status === "available" ? update.availableVersion : null);
-	// A version that already failed to apply here would loop through install and relaunch.
-	if (updateVersion !== null && updateVersion !== update.notAppliedVersion) {
-		return { _tag: "Update", version: updateVersion };
-	}
-	if (update.enabled && (update.status === "idle" || update.status === "checking")) {
-		return { _tag: "Checking" };
-	}
-	if (lastStartedVersion !== null && lastStartedVersion !== update.currentVersion) {
-		return { _tag: "Reinstall", version: lastStartedVersion };
-	}
-	return { _tag: "Releases" };
 }
 
 function lastStartedVersionPath(): string {
@@ -98,11 +63,20 @@ function describeOffer(offer: StartupRecoveryOffer): { readonly text: string; re
 	switch (offer._tag) {
 		case "Checking":
 			return { text: "Checking for a newer version…", action: "" };
-		case "Update":
+		case "Update": {
+			if (offer.error !== undefined) {
+				const retryLabel =
+					offer.errorContext === "install" ? `Retry install ${offer.version}` : `Retry update to ${offer.version}`;
+				return {
+					text: `${offer.error} Version ${offer.version} is still available to install.`,
+					action: `${actionLink("update", retryLabel, true)}${actionLink("releases", "Open releases")}`,
+				};
+			}
 			return {
 				text: `Version ${offer.version} is available. It may fix this issue.`,
 				action: actionLink("update", `Update to ${offer.version}`, true),
 			};
+		}
 		case "Downloading":
 			return {
 				text:
@@ -111,6 +85,16 @@ function describeOffer(offer: StartupRecoveryOffer): { readonly text: string; re
 						: `Downloading ${offer.version} (${String(Math.floor(offer.percent / 10) * 10)}%). ${appName()} restarts when the download is done.`,
 				action: "",
 			};
+		case "CheckFailed": {
+			const fallbackAction =
+				offer.fallbackVersion !== null
+					? actionLink("reinstall", `Download ${offer.fallbackVersion}`)
+					: actionLink("releases", "Open releases");
+			return {
+				text: offer.error,
+				action: `${actionLink("check", "Check again", true)}${fallbackAction}`,
+			};
+		}
 		case "Reinstall":
 			return {
 				text: `Version ${offer.version} started correctly on this computer. Download and install it to roll back.`,
@@ -224,11 +208,17 @@ export function createStartupRecovery(input: {
 				await input.updater.install();
 				return;
 			}
-			case "reinstall":
-				if (offer._tag === "Reinstall") {
-					void shell.openExternal(`${RELEASES_URL}/tag/v${offer.version}`);
+			case "check":
+				await input.updater.check();
+				return;
+			case "reinstall": {
+				const targetVersion =
+					offer._tag === "Reinstall" ? offer.version : offer._tag === "CheckFailed" ? offer.fallbackVersion : null;
+				if (targetVersion !== null) {
+					void shell.openExternal(reinstallUrl(targetVersion, channel()));
 				}
 				return;
+			}
 			case "releases":
 				void shell.openExternal(RELEASES_URL);
 				return;
@@ -239,6 +229,7 @@ export function createStartupRecovery(input: {
 				render();
 				if (copiedTimer !== null) clearTimeout(copiedTimer);
 				copiedTimer = setTimeout(() => {
+					copiedTimer = null;
 					copied = false;
 					render();
 				}, 2_000);
@@ -285,6 +276,10 @@ export function createStartupRecovery(input: {
 			if (!next.isDestroyed()) next.show();
 		});
 		next.once("closed", () => {
+			if (copiedTimer !== null) {
+				clearTimeout(copiedTimer);
+				copiedTimer = null;
+			}
 			if (window === next) {
 				window = null;
 				renderedHtml = "";

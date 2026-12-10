@@ -53,22 +53,33 @@ export class DatabaseCorruptError extends Schema.TaggedError<DatabaseCorruptErro
 	}
 }
 
+export class DatabaseOpenError extends Schema.TaggedError<DatabaseOpenError>()("Migrations.DatabaseOpenError", {
+	dbPath: Schema.String,
+	reason: Schema.String,
+}) {
+	override get message(): string {
+		return `Could not open the CodeWork database at ${this.dbPath}: ${this.reason}`;
+	}
+}
+
 // SQLITE_CORRUPT (11) and SQLITE_NOTADB (26); node:sqlite exposes extended codes whose low byte is primary.
 const DAMAGED_SQLITE_CODES = new Set([11, 26]);
+const DAMAGED_SQLITE_TAG_RE = /SQLITE_CORRUPT|SQLITE_NOTADB/i;
+const DAMAGED_SQLITE_MSG_RE = /file is not a database|database disk image is malformed/i;
 
 export const isDamagedSqliteError = (error: unknown): boolean => {
 	const seen = new Set<unknown>();
-	let current: unknown = error;
-	while (Predicate.isObject(current) && !seen.has(current)) {
+	const queue: Array<unknown> = [error];
+	while (queue.length > 0) {
+		const current = queue.pop();
+		if (!Predicate.isObject(current) || seen.has(current)) continue;
 		seen.add(current);
 		if (typeof current.errcode === "number" && DAMAGED_SQLITE_CODES.has(current.errcode & 0xff)) return true;
-		if (
-			typeof current.message === "string" &&
-			/file is not a database|database disk image is malformed/i.test(current.message)
-		) {
-			return true;
-		}
-		current = "cause" in current ? current.cause : undefined;
+		if (typeof current.errstr === "string" && DAMAGED_SQLITE_TAG_RE.test(current.errstr)) return true;
+		if (typeof current.code === "string" && DAMAGED_SQLITE_TAG_RE.test(current.code)) return true;
+		if (typeof current.message === "string" && DAMAGED_SQLITE_MSG_RE.test(current.message)) return true;
+		if ("cause" in current && current.cause !== undefined) queue.push(current.cause);
+		if ("reason" in current && current.reason !== undefined) queue.push(current.reason);
 	}
 	return false;
 };
@@ -412,6 +423,7 @@ export const migrations: MigrationRecord = {
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */
 export const parseManifest = (record: MigrationRecord): ReadonlyArray<ManifestEntry> => {
+	if (record === migrations && defaultManifest !== undefined) return defaultManifest;
 	const parsed: Array<ManifestEntry> = [];
 	for (const key of Object.keys(record)) {
 		const match = /^(\d+)_(.+)$/.exec(key);
@@ -427,30 +439,30 @@ export const parseManifest = (record: MigrationRecord): ReadonlyArray<ManifestEn
 	return parsed;
 };
 
-export const manifest = parseManifest(migrations);
-export const HEAD = manifest.at(-1)![0];
+let defaultManifest: ReadonlyArray<ManifestEntry> | undefined;
+defaultManifest = parseManifest(migrations);
 
-/** Validates recorded migration rows against `expectedManifest`, catching downgrades and history collisions. */
+/** Validates recorded migration rows against `expectedManifest`, catching history divergence before downgrades. */
 export const validateHistory = (
 	recorded: ReadonlyArray<RecordedMigration>,
 	expectedManifest: ReadonlyArray<ManifestEntry>,
-	throughId?: number,
 ): DatabaseNewerError | MigrationDivergedError | undefined => {
 	const head = expectedManifest.at(-1)?.[0] ?? 0;
-	const newer = recorded.filter((row) => row.id > head).map((row) => `${row.id}_${row.name}`);
-	if (newer.length > 0) {
-		const dbHead = Math.max(...recorded.map((row) => row.id));
-		return new DatabaseNewerError({ dbHead, buildHead: head, newer });
-	}
 	const latestRecordedId = recorded.length === 0 ? 0 : Math.max(...recorded.map((row) => row.id));
+	const prefixCeiling = Math.min(head, latestRecordedId);
 	const recordedNames = new Map(recorded.map((row) => [row.id, row.name]));
 	const diverged: Array<string> = [];
 	for (const [id, name] of expectedManifest) {
-		if (id > latestRecordedId || (throughId !== undefined && id > throughId)) continue;
+		if (id > prefixCeiling) continue;
 		const got = recordedNames.get(id);
 		if (got !== name) diverged.push(`${id}_${name} (recorded: ${got ?? "missing"})`);
 	}
 	if (diverged.length > 0) return new MigrationDivergedError({ details: diverged });
+
+	const newer = recorded.filter((row) => row.id > head).map((row) => `${row.id}_${row.name}`);
+	if (newer.length > 0) {
+		return new DatabaseNewerError({ dbHead: latestRecordedId, buildHead: head, newer });
+	}
 	return undefined;
 };
 
@@ -464,13 +476,17 @@ export interface OfflineInspection {
  * Inspects a SQLite file read-only before `SqliteClient` opens it, catching corruption and reading
  * its recorded migration history without modifying WAL or acquiring a write lock.
  */
-export const inspectOffline = (dbPath: string): Effect.Effect<OfflineInspection, DatabaseCorruptError> =>
+export const inspectOffline = (
+	dbPath: string,
+	busyTimeoutMs = 5000,
+): Effect.Effect<OfflineInspection, DatabaseCorruptError | DatabaseOpenError> =>
 	Effect.try({
 		try: (): OfflineInspection => {
 			if (!existsSync(dbPath)) return { exists: false, recorded: [], head: 0 };
 			let db: DatabaseSync | undefined;
 			try {
 				db = new DatabaseSync(dbPath, { readOnly: true });
+				db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
 				const hasTable = db
 					.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'")
 					.get();
@@ -491,7 +507,8 @@ export const inspectOffline = (dbPath: string): Effect.Effect<OfflineInspection,
 		},
 		catch: (error) => {
 			if (isDamagedSqliteError(error)) return new DatabaseCorruptError({ dbPath });
-			return new DatabaseCorruptError({ dbPath });
+			const reason = error instanceof Error && error.message ? error.message : String(error);
+			return new DatabaseOpenError({ dbPath, reason });
 		},
 	});
 
@@ -510,7 +527,6 @@ export const readRecorded = Effect.fn("Migrations.readRecorded")(function* () {
 
 export interface RunOptions {
 	readonly record?: MigrationRecord;
-	readonly toId?: number;
 	readonly onProgress?: (progress: MigrationProgress) => Effect.Effect<void>;
 }
 
@@ -522,13 +538,11 @@ export const run = Effect.fn("Migrations.run")(function* (options: RunOptions = 
 	const record = options.record ?? migrations;
 	const expected = parseManifest(record);
 	const recorded = yield* readRecorded();
-	const problem = validateHistory(recorded, expected, options.toId);
+	const problem = validateHistory(recorded, expected);
 	if (problem !== undefined) return yield* problem;
 
 	const latestRecordedId = recorded.length === 0 ? 0 : Math.max(...recorded.map((row) => row.id));
-	const pending = expected.filter(
-		([id]) => id > latestRecordedId && (options.toId === undefined || id <= options.toId),
-	);
+	const pending = expected.filter(([id]) => id > latestRecordedId);
 	if (pending.length === 0) return [] as ReadonlyArray<ManifestEntry>;
 
 	const executed: Array<ManifestEntry> = [];

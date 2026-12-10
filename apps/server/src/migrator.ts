@@ -88,8 +88,6 @@ export interface Interface {
 	readonly watch: Stream.Stream<MigrationStatus>;
 	/** Ensures all pending session data migrations have completed for `sessionId`, jumping the queue if needed. */
 	readonly ensureSession: (sessionId: string) => Effect.Effect<void>;
-	/** Resolves `threadId`'s session and ensures it is migrated; a zero-SQL no-op when no session migrations are active. */
-	readonly ensureThread: (threadId: string) => Effect.Effect<void>;
 	/** Resets failed sessions/jobs to pending and wakes the background worker. */
 	readonly retry: Effect.Effect<void>;
 }
@@ -142,12 +140,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 			};
 
 			let wake = yield* Deferred.make<void>();
-			const signalWake = () =>
-				Effect.gen(function* () {
-					const current = wake;
-					wake = yield* Deferred.make<void>();
-					yield* Deferred.succeed(current, undefined).pipe(Effect.ignore);
-				});
+			const signalWake = () => Deferred.succeed(wake, undefined).pipe(Effect.asVoid);
 
 			let lastBroadcastAt = 0;
 			const shouldBroadcast = (now: number, force: boolean) =>
@@ -179,9 +172,9 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 								SELECT ${task.id}, id, 'pending', ${now} FROM session
 							`;
 						}
+						yield* kv.set(KV_PACKAGE, seedKey, true);
 					}),
 				);
-				yield* kv.set(KV_PACKAGE, seedKey, true);
 				seededTasks.add(task.id);
 			});
 
@@ -223,7 +216,8 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 					let failed = 0;
 					let pending = 0;
 					let error: string | undefined;
-					let activeLabel = label;
+					let runningLabel = label;
+					let failedLabel = label;
 
 					for (const task of sessionTasks) {
 						const counts = yield* sessionCounts(task.id).pipe(Effect.orDie);
@@ -231,8 +225,11 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 						total += counts.total;
 						failed += counts.failed;
 						pending += counts.pending;
-						if (counts.pending > 0 && activeLabel === undefined) activeLabel = task.label;
-						if (counts.failed > 0 && error === undefined) error = yield* firstFailedError(task.id);
+						if (counts.pending > 0 && runningLabel === undefined) runningLabel = task.label;
+						if (counts.failed > 0) {
+							if (failedLabel === undefined) failedLabel = task.label;
+							if (error === undefined) error = yield* firstFailedError(task.id);
+						}
 					}
 
 					for (const task of globalTasks) {
@@ -244,9 +241,10 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 						total += job.total;
 						if (job.status === "running") {
 							pending += Math.max(1, job.total - job.completed);
-							if (activeLabel === undefined) activeLabel = task.label;
+							if (runningLabel === undefined) runningLabel = task.label;
 						} else if (job.status === "failed") {
 							failed += 1;
+							if (failedLabel === undefined) failedLabel = task.label;
 							if (error === undefined && job.error !== null) error = job.error;
 						}
 					}
@@ -258,7 +256,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 								completed,
 								total,
 								failed,
-								...(activeLabel === undefined ? {} : { label: activeLabel }),
+								...(runningLabel === undefined ? {} : { label: runningLabel }),
 							},
 							now,
 						);
@@ -271,7 +269,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 								completed,
 								total,
 								failed,
-								...(activeLabel === undefined ? {} : { label: activeLabel }),
+								...(failedLabel === undefined ? {} : { label: failedLabel }),
 								...(error === undefined ? {} : { error }),
 							},
 							now,
@@ -337,12 +335,12 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 			const migrateOneSession = Effect.fn("Migrator.migrateOneSession")(function* (
 				task: SessionDataMigration,
 				sessionId: string,
-			) {
+			): Effect.fn.Return<"migrated" | "failed" | "skipped"> {
 				const key = `${task.id}:${sessionId}`;
-				if (confirmed.has(key)) return false;
+				if (confirmed.has(key)) return "skipped";
 				return yield* lockFor(key).withPermits(1)(
 					Effect.gen(function* () {
-						if (confirmed.has(key)) return false;
+						if (confirmed.has(key)) return "skipped" as const;
 						const rows = yield* sql<{ readonly status: string }>`
 							SELECT status FROM migration_session
 							WHERE migration_id = ${task.id} AND session_id = ${sessionId}
@@ -352,10 +350,10 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 						if (row === undefined || row.status === "done") {
 							confirmed.add(key);
 							locks.delete(key);
-							return false;
+							return "skipped" as const;
 						}
 						const now = yield* Clock.currentTimeMillis;
-						const migrated = yield* sql
+						const outcome = yield* sql
 							.withTransaction(
 								Effect.gen(function* () {
 									yield* task.migrateSession(sessionId, sql);
@@ -367,7 +365,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 								}),
 							)
 							.pipe(
-								Effect.as(true),
+								Effect.as("migrated" as const),
 								Effect.catchCause((cause) =>
 									Cause.hasInterrupts(cause)
 										? Effect.interrupt
@@ -384,16 +382,16 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 													SET status = 'failed', error = ${reason}, updated_at = ${failedAt}
 													WHERE migration_id = ${task.id} AND session_id = ${sessionId}
 												`.pipe(Effect.ignore);
-												return false;
+												return "failed" as const;
 											}),
 								),
 							);
 
-						if (migrated) {
+						if (outcome === "migrated") {
 							confirmed.add(key);
 							locks.delete(key);
 						}
-						return migrated;
+						return outcome;
 					}),
 				);
 			});
@@ -425,38 +423,53 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 				yield* refreshAggregateStatus(task.label, true);
 
 				while (job.status === "running") {
-					const step = yield* sql.withTransaction(task.runChunk(job.cursor, batchSize, sql)).pipe(
-						Effect.map((result) => ({ ok: true as const, result })),
-						Effect.catchCause((cause) =>
-							Cause.hasInterrupts(cause)
-								? Effect.interrupt
-								: Effect.succeed({ ok: false as const, error: errorMessage(Cause.squash(cause)) }),
-						),
-					);
+					const currentJob = job;
+					const step = yield* sql
+						.withTransaction(
+							Effect.gen(function* () {
+								const result = yield* task.runChunk(currentJob.cursor, batchSize, sql);
+								const completed = Math.min(currentJob.total, currentJob.completed + result.processed);
+								const nextJob: GlobalJobState =
+									result.nextCursor === null
+										? {
+												status: "done",
+												cursor: null,
+												completed: Math.max(completed, currentJob.total),
+												total: currentJob.total,
+												error: null,
+											}
+										: {
+												status: "running",
+												cursor: result.nextCursor,
+												completed,
+												total: currentJob.total,
+												error: null,
+											};
+								yield* kv.set(KV_PACKAGE, key, nextJob);
+								return nextJob;
+							}),
+						)
+						.pipe(
+							Effect.map((nextJob) => ({ ok: true as const, job: nextJob })),
+							Effect.catchCause((cause) =>
+								Cause.hasInterrupts(cause)
+									? Effect.interrupt
+									: Effect.succeed({ ok: false as const, error: errorMessage(Cause.squash(cause)) }),
+							),
+						);
 
 					if (!step.ok) {
 						yield* Effect.logWarning("Background global migration failed", {
 							migrationId: task.id,
 							error: step.error,
 						});
-						job = { ...job, status: "failed", error: step.error };
+						job = { ...currentJob, status: "failed", error: step.error };
 						yield* kv.set(KV_PACKAGE, key, job);
 						yield* refreshAggregateStatus(task.label, true);
 						return;
 					}
 
-					const completed = Math.min(job.total, job.completed + step.result.processed);
-					job =
-						step.result.nextCursor === null
-							? {
-									status: "done",
-									cursor: null,
-									completed: Math.max(completed, job.total),
-									total: job.total,
-									error: null,
-								}
-							: { status: "running", cursor: step.result.nextCursor, completed, total: job.total, error: null };
-					yield* kv.set(KV_PACKAGE, key, job);
+					job = step.job;
 					yield* refreshAggregateStatus(task.label, job.status === "done");
 					yield* Effect.yieldNow;
 				}
@@ -467,7 +480,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 					yield* seedSessionTask(task).pipe(Effect.orDie);
 				}
 				if (tasks.length > 0) {
-					yield* refreshAggregateStatus(tasks[0]?.label, true);
+					yield* refreshAggregateStatus(undefined, true);
 				}
 
 				for (const task of sessionTasks) {
@@ -493,8 +506,8 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 						const migratedPage: Array<string> = [];
 						for (const row of page) {
 							cursor = row.sessionId;
-							const migrated = yield* migrateOneSession(task, row.sessionId);
-							if (migrated) migratedPage.push(row.sessionId);
+							const outcome = yield* migrateOneSession(task, row.sessionId);
+							if (outcome === "migrated") migratedPage.push(row.sessionId);
 							yield* refreshAggregateStatus(task.label, false);
 							yield* Effect.yieldNow;
 						}
@@ -523,9 +536,10 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 				for (const task of globalTasks) {
 					yield* initializeGlobalTask(task);
 				}
-				yield* refreshAggregateStatus(tasks[0]?.label, true);
+				yield* refreshAggregateStatus(undefined, true);
 				yield* Effect.gen(function* () {
 					while (true) {
+						wake = yield* Deferred.make<void>();
 						yield* drainOnce;
 						yield* Deferred.await(wake);
 					}
@@ -534,21 +548,35 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 
 			const ensureSession = Effect.fn("Migrator.ensureSession")(function* (sessionId: string) {
 				if (activeSessionTasks.size === 0) return;
+				let anyMigrated = false;
+				let anyChanged = false;
+				let forceRefresh = false;
+				let lastLabel: string | undefined;
 				for (const task of sessionTasks) {
 					if (!activeSessionTasks.has(task.id)) continue;
 					yield* seedSessionTask(task).pipe(Effect.orDie);
-					const migrated = yield* migrateOneSession(task, sessionId);
-					if (migrated) yield* refreshAggregateStatus(task.label, false);
+					const outcome = yield* migrateOneSession(task, sessionId);
+					if (outcome === "skipped") continue;
+					anyChanged = true;
+					if (outcome === "migrated") {
+						anyMigrated = true;
+						lastLabel = task.label;
+					}
+					const counts = yield* sessionCounts(task.id).pipe(Effect.orDie);
+					if (counts.pending === 0) {
+						forceRefresh = true;
+						if (counts.failed === 0) {
+							activeSessionTasks.delete(task.id);
+							clearTaskMemory(task.id);
+						}
+					}
 				}
-			});
-
-			const ensureThread = Effect.fn("Migrator.ensureThread")(function* (threadId: string) {
-				if (activeSessionTasks.size === 0) return;
-				const rows = yield* sql<{ readonly sessionId: string }>`
-					SELECT session_id FROM thread WHERE id = ${threadId} LIMIT 1
-				`.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly sessionId: string }>));
-				const sessionId = rows[0]?.sessionId;
-				if (sessionId !== undefined) yield* ensureSession(sessionId);
+				if (anyMigrated) {
+					yield* announceMigratedSessions([sessionId]);
+				}
+				if (anyChanged) {
+					yield* refreshAggregateStatus(forceRefresh ? undefined : lastLabel, forceRefresh);
+				}
 			});
 
 			const retry = Effect.fn("Migrator.retry")(function* () {
@@ -572,7 +600,7 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 						yield* kv.set(KV_PACKAGE, key, { ...existing.value, status: "running", error: null });
 					}
 				}
-				yield* refreshAggregateStatus(tasks[0]?.label, true);
+				yield* refreshAggregateStatus(undefined, true);
 				yield* signalWake();
 			});
 
@@ -580,7 +608,6 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 				status: SubscriptionRef.get(stateRef),
 				watch: SubscriptionRef.changes(stateRef).pipe(Stream.changesWith(sameStatus)),
 				ensureSession,
-				ensureThread,
 				retry: retry(),
 			});
 		}),

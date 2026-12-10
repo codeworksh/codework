@@ -259,6 +259,8 @@ export const layer = Contract.Api.toLayer(
 			...tabs,
 			...desk,
 			...tracking,
+			"sessions.setColor": (input) =>
+				migrator.ensureSession(input.sessionId).pipe(Effect.andThen(tracking["sessions.setColor"](input))),
 
 			"sidebar.list": (input) => Reads.sidebar(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"projects.spaces": (input) => Reads.spaces(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -557,9 +559,9 @@ export const layer = Contract.Api.toLayer(
 				yield* health.check;
 			}),
 
-			"sync.open": (ref) => sync.open(ref),
+			"sync.open": (ref) => migrator.ensureSession(ref.sessionId).pipe(Effect.andThen(sync.open(ref))),
 			"sync.close": (ref) => sync.close(ref),
-			"sync.page": (input) => sync.page(input),
+			"sync.page": (input) => migrator.ensureSession(input.sessionId).pipe(Effect.andThen(sync.page(input))),
 
 			"connectors.catalog": ({ machineId, ...input }) =>
 				onMachine(machineId)(connectorCall((client) => client("connectors.catalog", input))),
