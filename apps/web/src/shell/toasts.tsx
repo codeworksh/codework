@@ -17,6 +17,7 @@ import {
 	useCloneActions,
 	useClones,
 } from "./clones";
+import { MigrationToasts } from "./migration-toast";
 import { clearSavedUpdateResult, consumeSavedUpdateResult, saveUpdateResult, useUpdateRun } from "./update-run";
 import {
 	dismissDownloadedVersion,
@@ -59,6 +60,7 @@ export function Toasts() {
 				}}
 			/>
 			<CloneToasts />
+			<MigrationToasts />
 			<UpdateToasts />
 		</>
 	);

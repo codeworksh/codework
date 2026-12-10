@@ -16,7 +16,9 @@ import {
 } from "./ipc.ts";
 import { appName, manifest } from "./manifest.ts";
 import { setupApplicationMenu } from "./menu.ts";
-import { startServer } from "./server.ts";
+import { createStartupRecovery, readLastStartedVersion, rememberStartedVersion } from "./recovery.ts";
+import { ServerStartError, startServer } from "./server.ts";
+import { createSplash } from "./splash.ts";
 import { createUpdater } from "./updater.ts";
 
 // Running from the repo Electron would take the package name (`@codeworksh/desktop`); a packaged
@@ -53,16 +55,17 @@ function routeFromDeepLink(raw: string): string | null {
 }
 
 let pendingRoute: string | null = process.argv.map(routeFromDeepLink).find((route) => route !== null) ?? null;
+let mainWindow: BrowserWindow | null = null;
+let startupSettled = false;
 
 function focusAndNavigate(route: string) {
-	const window = BrowserWindow.getAllWindows()[0];
-	if (window === undefined) {
+	if (mainWindow === null || mainWindow.isDestroyed()) {
 		pendingRoute = route;
 		return;
 	}
-	if (window.isMinimized()) window.restore();
-	window.focus();
-	void window.webContents.executeJavaScript(`window.location.hash = ${JSON.stringify(`#${route}`)};`);
+	if (mainWindow.isMinimized()) mainWindow.restore();
+	mainWindow.focus();
+	void mainWindow.webContents.executeJavaScript(`window.location.hash = ${JSON.stringify(`#${route}`)};`);
 }
 
 // When set (web dev server), the scheme proxies to it; otherwise the bundled
@@ -212,6 +215,10 @@ function createMainWindow(): BrowserWindow {
 	});
 	const initialRoute = pendingRoute;
 	pendingRoute = null;
+	mainWindow = window;
+	window.once("closed", () => {
+		if (mainWindow === window) mainWindow = null;
+	});
 	void window.loadURL(initialRoute === null ? APP_URL : `${APP_URL}#${initialRoute}`);
 	return window;
 }
@@ -233,8 +240,8 @@ app.on("second-instance", (_event, argv) => {
 		focusAndNavigate(route);
 		return;
 	}
-	const window = BrowserWindow.getAllWindows()[0];
-	if (window === undefined) return;
+	const window = mainWindow !== null && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getAllWindows()[0];
+	if (window === undefined || window.isDestroyed()) return;
 	if (window.isMinimized()) window.restore();
 	window.focus();
 });
@@ -269,13 +276,51 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
-	const server = await startServer();
+	const lastStartedVersion = readLastStartedVersion();
+	const splash = createSplash();
+	let server: Awaited<ReturnType<typeof startServer>>;
+	try {
+		server = await startServer({
+			onMigrationProgress: (progress) => splash.update(progress),
+		});
+	} catch (error) {
+		const failure =
+			error instanceof ServerStartError
+				? { boot: error.boot, output: error.output }
+				: {
+						boot: {
+							code: "unknown" as const,
+							message: error instanceof Error ? error.message : String(error),
+						},
+						output: error instanceof Error && error.stack ? error.stack : "",
+					};
+		console.error("[desktop] app server failed to start:", failure.boot);
+		let recovery: ReturnType<typeof createStartupRecovery> | undefined;
+		const updater = createUpdater({
+			stopServer: async () => {},
+			beginServerShutdown: () => {},
+			broadcast: (state) => recovery?.onUpdateState(state),
+		});
+		recovery = createStartupRecovery({
+			failure,
+			lastStartedVersion,
+			updater,
+		});
+		recovery.show();
+		splash.close();
+		startupSettled = true;
+		void updater.check();
+		// macOS keeps the app running when the recovery window closes; clicking the Dock icon brings it back.
+		app.on("activate", () => recovery.show());
+		return;
+	}
+	rememberStartedVersion();
 	const updater = createUpdater({
 		stopServer: server.stop,
 		beginServerShutdown: server.beginShutdown,
 		broadcast: (state) => {
-			for (const window of BrowserWindow.getAllWindows()) {
-				if (!window.isDestroyed()) window.webContents.send(UPDATE_STATE_CHANNEL, state);
+			if (mainWindow !== null && !mainWindow.isDestroyed()) {
+				mainWindow.webContents.send(UPDATE_STATE_CHANNEL, state);
 			}
 		},
 	});
@@ -285,34 +330,37 @@ void app.whenReady().then(async () => {
 	ipcMain.handle(UPDATE_INSTALL_CHANNEL, () => updater.install());
 
 	const activateWindow = () => {
-		const existing = BrowserWindow.getAllWindows()[0];
-		if (existing === undefined) {
+		if (mainWindow === null || mainWindow.isDestroyed()) {
 			createMainWindow();
 			return;
 		}
-		if (existing.isMinimized()) existing.restore();
-		existing.focus();
+		if (mainWindow.isMinimized()) mainWindow.restore();
+		mainWindow.focus();
 	};
 	setupApplicationMenu({
 		updater,
 		activateWindow,
 		openSettings: () => {
 			activateWindow();
-			const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-			target?.webContents.send(OPEN_SETTINGS_CHANNEL);
+			if (mainWindow !== null && !mainWindow.isDestroyed()) {
+				mainWindow.webContents.send(OPEN_SETTINGS_CHANNEL);
+			}
 		},
 	});
 
 	const stopPolling = updater.startPolling();
 	app.on("will-quit", stopPolling);
 	createMainWindow();
+	splash.close();
+	startupSettled = true;
 
 	app.on("activate", () => {
-		if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+		if (mainWindow === null || mainWindow.isDestroyed()) createMainWindow();
 	});
 });
 
 app.on("window-all-closed", () => {
+	if (!startupSettled) return;
 	if (process.platform !== "darwin") app.quit();
 });
 

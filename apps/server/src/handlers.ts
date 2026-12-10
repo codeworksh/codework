@@ -29,6 +29,7 @@ import { Event } from "./event.ts";
 import { Health } from "./health.ts";
 import { Kv } from "./kv.ts";
 import { Metrics } from "./metrics.ts";
+import { Migrator } from "./migrator.ts";
 import { acquireLoopback } from "./oauth-loopback.ts";
 import { Reads } from "./reads.ts";
 import { Skills } from "./skills.ts";
@@ -80,6 +81,7 @@ export const layer = Contract.Api.toLayer(
 		const kv = yield* Kv.Service;
 		const servers = yield* Servers.Service;
 		const health = yield* Health.Service;
+		const migrator = yield* Migrator.Service;
 		const sync = yield* Sync.Service;
 		const sql = yield* SqlClient.SqlClient;
 		// A failed call is the first sign the default server went down.
@@ -257,6 +259,8 @@ export const layer = Contract.Api.toLayer(
 			...tabs,
 			...desk,
 			...tracking,
+			"sessions.setColor": (input) =>
+				migrator.ensureSession(input.sessionId).pipe(Effect.andThen(tracking["sessions.setColor"](input))),
 
 			"sidebar.list": (input) => Reads.sidebar(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"projects.spaces": (input) => Reads.spaces(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
@@ -267,7 +271,10 @@ export const layer = Contract.Api.toLayer(
 				Changes.space(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"changes.diff": (input) => Changes.diff(input, sync.client(input.machineId)),
 			"threads.list": (input) => Reads.threads(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-			"threads.line": (input) => Reads.line(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"threads.line": (input) =>
+				migrator
+					.ensureSession(input.sessionId)
+					.pipe(Effect.andThen(Reads.line(input)), Effect.provideService(SqlClient.SqlClient, sql)),
 			"metrics.usage": (input) => Metrics.usage(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"metrics.hours": (input) => Metrics.hours(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 
@@ -552,9 +559,9 @@ export const layer = Contract.Api.toLayer(
 				yield* health.check;
 			}),
 
-			"sync.open": (ref) => sync.open(ref),
+			"sync.open": (ref) => migrator.ensureSession(ref.sessionId).pipe(Effect.andThen(sync.open(ref))),
 			"sync.close": (ref) => sync.close(ref),
-			"sync.page": (input) => sync.page(input),
+			"sync.page": (input) => migrator.ensureSession(input.sessionId).pipe(Effect.andThen(sync.page(input))),
 
 			"connectors.catalog": ({ machineId, ...input }) =>
 				onMachine(machineId)(connectorCall((client) => client("connectors.catalog", input))),
@@ -633,6 +640,9 @@ export const layer = Contract.Api.toLayer(
 				),
 			"connections.oauth.devicePoll": ({ machineId, state }) =>
 				onMachine(machineId)(connectorCall((client) => client("connections.oauth.devicePoll", { state }))),
+
+			"migration.watch": () => migrator.watch,
+			"migration.retry": () => migrator.retry,
 
 			"kv.get": ({ package: pkg, key }) => kv.get(pkg, key),
 			"kv.set": ({ package: pkg, key, value }) => kv.set(pkg, key, value),

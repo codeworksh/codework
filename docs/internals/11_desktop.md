@@ -12,7 +12,7 @@ Main starts the app server with Electron's own binary and `ELECTRON_RUN_AS_NODE`
 
 Lifetimes are tied together:
 
-- There is no restart. If the app server exits, the app quits.
+- There is no restart. If the app server exits before ready, the app opens the startup recovery window; once ready, if it exits, the app quits.
 - Quitting waits for the app server to stop, and kills it if it outlasts a grace period.
 - The app server watches its parent and stops itself once orphaned. Windows never reparents an orphan, so it asks whether the parent pid still runs.
 - A single-instance lock stops a second launch, which would start a second app server on the same database.

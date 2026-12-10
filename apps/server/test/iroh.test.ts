@@ -33,6 +33,7 @@ import { Health } from "../src/health.ts";
 import { Iroh } from "../src/iroh.ts";
 import loadAppBinding from "../src/iroh-binding.ts";
 import { Kv } from "../src/kv.ts";
+import { Migrator } from "../src/migrator.ts";
 import { Servers } from "../src/servers.ts";
 import { Sync } from "../src/sync.ts";
 
@@ -136,6 +137,7 @@ const appLayer = (dbPath: string, directAddrsOf: (endpointId: string) => Readonl
 	);
 	const core = Health.layer.pipe(
 		Layer.provideMerge(Sync.layer),
+		Layer.provideMerge(Migrator.layer()),
 		Layer.provideMerge(Layer.mergeAll(Event.layer, Kv.layer, Codework.layer)),
 	);
 	return Handlers.layer.pipe(

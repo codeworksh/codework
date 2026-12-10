@@ -76,13 +76,25 @@
 			"type": "table",
 			"name": "machine",
 			"tbl_name": "machine",
-			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT , iroh_endpoint_id TEXT, iroh_relay_url TEXT, access_mode TEXT NOT NULL DEFAULT 'paired', scope TEXT, secure_transport INTEGER NOT NULL DEFAULT 0)"
+			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT, iroh_endpoint_id TEXT, iroh_relay_url TEXT, access_mode TEXT NOT NULL DEFAULT 'paired', scope TEXT, secure_transport INTEGER NOT NULL DEFAULT 0 )"
 		},
 		{
 			"type": "table",
 			"name": "machine_space_state",
 			"tbl_name": "machine_space_state",
 			"sql": "CREATE TABLE machine_space_state ( machine_id TEXT NOT NULL, space_id TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, observed_at INTEGER NOT NULL, PRIMARY KEY (machine_id, space_id, type), FOREIGN KEY (machine_id, space_id) REFERENCES space(machine_id, id) ON DELETE CASCADE )"
+		},
+		{
+			"type": "table",
+			"name": "migration_session",
+			"tbl_name": "migration_session",
+			"sql": "CREATE TABLE migration_session ( migration_id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE, status TEXT NOT NULL, error TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (migration_id, session_id) )"
+		},
+		{
+			"type": "index",
+			"name": "migration_session_pending_idx",
+			"tbl_name": "migration_session",
+			"sql": "CREATE INDEX migration_session_pending_idx ON migration_session (migration_id, status, session_id)"
 		},
 		{
 			"type": "table",
