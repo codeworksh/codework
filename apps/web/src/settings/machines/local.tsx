@@ -10,17 +10,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
-import { defaultServerAtom, INSTALL } from "../../kernel/servers";
+import { defaultServerAtom, installCommand } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
 import { StatusDot } from "../controls";
 import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
 import {
 	Badge,
+	CliChannelSelector,
 	Install,
+	isChannelMismatch,
+	isDatabaseNewerError,
 	LaunchCommand,
 	SettingInput,
 	stateOf,
+	StoreRecoveryActions,
 	tilde,
 	useConfigure,
 	useServerAction,
@@ -145,8 +149,9 @@ function Identity({
 	const rename = useAtomSet(renameAtom, { mode: "promise" });
 	const [error, setError] = useState<string | null>(null);
 	const hostname = identity?.localHostName ?? status.host;
-	const { cli } = status;
+	const { cli, cliChannel } = status;
 	const { running, installed, shown, update } = versionOf(status);
+	const channelMismatch = !cli?.custom && isChannelMismatch(installed, cliChannel);
 	// The last identity stays on show once the server stops, but only a running one can take a new label.
 	const editable = identity !== undefined && status.server._tag === "Running";
 	return (
@@ -216,7 +221,11 @@ function Identity({
 						running !== undefined && installed !== undefined && running !== installed
 							? `CLI v${installed} installed · restarting launches v${installed}`
 							: undefined,
-						update !== undefined ? `v${update} available` : undefined,
+						update !== undefined
+							? `v${update} available`
+							: channelMismatch
+								? `${cliChannel === "dev" ? "Dev" : "Latest"} channel selected`
+								: undefined,
 					]
 						.filter(Boolean)
 						.join(" · ") || undefined
@@ -225,8 +234,24 @@ function Identity({
 				{shown !== undefined ? (
 					<span className="flex items-center gap-2">
 						<span className="font-mono text-xs text-ink-muted tabular-nums">v{shown}</span>
-						{update !== undefined && (
-							<Install id={status.id} idle="Update Now" working="Updating…" variant="secondary" />
+						{update !== undefined ? (
+							<Install
+								id={status.id}
+								cliChannel={cliChannel}
+								idle="Update Now"
+								working="Updating…"
+								variant="secondary"
+							/>
+						) : (
+							channelMismatch && (
+								<Install
+									id={status.id}
+									cliChannel={cliChannel}
+									idle={`Install ${cliChannel === "dev" ? "Dev" : "Latest"}`}
+									working="Installing…"
+									variant="secondary"
+								/>
+							)
 						)}
 					</span>
 				) : (
@@ -277,13 +302,18 @@ function Service({ status }: { readonly status: LocalServerStatus }) {
 							// The port and pid change with each start; fixed-width digits keep the line still.
 							<span className="tabular-nums">{whereOf(status)}</span>
 						) : (
-							<span role="alert" className="text-destructive">
-								{error}
+							<span className="flex flex-col gap-1.5">
+								<span role="alert" className="text-destructive">
+									{error}
+								</span>
+								{isDatabaseNewerError(error) && (
+									<StoreRecoveryActions serverId={status.id} cliChannel={status.cliChannel} />
+								)}
 							</span>
 						)
 					}
 				>
-					{cli === null && <Install id={status.id} />}
+					{cli === null && <Install id={status.id} cliChannel={status.cliChannel} />}
 					{usable && server._tag === "Stopped" && (
 						<Button
 							size="sm"
@@ -318,10 +348,20 @@ function Service({ status }: { readonly status: LocalServerStatus }) {
 				{cli === null && (
 					<Row title="Install in a Terminal">
 						<div className={field}>
-							<CopyCommand command={INSTALL} />
+							<CopyCommand command={installCommand(status.cliChannel)} />
 						</div>
 					</Row>
 				)}
+				<Row
+					title="CLI Channel"
+					description={
+						cli?.custom
+							? "Applies when Executable uses the managed CLI"
+							: "Dev installs prereleases; Latest installs stable releases"
+					}
+				>
+					<CliChannelSelector channel={status.cliChannel} hasInstalledCli={usable && !cli?.custom} />
+				</Row>
 				<Row
 					title="Executable"
 					description={cli !== null && !cli.custom ? `Found at ${tilde(cli.path)}` : "Path to the codework binary"}

@@ -521,7 +521,14 @@ export const layer = Contract.Api.toLayer(
 				yield* health.check;
 			}),
 			"servers.install": Effect.fn("servers.install")(function* ({ id }: { readonly id: string }) {
-				yield* Cli.install(yield* servers.getLocal(id)).pipe(Effect.ensuring(health.check));
+				const channel = yield* health.cliChannel;
+				yield* Cli.install(yield* servers.getLocal(id), channel).pipe(Effect.ensuring(health.check));
+			}),
+			"servers.setCliChannel": Effect.fn("servers.setCliChannel")(function* ({ channel }) {
+				yield* health.setCliChannel(channel);
+			}),
+			"servers.cleanupStore": Effect.fn("servers.cleanupStore")(function* ({ id }: { readonly id: string }) {
+				yield* Cli.cleanupStore(yield* servers.getLocal(id)).pipe(Effect.ensuring(health.check));
 			}),
 			"servers.service": Effect.fn("servers.service")(function* ({
 				id,

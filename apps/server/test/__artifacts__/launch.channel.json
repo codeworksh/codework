@@ -1,0 +1,10 @@
+{
+	"initialChannel": "dev",
+	"switchedChannel": "latest",
+	"installCalls": [
+		"--no-modify-path --dev",
+		"--no-modify-path"
+	],
+	"dbBefore": true,
+	"afterCleanupServer": "Running"
+}
