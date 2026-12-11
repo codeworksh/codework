@@ -1,3 +1,4 @@
+import type { BrokerInterface } from "@codeworksh/plugin/connector";
 import { Effect, Layer } from "effect";
 import * as TestClock from "effect/testing/TestClock";
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -5,7 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect } from "vite-plus/test";
+import * as Global from "../src/global.ts";
 import * as ModelCatalog from "../src/model/catalog.ts";
+import * as LLM from "../src/runner/llm.ts";
+import * as Settings from "../src/settings/settings.ts";
 import { it } from "./utils/effect.ts";
 
 describe("ModelCatalog", () => {
@@ -64,6 +68,67 @@ describe("ModelCatalog", () => {
 				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 10)));
 			}
 			expect(yield* ModelCatalog.providers).toEqual(["anthropic", "openai", "openrouter", "xai"]);
+		}),
+	);
+
+	it.live("exposes custom provider connector models in available() and LLM.resolve()", () =>
+		Effect.gen(function* () {
+			const broker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: () => Effect.succeed(undefined),
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () =>
+					Effect.succeed([
+						{
+							providerId: "custom.sarvam",
+							connectorId: "custom.sarvam",
+							uid: "custom.sarvam/default",
+							name: "Sarvam",
+							source: "custom",
+							protocol: "openai",
+							baseUrl: "https://api.sarvam.ai/v2",
+							headers: { "X-Provider": "sarvam", "X-Shared": "from-provider" },
+							models: [
+								{
+									id: "sarvam-105b",
+									reasoning: true,
+									contextWindow: 262_144,
+									headers: { "X-Shared": "from-model" },
+								},
+							],
+							authType: "apikey",
+							status: "active",
+							sourceLabel: "API key (shared)",
+						},
+					]),
+			};
+
+			const usable = yield* ModelCatalog.available().pipe(
+				Effect.provideService(ModelCatalog.Credentials, { authFile: undefined, broker }),
+				Effect.provide(
+					Settings.layer({}).pipe(Layer.provide(Layer.succeed(Global.Service, Global.make({ home })))),
+				),
+			);
+			const custom = usable.find((p) => p.id === "custom.sarvam");
+			expect(custom?.credential).toBe("apiKey");
+			expect(custom?.models["sarvam-105b"]?.provider.name).toBe("Sarvam");
+			expect(custom?.models["sarvam-105b"]?.protocol).toBe("openai");
+			expect(custom?.models["sarvam-105b"]?.baseUrl).toBe("https://api.sarvam.ai/v2");
+			expect(custom?.models["sarvam-105b"]?.reasoning).toBe(true);
+			expect(custom?.models["sarvam-105b"]?.contextWindow).toBe(262_144);
+			expect(custom?.models["sarvam-105b"]?.headers).toEqual({
+				"X-Provider": "sarvam",
+				"X-Shared": "from-model",
+			});
+
+			const resolved = yield* LLM.resolve({
+				provider: "custom.sarvam",
+				model: "sarvam-105b",
+				broker,
+			});
+			expect(resolved.id).toBe("sarvam-105b");
+			expect(resolved.provider.id).toBe("custom.sarvam");
+			expect(resolved.baseUrl).toBe("https://api.sarvam.ai/v2");
 		}),
 	);
 });

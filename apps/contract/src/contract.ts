@@ -6,9 +6,14 @@ import {
 	ConnectorError,
 	ConnectorKind,
 	ConnectorSpec,
+	CustomConnectorInput,
+	CustomProviderInput,
+	CustomProviderProtocol,
 	DevicePollResult,
 	DeviceStartResult,
+	HeaderInjection,
 	Ownership,
+	ProviderModelSpec,
 	StoredAuthType,
 } from "@codeworksh/schema/connector";
 import { Machine } from "@codeworksh/schema/machine";
@@ -83,9 +88,14 @@ export {
 	ConnectorError,
 	ConnectorKind,
 	ConnectorSpec,
+	CustomConnectorInput,
+	CustomProviderInput,
+	CustomProviderProtocol,
 	DevicePollResult,
 	DeviceStartResult,
+	HeaderInjection,
 	Ownership,
+	ProviderModelSpec,
 	StoredAuthType,
 };
 
@@ -1394,6 +1404,21 @@ export const Api = RpcGroup.make(
 		success: ConnectionSummary,
 		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
 	}),
+	Rpc.make("connections.createCustom", {
+		payload: {
+			...OnMachine,
+			custom: CustomConnectorInput,
+			slug: optional(Schema.String),
+			label: optional(Schema.String),
+			apiKey: optional(Schema.String),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
 	Rpc.make("connections.update", {
 		payload: {
 			...OnMachine,
@@ -1404,6 +1429,16 @@ export const Api = RpcGroup.make(
 			enabled: optional(Schema.Boolean),
 			isDefault: optional(Schema.Boolean),
 			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),
+	}),
+	Rpc.make("connections.updateCustom", {
+		payload: {
+			...OnMachine,
+			ref: Schema.String,
+			custom: CustomConnectorInput,
+			label: optional(Schema.NullOr(Schema.String)),
 		},
 		success: ConnectionSummary,
 		error: Schema.Union([CodeworkUnavailable, DesktopConnectorError]),

@@ -249,7 +249,9 @@ export interface UpdateConnectionInput {
 	readonly ownership?: Ownership | undefined;
 	readonly enabled?: boolean | undefined;
 	readonly isDefault?: boolean | undefined;
+	readonly allowedHosts?: ReadonlyArray<string> | undefined;
 	readonly config?: ConnectionConfig | undefined;
+	readonly spec?: ConnectorSpec | undefined;
 	readonly now: number;
 }
 
@@ -404,11 +406,13 @@ export class ConnectionsDb {
 			const nextOwnership = input.ownership ?? existing.ownership;
 			const nextEnabled = input.enabled === undefined ? existing.enabled : input.enabled;
 			const nextDefault = input.isDefault === undefined ? existing.isDefault : input.isDefault;
+			const nextAllowedHosts = input.allowedHosts === undefined ? existing.allowedHosts : input.allowedHosts;
 			const nextConfig = input.config === undefined ? existing.config : input.config;
+			const nextSpec = input.spec === undefined ? existing.spec : input.spec;
 			this.db
 				.prepare(
 					`UPDATE connection
-					 SET uid = ?, label = ?, ownership = ?, enabled = ?, is_default = ?, config = ?, updated_at = ?
+					 SET uid = ?, label = ?, ownership = ?, enabled = ?, is_default = ?, allowed_hosts = ?, config = ?, spec = ?, updated_at = ?
 					 WHERE id = ?`,
 				)
 				.run(
@@ -417,7 +421,9 @@ export class ConnectionsDb {
 					nextOwnership,
 					nextEnabled ? 1 : 0,
 					nextDefault ? 1 : 0,
+					JSON.stringify(nextAllowedHosts),
 					JSON.stringify(nextConfig),
+					nextSpec === undefined ? null : JSON.stringify(nextSpec),
 					input.now,
 					id,
 				);

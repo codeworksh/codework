@@ -6,8 +6,8 @@ import { Cmd } from "../../cmd.ts";
 import { authenticateConnection, formatConnectionLine, printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.create,
-	Effect.fn("CLI.connect.create")(function* ({
+	Cmd.commands.connector.commands.create,
+	Effect.fn("CLI.connector.create")(function* ({
 		connector,
 		name,
 		label,

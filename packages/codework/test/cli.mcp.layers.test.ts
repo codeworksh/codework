@@ -67,9 +67,9 @@ it("codework mcp view, on, off, attach, detach, account and reset edit Project S
 	};
 
 	for (const args of [
-		["connect", "create", "app.linear", "--auth", "apikey", "--api-key", "provider-key"],
-		["connect", "create", "app.linear", "--name", "side", "--auth", "apikey", "--api-key", "wrong-key"],
-		["connect", "create", "dev.fixture", "--auth", "apikey", "--api-key", "provider-key"],
+		["connector", "create", "app.linear", "--auth", "apikey", "--api-key", "provider-key"],
+		["connector", "create", "app.linear", "--name", "side", "--auth", "apikey", "--api-key", "wrong-key"],
+		["connector", "create", "dev.fixture", "--auth", "apikey", "--api-key", "provider-key"],
 	]) {
 		const created = await cli(...args);
 		expect(created.status, created.stderr).toBe(0);

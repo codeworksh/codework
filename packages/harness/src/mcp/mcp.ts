@@ -264,7 +264,7 @@ const usesOAuth = (config: ServerConfig) =>
 /** What the model reads about a server that needs sign-in: how the user signs in. */
 const signInHint = (name: string, config: ServerConfig) =>
 	"connector" in config
-		? `MCP server "${name}" requires sign-in for connection "${config.connection ?? config.connector}". Sign in to it again in Connectors, or run "codework connect login ${config.connection ?? config.connector}".`
+		? `MCP server "${name}" requires sign-in for connection "${config.connection ?? config.connector}". Sign in to it again in Connectors, or run "codework connector login ${config.connection ?? config.connector}".`
 		: `MCP server "${name}" requires sign-in. Run "codework mcp login ${name}".`;
 
 /** Where a server's connects queue up: one at a time per remote endpoint. */

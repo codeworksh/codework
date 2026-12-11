@@ -1,9 +1,9 @@
 {
 	"unknown server": "error: no MCP server named \"missing\" in mcp.json",
 	"stdio server": "error: MCP server \"local\" runs over stdio; only HTTP servers sign in",
-	"connector server": "error: MCP server \"keyed\" signs in through its app.linear connection; use codework connect login <connection> (codework connect list --connector app.linear lists them)",
+	"connector server": "error: MCP server \"keyed\" signs in through its app.linear connection; use codework connector login <connection> (codework connector list --connector app.linear lists them)",
 	"own Authorization header": "error: MCP server \"token\" sends its own Authorization header; remove it to sign in with OAuth",
 	"logout of an unknown server": "error: no MCP server named \"missing\" in mcp.json",
-	"logout of a connector server": "error: MCP server \"keyed\" signs in through its app.linear connection; use codework connect login <connection> (codework connect list --connector app.linear lists them)",
+	"logout of a connector server": "error: MCP server \"keyed\" signs in through its app.linear connection; use codework connector login <connection> (codework connector list --connector app.linear lists them)",
 	"logout without a sign-in": "MCP server \"secure\" has no stored sign-in."
 }

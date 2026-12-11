@@ -1,17 +1,15 @@
-import { ModelCatalog } from "@codeworksh/harness/effect";
 import { Effect, Option } from "effect";
 import * as Runtime from "../../../../framework/runtime.ts";
 import { InvalidInputError, reportFailure } from "../../../error.ts";
 import { writeOut } from "../../../output.ts";
 import { Cmd } from "../../cmd.ts";
-import { synced } from "./catalog.ts";
+import { effectiveCatalog } from "./catalog.ts";
 
 export default Runtime.handler(
 	Cmd.commands.models,
 	Effect.fn("CLI.models.list")(function* ({ provider }) {
 		const program = Effect.gen(function* () {
-			yield* synced;
-			const catalog = yield* ModelCatalog.models;
+			const catalog = yield* effectiveCatalog;
 			if (Option.isSome(provider)) {
 				const providerId = provider.value;
 				if (!Object.hasOwn(catalog, providerId)) {

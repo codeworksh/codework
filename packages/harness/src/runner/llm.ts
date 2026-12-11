@@ -136,6 +136,8 @@ export const messageFailure = (message: Message.AssistantMessage): AikitFailure.
 export type ResolutionInput = Pick<Input, "provider" | "model" | "settings"> & {
 	/** Catalog entries from the session's settings, which take precedence over the generated catalog. */
 	readonly models?: ReadonlyArray<DeclaredModel>;
+	/** Optional host connector broker for resolving custom provider models. */
+	readonly broker?: BrokerInterface | undefined;
 };
 export type Resolve = (
 	input: ResolutionInput,
@@ -145,9 +147,12 @@ export type Resolve = (
 export const resolve: Resolve = Effect.fn("LLM.resolve")(function* (input) {
 	const overrides = resolveOverrides(input.settings ?? {});
 	const declared = ModelCatalog.entry(input.models ?? [], input.provider, input.model);
+	const custom =
+		declared === undefined ? yield* ModelCatalog.customEntry(input.broker, input.provider, input.model) : undefined;
+	const candidate = declared ?? custom;
 	const model =
-		declared !== undefined
-			? { ...declared, ...overrides }
+		candidate !== undefined
+			? { ...candidate, ...overrides }
 			: yield* Effect.tryPromise({
 					try: () => llm(input.provider, input.model, overrides),
 					catch: (cause) => ModelCatalog.loadError(cause) ?? providerErrorFromUnknown(input, cause),
@@ -190,7 +195,9 @@ export const openWith = (options: OpenOptions = {}): Open =>
 							if (fromBroker !== undefined) {
 								return {
 									apiKey: Redacted.value(fromBroker.token),
-									...(fromBroker.baseUrl === undefined ? {} : { baseURL: fromBroker.baseUrl }),
+									...(fromBroker.baseUrl === undefined || model.api?.url !== undefined
+										? {}
+										: { baseURL: fromBroker.baseUrl }),
 								};
 							}
 						}

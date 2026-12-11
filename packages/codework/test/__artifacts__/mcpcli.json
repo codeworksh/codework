@@ -27,7 +27,7 @@
 		},
 		"connector": {
 			"status": 0,
-			"stdout": "Added user MCP server \"linear\" in <home>/mcp.json.\nCheck it with: codework mcp list. It runs on your Default app.linear connection; create one with: codework connect create app.linear\n",
+			"stdout": "Added user MCP server \"linear\" in <home>/mcp.json.\nCheck it with: codework mcp list. It runs on your Default app.linear connection; create one with: codework connector create app.linear\n",
 			"stderr": ""
 		}
 	},
@@ -70,7 +70,7 @@
 	"list": {
 		"text": {
 			"status": 1,
-			"stdout": "✗ old      failed (hidden, user)\n    old-server --verbose\n    command not found: old-server\n✓ partial  connected, 1 tool — skipped broken, 1 unnamed tool (direct, user)\n    <node> <echo>\n    tools: echo\n⚠ secure   authenticate (direct, user)\n    <oauth>/mcp\n    MCP server \"secure\" requires sign-in. Run \"codework mcp login secure\".\n○ linear   disabled (direct, user)\n    connector app.linear\n    connection: none (not connected)\n    no app.linear connection; create one with: codework connect create app.linear\n✓ echo     connected, 1 tool (direct, project)\n    <node> <echo>\n    tools: echo [hidden]\n✗ crash    failed (direct, project)\n    <node> -e console.error('cannot start: missing config'); process.exit(3)\n    connection closed: mcp server process exited with code 3: cannot start: missing config\nconfig error: <home>/project/.codework/mcp.json: server \"broken\" needs \"connector\", \"command\" (stdio) or \"url\" (streamable HTTP)\n",
+			"stdout": "✗ old      failed (hidden, user)\n    old-server --verbose\n    command not found: old-server\n✓ partial  connected, 1 tool — skipped broken, 1 unnamed tool (direct, user)\n    <node> <echo>\n    tools: echo\n⚠ secure   authenticate (direct, user)\n    <oauth>/mcp\n    MCP server \"secure\" requires sign-in. Run \"codework mcp login secure\".\n○ linear   disabled (direct, user)\n    connector app.linear\n    connection: none (not connected)\n    no app.linear connection; create one with: codework connector create app.linear\n✓ echo     connected, 1 tool (direct, project)\n    <node> <echo>\n    tools: echo [hidden]\n✗ crash    failed (direct, project)\n    <node> -e console.error('cannot start: missing config'); process.exit(3)\n    connection closed: mcp server process exited with code 3: cannot start: missing config\nconfig error: <home>/project/.codework/mcp.json: server \"broken\" needs \"connector\", \"command\" (stdio) or \"url\" (streamable HTTP)\n",
 			"stderr": ""
 		},
 		"json": {
@@ -125,7 +125,7 @@
 					"connectionState": "not_connected",
 					"state": "disabled",
 					"tools": [],
-					"error": "no app.linear connection; create one with: codework connect create app.linear"
+					"error": "no app.linear connection; create one with: codework connector create app.linear"
 				},
 				{
 					"name": "echo",

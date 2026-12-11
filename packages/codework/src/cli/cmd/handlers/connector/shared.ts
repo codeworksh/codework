@@ -10,6 +10,7 @@ import type {
 	ConnectorCategory,
 	ConnectorKind,
 	ConnectorSpec,
+	CustomConnectorInput,
 	DevicePollResult,
 	DeviceStartResult,
 	OAuthStartResult,
@@ -67,6 +68,18 @@ export interface ConnectApi {
 		readonly authType?: StoredAuthType | undefined;
 		readonly ownership?: Ownership | undefined;
 	}) => Effect.Effect<ConnectionSummary, ConnectCliError>;
+	readonly createCustom: (input: {
+		readonly custom: CustomConnectorInput;
+		readonly slug?: string | undefined;
+		readonly label?: string | undefined;
+		readonly apiKey?: string | undefined;
+		readonly ownership?: Ownership | undefined;
+	}) => Effect.Effect<ConnectionSummary, ConnectCliError>;
+	readonly updateCustom: (input: {
+		readonly ref: string;
+		readonly custom: CustomConnectorInput;
+		readonly label?: string | null | undefined;
+	}) => Effect.Effect<ConnectionSummary, ConnectCliError>;
 	readonly remove: (ref: string) => Effect.Effect<boolean, ConnectCliError>;
 	readonly setApiKey: (ref: string, apiKey: string) => Effect.Effect<ConnectionSummary, ConnectCliError>;
 	readonly disconnect: (ref: string) => Effect.Effect<ConnectionSummary, ConnectCliError>;
@@ -101,6 +114,8 @@ export const withConnectApi = <A, R = never>(
 					list: (input) => mapErr(rpc["connections.list"](input)),
 					get: (ref) => mapErr(rpc["connections.get"]({ ref })),
 					create: (input) => mapErr(rpc["connections.create"](input)),
+					createCustom: (input) => mapErr(rpc["connections.createCustom"](input)),
+					updateCustom: (input) => mapErr(rpc["connections.updateCustom"](input)),
 					remove: (ref) => mapErr(rpc["connections.remove"]({ ref }).pipe(Effect.map((r) => r.removed))),
 					setApiKey: (ref, apiKey) => mapErr(rpc["connections.setApiKey"]({ ref, apiKey })),
 					disconnect: (ref) => mapErr(rpc["connections.disconnect"]({ ref })),
@@ -122,6 +137,8 @@ export const withConnectApi = <A, R = never>(
 				list: (input) => mapErr(svc.list(input)),
 				get: (ref) => mapErr(svc.get(ref)),
 				create: (input) => mapErr(svc.create(input)),
+				createCustom: (input) => mapErr(svc.createCustom(input)),
+				updateCustom: (input) => mapErr(svc.updateCustom(input)),
 				remove: (ref) => mapErr(svc.remove(ref)),
 				setApiKey: (ref, apiKey) => mapErr(svc.setApiKey(ref, apiKey)),
 				disconnect: (ref) => mapErr(svc.disconnect(ref)),

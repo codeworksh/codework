@@ -16,7 +16,7 @@ import {
 	JsonGitHubCopilotAuthStorage,
 } from "@codeworksh/aikit/oauth/github/copilot";
 import { getOpenAICodexApiKey, JsonOpenAICodexAuthStorage } from "@codeworksh/aikit/oauth/openai/codex";
-import type { BrokerInterface, ProviderConnectionState } from "@codeworksh/plugin/connector";
+import type { BrokerInterface, ProviderConnectionState, ProviderModelSpec } from "@codeworksh/plugin/connector";
 import { Clock, Config, Context, Duration, Effect, Layer, Option, Redacted, Ref, Schedule, Schema } from "effect";
 import { fileSystem, hostPath } from "../host.ts";
 import * as Runner from "../runner/run.ts";
@@ -268,12 +268,114 @@ export const entry = (declared: ReadonlyArray<DeclaredModel>, provider: string, 
 	return found === undefined ? undefined : fromSettings(found.entry);
 };
 
+const knownProtocols: ReadonlySet<string> = new Set(Object.values(Model.KnownProviderEnum));
+
+const DEFAULT_CUSTOM_CONTEXT_WINDOW = 131_072;
+const DEFAULT_CUSTOM_MAX_TOKENS = 32_768;
+
+/** Materialize one custom connector's `ProviderModelSpec` into a valid aikit `Model.Info`. */
+export const customModelInfo = (state: ProviderConnectionState, spec: ProviderModelSpec): Model.Info | undefined => {
+	const protocol = state.protocol;
+	if (protocol === undefined || !knownProtocols.has(protocol)) return undefined;
+	const baseUrl = state.baseUrl ?? spec.api?.url;
+	if (baseUrl === undefined || baseUrl.trim().length === 0) return undefined;
+	const id = spec.id.trim();
+	if (id.length === 0) return undefined;
+
+	const mergedHeaders =
+		state.headers !== undefined || spec.headers !== undefined ? { ...state.headers, ...spec.headers } : undefined;
+	const mergedOptions =
+		state.options !== undefined || spec.options !== undefined ? { ...state.options, ...spec.options } : undefined;
+	const mergedProviderOptions =
+		state.providerOptions !== undefined || spec.providerOptions !== undefined
+			? { ...state.providerOptions, ...spec.providerOptions }
+			: undefined;
+	const providerOptionsKey = spec.providerOptionsKey ?? state.providerOptionsKey;
+
+	return {
+		id,
+		name: spec.name !== undefined && spec.name.trim().length > 0 ? spec.name.trim() : id,
+		provider: {
+			id: state.providerId,
+			name: state.name !== undefined && state.name.trim().length > 0 ? state.name.trim() : state.providerId,
+			source: "custom",
+			env: [],
+		},
+		baseUrl: baseUrl.trim(),
+		protocol: protocol as Model.KnownProviderEnum,
+		reasoning: spec.reasoning ?? false,
+		input: Model.normalizeInput(spec.input ? [...spec.input] : undefined),
+		cost: {
+			input: spec.cost?.input ?? 0,
+			output: spec.cost?.output ?? 0,
+			cacheRead: spec.cost?.cacheRead ?? 0,
+			cacheWrite: spec.cost?.cacheWrite ?? 0,
+			...(spec.cost?.tiers !== undefined ? { tiers: spec.cost.tiers.map((tier) => ({ ...tier })) } : {}),
+			...(spec.cost?.serviceTierMultipliers !== undefined
+				? { serviceTierMultipliers: { ...spec.cost.serviceTierMultipliers } }
+				: {}),
+		},
+		contextWindow: spec.contextWindow ?? DEFAULT_CUSTOM_CONTEXT_WINDOW,
+		maxTokens: spec.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS,
+		...(mergedHeaders !== undefined ? { headers: mergedHeaders } : {}),
+		...(spec.compat !== undefined ? { compat: spec.compat as Model.Compatibility } : {}),
+		...(spec.thinkingLevelMap !== undefined
+			? { thinkingLevelMap: spec.thinkingLevelMap as Model.ThinkingLevelMap }
+			: {}),
+		...(spec.thinkingBudgets !== undefined ? { thinkingBudgets: spec.thinkingBudgets as Model.ThinkingBudgets } : {}),
+		...(spec.api !== undefined ? { api: spec.api as Model.APIMetadata } : {}),
+		...(mergedOptions !== undefined ? { options: mergedOptions } : {}),
+		...(mergedProviderOptions !== undefined ? { providerOptions: mergedProviderOptions } : {}),
+		...(providerOptionsKey !== undefined ? { providerOptionsKey } : {}),
+		...(spec.npm !== undefined ? { npm: spec.npm } : {}),
+	};
+};
+
+const customModelsFromStates = (states: ReadonlyArray<ProviderConnectionState>): Model.BuiltInModels => {
+	const out: Model.BuiltInModels = {};
+	for (const state of states) {
+		if (state.models === undefined || state.models.length === 0) continue;
+		const bucket: Record<string, Model.Info> = { ...out[state.providerId] };
+		for (const spec of state.models) {
+			const info = customModelInfo(state, spec);
+			if (info !== undefined) bucket[info.id] = info;
+		}
+		if (Object.keys(bucket).length > 0) out[state.providerId] = bucket;
+	}
+	return out;
+};
+
+/** Resolve a custom provider model declared on the host connector broker, if present. */
+export const customEntry = Effect.fn("ModelCatalog.customEntry")(function* (
+	broker: BrokerInterface | undefined,
+	provider: string,
+	id: string,
+) {
+	if (broker === undefined) return undefined;
+	const states = yield* broker.listProviderStates().pipe(Effect.orElseSucceed(() => []));
+	for (const state of states) {
+		if (state.providerId !== provider || state.models === undefined) continue;
+		const found = state.models.find((spec) => spec.id === id);
+		if (found !== undefined) return customModelInfo(state, found);
+	}
+	return undefined;
+});
+
 /**
- * The generated catalog with settings entries appended in layer order: a new provider or model is
- * added, and an entry for an existing one replaces it, as a later entry in a generated file would.
+ * The generated catalog with custom connector models and settings entries appended in layer order:
+ * a new provider or model is added, and an entry for an existing one replaces it.
  */
-export const effective = Effect.fn("ModelCatalog.effective")(function* (declared: ReadonlyArray<DeclaredModel>) {
+export const effective = Effect.fn("ModelCatalog.effective")(function* (
+	declared: ReadonlyArray<DeclaredModel>,
+	broker?: BrokerInterface,
+) {
 	const catalog: Model.BuiltInModels = { ...(yield* models) };
+	if (broker !== undefined) {
+		const states = yield* broker.listProviderStates().pipe(Effect.orElseSucceed(() => []));
+		for (const [providerId, entries] of Object.entries(customModelsFromStates(states))) {
+			if (entries !== undefined) catalog[providerId] = { ...catalog[providerId], ...entries };
+		}
+	}
 	for (const { entry: one } of declared) {
 		catalog[one.provider.id] = { ...catalog[one.provider.id], [one.id]: fromSettings(one) };
 	}
@@ -289,6 +391,7 @@ export type Credential = "apiKey" | "oauth" | "none";
 /** A provider this process can call, and how. */
 export interface Provider {
 	readonly id: string;
+	readonly icon?: string;
 	readonly credential: Credential;
 	readonly models: Readonly<Record<string, Model.Info>>;
 }
@@ -314,13 +417,17 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 ) {
 	const { authFile, broker } = yield* Credentials;
 	const settings = yield* Settings.Service;
-	const catalog = yield* effective((yield* settings.load(filter.hostDir)).models);
-	const brokerStates =
-		broker === undefined
-			? new Map<string, ProviderConnectionState>()
-			: new Map(
-					(yield* broker.listProviderStates().pipe(Effect.orElseSucceed(() => []))).map((s) => [s.providerId, s]),
-				);
+	const rawStates =
+		broker === undefined ? [] : yield* broker.listProviderStates().pipe(Effect.orElseSucceed(() => []));
+	const brokerStates = new Map<string, ProviderConnectionState>(rawStates.map((s) => [s.providerId, s]));
+	const declared = (yield* settings.load(filter.hostDir)).models;
+	const catalog: Model.BuiltInModels = { ...(yield* models) };
+	for (const [providerId, entries] of Object.entries(customModelsFromStates(rawStates))) {
+		if (entries !== undefined) catalog[providerId] = { ...catalog[providerId], ...entries };
+	}
+	for (const { entry: one } of declared) {
+		catalog[one.provider.id] = { ...catalog[one.provider.id], [one.id]: fromSettings(one) };
+	}
 	const usable: Array<Provider> = [];
 	for (const [id, entries] of Object.entries(catalog)) {
 		const first = entries === undefined ? undefined : Object.values(entries)[0];
@@ -336,7 +443,12 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 							availableModelIds: [...brokerState.availableModelIds],
 						})
 					: entries;
-			usable.push({ id, credential, models });
+			usable.push({
+				id,
+				...(brokerState.icon !== undefined ? { icon: brokerState.icon } : {}),
+				credential,
+				models,
+			});
 			continue;
 		}
 		const keyless =

@@ -6,8 +6,8 @@ import { Cmd } from "../../cmd.ts";
 import { authenticateConnection, formatConnectionLine, printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.login,
-	Effect.fn("CLI.connect.login")(function* ({ ref, apiKey, device, enterprise, browser, server, json }) {
+	Cmd.commands.connector.commands.login,
+	Effect.fn("CLI.connector.login")(function* ({ ref, apiKey, device, enterprise, browser, server, json }) {
 		const program = withConnectApi(server, (api) =>
 			Effect.gen(function* () {
 				const existing = yield* api.get(ref);

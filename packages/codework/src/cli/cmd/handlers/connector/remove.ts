@@ -6,18 +6,16 @@ import { Cmd } from "../../cmd.ts";
 import { printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.categories,
-	Effect.fn("CLI.connect.categories")(function* ({ server, json }) {
+	Cmd.commands.connector.commands.remove,
+	Effect.fn("CLI.connector.remove")(function* ({ ref, server, json }) {
 		const program = withConnectApi(server, (api) =>
 			Effect.gen(function* () {
-				const result = yield* api.catalog({});
+				const removed = yield* api.remove(ref);
 				if (json) {
-					yield* printJson(result.categories);
+					yield* printJson({ ref, removed });
 					return;
 				}
-				for (const cat of result.categories) {
-					yield* writeOut(`${cat.id.padEnd(16)} ${cat.name}\n`);
-				}
+				yield* writeOut(removed ? `Removed ${ref}\n` : `Connection "${ref}" not found\n`);
 			}),
 		);
 		return yield* program.pipe(Effect.catch(reportFailure));

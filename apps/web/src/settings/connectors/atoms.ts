@@ -23,7 +23,9 @@ export const connectionsAtom = (kind: ConnectorKind, machineId?: string) =>
 	);
 
 export const createConnectionAtom = Server.mutation("connections.create");
+export const createCustomConnectionAtom = Server.mutation("connections.createCustom");
 export const updateConnectionAtom = Server.mutation("connections.update");
+export const updateCustomConnectionAtom = Server.mutation("connections.updateCustom");
 export const removeConnectionAtom = Server.mutation("connections.remove");
 export const setApiKeyAtom = Server.mutation("connections.setApiKey");
 export const disconnectConnectionAtom = Server.mutation("connections.disconnect");

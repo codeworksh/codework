@@ -1,0 +1,28 @@
+{
+	"collisionTag": "Connector.ValidationError",
+	"createdSource": "custom",
+	"authedStatus": "active",
+	"updatedLabel": "Sarvam AI",
+	"listedSpecModels": [
+		{
+			"id": "sarvam-105b",
+			"contextWindow": 262144,
+			"reasoning": true
+		}
+	],
+	"state": {
+		"providerId": "custom.sarvam",
+		"name": "Sarvam AI",
+		"protocol": "openai",
+		"baseUrl": "https://api.sarvam.ai/v2",
+		"status": "active",
+		"models": [
+			{
+				"id": "sarvam-105b",
+				"contextWindow": 262144,
+				"reasoning": true
+			}
+		]
+	},
+	"resolvedBaseUrl": "https://api.sarvam.ai/v2"
+}

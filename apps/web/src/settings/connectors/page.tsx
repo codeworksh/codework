@@ -5,8 +5,10 @@ import {
 	ArrowClockwiseIcon,
 	ArrowsClockwiseIcon,
 	DotsThreeIcon,
+	PencilSimpleIcon,
 	PlugIcon,
 	PlugsConnectedIcon,
+	PlusIcon,
 	StarIcon,
 	TrashIcon,
 } from "@phosphor-icons/react";
@@ -36,6 +38,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import { codeworkKey } from "@/kernel/servers";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
 import { Failure, useWorkspace } from "../machines/shared";
@@ -49,6 +52,13 @@ import {
 	slugOf,
 	updateConnectionAtom,
 } from "./atoms";
+import {
+	AddCustomModelPanel,
+	CustomAddToggle,
+	CustomProviderPanel,
+	customModelsSummary,
+	monogramLabel,
+} from "./custom";
 import { ConnectorsDirectory, type DirectoryDrill, noMatchTitle } from "./directory";
 import { authSummary, CollapsiblePanel, ConnectToggle, InlineConnectPanel } from "./inline";
 
@@ -69,7 +79,7 @@ const statusTone = (status: ConnectionSummary["status"]): StatusTone => {
 
 const authLabel = (conn: ConnectionSummary, isPersonal: boolean): string => {
 	if (conn.authType === "env") return conn.sourceLabel;
-	if (conn.authType === "apikey") return "API Key";
+	if (conn.authType === "apikey") return conn.sourceLabel === "No API Key" ? "No API Key" : "API Key";
 	if (isPersonal) return "OAuth";
 	return conn.ownership === "shared" ? "OAuth · Shared" : "OAuth · Personal";
 };
@@ -81,7 +91,7 @@ const statusLabel = (conn: ConnectionSummary, isPersonal: boolean): string => {
 				? `Host Env · ${authLabel(conn, isPersonal)}`
 				: `Connected · ${authLabel(conn, isPersonal)}`;
 		case "not_connected":
-			return "Needs Sign-In";
+			return conn.authType === "apikey" ? "Needs API Key" : "Needs Sign-In";
 		case "expired":
 			return "Expired · Reconnect";
 		case "revoked":
@@ -135,15 +145,16 @@ function ConnectorMark({
 	readonly fallbackName: string;
 }) {
 	const providerId = spec?.capabilities.provider?.providerId;
+	const label = spec?.name ?? fallbackName;
 	return (
 		<div
 			aria-hidden
 			className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink"
 		>
 			{providerId !== undefined ? (
-				<ProviderIcon id={providerId} name={spec?.name ?? fallbackName} className="size-4.5" large />
+				<ProviderIcon id={providerId} name={monogramLabel(label)} icon={spec?.icon} className="size-4.5" large />
 			) : (
-				<Monogram id={spec?.id ?? fallbackId} name={spec?.name ?? fallbackName} large />
+				<Monogram id={spec?.id ?? fallbackId} name={monogramLabel(label)} large />
 			)}
 		</div>
 	);
@@ -177,7 +188,13 @@ function ConnectorRow({
 
 type ExpandedTarget =
 	| { readonly kind: "catalog"; readonly connectorId: string }
-	| { readonly kind: "connection"; readonly connectionId: string }
+	| {
+			readonly kind: "connection";
+			readonly connectionId: string;
+			readonly mode?: "edit" | "add-model";
+			readonly seed?: { readonly model: string; readonly advanced: string };
+	  }
+	| { readonly kind: "custom-add" }
 	| null;
 
 export function ConnectorsPage({
@@ -245,6 +262,16 @@ export function ConnectorsPage({
 		return map;
 	}, [connections]);
 
+	const customByConnectorId = useMemo(
+		() =>
+			new Map(
+				(connections ?? [])
+					.filter((conn) => conn.source === "custom")
+					.map((conn) => [conn.connectorId, conn] as const),
+			),
+		[connections],
+	);
+
 	const visibleCategories = useMemo(() => {
 		if (!catalog) return [];
 		const used = new Set(catalog.connectors.flatMap((c) => c.categories));
@@ -271,7 +298,7 @@ export function ConnectorsPage({
 
 	const handleToggleEnabled = async (conn: ConnectionSummary, enabled: boolean) => {
 		try {
-			await updateConnection({ payload: { ...machineField, ref: conn.id, enabled } });
+			await updateConnection({ payload: { ...machineField, ref: conn.id, enabled }, reactivityKeys: codeworkKey });
 			refreshConnections();
 		} catch (cause) {
 			toast.error(errorMessage(cause));
@@ -280,7 +307,10 @@ export function ConnectorsPage({
 
 	const handleMakeDefault = async (conn: ConnectionSummary) => {
 		try {
-			await updateConnection({ payload: { ...machineField, ref: conn.id, isDefault: true } });
+			await updateConnection({
+				payload: { ...machineField, ref: conn.id, isDefault: true },
+				reactivityKeys: codeworkKey,
+			});
 			refreshConnections();
 			toast.success(`${conn.uid} set as default`);
 		} catch (cause) {
@@ -290,7 +320,7 @@ export function ConnectorsPage({
 
 	const handleDisconnect = async (conn: ConnectionSummary) => {
 		try {
-			await disconnectConnection({ payload: { ...machineField, ref: conn.id } });
+			await disconnectConnection({ payload: { ...machineField, ref: conn.id }, reactivityKeys: codeworkKey });
 			refreshConnections();
 			toast.success(`Disconnected ${conn.uid}`);
 		} catch (cause) {
@@ -302,7 +332,7 @@ export function ConnectorsPage({
 		setRemoveBusy(true);
 		setRemoveError(null);
 		try {
-			await removeConnection({ payload: { ...machineField, ref: conn.id } });
+			await removeConnection({ payload: { ...machineField, ref: conn.id }, reactivityKeys: codeworkKey });
 			if (expanded?.kind === "connection" && expanded.connectionId === conn.id) {
 				setExpanded(null);
 			}
@@ -399,147 +429,299 @@ export function ConnectorsPage({
 			>
 				{connections === undefined ? (
 					<Placeholder rows={2} />
-				) : connections.length === 0 ? (
-					<EmptyState
-						icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
-						title={emptyConnectedTitle(kind)}
-						description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
-					/>
 				) : (
-					<Group>
-						{connections.map((conn) => {
-							const spec = catalogById.get(conn.connectorId);
-							const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
-							const displayName = conn.label ?? spec?.name ?? conn.connectorId;
-							const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
-							const status = [statusLabel(conn, isPersonal), conn.accountLabel]
-								.filter((part) => part !== undefined && part.length > 0)
-								.join(" · ");
-							return (
-								<div key={conn.id} data-connector>
-									<ConnectorRow
-										mark={
-											<ConnectorMark spec={spec} fallbackId={conn.connectorId} fallbackName={displayName} />
-										}
-										title={
-											<span className="flex min-w-0 flex-wrap items-center gap-2">
-												<span className="truncate">{displayName}</span>
-												<code
-													className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted"
-													title={conn.uid}
-												>
-													{conn.uid}
-												</code>
-											</span>
-										}
-										description={
-											<span className="flex min-w-0 items-center gap-2">
-												<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
-												{conn.isDefault && siblings > 1 && (
-													<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-muted">
-														Default
+					<div className="flex flex-col gap-3">
+						{connections.length === 0 ? (
+							<EmptyState
+								icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+								title={emptyConnectedTitle(kind)}
+								description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
+							/>
+						) : (
+							<Group>
+								{connections.map((conn, index) => {
+									const isCustom = conn.source === "custom";
+									const spec = isCustom ? conn.spec : catalogById.get(conn.connectorId);
+									const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
+									const isAddModel = isOpen && expanded.mode === "add-model";
+									const isLast = index === connections.length - 1;
+									const displayName = conn.label ?? spec?.name ?? conn.connectorId;
+									const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
+									const modelSummary = isCustom ? customModelsSummary(conn) : undefined;
+									const status = [statusLabel(conn, isPersonal), conn.accountLabel]
+										.filter((part) => part !== undefined && part.length > 0)
+										.join(" · ");
+									return (
+										<div key={conn.id} data-connector>
+											<ConnectorRow
+												mark={
+													<ConnectorMark
+														spec={spec}
+														fallbackId={conn.connectorId}
+														fallbackName={displayName}
+													/>
+												}
+												title={
+													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+														<span className="truncate">{displayName}</span>
+														<code
+															className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted"
+															title={conn.uid}
+														>
+															{conn.uid}
+														</code>
 													</span>
-												)}
-											</span>
-										}
-									>
-										<div className="flex shrink-0 items-center gap-2">
-											{!conn.readOnly && kind === "mcp" && (
-												<Switch
-													checked={conn.enabled}
-													aria-label={`Enable ${conn.uid}`}
-													onCheckedChange={(checked) => void handleToggleEnabled(conn, checked)}
-												/>
-											)}
-											{!conn.readOnly && (conn.status !== "active" || isOpen) && spec !== undefined && (
-												<ConnectToggle
-													open={isOpen}
-													name={displayName}
-													action="sign-in"
-													onClick={() =>
-														setExpanded(isOpen ? null : { kind: "connection", connectionId: conn.id })
-													}
-												/>
-											)}
-											{!conn.readOnly && (
-												<DropdownMenu>
-													<DropdownMenuTrigger asChild>
-														<Button
-															type="button"
-															variant="ghost"
-															size="icon-sm"
-															aria-label={`Actions for ${conn.uid}`}
-															className="relative before:absolute before:-inset-2 before:content-['']"
-														>
-															<DotsThreeIcon weight="bold" aria-hidden />
-														</Button>
-													</DropdownMenuTrigger>
-													<DropdownMenuContent align="end">
-														{spec !== undefined && (
-															<DropdownMenuItem
-																className={MENU_DENSE}
-																onSelect={() =>
-																	setExpanded({ kind: "connection", connectionId: conn.id })
+												}
+												description={
+													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+														<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
+														{modelSummary !== undefined && (
+															<code
+																className="max-w-full truncate font-mono text-2xs text-ink-muted/80 tabular-nums"
+																title={modelSummary.title}
+															>
+																{modelSummary.label}
+															</code>
+														)}
+														{conn.isDefault && siblings > 1 && (
+															<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-muted">
+																Default
+															</span>
+														)}
+													</span>
+												}
+											>
+												<div className="flex shrink-0 items-center gap-2">
+													{!conn.readOnly && kind === "mcp" && (
+														<Switch
+															checked={conn.enabled}
+															aria-label={`Enable ${conn.uid}`}
+															onCheckedChange={(checked) => void handleToggleEnabled(conn, checked)}
+														/>
+													)}
+													{!conn.readOnly && isCustom && (conn.status !== "active" || isOpen) && (
+														<CustomAddToggle
+															open={isOpen}
+															label="Edit"
+															name={displayName}
+															onClick={() =>
+																setExpanded(
+																	isOpen
+																		? null
+																		: { kind: "connection", connectionId: conn.id, mode: "edit" },
+																)
+															}
+														/>
+													)}
+													{!conn.readOnly &&
+														!isCustom &&
+														(conn.status !== "active" || isOpen) &&
+														spec !== undefined && (
+															<ConnectToggle
+																open={isOpen}
+																name={displayName}
+																action="sign-in"
+																onClick={() =>
+																	setExpanded(
+																		isOpen ? null : { kind: "connection", connectionId: conn.id },
+																	)
 																}
-															>
-																<ArrowsClockwiseIcon aria-hidden />
-																<span>Reconnect</span>
-															</DropdownMenuItem>
+															/>
 														)}
-														{!conn.isDefault && (
-															<DropdownMenuItem
-																className={MENU_DENSE}
-																onSelect={() => void handleMakeDefault(conn)}
-															>
-																<StarIcon aria-hidden />
-																<span>Set as Default</span>
-															</DropdownMenuItem>
-														)}
-														{conn.status === "active" && (
-															<DropdownMenuItem
-																className={MENU_DENSE}
-																onSelect={() => void handleDisconnect(conn)}
-															>
-																<PlugIcon aria-hidden />
-																<span>Disconnect</span>
-															</DropdownMenuItem>
-														)}
-														<DropdownMenuItem
-															className={MENU_DENSE}
-															variant="destructive"
-															onSelect={() => setRemoving(conn)}
-														>
-															<TrashIcon aria-hidden />
-															<span>Remove</span>
-														</DropdownMenuItem>
-													</DropdownMenuContent>
-												</DropdownMenu>
+													{!conn.readOnly && (
+														<DropdownMenu>
+															<DropdownMenuTrigger asChild>
+																<Button
+																	type="button"
+																	variant="ghost"
+																	size="icon-sm"
+																	aria-label={`Actions for ${conn.uid}`}
+																	className="relative before:absolute before:-inset-1.5 before:content-['']"
+																>
+																	<DotsThreeIcon weight="bold" aria-hidden />
+																</Button>
+															</DropdownMenuTrigger>
+															<DropdownMenuContent align="end">
+																{isCustom ? (
+																	<>
+																		<DropdownMenuItem
+																			className={MENU_DENSE}
+																			onSelect={() =>
+																				setExpanded({
+																					kind: "connection",
+																					connectionId: conn.id,
+																					mode: "add-model",
+																				})
+																			}
+																		>
+																			<PlusIcon aria-hidden />
+																			<span>Add Model</span>
+																		</DropdownMenuItem>
+																		<DropdownMenuItem
+																			className={MENU_DENSE}
+																			onSelect={() =>
+																				setExpanded({
+																					kind: "connection",
+																					connectionId: conn.id,
+																					mode: "edit",
+																				})
+																			}
+																		>
+																			<PencilSimpleIcon aria-hidden />
+																			<span>Edit</span>
+																		</DropdownMenuItem>
+																	</>
+																) : (
+																	spec !== undefined && (
+																		<DropdownMenuItem
+																			className={MENU_DENSE}
+																			onSelect={() =>
+																				setExpanded({ kind: "connection", connectionId: conn.id })
+																			}
+																		>
+																			<ArrowsClockwiseIcon aria-hidden />
+																			<span>Reconnect</span>
+																		</DropdownMenuItem>
+																	)
+																)}
+																{!conn.isDefault && (
+																	<DropdownMenuItem
+																		className={MENU_DENSE}
+																		onSelect={() => void handleMakeDefault(conn)}
+																	>
+																		<StarIcon aria-hidden />
+																		<span>Set as Default</span>
+																	</DropdownMenuItem>
+																)}
+																{conn.status === "active" && (
+																	<DropdownMenuItem
+																		className={MENU_DENSE}
+																		onSelect={() => void handleDisconnect(conn)}
+																	>
+																		<PlugIcon aria-hidden />
+																		<span>Disconnect</span>
+																	</DropdownMenuItem>
+																)}
+																<DropdownMenuItem
+																	className={MENU_DENSE}
+																	variant="destructive"
+																	onSelect={() => setRemoving(conn)}
+																>
+																	<TrashIcon aria-hidden />
+																	<span>Remove</span>
+																</DropdownMenuItem>
+															</DropdownMenuContent>
+														</DropdownMenu>
+													)}
+												</div>
+											</ConnectorRow>
+
+											{isCustom ? (
+												<CollapsiblePanel open={isOpen}>
+													{isAddModel ? (
+														<AddCustomModelPanel
+															key={`${machineId ?? "default"}-${conn.id}-add-${conn.updatedAt}`}
+															existing={conn}
+															initialModel={expanded.seed?.model}
+															initialAdvanced={expanded.seed?.advanced}
+															machineId={machineId}
+															roundedBottom={isLast}
+															onSaved={(providerName, modelName) => {
+																refreshConnections();
+																toast.success(`Added ${modelName} to ${providerName}`);
+															}}
+															onClose={() => setExpanded(null)}
+														/>
+													) : (
+														<CustomProviderPanel
+															key={`${machineId ?? "default"}-${conn.id}-${conn.updatedAt}`}
+															existing={conn}
+															machineId={machineId}
+															machineName={machine?.name}
+															roundedBottom={isLast}
+															onSaved={(name) => {
+																refreshConnections();
+																toast.success(`Updated ${name}`);
+															}}
+															onClose={() => setExpanded(null)}
+														/>
+													)}
+												</CollapsiblePanel>
+											) : (
+												spec !== undefined && (
+													<CollapsiblePanel open={isOpen}>
+														<InlineConnectPanel
+															key={`${machineId ?? "default"}-${conn.id}`}
+															open={isOpen}
+															connector={spec}
+															existing={conn}
+															machineId={machineId}
+															machineName={machine?.name}
+															isPersonal={isPersonal}
+															onConnected={() => {
+																refreshConnections();
+																toast.success(`Updated ${spec.name}`);
+															}}
+															onClose={() => setExpanded(null)}
+														/>
+													</CollapsiblePanel>
+												)
 											)}
 										</div>
+									);
+								})}
+							</Group>
+						)}
+
+						{kind === "provider" && (
+							<Group>
+								<div data-connector>
+									<ConnectorRow
+										mark={
+											<div
+												aria-hidden
+												className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink-muted"
+											>
+												<PlusIcon size={15} aria-hidden />
+											</div>
+										}
+										title="Add Custom Provider"
+										description="A base URL, a protocol, and the model the endpoint serves."
+									>
+										<CustomAddToggle
+											open={expanded?.kind === "custom-add"}
+											onClick={() =>
+												setExpanded(expanded?.kind === "custom-add" ? null : { kind: "custom-add" })
+											}
+										/>
 									</ConnectorRow>
 
-									{spec !== undefined && (
-										<CollapsiblePanel open={isOpen}>
-											<InlineConnectPanel
-												key={`${machineId ?? "default"}-${conn.id}`}
-												open={isOpen}
-												connector={spec}
-												existing={conn}
-												machineId={machineId}
-												machineName={machine?.name}
-												isPersonal={isPersonal}
-												onConnected={() => {
-													refreshConnections();
-													toast.success(`Updated ${spec.name}`);
-												}}
-												onClose={() => setExpanded(null)}
-											/>
-										</CollapsiblePanel>
-									)}
+									<CollapsiblePanel open={expanded?.kind === "custom-add"}>
+										<CustomProviderPanel
+											key={`${machineId ?? "default"}-custom-new`}
+											existingCustomByConnectorId={customByConnectorId}
+											machineId={machineId}
+											machineName={machine?.name}
+											roundedBottom
+											onAddModelToExisting={(target, seed) =>
+												setExpanded({
+													kind: "connection",
+													connectionId: target.id,
+													mode: "add-model",
+													seed,
+												})
+											}
+											onSaved={(name) => {
+												refreshConnections();
+												toast.success(`Connected ${name}`);
+											}}
+											onClose={() => setExpanded(null)}
+										/>
+									</CollapsiblePanel>
 								</div>
-							);
-						})}
-					</Group>
+							</Group>
+						)}
+					</div>
 				)}
 			</Section>
 

@@ -4,6 +4,7 @@ import {
 	AuthRequiredError,
 	CONNECTION_SLUG_PATTERN,
 	CONNECTION_UID_PATTERN,
+	CONNECTOR_ID_PATTERN,
 	ConnectionConflictError,
 	type ConnectionConfig,
 	ConnectionID,
@@ -15,11 +16,15 @@ import {
 	ConnectorNotFoundError,
 	type ConnectorSpec,
 	ConnectorValidationError,
+	type CustomConnectorInput,
+	type CustomProviderProtocol,
 	type DevicePollResult,
 	type DeviceStartResult,
+	type HeaderInjection,
 	HostNotAllowedError,
 	type OAuthStartResult,
 	type Ownership,
+	type ProviderModelSpec,
 	type StoredAuthType,
 	formatUid,
 	hostMatches,
@@ -66,6 +71,17 @@ export interface CreateConnectionInput {
 	readonly config?: ConnectionConfig | undefined;
 }
 
+export interface CreateCustomConnectionInput {
+	readonly custom: CustomConnectorInput;
+	readonly slug?: string | undefined;
+	readonly label?: string | undefined;
+	readonly apiKey?: string | undefined;
+	readonly ownership?: Ownership | undefined;
+	readonly enabled?: boolean | undefined;
+	readonly isDefault?: boolean | undefined;
+	readonly config?: ConnectionConfig | undefined;
+}
+
 export interface UpdateConnectionPatch {
 	readonly ref: string;
 	readonly uid?: string | undefined;
@@ -74,6 +90,12 @@ export interface UpdateConnectionPatch {
 	readonly enabled?: boolean | undefined;
 	readonly isDefault?: boolean | undefined;
 	readonly config?: ConnectionConfig | undefined;
+}
+
+export interface UpdateCustomConnectionPatch {
+	readonly ref: string;
+	readonly custom: CustomConnectorInput;
+	readonly label?: string | null | undefined;
 }
 
 export interface ServiceInterface extends Connector.BrokerInterface {
@@ -96,7 +118,9 @@ export interface ServiceInterface extends Connector.BrokerInterface {
 	}) => Effect.Effect<ReadonlyArray<ConnectionSummary>, ConnectorError>;
 	readonly get: (ref: string) => Effect.Effect<ConnectionSummary, ConnectorError>;
 	readonly create: (input: CreateConnectionInput) => Effect.Effect<ConnectionSummary, ConnectorError>;
+	readonly createCustom: (input: CreateCustomConnectionInput) => Effect.Effect<ConnectionSummary, ConnectorError>;
 	readonly update: (input: UpdateConnectionPatch) => Effect.Effect<ConnectionSummary, ConnectorError>;
+	readonly updateCustom: (input: UpdateCustomConnectionPatch) => Effect.Effect<ConnectionSummary, ConnectorError>;
 	readonly remove: (ref: string) => Effect.Effect<boolean, ConnectorError>;
 	readonly setApiKey: (ref: string, apiKey: string) => Effect.Effect<ConnectionSummary, ConnectorError>;
 	readonly disconnect: (ref: string) => Effect.Effect<ConnectionSummary, ConnectorError>;
@@ -152,7 +176,12 @@ const summarizeStored = (row: ConnectionRow, cred: CredentialRow | undefined, no
 	) {
 		status = "expired";
 	}
-	const sourceLabel = row.authType === "oauth" ? `OAuth (${row.ownership})` : `API key (${row.ownership})`;
+	const sourceLabel =
+		row.authType === "oauth"
+			? `OAuth (${row.ownership})`
+			: row.source === "custom" && cred?.secret.type === "apikey" && cred.secret.apiKey.length === 0
+				? "No API Key"
+				: `API key (${row.ownership})`;
 	const accountLabel = cred?.secret.type === "oauth" ? cred.secret.accountLabel : undefined;
 
 	return {
@@ -174,6 +203,7 @@ const summarizeStored = (row: ConnectionRow, cred: CredentialRow | undefined, no
 		...(cred?.expiresAt !== undefined ? { expiresAt: cred.expiresAt } : {}),
 		allowedHosts: row.allowedHosts,
 		config: row.config,
+		...(row.source === "custom" && row.spec !== undefined ? { spec: row.spec } : {}),
 		readOnly: false,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
@@ -237,6 +267,196 @@ const validateHost = (
 			message: `Host "${targetHost}" is not allowed for connection "${uid}"`,
 		}),
 	);
+};
+
+const DEFAULT_CUSTOM_PROVIDER_DESCRIPTION = "A custom provider requires custom integration";
+
+const slugifyName = (name: string): string =>
+	name
+		.normalize("NFKD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+/, "")
+		.slice(0, 40)
+		.replace(/-+$/, "");
+
+const hostOfUrl = (rawUrl: string): string | undefined => {
+	const trimmed = rawUrl.trim();
+	if (!/^https?:\/\//i.test(trimmed)) return undefined;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+		return parsed.hostname.length > 0 ? parsed.hostname.toLowerCase() : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+const defaultAuthHeaderForProtocol = (protocol: CustomProviderProtocol): HeaderInjection => {
+	if (protocol === "anthropic" || protocol === "google-vertex-anthropic") {
+		return { in: "header", name: "x-api-key" };
+	}
+	if (protocol === "google") {
+		return { in: "header", name: "x-goog-api-key" };
+	}
+	return { in: "header", name: "Authorization", prefix: "Bearer " };
+};
+
+const compileCustomSpec = (
+	custom: CustomConnectorInput,
+	catalog: ConnectorCatalog,
+	existing?: ConnectionRow,
+): Effect.Effect<ConnectorSpec, ConnectorValidationError> => {
+	switch (custom.kind) {
+		case "provider": {
+			const name = custom.name.trim();
+			if (name.length < 2) {
+				return Effect.fail(
+					new ConnectorValidationError({ message: "Provider name must be at least two characters" }),
+				);
+			}
+
+			let connectorId: string;
+			if (existing !== undefined) {
+				if (!existing.kinds.includes("provider")) {
+					return Effect.fail(
+						new ConnectorValidationError({
+							message: `Connection "${existing.uid}" is not a provider connector`,
+						}),
+					);
+				}
+				connectorId = existing.connectorId;
+			} else {
+				const slug = slugifyName(name);
+				if (!CONNECTION_SLUG_PATTERN.test(slug)) {
+					return Effect.fail(
+						new ConnectorValidationError({
+							message: `Provider name "${name}" must contain letters or numbers`,
+						}),
+					);
+				}
+				if (findConnectorByProviderId(catalog, slug) !== undefined) {
+					return Effect.fail(
+						new ConnectorValidationError({
+							message: `"${slug}" is reserved by a built-in catalog provider`,
+						}),
+					);
+				}
+				connectorId = `custom.${slug}`;
+				if (!CONNECTOR_ID_PATTERN.test(connectorId) || catalog.connectors[connectorId] !== undefined) {
+					return Effect.fail(
+						new ConnectorValidationError({
+							message: `Custom connector id "${connectorId}" conflicts with a catalog connector`,
+						}),
+					);
+				}
+			}
+
+			const providerId = existing?.spec?.capabilities.provider?.providerId ?? connectorId;
+			if (findConnectorByProviderId(catalog, providerId) !== undefined) {
+				return Effect.fail(
+					new ConnectorValidationError({
+						message: `Custom providerId "${providerId}" conflicts with a built-in catalog provider`,
+					}),
+				);
+			}
+
+			const baseUrl = custom.baseUrl.trim();
+			const defaultHost = hostOfUrl(baseUrl);
+			if (defaultHost === undefined) {
+				return Effect.fail(
+					new ConnectorValidationError({
+						message: "Custom provider requires a valid http:// or https:// baseUrl",
+					}),
+				);
+			}
+
+			let icon: string | undefined;
+			if (custom.icon !== undefined && custom.icon.trim().length > 0) {
+				if (hostOfUrl(custom.icon) === undefined) {
+					return Effect.fail(
+						new ConnectorValidationError({
+							message: "Custom provider icon must be a valid http:// or https:// URL",
+						}),
+					);
+				}
+				icon = custom.icon.trim();
+			}
+
+			const allowedHosts =
+				custom.allowedHosts !== undefined
+					? custom.allowedHosts.map((host) => host.trim().toLowerCase()).filter((host) => host.length > 0)
+					: [defaultHost];
+			if (allowedHosts.length === 0) {
+				return Effect.fail(
+					new ConnectorValidationError({ message: "Custom provider must specify at least one allowed host" }),
+				);
+			}
+
+			if (custom.models.length === 0) {
+				return Effect.fail(
+					new ConnectorValidationError({ message: "Custom provider requires at least one model" }),
+				);
+			}
+			const seenModels = new Set<string>();
+			const models: Array<ProviderModelSpec> = [];
+			for (const model of custom.models) {
+				const id = model.id.trim();
+				if (id.length === 0) {
+					return Effect.fail(
+						new ConnectorValidationError({ message: "Each custom model must have a non-empty id" }),
+					);
+				}
+				if (seenModels.has(id)) {
+					return Effect.fail(new ConnectorValidationError({ message: `Duplicate custom model id "${id}"` }));
+				}
+				seenModels.add(id);
+				models.push(model.id === id ? model : Object.assign({}, model, { id }));
+			}
+
+			const description =
+				custom.description !== undefined && custom.description.trim().length > 0
+					? custom.description.trim()
+					: DEFAULT_CUSTOM_PROVIDER_DESCRIPTION;
+
+			return Effect.succeed({
+				id: connectorId,
+				name,
+				description,
+				...(icon !== undefined ? { icon } : {}),
+				kinds: ["provider"],
+				categories: [],
+				allowedHosts,
+				capabilities: {
+					provider: {
+						providerId,
+						protocol: custom.protocol,
+						baseUrl,
+						models,
+						...(custom.headers !== undefined && Object.keys(custom.headers).length > 0
+							? { headers: custom.headers }
+							: {}),
+						...(custom.options !== undefined && Object.keys(custom.options).length > 0
+							? { options: custom.options }
+							: {}),
+						...(custom.providerOptions !== undefined && Object.keys(custom.providerOptions).length > 0
+							? { providerOptions: custom.providerOptions }
+							: {}),
+						...(custom.providerOptionsKey !== undefined && custom.providerOptionsKey.trim().length > 0
+							? { providerOptionsKey: custom.providerOptionsKey.trim() }
+							: {}),
+					},
+				},
+				auth: {
+					apikey: {
+						defaultOwnership: "shared",
+						inject: custom.authHeader ?? defaultAuthHeaderForProtocol(custom.protocol),
+					},
+				},
+			});
+		}
+	}
 };
 
 const make = (options: LayerOptions = {}) =>
@@ -316,7 +536,7 @@ const make = (options: LayerOptions = {}) =>
 				const fields = resolveFields(spec, row, getEnv());
 
 				if (row.authType === "apikey") {
-					if (cred.secret.type !== "apikey" || cred.secret.apiKey.length === 0) {
+					if (cred.secret.type !== "apikey" || (row.source !== "custom" && cred.secret.apiKey.length === 0)) {
 						return yield* new AuthRequiredError({
 							connectionId: row.id,
 							uid: row.uid,
@@ -325,7 +545,10 @@ const make = (options: LayerOptions = {}) =>
 							message: `Connection "${row.uid}" has no API key stored`,
 						});
 					}
-					const headers = applyHeaderInjection(spec.auth.apikey?.inject, cred.secret.apiKey);
+					const headers =
+						cred.secret.apiKey.length > 0
+							? applyHeaderInjection(spec.auth.apikey?.inject, cred.secret.apiKey)
+							: undefined;
 					return {
 						connectionId: row.id,
 						uid: row.uid,
@@ -335,7 +558,7 @@ const make = (options: LayerOptions = {}) =>
 							? { baseUrl: spec.capabilities.provider.baseUrl }
 							: {}),
 						...(fields !== undefined ? { fields } : {}),
-						sourceLabel: `API key (${row.ownership})`,
+						sourceLabel: cred.secret.apiKey.length === 0 ? "No API Key" : `API key (${row.ownership})`,
 					};
 				}
 
@@ -611,6 +834,59 @@ const make = (options: LayerOptions = {}) =>
 						return summarizeStored(row, undefined, now);
 					}),
 
+				createCustom: (input) =>
+					Effect.gen(function* () {
+						const actor = yield* Actor.Current;
+						const spec = yield* compileCustomSpec(input.custom, cachedCatalog);
+						const slug = (input.slug ?? "default").trim().toLowerCase();
+						if (!CONNECTION_SLUG_PATTERN.test(slug)) {
+							return yield* new ConnectorValidationError({
+								message: `Invalid connection name "${slug}". Use lowercase letters, numbers, and hyphens.`,
+							});
+						}
+						const uid = formatUid(spec.id, slug);
+						if (db.findConnection(actor.scope, uid) !== undefined) {
+							return yield* new ConnectionConflictError({
+								uid,
+								message: `Connection "${uid}" already exists in this workspace`,
+							});
+						}
+						const apiKey = input.apiKey?.trim() ?? "";
+
+						const ownership: Ownership = input.ownership ?? spec.auth.apikey?.defaultOwnership ?? "shared";
+						const existingSame = db.listConnections(actor.scope, { connectorId: spec.id });
+						const isDefault = input.isDefault ?? existingSame.length === 0;
+
+						const now = yield* Clock.currentTimeMillis;
+						const row = db.insertConnection({
+							id: ConnectionID.create(),
+							workspaceId: actor.scope,
+							uid,
+							label: input.label ?? spec.name,
+							source: "custom",
+							connectorId: spec.id,
+							kinds: spec.kinds,
+							authType: "apikey",
+							ownership,
+							enabled: input.enabled ?? true,
+							isDefault,
+							allowedHosts: spec.allowedHosts,
+							config: input.config ?? {},
+							spec,
+							now,
+						});
+						const subject = subjectFor(row, actor);
+						const cred = db.upsertCredential({
+							connectionId: row.id,
+							subjectType: subject.type,
+							subjectId: subject.id,
+							secret: { type: "apikey", apiKey },
+							status: "active",
+							now,
+						});
+						return summarizeStored(row, cred, now);
+					}),
+
 				update: (input) =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
@@ -654,6 +930,39 @@ const make = (options: LayerOptions = {}) =>
 						return summarizeStored(updated, db.getCredential(updated.id, subject.type, subject.id), now);
 					}),
 
+				updateCustom: (input) =>
+					Effect.gen(function* () {
+						const actor = yield* Actor.Current;
+						const row = db.findConnection(actor.scope, input.ref);
+						if (row === undefined) {
+							return yield* new ConnectionNotFoundError({
+								ref: input.ref,
+								message: `Connection "${input.ref}" not found`,
+							});
+						}
+						if (row.source !== "custom") {
+							return yield* new ConnectorValidationError({
+								message: `Connection "${row.uid}" is a catalog connection and cannot be edited as custom`,
+							});
+						}
+						const spec = yield* compileCustomSpec(input.custom, cachedCatalog, row);
+						const now = yield* Clock.currentTimeMillis;
+						const updated = db.updateConnection(row.id, {
+							label: input.label !== undefined ? input.label : spec.name,
+							allowedHosts: spec.allowedHosts,
+							spec,
+							now,
+						});
+						if (updated === undefined) {
+							return yield* new ConnectionNotFoundError({
+								ref: input.ref,
+								message: `Connection "${input.ref}" not found`,
+							});
+						}
+						const subject = subjectFor(updated, actor);
+						return summarizeStored(updated, db.getCredential(updated.id, subject.type, subject.id), now);
+					}),
+
 				remove: (ref) =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
@@ -666,15 +975,15 @@ const make = (options: LayerOptions = {}) =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
 						const trimmed = apiKey.trim();
-						if (trimmed.length === 0) {
-							return yield* new ConnectorValidationError({ message: "API key cannot be empty" });
-						}
 						const row = db.findConnection(actor.scope, ref);
 						if (row === undefined) {
 							return yield* new ConnectionNotFoundError({
 								ref,
 								message: `Connection "${ref}" not found`,
 							});
+						}
+						if (row.source !== "custom" && trimmed.length === 0) {
+							return yield* new ConnectorValidationError({ message: "API key cannot be empty" });
 						}
 						if (row.authType !== "apikey") {
 							return yield* new ConnectorValidationError({
@@ -886,16 +1195,24 @@ const make = (options: LayerOptions = {}) =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
 						const spec = findConnectorByProviderId(cachedCatalog, providerId);
-						if (spec === undefined) return undefined;
-
-						// Stored-first precedence: an explicit stored Connection owns the provider;
-						// ambient env is consulted only when no explicit enabled Connection exists.
-						const rows = db.listConnections(actor.scope, { connectorId: spec.id, enabled: true });
-						const chosen = rows.find((r) => r.isDefault) ?? rows[0];
+						if (spec !== undefined) {
+							// Stored-first precedence: an explicit stored Connection owns the provider;
+							// ambient env is consulted only when no explicit enabled Connection exists.
+							const rows = db.listConnections(actor.scope, { connectorId: spec.id, enabled: true });
+							const chosen = rows.find((r) => r.isDefault) ?? rows[0];
+							if (chosen !== undefined) {
+								return yield* resolveRowSecret(chosen, actor, {});
+							}
+							return yield* resolveEnvFallback(spec, undefined);
+						}
+						const customRows = db
+							.listConnections(actor.scope, { kind: "provider", enabled: true })
+							.filter((r) => r.source === "custom" && r.spec?.capabilities.provider?.providerId === providerId);
+						const chosen = customRows.find((r) => r.isDefault) ?? customRows[0];
 						if (chosen !== undefined) {
 							return yield* resolveRowSecret(chosen, actor, {});
 						}
-						return yield* resolveEnvFallback(spec, undefined);
+						return undefined;
 					}),
 
 				mcpConnections: () =>
@@ -977,6 +1294,38 @@ const make = (options: LayerOptions = {}) =>
 									});
 								}
 							}
+						}
+						const seenCustom = new Set<string>();
+						for (const row of db.listConnections(actor.scope, { kind: "provider", enabled: true })) {
+							if (row.source !== "custom" || row.spec === undefined) continue;
+							const provider = row.spec.capabilities.provider;
+							if (provider === undefined || seenCustom.has(provider.providerId)) continue;
+							seenCustom.add(provider.providerId);
+							const subject = subjectFor(row, actor);
+							const cred = db.getCredential(row.id, subject.type, subject.id);
+							const summary = summarizeStored(row, cred, now);
+							states.push({
+								providerId: provider.providerId,
+								connectorId: row.connectorId,
+								uid: row.uid,
+								name: row.label ?? row.spec.name,
+								...(row.spec.icon !== undefined ? { icon: row.spec.icon } : {}),
+								source: "custom",
+								...(provider.protocol !== undefined ? { protocol: provider.protocol } : {}),
+								...(provider.baseUrl !== undefined ? { baseUrl: provider.baseUrl } : {}),
+								...(provider.models !== undefined ? { models: provider.models } : {}),
+								...(provider.headers !== undefined ? { headers: provider.headers } : {}),
+								...(provider.options !== undefined ? { options: provider.options } : {}),
+								...(provider.providerOptions !== undefined
+									? { providerOptions: provider.providerOptions }
+									: {}),
+								...(provider.providerOptionsKey !== undefined
+									? { providerOptionsKey: provider.providerOptionsKey }
+									: {}),
+								authType: row.authType,
+								status: summary.status,
+								sourceLabel: summary.sourceLabel,
+							});
 						}
 						return states;
 					}),

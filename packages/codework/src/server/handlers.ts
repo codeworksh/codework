@@ -456,7 +456,7 @@ export const layer = Contract.Api.toLayer(
 				const entry =
 					chosen === undefined
 						? undefined
-						: (yield* ModelCatalog.effective(loaded.models))[chosen.provider]?.[chosen.id];
+						: (yield* ModelCatalog.effective(loaded.models, connectors))[chosen.provider]?.[chosen.id];
 				return {
 					providers: providers.flatMap((provider) => {
 						const models = Object.values(provider.models);
@@ -467,6 +467,7 @@ export const layer = Contract.Api.toLayer(
 									{
 										id: provider.id,
 										name: first.provider.name,
+										...(provider.icon !== undefined ? { icon: provider.icon } : {}),
 										models: models.map((info) => ({
 											id: info.id,
 											name: info.name,
@@ -870,7 +871,9 @@ export const layer = Contract.Api.toLayer(
 			"connections.list": (input) => connectors.list(input),
 			"connections.get": ({ ref }) => connectors.get(ref),
 			"connections.create": (input) => connectors.create(input),
+			"connections.createCustom": (input) => connectors.createCustom(input),
 			"connections.update": (input) => connectors.update(input),
+			"connections.updateCustom": (input) => connectors.updateCustom(input),
 			"connections.remove": ({ ref }) => connectors.remove(ref).pipe(Effect.map((removed) => ({ removed }))),
 			"connections.setApiKey": ({ ref, apiKey }) => connectors.setApiKey(ref, apiKey),
 			"connections.disconnect": ({ ref }) => connectors.disconnect(ref),

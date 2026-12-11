@@ -6,8 +6,8 @@ import { Cmd } from "../../cmd.ts";
 import { formatConnectionLine, printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.list,
-	Effect.fn("CLI.connect.list")(function* ({ kind, connector, includeEnv, server, json }) {
+	Cmd.commands.connector.commands.list,
+	Effect.fn("CLI.connector.list")(function* ({ kind, connector, includeEnv, server, json }) {
 		const program = withConnectApi(server, (api) =>
 			Effect.gen(function* () {
 				const items = yield* api.list({
@@ -20,7 +20,7 @@ export default Runtime.handler(
 					return;
 				}
 				if (items.length === 0) {
-					yield* writeOut("No connections configured. Run `codework connect discover` to browse connectors.\n");
+					yield* writeOut("No connections configured. Run `codework connector discover` to browse connectors.\n");
 					return;
 				}
 				for (const item of items) {

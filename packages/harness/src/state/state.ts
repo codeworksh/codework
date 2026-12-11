@@ -393,6 +393,7 @@ export const layer = (
 					model: composed.model,
 					settings: composed.block,
 					models: loadedSettings.models,
+					broker: credentials.broker,
 				});
 				// The chosen level stays as written. What runs, is stamped on the message and is shown is
 				// the nearest level this model supports, re-fitted whenever the model changes.
