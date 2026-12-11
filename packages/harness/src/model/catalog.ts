@@ -270,8 +270,8 @@ export const entry = (declared: ReadonlyArray<DeclaredModel>, provider: string, 
 
 const knownProtocols: ReadonlySet<string> = new Set(Object.values(Model.KnownProviderEnum));
 
-const DEFAULT_CUSTOM_CONTEXT_WINDOW = 131_072;
-const DEFAULT_CUSTOM_MAX_TOKENS = 32_768;
+const DEFAULT_CUSTOM_CONTEXT_WINDOW = 128_000;
+const DEFAULT_CUSTOM_MAX_TOKENS = 16_384;
 
 /** Materialize one custom connector's `ProviderModelSpec` into a valid aikit `Model.Info`. */
 export const customModelInfo = (state: ProviderConnectionState, spec: ProviderModelSpec): Model.Info | undefined => {
