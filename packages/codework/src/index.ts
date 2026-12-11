@@ -36,8 +36,8 @@ const Handlers = Runtime.handlers(Cmd, {
 		categories: () => import("./cli/cmd/handlers/connector/categories.ts"),
 		create: () => import("./cli/cmd/handlers/connector/create.ts"),
 		add: {
-			provider: () => import("./cli/cmd/handlers/connector/add-provider.ts"),
-			model: () => import("./cli/cmd/handlers/connector/add-model.ts"),
+			provider: () => import("./cli/cmd/handlers/connector/provider/add.ts"),
+			model: () => import("./cli/cmd/handlers/connector/model/add.ts"),
 		},
 		login: () => import("./cli/cmd/handlers/connector/login.ts"),
 		list: () => import("./cli/cmd/handlers/connector/list.ts"),

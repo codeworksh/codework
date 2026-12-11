@@ -1,11 +1,11 @@
 import type { CustomProviderInput, HeaderInjection } from "@codeworksh/schema/connector";
 import { Effect, Option } from "effect";
-import * as Runtime from "../../../../framework/runtime.ts";
-import { reportFailure } from "../../../error.ts";
-import { writeOut } from "../../../output.ts";
-import { Cmd } from "../../cmd.ts";
-import { buildModelSpec, isPlainObject, parseAdvanced } from "./custom.ts";
-import { formatConnectionLine, printJson, withConnectApi } from "./shared.ts";
+import * as Runtime from "../../../../../framework/runtime.ts";
+import { reportFailure } from "../../../../error.ts";
+import { writeOut } from "../../../../output.ts";
+import { Cmd } from "../../../cmd.ts";
+import { buildModelSpec, isPlainObject, parseAdvanced } from "../custom.ts";
+import { formatConnectionLine, printJson, withConnectApi } from "../shared.ts";
 
 export default Runtime.handler(
 	Cmd.commands.connector.commands.add.commands.provider,
