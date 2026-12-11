@@ -1,6 +1,6 @@
 {
 	"name": "@codeworksh/schema",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Schemas shared across CodeWork: ids, projects, spaces, locations, sessions, threads, events and sandboxes, the CodeWork RPC server's contract, the Relay API, signed machine requests, pairing and the server's WebSocket door.",
 	"keywords": [
 		"codework",
