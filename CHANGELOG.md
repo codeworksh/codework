@@ -6,6 +6,59 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.8.0] - 2026-12-11
+
+### Added
+
+- Custom LLM providers in Settings → Providers: add any OpenAI Completions, Anthropic Messages, OpenAI Responses, Google, or xAI endpoint (including keyless local servers like Ollama or vLLM with an optional API key), configure provider-wide and per-model overrides via collapsed Advanced JSON, attach custom `http(s)://` provider icons, and group multiple models under one provider via `... → Add Model` or the vertical `Models` list in Edit.
+- External `http(s)://` provider icons render in Settings → Providers and the composer Model Picker with automatic monogram fallback.
+
+### Changed
+
+- Tightened the composer Model Picker and Thinking Picker popovers into a denser layout (`w-64`, slimmer provider rail with keyboard focus rings, compact `h-7` rows).
+- Updated provider status labels to show `Needs API Key` for unauthenticated API-key connections and `Connected · No API Key` for keyless custom providers.
+
+### Fixed
+
+- Kept `Collapse` panels clipped until `grid-template-rows` finishes animating so expanding provider cards cannot spill over neighboring sections mid-transition.
+
+## [@codeworksh/cli@0.12.0] - 2026-12-11
+
+### Added
+
+- Kind-scoped custom connector RPCs (`connections.createCustom` and `connections.updateCustom`) with host-side spec compilation, automatic protocol auth-header injection, catalog collision checks, and optional empty API keys (`No API Key`) for local endpoints.
+- `codework connector add provider` and `codework connector add model` commands supporting `--advanced '<json>'` overrides and keyless local providers.
+- `codework models` and `codework models providers` now include custom providers stored in `<home>/connections.db`.
+
+### Breaking Changes
+
+- Renamed the `codework connect` command group to `codework connector` (`discover`, `categories`, `create`, `add`, `login`, `list`, `status`, `disconnect`, `remove`) to match the rest of the CLI's singular-noun resource commands.
+
+## [@codeworksh/harness@0.12.0] - 2026-12-11
+
+### Added
+
+- Materialize custom provider connector models in `ModelCatalog.effective()`, `ModelCatalog.available()`, and `LLM.resolve()` with safe defaults (`contextWindow: 128000`, `maxTokens: 16384`, `reasoning: false`, `input: ["text"]`), provider-level + model-level header/option merging, and icon propagation.
+
+## [@codeworksh/plugin@0.8.0] - 2026-12-11
+
+### Added
+
+- Extended `ProviderConnectionState` with custom provider metadata (`name`, `icon`, `source`, `protocol`, `baseUrl`, `models`, `headers`, `options`, `providerOptions`, `providerOptionsKey`) and re-exported `ProviderModelSpec`.
+
+## [@codeworksh/schema@0.3.0] - 2026-12-11
+
+### Added
+
+- Added `ProviderModelSpec`, `ProviderModelCost` (with `tiers` and `serviceTierMultipliers`), `CustomProviderProtocol`, `CustomProviderInput`, and `CustomConnectorInput` in `@codeworksh/schema/connector`.
+- Added `connections.createCustom` and `connections.updateCustom` RPCs on `@codeworksh/schema/host` and optional `icon` on `ModelProvider`.
+
+## [@codeworksh/aikit@0.15.1] - 2026-12-11
+
+### Fixed
+
+- `packageForModel()` now resolves the AI SDK adapter package from `model.protocol` whenever `model.npm` is omitted, while keeping explicit valid `model.npm` overrides ahead of `protocol`.
+
 ## [@codeworksh/desktop@0.7.0] - 2026-12-10
 
 ### Added
