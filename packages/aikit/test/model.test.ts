@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { packageForModel } from "../src/llm/registry.ts";
 import * as Model from "../src/model/model.ts";
 import { makeModel, makeUsage } from "./utils/fixtures.ts";
 
@@ -71,5 +72,32 @@ describe("Model.clampThinkingLevel", () => {
 	it("falls back to the next lower supported level when nothing higher exists", () => {
 		const model = makeModel({ reasoning: true, thinkingLevelMap: { high: null } });
 		expect(Model.clampThinkingLevel(model, "high")).toBe("medium");
+	});
+});
+
+describe("packageForModel", () => {
+	it("resolves the AI SDK package from protocol when npm is omitted", () => {
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.anthropic }))).toBe("@ai-sdk/anthropic");
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.openai }))).toBe("@ai-sdk/openai");
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.google }))).toBe("@ai-sdk/google");
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.xai }))).toBe("@ai-sdk/xai");
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.openrouter }))).toBe(
+			"@openrouter/ai-sdk-provider",
+		);
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.openaiCompatible }))).toBe(
+			"@ai-sdk/openai-compatible",
+		);
+	});
+
+	it("prefers an explicit valid npm override over protocol", () => {
+		expect(
+			packageForModel(makeModel({ protocol: Model.KnownProviderEnum.openai, npm: "@ai-sdk/openai-compatible" })),
+		).toBe("@ai-sdk/openai-compatible");
+	});
+
+	it("falls back to protocol when npm is unrecognized", () => {
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.anthropic, npm: "unknown-package" }))).toBe(
+			"@ai-sdk/anthropic",
+		);
 	});
 });
