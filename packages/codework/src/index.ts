@@ -31,15 +31,19 @@ const Handlers = Runtime.handlers(Cmd, {
 		account: () => import("./cli/cmd/handlers/mcp/account.ts"),
 		reset: () => import("./cli/cmd/handlers/mcp/reset.ts"),
 	},
-	connect: {
-		discover: () => import("./cli/cmd/handlers/connect/discover.ts"),
-		categories: () => import("./cli/cmd/handlers/connect/categories.ts"),
-		create: () => import("./cli/cmd/handlers/connect/create.ts"),
-		login: () => import("./cli/cmd/handlers/connect/login.ts"),
-		list: () => import("./cli/cmd/handlers/connect/list.ts"),
-		status: () => import("./cli/cmd/handlers/connect/status.ts"),
-		disconnect: () => import("./cli/cmd/handlers/connect/disconnect.ts"),
-		remove: () => import("./cli/cmd/handlers/connect/remove.ts"),
+	connector: {
+		discover: () => import("./cli/cmd/handlers/connector/discover.ts"),
+		categories: () => import("./cli/cmd/handlers/connector/categories.ts"),
+		create: () => import("./cli/cmd/handlers/connector/create.ts"),
+		add: {
+			provider: () => import("./cli/cmd/handlers/connector/provider/add.ts"),
+			model: () => import("./cli/cmd/handlers/connector/model/add.ts"),
+		},
+		login: () => import("./cli/cmd/handlers/connector/login.ts"),
+		list: () => import("./cli/cmd/handlers/connector/list.ts"),
+		status: () => import("./cli/cmd/handlers/connector/status.ts"),
+		disconnect: () => import("./cli/cmd/handlers/connector/disconnect.ts"),
+		remove: () => import("./cli/cmd/handlers/connector/remove.ts"),
 	},
 	machine: {
 		register: () => import("./cli/cmd/handlers/machine/register.ts"),

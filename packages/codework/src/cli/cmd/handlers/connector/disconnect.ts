@@ -3,19 +3,19 @@ import * as Runtime from "../../../../framework/runtime.ts";
 import { reportFailure } from "../../../error.ts";
 import { writeOut } from "../../../output.ts";
 import { Cmd } from "../../cmd.ts";
-import { printJson, withConnectApi } from "./shared.ts";
+import { formatConnectionLine, printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.remove,
-	Effect.fn("CLI.connect.remove")(function* ({ ref, server, json }) {
+	Cmd.commands.connector.commands.disconnect,
+	Effect.fn("CLI.connector.disconnect")(function* ({ ref, server, json }) {
 		const program = withConnectApi(server, (api) =>
 			Effect.gen(function* () {
-				const removed = yield* api.remove(ref);
+				const item = yield* api.disconnect(ref);
 				if (json) {
-					yield* printJson({ ref, removed });
+					yield* printJson(item);
 					return;
 				}
-				yield* writeOut(removed ? `Removed ${ref}\n` : `Connection "${ref}" not found\n`);
+				yield* writeOut(`Disconnected ${formatConnectionLine(item)}\n`);
 			}),
 		);
 		return yield* program.pipe(Effect.catch(reportFailure));

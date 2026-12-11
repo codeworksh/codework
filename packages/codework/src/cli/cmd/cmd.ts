@@ -453,13 +453,18 @@ export const Cmd = Spec.make("codework", {
 				},
 			],
 		}),
-		Spec.make("connect", {
+		Spec.make("connector", {
 			description: "Manage external Connectors & Connections",
 			examples: [
-				{ command: "codework connect discover", description: "Browse available Connectors in the catalog" },
+				{ command: "codework connector discover", description: "Browse available Connectors in the catalog" },
 				{
-					command: "codework connect create app.linear",
+					command: "codework connector create app.linear",
 					description: "Create and authorize a Linear MCP connection",
+				},
+				{
+					command:
+						"codework connector add provider --name Ollama --base-url http://127.0.0.1:11434/v1 --model llama3.3:70b",
+					description: "Add a custom LLM provider connection",
 				},
 			],
 			commands: [
@@ -486,8 +491,8 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect discover", description: "List all catalog connectors" },
-						{ command: "codework connect discover --kind mcp", description: "List MCP connectors" },
+						{ command: "codework connector discover", description: "List all catalog connectors" },
+						{ command: "codework connector discover --kind mcp", description: "List MCP connectors" },
 					],
 				}),
 				Spec.make("categories", {
@@ -496,7 +501,7 @@ export const Cmd = Spec.make("codework", {
 						server: RunningServer,
 						json: JsonFlag,
 					},
-					examples: [{ command: "codework connect categories", description: "Show available categories" }],
+					examples: [{ command: "codework connector categories", description: "Show available categories" }],
 				}),
 				Spec.make("create", {
 					description: "Create a workspace Connection from a catalog Connector",
@@ -548,11 +553,101 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect create app.linear", description: "Create and sign in to Linear MCP" },
+						{ command: "codework connector create app.linear", description: "Create and sign in to Linear MCP" },
 						{
-							command: "codework connect create com.anthropic --name work --auth apikey",
+							command: "codework connector create com.anthropic --name work --auth apikey",
 							description: "Create a named Anthropic API key connection",
 						},
+					],
+				}),
+				Spec.make("add", {
+					description: "Add a custom Connector",
+					commands: [
+						Spec.make("provider", {
+							description: "Add a custom LLM provider connection",
+							params: {
+								name: Flag.String("name").pipe(Flag.withDescription("Display name (e.g. Sarvam, Ollama)")),
+								baseUrl: Flag.String("base-url").pipe(
+									Flag.withDescription("API base URL (http:// or https://)"),
+								),
+								model: Flag.String("model").pipe(Flag.withDescription("Model ID served by this endpoint")),
+								protocol: Flag.Literals("protocol", [
+									"openai-compatible",
+									"anthropic",
+									"openai",
+									"google",
+									"xai",
+									"google-vertex",
+									"google-vertex-anthropic",
+									"openrouter",
+								]).pipe(
+									Flag.withDescription("Wire protocol (default: openai-compatible)"),
+									Flag.withDefault("openai-compatible"),
+								),
+								apiKey: Flag.String("api-key").pipe(
+									Flag.withDescription("API key (optional for keyless local endpoints)"),
+									Flag.optional,
+								),
+								slug: Flag.String("slug").pipe(
+									Flag.withDescription("Connection slug within this workspace (default: default)"),
+									Flag.optional,
+								),
+								label: Flag.String("label").pipe(
+									Flag.withDescription("Display label shown in the UI"),
+									Flag.optional,
+								),
+								advanced: Flag.String("advanced").pipe(
+									Flag.withDescription(
+										"Optional JSON overrides for model limits, reasoning, cost, headers, compat, or icon",
+									),
+									Flag.optional,
+								),
+								ownership: Flag.Literals("ownership", ["personal", "shared"]).pipe(
+									Flag.withDescription("Credential ownership: shared (default) or personal"),
+									Flag.optional,
+								),
+								server: RunningServer,
+								json: JsonFlag,
+							},
+							examples: [
+								{
+									command:
+										"codework connector add provider --name Ollama --base-url http://127.0.0.1:11434/v1 --model llama3.3:70b",
+									description: "Add a keyless local provider",
+								},
+								{
+									command:
+										'codework connector add provider --name Sarvam --base-url https://api.sarvam.ai/v2 --protocol openai --model sarvam-105b --api-key "$SARVAM_API_KEY" --advanced \'{"reasoning":true}\'',
+									description: "Add a custom OpenAI Responses provider with JSON overrides",
+								},
+							],
+						}),
+						Spec.make("model", {
+							description: "Add a model to an existing custom LLM provider connection",
+							params: {
+								ref: Argument.String("ref").pipe(
+									Argument.withDescription(
+										"Custom provider connection uid (e.g. custom.sarvam/default) or id",
+									),
+								),
+								model: Flag.String("model").pipe(Flag.withDescription("Model ID served by this endpoint")),
+								advanced: Flag.String("advanced").pipe(
+									Flag.withDescription(
+										"Optional JSON overrides for model label, limits, reasoning, cost, headers, or compat",
+									),
+									Flag.optional,
+								),
+								server: RunningServer,
+								json: JsonFlag,
+							},
+							examples: [
+								{
+									command:
+										'codework connector add model custom.sarvam/default --model deepseekv4.1-flash-1017 --advanced \'{"name":"DeepSeek","reasoning":true}\'',
+									description: "Add a second model to an existing custom provider",
+								},
+							],
+						}),
 					],
 				}),
 				Spec.make("login", {
@@ -581,7 +676,7 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect login app.linear/default", description: "Sign in to Linear MCP" },
+						{ command: "codework connector login app.linear/default", description: "Sign in to Linear MCP" },
 					],
 				}),
 				Spec.make("list", {
@@ -603,8 +698,8 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect list", description: "List all connections in this workspace" },
-						{ command: "codework connect list --kind provider", description: "List LLM provider connections" },
+						{ command: "codework connector list", description: "List all connections in this workspace" },
+						{ command: "codework connector list --kind provider", description: "List LLM provider connections" },
 					],
 				}),
 				Spec.make("status", {
@@ -617,7 +712,7 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect status app.linear/default", description: "Show connection status" },
+						{ command: "codework connector status app.linear/default", description: "Show connection status" },
 					],
 				}),
 				Spec.make("disconnect", {
@@ -630,7 +725,10 @@ export const Cmd = Spec.make("codework", {
 						json: JsonFlag,
 					},
 					examples: [
-						{ command: "codework connect disconnect app.linear/default", description: "Sign out of Linear MCP" },
+						{
+							command: "codework connector disconnect app.linear/default",
+							description: "Sign out of Linear MCP",
+						},
 					],
 				}),
 				Spec.make("remove", {
@@ -644,7 +742,7 @@ export const Cmd = Spec.make("codework", {
 					},
 					examples: [
 						{
-							command: "codework connect remove app.linear/default",
+							command: "codework connector remove app.linear/default",
 							description: "Delete the Linear MCP connection",
 						},
 					],

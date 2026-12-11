@@ -43,13 +43,17 @@ const PROVIDER_LOADERS: Record<AISDKPackage, () => Promise<ProviderFactory>> = {
 		import("../providers/github-copilot/index.ts").then((m) => m.createGitHubCopilot as ProviderFactory),
 };
 
+const PROTOCOL_TO_AI_SDK_PACKAGE = Object.fromEntries(
+	Object.entries(AI_SDK_PACKAGE_TO_PROTOCOL).map(([pkg, protocol]) => [protocol, pkg]),
+) as Record<AISDKProtocol, AISDKPackage>;
+
 export function isAISDKPackage(value: string): value is AISDKPackage {
 	return value in AI_SDK_PACKAGE_TO_PROTOCOL;
 }
 
 export function packageForModel(model: Model.Info): AISDKPackage {
-	const npm = model.npm ?? DEFAULT_AI_SDK_FALLBACK;
-	return isAISDKPackage(npm) ? npm : DEFAULT_AI_SDK_FALLBACK;
+	if (model.npm !== undefined && isAISDKPackage(model.npm)) return model.npm;
+	return PROTOCOL_TO_AI_SDK_PACKAGE[model.protocol] ?? DEFAULT_AI_SDK_FALLBACK;
 }
 
 export function protocolForPackage(npm: string | undefined): AISDKProtocol {

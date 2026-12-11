@@ -352,6 +352,7 @@ const ModelOption = Schema.Struct({
 export const ModelProvider = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
+	icon: optional(Schema.String),
 	models: Schema.Array(ModelOption),
 });
 export type ModelProvider = typeof ModelProvider.Type;

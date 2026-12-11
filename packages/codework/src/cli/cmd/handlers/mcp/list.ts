@@ -42,7 +42,7 @@ const unusableConnection = (
 		case "no_default":
 			return `no Default ${connector} connection; make one the Default`;
 		default:
-			return `no ${connector} connection; create one with: codework connect create ${connector}`;
+			return `no ${connector} connection; create one with: codework connector create ${connector}`;
 	}
 };
 

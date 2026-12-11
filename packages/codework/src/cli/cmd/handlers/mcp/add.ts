@@ -109,7 +109,7 @@ export default Runtime.handler(
 				!Object.keys(validated.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
 			const hint =
 				connector !== undefined
-					? `. It runs on your Default ${connector} connection; create one with: codework connect create ${connector}`
+					? `. It runs on your Default ${connector} connection; create one with: codework connector create ${connector}`
 					: signIn
 						? `. If it requires sign-in: codework mcp login ${name}`
 						: "";

@@ -73,7 +73,7 @@ export const oauthServer = Effect.fn("CLI.mcp.oauthServer")(function* (name: str
 	const config = entry.config;
 	if ("connector" in config)
 		return yield* new InvalidInputError({
-			message: `MCP server "${name}" signs in through its ${config.connector} connection; use codework connect login <connection> (codework connect list --connector ${config.connector} lists them)`,
+			message: `MCP server "${name}" signs in through its ${config.connector} connection; use codework connector login <connection> (codework connector list --connector ${config.connector} lists them)`,
 		});
 	if (!("url" in config))
 		return yield* new InvalidInputError({

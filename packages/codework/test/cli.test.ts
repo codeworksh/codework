@@ -210,7 +210,7 @@ describe("codework CLI", () => {
 		expect(result.stdout).toContain("--port");
 	});
 
-	it("keeps machine commands under machine, and connect for Connectors only", async () => {
+	it("keeps machine commands under machine, and connector for Connectors only", async () => {
 		const home = mkdtempSync(join(tmpdir(), "codework-cli-machine-"));
 		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
 		const section = (text: string, name: string) =>
@@ -230,8 +230,8 @@ describe("codework CLI", () => {
 		};
 		const result = {
 			machine: shown("machine"),
-			connect: shown("connect"),
-			"connect --machine-id": shown("connect", "--machine-id", "0196f3a0-0000-7000-8000-000000000001"),
+			connector: shown("connector"),
+			"connector --machine-id": shown("connector", "--machine-id", "0196f3a0-0000-7000-8000-000000000001"),
 			disconnect: shown("disconnect"),
 			service: shown("service"),
 			"machine.json written": existsSync(join(home, "machine.json")),

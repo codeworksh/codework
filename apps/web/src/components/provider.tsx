@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { Monogram } from "./monogram";
 
 /** Brand marks for the providers people sign into most; any other provider gets its monogram. */
@@ -38,18 +40,39 @@ const markOf = (provider: string) => {
 	return vendor === undefined ? undefined : marks[vendor];
 };
 
-/** A provider's logo in the current text colour, or its monogram when it has none. */
+const isHttpIconUrl = (value: string | undefined): value is string =>
+	value !== undefined && /^https?:\/\/[^\s/]+/i.test(value.trim());
+
+/** A provider's custom icon URL, built-in vendor logo, or monogram fallback. */
 export function ProviderIcon({
 	id,
 	name,
+	icon,
 	className,
 	large = false,
 }: {
 	id: string;
 	name: string;
+	icon?: string | undefined;
 	className: string;
 	large?: boolean;
 }) {
+	const [failedUrl, setFailedUrl] = useState<string | null>(null);
+	const iconUrl = isHttpIconUrl(icon) ? icon.trim() : undefined;
+	if (iconUrl !== undefined && failedUrl !== iconUrl) {
+		return (
+			<img
+				src={iconUrl}
+				alt=""
+				width={18}
+				height={18}
+				decoding="async"
+				aria-hidden
+				onError={() => setFailedUrl(iconUrl)}
+				className={`shrink-0 rounded-sm object-contain ${className}`}
+			/>
+		);
+	}
 	const mark = markOf(id);
 	if (mark === undefined) return <Monogram id={id} name={name} large={large} />;
 	return (

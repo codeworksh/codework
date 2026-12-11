@@ -56,7 +56,7 @@ DCR, token exchange and single-flight refresh (`connections.oauth.*` in
 [oauth.ts](../../packages/codework/src/connector/oauth.ts)), while the CLI or desktop app server
 holds the temporary loopback callback listener on the user's machine. Legacy `codework auth`
 ([oauth.ts](../../packages/codework/src/server/oauth.ts)) remains supported alongside
-`codework connect`. Provider lists report credentials by presence, not validity; nothing is sent to
+`codework connector`. Provider lists report credentials by presence, not validity; nothing is sent to
 check them.
 
 ## The Model Catalog
@@ -95,7 +95,8 @@ narrowing changes what gets written ([remote.ts](../../packages/aikit/src/model/
 The model is resolved once per turn setup and reused, so a reload never changes it under a running
 turn. A provider with credentials but no catalog entries does not exist: lookup fails with
 `ModelNotFoundError`, it never appears in a picker or default selection, and MCP servers that borrow
-its token get none. A settings entry is the only way to use an unlisted model.
+its token get none. Unlisted models must be declared either through a custom provider connection
+(`connections.createCustom` / `codework connector add provider`) or a settings `models` entry.
 
 ## Thinking Levels
 

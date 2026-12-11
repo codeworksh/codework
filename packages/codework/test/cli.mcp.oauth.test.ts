@@ -139,8 +139,8 @@ const setup = async (options: object, servers: (url: string) => Record<string, o
 	/** The `app.linear` connection, signed in with `key`; a second call signs it in again. */
 	const connect = async (key: string, again = false) => {
 		const args = again
-			? ["connect", "login", "app.linear/default", "--api-key", key]
-			: ["connect", "create", "app.linear", "--auth", "apikey", "--api-key", key];
+			? ["connector", "login", "app.linear/default", "--api-key", key]
+			: ["connector", "create", "app.linear", "--auth", "apikey", "--api-key", key];
 		const result = await runCli([...shared, ...args], { cwd: project, env });
 		expect(result.status, result.stderr).toBe(0);
 	};

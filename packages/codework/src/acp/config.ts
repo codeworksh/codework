@@ -29,7 +29,8 @@ export const parseModel = (value: string): Option.Option<{ readonly provider: st
 const catalogFor = (hostDir: string | undefined) =>
 	Effect.gen(function* () {
 		const settings = yield* Settings.Service;
-		return yield* ModelCatalog.effective((yield* settings.load(hostDir)).models);
+		const credentials = yield* ModelCatalog.Credentials;
+		return yield* ModelCatalog.effective((yield* settings.load(hostDir)).models, credentials.broker);
 	}).pipe(Effect.orElseSucceed((): Model.BuiltInModels => ({})));
 
 /** The `model` and `thought_level` selectors for a session's current configuration. */

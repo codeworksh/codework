@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 /**
  * Opens and closes its content by height and opacity together, so the card grows and shrinks instead of
@@ -15,6 +15,7 @@ export function Collapse({
 	readonly onOpened?: (() => void) | undefined;
 	readonly children: ReactNode;
 }) {
+	const gridRef = useRef<HTMLDivElement>(null);
 	const [settled, setSettled] = useState(open);
 	// Each open or close starts clipped again until its motion ends.
 	const [lastOpen, setLastOpen] = useState(open);
@@ -28,14 +29,28 @@ export function Collapse({
 	};
 	const late = useEffectEvent(finish);
 	// A transition that never runs, in a hidden window or with transitions turned off, sends no end: settle
-	// anyway, or the open content stays clipped.
+	// anyway — but never drop clipping while `grid-template-rows` is still mid-flight.
 	useEffect(() => {
 		if (!open || settled) return;
-		const timer = setTimeout(late, 400);
-		return () => clearTimeout(timer);
+		let cancelled = false;
+		const timer = setTimeout(() => {
+			const running = gridRef.current?.getAnimations().filter((anim) => anim.playState === "running") ?? [];
+			if (running.length === 0) {
+				late();
+				return;
+			}
+			void Promise.allSettled(running.map((anim) => anim.finished)).then(() => {
+				if (!cancelled) late();
+			});
+		}, 350);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
 	}, [open, settled]);
 	return (
 		<div
+			ref={gridRef}
 			inert={!open}
 			onTransitionEnd={(event) => {
 				if (!open || settled || event.target !== event.currentTarget || event.propertyName !== "grid-template-rows")

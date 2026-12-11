@@ -8,6 +8,7 @@ import {
 	ConnectorError,
 	ConnectorKind,
 	ConnectorSpec,
+	CustomConnectorInput,
 	DevicePollResult,
 	DeviceStartResult,
 	OAuthStartResult,
@@ -795,6 +796,21 @@ export const Api = RpcGroup.make(
 		success: ConnectionSummary,
 		error: ConnectorError,
 	}),
+	/** Create a custom connector connection from a kind-scoped input, optionally storing its API key atomically. */
+	Rpc.make("connections.createCustom", {
+		payload: {
+			custom: CustomConnectorInput,
+			slug: optional(Schema.String),
+			label: optional(Schema.String),
+			apiKey: optional(Schema.String),
+			ownership: optional(Ownership),
+			enabled: optional(Schema.Boolean),
+			isDefault: optional(Schema.Boolean),
+			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
 	/** Update non-secret connection metadata, default status, or enabled flag. */
 	Rpc.make("connections.update", {
 		payload: {
@@ -805,6 +821,16 @@ export const Api = RpcGroup.make(
 			enabled: optional(Schema.Boolean),
 			isDefault: optional(Schema.Boolean),
 			config: optional(ConnectionConfig),
+		},
+		success: ConnectionSummary,
+		error: ConnectorError,
+	}),
+	/** Update a custom connector connection from a kind-scoped input; the host recompiles its spec and allowed hosts. */
+	Rpc.make("connections.updateCustom", {
+		payload: {
+			ref: Schema.String,
+			custom: CustomConnectorInput,
+			label: optional(Schema.NullOr(Schema.String)),
 		},
 		success: ConnectionSummary,
 		error: ConnectorError,

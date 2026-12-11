@@ -14,7 +14,7 @@
 		],
 		"errors": []
 	},
-	"connect": {
+	"connector": {
 		"status": 0,
 		"description": [
 			"Manage external Connectors & Connections"
@@ -23,6 +23,7 @@
 			"discover",
 			"categories",
 			"create",
+			"add",
 			"login",
 			"list",
 			"status",
@@ -31,7 +32,7 @@
 		],
 		"errors": []
 	},
-	"connect --machine-id": {
+	"connector --machine-id": {
 		"status": 1,
 		"description": [
 			"Manage external Connectors & Connections"
@@ -40,6 +41,7 @@
 			"discover",
 			"categories",
 			"create",
+			"add",
 			"login",
 			"list",
 			"status",
@@ -47,8 +49,8 @@
 			"remove"
 		],
 		"errors": [
-			"Unrecognized flag: --machine-id in command codework connect",
-			"Unknown subcommand \"0196f3a0-0000-7000-8000-000000000001\" for \"codework connect\""
+			"Unrecognized flag: --machine-id in command codework connector",
+			"Unknown subcommand \"0196f3a0-0000-7000-8000-000000000001\" for \"codework connector\""
 		]
 	},
 	"disconnect": {
@@ -60,7 +62,7 @@
 			"auth",
 			"mcp",
 			"run",
-			"connect",
+			"connector",
 			"machine",
 			"serve",
 			"service",

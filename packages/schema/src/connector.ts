@@ -127,12 +127,100 @@ export const EnvAuthSpec = Schema.Struct({
 });
 export type EnvAuthSpec = typeof EnvAuthSpec.Type;
 
+export const ProviderModelCostTier = Schema.Struct({
+	inputTokensAbove: Schema.Finite,
+	input: Schema.Finite,
+	output: Schema.Finite,
+	cacheRead: Schema.Finite,
+	cacheWrite: Schema.Finite,
+});
+export type ProviderModelCostTier = typeof ProviderModelCostTier.Type;
+
+export const ProviderModelCost = Schema.Struct({
+	input: optional(Schema.Finite),
+	output: optional(Schema.Finite),
+	cacheRead: optional(Schema.Finite),
+	cacheWrite: optional(Schema.Finite),
+	tiers: optional(Schema.Array(ProviderModelCostTier)),
+	serviceTierMultipliers: optional(Schema.Record(Schema.String, Schema.Finite)),
+});
+export type ProviderModelCost = typeof ProviderModelCost.Type;
+
+export const ProviderModelApi = Schema.Struct({
+	id: optional(Schema.String),
+	url: optional(Schema.String),
+	method: optional(Schema.String),
+});
+export type ProviderModelApi = typeof ProviderModelApi.Type;
+
+const ProviderModelSpecStruct = Schema.Struct({
+	id: Schema.String,
+	name: optional(Schema.String),
+	contextWindow: optional(Schema.Finite),
+	maxTokens: optional(Schema.Finite),
+	reasoning: optional(Schema.Boolean),
+	input: optional(Schema.Array(Schema.Literals(["text", "image"]))),
+	cost: optional(ProviderModelCost),
+	headers: optional(Schema.Record(Schema.String, Schema.String)),
+	compat: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	thinkingLevelMap: optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
+	thinkingBudgets: optional(Schema.Record(Schema.String, Schema.Finite)),
+	api: optional(ProviderModelApi),
+	options: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptions: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptionsKey: optional(Schema.String),
+	npm: optional(Schema.String),
+});
+export interface ProviderModelSpec extends Schema.Schema.Type<typeof ProviderModelSpecStruct> {}
+/** Model entry declared by a custom provider connector; defaults are filled by the harness when omitted. */
+export const ProviderModelSpec: Schema.Codec<ProviderModelSpec> = ProviderModelSpecStruct;
+
 export const ProviderCapability = Schema.Struct({
 	providerId: Schema.String,
 	protocol: optional(Schema.String),
 	baseUrl: optional(Schema.String),
+	models: optional(Schema.Array(ProviderModelSpec)),
+	headers: optional(Schema.Record(Schema.String, Schema.String)),
+	options: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptions: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptionsKey: optional(Schema.String),
 });
 export type ProviderCapability = typeof ProviderCapability.Type;
+
+export const CustomProviderProtocol = Schema.Literals([
+	"openai-compatible",
+	"anthropic",
+	"openai",
+	"google",
+	"xai",
+	"google-vertex",
+	"google-vertex-anthropic",
+	"openrouter",
+]);
+export type CustomProviderProtocol = typeof CustomProviderProtocol.Type;
+
+const CustomProviderInputStruct = Schema.Struct({
+	kind: Schema.Literal("provider"),
+	name: Schema.String,
+	baseUrl: Schema.String,
+	protocol: CustomProviderProtocol,
+	models: Schema.Array(ProviderModelSpec),
+	icon: optional(Schema.String),
+	description: optional(Schema.String),
+	allowedHosts: optional(Schema.Array(Schema.String)),
+	headers: optional(Schema.Record(Schema.String, Schema.String)),
+	options: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptions: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	providerOptionsKey: optional(Schema.String),
+	authHeader: optional(HeaderInjection),
+});
+export interface CustomProviderInput extends Schema.Schema.Type<typeof CustomProviderInputStruct> {}
+/** Kind-scoped domain input for creating or updating a custom LLM provider connector. */
+export const CustomProviderInput: Schema.Codec<CustomProviderInput> = CustomProviderInputStruct;
+
+/** Discriminated union of custom connector inputs by `kind` (`provider` today; `mcp`/`integration` later). */
+export type CustomConnectorInput = CustomProviderInput;
+export const CustomConnectorInput: Schema.Codec<CustomConnectorInput> = Schema.Union([CustomProviderInput]);
 
 export const McpCapability = Schema.Struct({
 	url: Schema.String,
@@ -166,7 +254,7 @@ export const ConnectorAuth = Schema.Struct({
 });
 export type ConnectorAuth = typeof ConnectorAuth.Type;
 
-export const ConnectorSpec = Schema.Struct({
+const ConnectorSpecStruct = Schema.Struct({
 	id: ConnectorID,
 	alias: optional(Schema.String),
 	name: Schema.String,
@@ -181,7 +269,8 @@ export const ConnectorSpec = Schema.Struct({
 	capabilities: ConnectorCapabilities,
 	auth: ConnectorAuth,
 });
-export type ConnectorSpec = typeof ConnectorSpec.Type;
+export interface ConnectorSpec extends Schema.Schema.Type<typeof ConnectorSpecStruct> {}
+export const ConnectorSpec: Schema.Codec<ConnectorSpec> = ConnectorSpecStruct;
 
 export const ConnectorCategory = Schema.Struct({
 	id: Schema.String,
@@ -209,11 +298,7 @@ export const ConnectionConfig = Schema.Struct({
 });
 export type ConnectionConfig = typeof ConnectionConfig.Type;
 
-/**
- * Non-secret projection of a connection sent across RPC and rendered in CLI/Desktop UI.
- * Never carries raw tokens or API keys.
- */
-export const ConnectionSummary = Schema.Struct({
+const ConnectionSummaryStruct = Schema.Struct({
 	id: Schema.String,
 	uid: ConnectionUid,
 	connectorId: ConnectorID,
@@ -233,11 +318,18 @@ export const ConnectionSummary = Schema.Struct({
 	expiresAt: optional(Schema.Number),
 	allowedHosts: Schema.Array(Schema.String),
 	config: ConnectionConfig,
+	/** Inline connector spec, present when `source === "custom"`. Never carries secrets. */
+	spec: optional(ConnectorSpec),
 	readOnly: Schema.Boolean,
 	createdAt: Schema.Number,
 	updatedAt: Schema.Number,
 });
-export type ConnectionSummary = typeof ConnectionSummary.Type;
+export interface ConnectionSummary extends Schema.Schema.Type<typeof ConnectionSummaryStruct> {}
+/**
+ * Non-secret projection of a connection sent across RPC and rendered in CLI/Desktop UI.
+ * Never carries raw tokens or API keys.
+ */
+export const ConnectionSummary: Schema.Codec<ConnectionSummary> = ConnectionSummaryStruct;
 
 export const OAuthStartResult = Schema.Struct({
 	state: Schema.String,

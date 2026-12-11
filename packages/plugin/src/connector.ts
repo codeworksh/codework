@@ -7,10 +7,12 @@ import {
 	type CredentialStatus,
 	type HeaderInjection,
 	type McpExposure,
+	type ProviderModelSpec,
 } from "@codeworksh/schema/connector";
 import { Context, type Effect, type Redacted } from "effect";
 
 export { AuthRequiredError, ConnectorAuthError, HostNotAllowedError };
+export type { ProviderModelSpec };
 
 /** Resolved request-time credential returned by {@link Broker} inside the host process. */
 export interface ResolvedCredential {
@@ -53,6 +55,16 @@ export interface ProviderConnectionState {
 	readonly providerId: string;
 	readonly connectorId: string;
 	readonly uid: string;
+	readonly name?: string;
+	readonly icon?: string;
+	readonly source?: "catalog" | "custom";
+	readonly protocol?: string;
+	readonly baseUrl?: string;
+	readonly models?: ReadonlyArray<ProviderModelSpec>;
+	readonly headers?: Readonly<Record<string, string>>;
+	readonly options?: Readonly<Record<string, unknown>>;
+	readonly providerOptions?: Readonly<Record<string, unknown>>;
+	readonly providerOptionsKey?: string;
 	readonly authType: AuthType;
 	readonly status: CredentialStatus;
 	readonly sourceLabel: string;

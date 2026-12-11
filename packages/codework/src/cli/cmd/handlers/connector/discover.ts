@@ -6,8 +6,8 @@ import { Cmd } from "../../cmd.ts";
 import { printJson, withConnectApi } from "./shared.ts";
 
 export default Runtime.handler(
-	Cmd.commands.connect.commands.discover,
-	Effect.fn("CLI.connect.discover")(function* ({ query, kind, category, refresh, server, json }) {
+	Cmd.commands.connector.commands.discover,
+	Effect.fn("CLI.connector.discover")(function* ({ query, kind, category, refresh, server, json }) {
 		const program = withConnectApi(server, (api) =>
 			Effect.gen(function* () {
 				const result = yield* api.catalog({

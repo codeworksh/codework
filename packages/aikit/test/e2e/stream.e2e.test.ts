@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import * as Protocol from "../../src/llm/protocol.ts";
+import { packageForModel } from "../../src/llm/registry.ts";
 import * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
@@ -624,5 +625,28 @@ describe("Generate E2E Tests", () => {
 			if (!model.input.includes("image")) ctx.skip();
 			await handleImage(model, options);
 		});
+	});
+
+	describeIfOpenRouter("OpenRouter protocol-resolved transport without npm", () => {
+		it(
+			"resolves @openrouter/ai-sdk-provider from protocol alone when npm is omitted",
+			{ retry: 3, timeout: 60_000 },
+			async () => {
+				const model: Model.TModel<typeof Model.KnownProviderEnum.openrouter> = {
+					id: "deepseek/deepseek-v4.1-flash-1017",
+					name: "DeepSeek V4.1 Flash 1017",
+					provider: { id: "openrouter", name: "OpenRouter", source: "custom", env: ["OPENROUTER_API_KEY"] },
+					baseUrl: "https://openrouter.ai/api/v1",
+					protocol: Model.KnownProviderEnum.openrouter,
+					reasoning: true,
+					input: ["text"],
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					contextWindow: 131_072,
+					maxTokens: 32_768,
+				};
+				expect(packageForModel(model)).toBe("@openrouter/ai-sdk-provider");
+				await basicTextGeneration(model, openrouterOptions());
+			},
+		);
 	});
 });

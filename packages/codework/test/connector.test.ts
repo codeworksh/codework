@@ -346,70 +346,127 @@ describe("connectors & connections", () => {
 		);
 	});
 
-	it("imports legacy aikit/auth.json logins non-destructively once and runs codework connect CLI end-to-end", async () => {
-		const home = makeHome();
-		mkdirSync(join(home, "aikit"), { recursive: true });
-		writeFileSync(
-			join(home, "aikit", "auth.json"),
-			JSON.stringify({
-				"github-copilot": {
-					access: "ghu_legacy_token",
-					refresh: "ghu_legacy_token",
-					expires: 0,
-					apiEndpoint: "https://api.individual.githubcopilot.com",
-					availableModelIds: ["claude-sonnet-5.5"],
-				},
-			}),
-		);
+	it(
+		"imports legacy aikit/auth.json logins non-destructively once and runs codework connector CLI end-to-end",
+		{ timeout: 15_000 },
+		async () => {
+			const home = makeHome();
+			mkdirSync(join(home, "aikit"), { recursive: true });
+			writeFileSync(
+				join(home, "aikit", "auth.json"),
+				JSON.stringify({
+					"github-copilot": {
+						access: "ghu_legacy_token",
+						refresh: "ghu_legacy_token",
+						expires: 0,
+						apiEndpoint: "https://api.individual.githubcopilot.com",
+						availableModelIds: ["claude-sonnet-5.5"],
+					},
+				}),
+			);
 
-		const discover = await runCli(home, ["connect", "discover", "--kind", "mcp", "--json"]);
-		expect(discover.status).toBe(0);
-		const discovered = JSON.parse(discover.stdout) as { connectors: Array<{ id: string }> };
+			const discover = await runCli(home, ["connector", "discover", "--kind", "mcp", "--json"]);
+			expect(discover.status).toBe(0);
+			const discovered = JSON.parse(discover.stdout) as { connectors: Array<{ id: string }> };
 
-		const created = await runCli(home, [
-			"connect",
-			"create",
-			"anthropic",
-			"--name",
-			"work",
-			"--auth",
-			"apikey",
-			"--api-key",
-			"sk-ant-cli-test",
-			"--json",
-		]);
-		expect(created.status).toBe(0);
-		const createdSummary = JSON.parse(created.stdout) as ConnectionSummary;
+			const created = await runCli(home, [
+				"connector",
+				"create",
+				"anthropic",
+				"--name",
+				"work",
+				"--auth",
+				"apikey",
+				"--api-key",
+				"sk-ant-cli-test",
+				"--json",
+			]);
+			expect(created.status).toBe(0);
+			const createdSummary = JSON.parse(created.stdout) as ConnectionSummary;
 
-		const listed = await runCli(home, ["connect", "list", "--no-include-env", "--json"]);
-		expect(listed.status).toBe(0);
-		const items = JSON.parse(listed.stdout) as Array<ConnectionSummary>;
+			const customAdded = await runCli(home, [
+				"connector",
+				"add",
+				"provider",
+				"--name",
+				"Ollama CLI",
+				"--base-url",
+				"http://127.0.0.1:11434/v1",
+				"--model",
+				"llama3.3:70b",
+				"--advanced",
+				'{"reasoning":true,"contextWindow":65536}',
+				"--json",
+			]);
+			expect(customAdded.status).toBe(0);
+			const customSummary = JSON.parse(customAdded.stdout) as ConnectionSummary;
+			expect(customSummary.uid).toBe("custom.ollama-cli/default");
+			expect(customSummary.status).toBe("active");
+			expect(customSummary.sourceLabel).toBe("No API Key");
+			expect(customSummary.spec?.capabilities.provider?.models).toEqual([
+				{ id: "llama3.3:70b", reasoning: true, contextWindow: 65_536 },
+			]);
 
-		const removed = await runCli(home, ["connect", "remove", "com.anthropic/work", "--json"]);
-		expect(removed.status).toBe(0);
+			const secondModel = await runCli(home, [
+				"connector",
+				"add",
+				"model",
+				"custom.ollama-cli/default",
+				"--model",
+				"deepseek-r1",
+				"--advanced",
+				'{"name":"DeepSeek R1","reasoning":true}',
+				"--json",
+			]);
+			expect(secondModel.status).toBe(0);
+			const updatedCustom = JSON.parse(secondModel.stdout) as ConnectionSummary;
+			expect(updatedCustom.spec?.capabilities.provider?.models).toEqual([
+				{ id: "llama3.3:70b", reasoning: true, contextWindow: 65_536 },
+				{ id: "deepseek-r1", name: "DeepSeek R1", reasoning: true },
+			]);
 
-		// Confirm credential row was cascade-deleted in connections.db
-		const db = new ConnectionsDb(connectionsDbPath(home));
-		const leftoverCred = db.getCredential(createdSummary.id, "app", "local");
-		db.close();
+			const customModelsOut = await runCli(home, ["models", "--provider", "custom.ollama-cli"]);
+			expect(customModelsOut.status).toBe(0);
+			expect(customModelsOut.stdout.trim().split("\n")).toEqual([
+				"custom.ollama-cli/deepseek-r1",
+				"custom.ollama-cli/llama3.3:70b",
+			]);
 
-		const artifact = {
-			discoveredMcpIds: discovered.connectors.map((c) => c.id),
-			createdUid: createdSummary.uid,
-			createdStatus: createdSummary.status,
-			listedUids: items.map((i) => ({ uid: i.uid, authType: i.authType, status: i.status })),
-			removedResult: JSON.parse(removed.stdout) as { ref: string; removed: boolean },
-			leftoverCredAfterRemove: leftoverCred ?? null,
-		};
+			const providersOut = await runCli(home, ["models", "providers"]);
+			expect(providersOut.status).toBe(0);
+			expect(providersOut.stdout.split("\n")).toContain("custom.ollama-cli");
 
-		expect(artifact.discoveredMcpIds).toEqual(["app.linear"]);
-		expect(artifact.listedUids.some((i) => i.uid === "com.github.copilot/default")).toBe(true);
-		expect(artifact.listedUids.some((i) => i.uid === "com.anthropic/work")).toBe(true);
-		expect(artifact.leftoverCredAfterRemove).toBeNull();
-		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
-			"./__artifacts__/connector.cli.json",
-		);
-	});
+			const listed = await runCli(home, ["connector", "list", "--no-include-env", "--json"]);
+			expect(listed.status).toBe(0);
+			const items = JSON.parse(listed.stdout) as Array<ConnectionSummary>;
+
+			const removed = await runCli(home, ["connector", "remove", "com.anthropic/work", "--json"]);
+			expect(removed.status).toBe(0);
+			await runCli(home, ["connector", "remove", "custom.ollama-cli/default", "--json"]);
+
+			// Confirm credential row was cascade-deleted in connections.db
+			const db = new ConnectionsDb(connectionsDbPath(home));
+			const leftoverCred = db.getCredential(createdSummary.id, "app", "local");
+			db.close();
+
+			const artifact = {
+				discoveredMcpIds: discovered.connectors.map((c) => c.id),
+				createdUid: createdSummary.uid,
+				createdStatus: createdSummary.status,
+				listedUids: items.map((i) => ({ uid: i.uid, authType: i.authType, status: i.status })),
+				removedResult: JSON.parse(removed.stdout) as { ref: string; removed: boolean },
+				leftoverCredAfterRemove: leftoverCred ?? null,
+			};
+
+			expect(artifact.discoveredMcpIds).toEqual(["app.linear"]);
+			expect(artifact.listedUids.some((i) => i.uid === "com.github.copilot/default")).toBe(true);
+			expect(artifact.listedUids.some((i) => i.uid === "com.anthropic/work")).toBe(true);
+			expect(artifact.leftoverCredAfterRemove).toBeNull();
+			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+				"./__artifacts__/connector.cli.json",
+			);
+		},
+	);
 
 	it("identifies Connectors via shared and per-server CIMD without DCR, validates iss/path, and handles localhost rewrites", async () => {
 		const runCimdConnector = async (issSupported: boolean) => {
@@ -593,6 +650,122 @@ describe("connectors & connections", () => {
 		};
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
 			"./__artifacts__/connector.cimd.json",
+		);
+	});
+
+	it("creates, updates, lists, and resolves a custom provider connector with models", async () => {
+		const home = makeHome();
+
+		const result = await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+			// Colliding with a built-in catalog provider name is rejected.
+			const collision = yield* svc
+				.createCustom({
+					custom: {
+						kind: "provider",
+						name: "OpenAI",
+						baseUrl: "https://api.sarvam.ai/v2",
+						protocol: "openai",
+						models: [{ id: "sarvam-105b" }],
+					},
+					apiKey: "sk-sarvam-test",
+				})
+				.pipe(Effect.flip);
+
+			const created = yield* svc.createCustom({
+				custom: {
+					kind: "provider",
+					name: "Sarvam",
+					baseUrl: "https://api.sarvam.ai/v2",
+					protocol: "openai",
+					models: [{ id: "sarvam-105b" }],
+				},
+				apiKey: "sk-sarvam-test",
+			});
+
+			const updated = yield* svc.updateCustom({
+				ref: created.id,
+				custom: {
+					kind: "provider",
+					name: "Sarvam AI",
+					baseUrl: "https://api.sarvam.ai/v2",
+					protocol: "openai",
+					icon: "https://www.sarvam.ai/favicon.ico",
+					headers: { "X-Title": "CodeWork" },
+					models: [{ id: "sarvam-105b", reasoning: true, contextWindow: 262_144 }],
+				},
+			});
+
+			const listed = yield* svc.list({ kind: "provider", includeEnv: false });
+			const states = yield* svc.listProviderStates();
+			const resolved = yield* svc.resolveProvider("custom.sarvam");
+
+			// Keyless local provider (empty API key) is immediately active and injects no auth header.
+			const local = yield* svc.createCustom({
+				custom: {
+					kind: "provider",
+					name: "Ollama Local",
+					baseUrl: "http://127.0.0.1:11434/v1",
+					protocol: "openai-compatible",
+					models: [{ id: "llama3.3:70b" }],
+				},
+				apiKey: "",
+			});
+			const resolvedLocal = yield* svc.resolveProvider("custom.ollama-local");
+
+			return {
+				collisionTag: collision._tag,
+				createdSource: created.source,
+				authedStatus: created.status,
+				updatedLabel: updated.label,
+				listedSpecModels: listed.find((c) => c.uid === "custom.sarvam/default")?.spec?.capabilities.provider
+					?.models,
+				state: states.find((s) => s.providerId === "custom.sarvam"),
+				resolvedToken: resolved === undefined ? undefined : Redacted.value(resolved.token),
+				resolvedBaseUrl: resolved?.baseUrl,
+				localStatus: local.status,
+				localSourceLabel: local.sourceLabel,
+				localResolvedToken: resolvedLocal === undefined ? undefined : Redacted.value(resolvedLocal.token),
+				localResolvedHeaders: resolvedLocal?.headers,
+			};
+		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+
+		expect(result.collisionTag).toBe("Connector.ValidationError");
+		expect(result.createdSource).toBe("custom");
+		expect(result.authedStatus).toBe("active");
+		expect(result.updatedLabel).toBe("Sarvam AI");
+		expect(result.listedSpecModels).toEqual([{ id: "sarvam-105b", reasoning: true, contextWindow: 262_144 }]);
+		expect(result.state?.name).toBe("Sarvam AI");
+		expect(result.state?.icon).toBe("https://www.sarvam.ai/favicon.ico");
+		expect(result.state?.headers).toEqual({ "X-Title": "CodeWork" });
+		expect(result.state?.protocol).toBe("openai");
+		expect(result.state?.baseUrl).toBe("https://api.sarvam.ai/v2");
+		expect(result.state?.models).toEqual([{ id: "sarvam-105b", reasoning: true, contextWindow: 262_144 }]);
+		expect(result.resolvedToken).toBe("sk-sarvam-test");
+		expect(result.resolvedBaseUrl).toBe("https://api.sarvam.ai/v2");
+		expect(result.localStatus).toBe("active");
+		expect(result.localSourceLabel).toBe("No API Key");
+		expect(result.localResolvedToken).toBe("");
+		expect(result.localResolvedHeaders).toBeUndefined();
+
+		const artifact = {
+			collisionTag: result.collisionTag,
+			createdSource: result.createdSource,
+			authedStatus: result.authedStatus,
+			updatedLabel: result.updatedLabel,
+			listedSpecModels: result.listedSpecModels,
+			state: {
+				providerId: result.state?.providerId,
+				name: result.state?.name,
+				protocol: result.state?.protocol,
+				baseUrl: result.state?.baseUrl,
+				status: result.state?.status,
+				models: result.state?.models,
+			},
+			resolvedBaseUrl: result.resolvedBaseUrl,
+		};
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.custom-provider.json",
 		);
 	});
 });
