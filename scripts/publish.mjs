@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { access, copyFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 import { isPublished } from "./registry.mjs";
 import { findPackage, repoRoot, workspaceDependencies } from "./workspace.mjs";
@@ -94,6 +95,42 @@ function run(command, args, cwd, envOverrides = {}, replaceEnv = false) {
 		proc.on("close", (code) => resolveExit(code ?? 1));
 		proc.on("error", () => resolveExit(1));
 	});
+}
+
+function runCapturing(command, args, cwd, env) {
+	return new Promise((resolveResult) => {
+		const proc = spawn(command, args, { cwd, env, stdio: ["inherit", "pipe", "pipe"] });
+		let output = "";
+		proc.stdout.on("data", (chunk) => {
+			process.stdout.write(chunk);
+			output += chunk;
+		});
+		proc.stderr.on("data", (chunk) => {
+			process.stderr.write(chunk);
+			output += chunk;
+		});
+		proc.on("close", (code) => resolveResult({ code: code ?? 1, output }));
+		proc.on("error", () => resolveResult({ code: 1, output }));
+	});
+}
+
+// Sigstore Rekor occasionally fails provenance logging before the tarball uploads; retry those
+// transient failures per package so one blip does not abort the whole release chain.
+const MAX_TLOG_ATTEMPTS = 4;
+
+async function publishWithRetry(label, args, cwd, env) {
+	for (let attempt = 1; attempt <= MAX_TLOG_ATTEMPTS; attempt++) {
+		const { code, output } = await runCapturing("npm", args, cwd, env);
+		if (code === 0 || attempt === MAX_TLOG_ATTEMPTS || !output.includes("TLOG_CREATE_ENTRY_ERROR")) {
+			return code;
+		}
+		const delaySeconds = attempt * 5;
+		console.error(
+			`Retrying ${label} after TLOG_CREATE_ENTRY_ERROR (attempt ${attempt + 1}/${MAX_TLOG_ATTEMPTS}) in ${delaySeconds}s`,
+		);
+		await setTimeout(delaySeconds * 1_000);
+	}
+	return 1;
 }
 
 function createSanitizedPublishEnv() {
@@ -363,13 +400,10 @@ if (buildExitCode !== 0) {
 const publishDir = await preparePublishDirectory(packageDir, publishManifest);
 console.error(`Publishing ${manifest.name}@${publishVersion} from ${publishDir}`);
 const npmCacheDir = await mkdtemp(resolve(tmpdir(), "codework-npm-cache-"));
-const exitCode = await run(
-	"npm",
-	publishArgs,
-	publishDir,
-	{ ...createSanitizedPublishEnv(), npm_config_cache: npmCacheDir },
-	true,
-);
+const exitCode = await publishWithRetry(`${manifest.name}@${publishVersion}`, publishArgs, publishDir, {
+	...createSanitizedPublishEnv(),
+	npm_config_cache: npmCacheDir,
+});
 await rm(publishDir, { recursive: true, force: true });
 await rm(npmCacheDir, { recursive: true, force: true });
 
