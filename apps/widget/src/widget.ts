@@ -21,6 +21,8 @@ export interface View {
 	readonly target: "mp" | "extras";
 	readonly context?: ViewContext;
 	readonly defaultDock?: DockSide;
+	/** Whether multiple tabs of this view can be open at once (e.g. Terminal). Defaults to false (singleton, e.g. Changes). */
+	readonly multiple?: boolean;
 	readonly opens?: ReadonlyArray<string>;
 	readonly priority?: ViewPriority;
 	readonly title: string;

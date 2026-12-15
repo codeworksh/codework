@@ -5,7 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { MENU_ROW, MenuChoice } from "@/components/menu";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { useScreen, useShell } from "@codeworksh/widget/view";
-import { ChatTextIcon, DotsThreeIcon, GearSixIcon, GitDiffIcon } from "@phosphor-icons/react";
+import { ChatTextIcon, DotsThreeIcon, GearSixIcon, PlusMinusIcon } from "@phosphor-icons/react";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
 import {
@@ -71,12 +71,12 @@ export function SessionHeaderSlot({
 			{!compact && changes !== undefined && (
 				<button
 					type="button"
-					title="Git Changes"
-					aria-label="Git Changes"
+					title="Changes"
+					aria-label="Changes"
 					onClick={() => shell.open(changes, { where: "right", focus: true })}
 					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
 				>
-					<GitDiffIcon size={14} aria-hidden />
+					<PlusMinusIcon size={14} aria-hidden />
 				</button>
 			)}
 			{!compact && (
@@ -132,9 +132,9 @@ function ThreadMenu({
 			{changes !== undefined && (
 				<MenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
 					<span className="grid size-[15px] shrink-0 place-items-center">
-						<GitDiffIcon aria-hidden />
+						<PlusMinusIcon aria-hidden />
 					</span>
-					Git Changes
+					Changes
 				</MenuItem>
 			)}
 			<MenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>

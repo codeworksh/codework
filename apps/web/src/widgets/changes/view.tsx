@@ -87,7 +87,7 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	// An untracked folder is one entry until the patches name its files: listed before them, its row
 	// would turn into theirs under the reader's eyes.
 	const known = status !== undefined && !(listed && patches === undefined && status.files.some(folderOf));
-	useViewMeta(known && !listed ? { title: "Git Changes" } : {});
+	useViewMeta(known && !listed ? { title: "Changes" } : {});
 	// Nothing was known of the space when this opened: its shape stands in, and what is read fades in
 	// over it. A space read before shows at once, as it is.
 	const [cold] = useState(!known);
@@ -314,7 +314,7 @@ function Files(props: {
 	return (
 		<div tabIndex={-1} onKeyDown={onKeyDown} className="@container flex h-full flex-col outline-none">
 			<div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden border-b border-edge px-3 text-xs">
-				<span className="min-w-0 truncate font-medium text-ink">Git Changes</span>
+				<span className="min-w-0 truncate font-medium text-ink">Changes</span>
 				<Counts additions={additions} deletions={deletions} />
 				<div className="flex shrink-0 items-center">
 					<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>

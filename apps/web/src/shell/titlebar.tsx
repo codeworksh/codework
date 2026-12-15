@@ -3,8 +3,8 @@ import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { isMac, Slot, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
+	CaretLeftIcon,
+	CaretRightIcon,
 	PlusIcon,
 	PushPinIcon,
 	SidebarIcon,
@@ -22,6 +22,7 @@ import {
 	highestStatus,
 	listPanes,
 	navHistoryAtom,
+	NEWTAB_ADDRESS,
 	paneMetaAtom,
 	prefsAtom,
 	type ScopedStatus,
@@ -130,11 +131,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 			style={{ height: "var(--cw-titlebar-height)" }}
 			className="flex w-full shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
 		>
-			{/* Left clearance for macOS traffic lights (88px) + LP toggle + Back/Forward */}
+			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div
 				style={lpRailStyle}
 				className={cn(
-					"flex h-full shrink-0 items-center gap-[var(--cw-space-1)] border-r border-edge pr-[var(--cw-space-2)]",
+					"flex h-full shrink-0 items-center justify-between gap-[var(--cw-space-2)] border-r border-edge pr-[var(--cw-space-2)]",
 					isMacDesktop ? "pl-[88px]" : "pl-[var(--cw-space-3)]",
 				)}
 			>
@@ -154,7 +155,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 						{prefs.lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
 					</TooltipContent>
 				</Tooltip>
-				<div className="flex items-center">
+				<div className="flex items-center gap-0.5">
 					<Tooltip>
 						<TooltipTrigger
 							aria-label="Back"
@@ -162,7 +163,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							onClick={() => controller.navBack()}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<ArrowLeftIcon size={14} aria-hidden />
+							<CaretLeftIcon size={14} aria-hidden />
 						</TooltipTrigger>
 						<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
 					</Tooltip>
@@ -173,7 +174,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							onClick={() => controller.navForward()}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<ArrowRightIcon size={14} aria-hidden />
+							<CaretRightIcon size={14} aria-hidden />
 						</TooltipTrigger>
 						<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
 					</Tooltip>
@@ -190,7 +191,10 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					const isActive = workspaceView === null && tab.id === activeTabId;
 					const focusedPane = findPane(tab.layout, tab.focused) ?? listPanes(tab.layout)[0];
 					const liveMeta = focusedPane !== undefined ? paneMeta.get(focusedPane.id) : undefined;
-					const defaultTitle = liveMeta?.title ?? focusedPane?.title ?? "New Tab";
+					const defaultTitle =
+						liveMeta?.title ??
+						(focusedPane?.address.startsWith(NEWTAB_ADDRESS) ? "New Session" : focusedPane?.title) ??
+						"New Session";
 					const displayRaw = tab.label ?? defaultTitle;
 					const { prefix, title } = tab.label !== undefined ? { title: tab.label } : splitDisplayTitle(displayRaw);
 					const status = resolveTabStatus(tab);
@@ -304,16 +308,16 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					);
 				})}
 
-				{/* New Tab `+` button */}
+				{/* New Session `+` button */}
 				<Tooltip>
 					<TooltipTrigger
-						aria-label="New tab"
+						aria-label="New session"
 						onClick={() => controller.newTab()}
 						className="ml-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
 					>
 						<PlusIcon size={14} aria-hidden />
 					</TooltipTrigger>
-					<TooltipContent>New Tab ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
+					<TooltipContent>New Session ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
 				</Tooltip>
 			</div>
 

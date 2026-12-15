@@ -279,9 +279,24 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 						<button
 							key={item.id}
 							type="button"
-							onClick={() => {
-								if (item.onSelect) item.onSelect();
-								else if (item.opens) controller.openAddress(item.opens, { smart: true, focus: true });
+							onClick={(event) => {
+								if (item.onSelect) {
+									item.onSelect();
+								} else if (item.opens) {
+									if (event.shiftKey) {
+										controller.openAddress(item.opens, { where: "split-right", focus: true });
+									} else if (event.metaKey || event.ctrlKey) {
+										controller.openAddress(item.opens, { where: "tab", focus: true });
+									} else {
+										controller.openAddress(item.opens, { smart: true, focus: true });
+									}
+								}
+							}}
+							onAuxClick={(event) => {
+								if (event.button === 1 && item.opens) {
+									event.preventDefault();
+									controller.openAddress(item.opens, { where: "tab", focus: true });
+								}
 							}}
 							className={cn(
 								NAV_ROW,

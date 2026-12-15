@@ -115,7 +115,7 @@ export function Shell() {
 					context: "none",
 					opens: ["codework://newtab"],
 					priority: "builtin",
-					title: "New Tab",
+					title: "New Session",
 					icon: PlusIcon,
 					render: (props) => <NewTabView {...props} controller={ctrl} />,
 				},
@@ -124,7 +124,7 @@ export function Shell() {
 				{
 					id: "shell:new-session",
 					section: "primary",
-					title: "New",
+					title: "New Session",
 					icon: PlusIcon,
 					order: 1,
 					onSelect: () => ctrl.newTab(NEWTAB_ADDRESS),
@@ -133,7 +133,7 @@ export function Shell() {
 			commands: [
 				{
 					id: "tab.new",
-					title: "New Tab",
+					title: "New Session",
 					group: "Tabs",
 					icon: PlusIcon,
 					shortcut: "mod+t",

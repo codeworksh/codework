@@ -1,4 +1,4 @@
-import { useBus, useRegistry, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
+import { useBus, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, FolderIcon, PlusIcon } from "@phosphor-icons/react";
 import { Option, Schema } from "effect";
@@ -30,7 +30,7 @@ function parseQuery(address: string): URLSearchParams {
 /**
  * Unified "Start New Session" MP view (`codework://newtab`).
  * Supports pre-fill query params (`project`, `model`, `thinking`, `prompt`) and replaces itself
- * right in this pane when a session is started, or lets the user jump to an existing session or view.
+ * right in this pane when a session is started.
  */
 export function NewTabView({
 	paneId,
@@ -38,10 +38,9 @@ export function NewTabView({
 	compact,
 	controller,
 }: ViewRenderProps & { readonly controller: ShellController }) {
-	useViewMeta({ title: "New Tab" });
+	useViewMeta({ title: "New Session" });
 	const bus = useBus();
 	const shell = useShell();
-	const registry = useRegistry();
 	const activeTabId = useAtomValue(activeTabIdAtom);
 	const projectsResult = useAtomValue(projectsAtom);
 	const inFlight = useSent();
@@ -54,7 +53,6 @@ export function NewTabView({
 	const [choice, setChoice] = useChoice();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
-	const [filter, setFilter] = useState("");
 	const addProject = useAddProject();
 
 	// Apply pre-fill query params once on mount if provided.
@@ -159,22 +157,6 @@ export function NewTabView({
 		}
 	};
 
-	const recentSessions = useMemo(() => {
-		const needle = filter.trim().toLowerCase();
-		const rows: Array<{ readonly id: string; readonly title: string; readonly project: string }> = [];
-		for (const project of projects) {
-			for (const session of project.sessions) {
-				const full = `${project.name} / ${session.title}`;
-				if (needle === "" || full.toLowerCase().includes(needle)) {
-					rows.push({ id: session.id, title: session.title, project: project.name });
-				}
-			}
-		}
-		return rows.slice(0, 6);
-	}, [projects, filter]);
-
-	const quickViews = registry.navItems("views");
-
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-none px-[var(--cw-space-4)] py-[var(--cw-space-6)] select-none">
 			<div className="mx-auto flex w-full max-w-conversation flex-1 flex-col justify-center gap-4">
@@ -256,80 +238,6 @@ export function NewTabView({
 					/>
 					<NoticeSlot notice={cloneNotice ?? notice} />
 				</div>
-
-				{/* Quick jump to existing sessions or views right into this pane */}
-				{(recentSessions.length > 0 || quickViews.length > 0) && (
-					<div className="mt-2 flex flex-col gap-2 px-1">
-						<div className="flex items-center justify-between gap-2">
-							<span className="text-[11px] font-medium text-[var(--cw-ink-muted)]">Jump to Recent or View</span>
-							{projects.length > 0 && (
-								<input
-									type="search"
-									value={filter}
-									onChange={(e) => setFilter(e.target.value)}
-									placeholder="Filter sessions…"
-									aria-label="Filter recent sessions"
-									className="h-6 w-44 rounded-[var(--cw-radius-sm)] border border-[var(--cw-edge)] bg-[var(--cw-frame-top)] px-2 text-[11.5px] text-[var(--cw-ink)] placeholder:text-[var(--cw-ink-muted)] outline-none focus-visible:border-[var(--cw-edge-focus)]"
-								/>
-							)}
-						</div>
-
-						{quickViews.length > 0 && (
-							<div className="flex flex-wrap gap-1.5">
-								{quickViews.map((item) => {
-									const Icon = item.icon;
-									return (
-										<button
-											key={item.id}
-											type="button"
-											onClick={() => {
-												if (item.opens && activeTabId !== undefined) {
-													controller.replacePaneAddress(activeTabId, paneId, item.opens, {
-														title: item.title,
-													});
-												} else if (item.onSelect) {
-													item.onSelect();
-												}
-											}}
-											className="inline-flex h-7 items-center gap-1.5 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-2.5 text-[12px] font-medium text-[var(--cw-ink-secondary)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
-										>
-											<Icon size={13} aria-hidden />
-											<span>{item.title}</span>
-										</button>
-									);
-								})}
-							</div>
-						)}
-
-						{recentSessions.length > 0 && (
-							<div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-								{recentSessions.map((item) => (
-									<button
-										key={item.id}
-										type="button"
-										onClick={() => {
-											const addr = sessionAddress(item.id);
-											if (activeTabId !== undefined) {
-												controller.replacePaneAddress(activeTabId, paneId, addr, {
-													title: `${item.project} / ${item.title}`,
-												});
-											} else {
-												shell.open(addr, { where: "tab", focus: true });
-											}
-										}}
-										className="flex h-7 items-center gap-1.5 rounded-[var(--cw-radius-sm)] px-2 text-left text-[12px] text-[var(--cw-ink-secondary)] hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)]"
-									>
-										<span className="max-w-[90px] shrink-0 truncate text-[var(--cw-ink-muted)]">
-											{item.project}
-										</span>
-										<span className="shrink-0 opacity-40">/</span>
-										<span className="min-w-0 flex-1 truncate">{item.title}</span>
-									</button>
-								))}
-							</div>
-						)}
-					</div>
-				)}
 			</div>
 		</div>
 	);

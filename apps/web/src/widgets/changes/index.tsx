@@ -1,5 +1,5 @@
 import { defineWidget } from "@codeworksh/widget/view";
-import { GitDiffIcon } from "@phosphor-icons/react";
+import { PlusMinusIcon } from "@phosphor-icons/react";
 
 import { Changes } from "./view";
 
@@ -12,10 +12,11 @@ export const changesWidget = defineWidget({
 			target: "extras",
 			context: "session",
 			defaultDock: "right",
+			multiple: false,
 			opens: ["codework://changes/*/*"],
 			priority: "builtin",
-			title: "Git Changes",
-			icon: GitDiffIcon,
+			title: "Changes",
+			icon: PlusMinusIcon,
 			render: (props) => <Changes {...props} />,
 		},
 	],

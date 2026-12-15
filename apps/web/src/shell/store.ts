@@ -33,10 +33,26 @@ import { Server } from "../kernel/rpc";
 const MAX_SPLIT_PANES = 4;
 export const MAX_DOCK_PANES = 2;
 const MAX_STATUS_PER_SCOPE = 64;
+
+/** Parses a dock tab key (`viewId` or `viewId#N`) into its registered view id and 1-based instance number. */
+export function parseDockTabId(tabKey: string): { readonly viewId: string; readonly instance: number } {
+	const hash = tabKey.lastIndexOf("#");
+	if (hash === -1) return { viewId: tabKey, instance: 1 };
+	const parsed = Number.parseInt(tabKey.slice(hash + 1), 10);
+	if (!Number.isFinite(parsed) || parsed < 1) return { viewId: tabKey, instance: 1 };
+	return { viewId: tabKey.slice(0, hash), instance: parsed };
+}
+
+function nextDockTabKey(viewId: string, usedKeys: ReadonlySet<string>): string {
+	if (!usedKeys.has(viewId)) return viewId;
+	let n = 2;
+	while (usedKeys.has(`${viewId}#${n}`)) n++;
+	return `${viewId}#${n}`;
+}
 export const LRU_MOUNT_CAP = 3;
 export const NEWTAB_ADDRESS = "codework://newtab";
 const SETTINGS_PREFIX = "codework://settings";
-const WORKSPACE_VIEW_ADDRESSES = new Set(["codework://threads", "codework://metrics"]);
+const WORKSPACE_VIEW_ADDRESSES = new Set(["codework://metrics"]);
 const BOOT_PREFS_KEY = "codework-prefs-boot";
 const SETTLE_MS = 300;
 
@@ -616,7 +632,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (view !== undefined) {
 			return { kind: view.id, context: view.context ?? "none", title: view.title };
 		}
-		return { kind: "shell:newtab", context: "none", title: "New Tab" };
+		return { kind: "shell:newtab", context: "none", title: "New Session" };
 	};
 
 	const defaultDocksForAddress = (address: string): { rp: PaneDock; bp: PaneDock } => {
@@ -637,29 +653,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 				},
 			};
 		}
-		const extras = registry.extrasForContext(context);
-		const overrides = getPrefs().dockOverrides;
-		const rpTabs: Array<string> = [];
-		const bpTabs: Array<string> = [];
-		for (const view of extras) {
-			const side = overrides[view.id] ?? view.defaultDock ?? "right";
-			if (side === "bottom") bpTabs.push(view.id);
-			else rpTabs.push(view.id);
-		}
-		return {
-			rp: {
-				opened: false,
-				size: 360,
-				panes: [{ tabs: rpTabs, ...(rpTabs[0] === undefined ? {} : { active: rpTabs[0] }), ratio: 1 }],
-				focused: 0,
-			},
-			bp: {
-				opened: false,
-				size: 240,
-				panes: [{ tabs: bpTabs, ...(bpTabs[0] === undefined ? {} : { active: bpTabs[0] }), ratio: 1 }],
-				focused: 0,
-			},
-		};
+		return { rp: emptyDock(360), bp: emptyDock(240) };
 	};
 
 	const makePaneForAddress = (
@@ -843,7 +837,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (pane === undefined) return;
 		const view = registry.getView(viewId);
 		if (view === undefined || view.target !== "extras") return;
-		const side: "rp" | "bp" =
+		const requestedSide: "rp" | "bp" =
 			preferredSide === "bottom"
 				? "bp"
 				: preferredSide === "right"
@@ -851,17 +845,37 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 					: (getPrefs().dockOverrides[viewId] ?? view.defaultDock) === "bottom"
 						? "bp"
 						: "rp";
+
+		// Singletons (e.g. Changes) exist at most once across RP/BP; focus or move the existing tab instead of duplicating.
+		if (!view.multiple) {
+			for (const existingSide of ["rp", "bp"] as const) {
+				const dock = pane[existingSide];
+				const existingIdx = dock.panes.findIndex((dp) => dp.tabs.some((k) => parseDockTabId(k).viewId === viewId));
+				if (existingIdx !== -1) {
+					const existingKey = dock.panes[existingIdx]!.tabs.find((k) => parseDockTabId(k).viewId === viewId)!;
+					if (preferredSide !== undefined && existingSide !== requestedSide) {
+						moveExtraTab(tabId, paneId, existingSide, requestedSide, existingKey);
+						return;
+					}
+					activateDockTab(tabId, paneId, existingSide, existingIdx, existingKey);
+					return;
+				}
+			}
+		}
+
 		const nextLayout = updatePane(tab.layout, paneId, (p) => {
-			const dock = p[side];
+			const dock = p[requestedSide];
 			const focusIdx = Math.min(Math.max(dock.focused, 0), dock.panes.length - 1);
+			const usedKeys = new Set([...p.rp.panes.flatMap((dp) => dp.tabs), ...p.bp.panes.flatMap((dp) => dp.tabs)]);
+			const tabKey = view.multiple ? nextDockTabKey(viewId, usedKeys) : viewId;
 			const nextPanes = toDockPanes(
 				dock.panes.map((dp, idx) => {
 					if (idx !== focusIdx) return dp;
-					const has = dp.tabs.includes(viewId);
-					return { ...dp, tabs: has ? dp.tabs : [...dp.tabs, viewId], active: viewId };
+					const has = dp.tabs.includes(tabKey);
+					return { ...dp, tabs: has ? dp.tabs : [...dp.tabs, tabKey], active: tabKey };
 				}),
 			);
-			return { ...p, [side]: { ...dock, opened: true, panes: nextPanes, focused: focusIdx } };
+			return { ...p, [requestedSide]: { ...dock, opened: true, panes: nextPanes, focused: focusIdx } };
 		});
 		const updated: Tab = { ...tab, layout: nextLayout };
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
@@ -870,7 +884,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (updatedPane) {
 			persistDockDefault(resolveViewKind(updatedPane.address).context, updatedPane);
 		}
-		atomRegistry.set(activeRegionAtom, side);
+		atomRegistry.set(activeRegionAtom, requestedSide);
 	};
 
 	const closeSettings = () => {
@@ -1286,20 +1300,11 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const opening = !pane[side].opened;
 		const nextLayout = updatePane(tab.layout, paneId, (p) => {
 			const dock = p[side];
-			let panes = dock.panes;
-			if (opening && panes.every((dp) => dp.tabs.length === 0)) {
-				const overrides = getPrefs().dockOverrides;
-				const preferred = extras.filter(
-					(v) => (overrides[v.id] ?? v.defaultDock ?? "right") === (side === "bp" ? "bottom" : "right"),
-				);
-				const list = (preferred.length > 0 ? preferred : extras).map((v) => v.id);
-				panes = [{ tabs: list, ...(list[0] === undefined ? {} : { active: list[0] }), ratio: 1 }];
-			}
 			const nextMaximized = !opening && p.maximized === side ? undefined : p.maximized;
 			return {
 				...p,
 				maximized: nextMaximized,
-				[side]: { ...dock, opened: opening, panes },
+				[side]: { ...dock, opened: opening },
 			};
 		});
 		const nextZoomed =
@@ -1358,7 +1363,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 				maximized: !anyTabs && p.maximized === side ? undefined : p.maximized,
 				[side]: {
 					...dock,
-					opened: anyTabs ? dock.opened : false,
+					opened: dock.opened,
 					panes: normalizedPanes,
 					focused: Math.min(dock.focused, normalizedPanes.length - 1),
 				},
@@ -1426,7 +1431,10 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const updatedPane = findPane(nextLayout, paneId);
 		if (updatedPane) persistDockDefault(context, updatedPane);
 		updatePrefs({
-			dockOverrides: { ...getPrefs().dockOverrides, [viewId]: to === "bp" ? "bottom" : "right" },
+			dockOverrides: {
+				...getPrefs().dockOverrides,
+				[parseDockTabId(viewId).viewId]: to === "bp" ? "bottom" : "right",
+			},
 		});
 		atomRegistry.set(activeRegionAtom, to);
 	};

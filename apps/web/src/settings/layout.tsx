@@ -1,7 +1,7 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import { ArrowLeftIcon, ArrowRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
@@ -64,9 +64,11 @@ function parseSettingsAddress(address: string): {
 function SettingsSidebar({
 	activeSection,
 	onSelect,
+	onClose,
 }: {
 	readonly activeSection: string;
 	readonly onSelect: (address: string) => void;
+	readonly onClose: () => void;
 }) {
 	const [query, setQuery] = useState("");
 	const current = useAtomValue(workspaceAtom);
@@ -90,9 +92,18 @@ function SettingsSidebar({
 	return (
 		<aside
 			aria-label="Settings sections"
-			className="flex h-full w-[224px] shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] px-2.5 pt-2.5 pb-3 select-none"
+			style={{ width: "var(--cw-lp-width)" }}
+			className="flex h-full shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] select-none"
 		>
-			<div className="shrink-0 pb-2.5">
+			<div className="flex shrink-0 flex-col gap-1 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
+				<button
+					type="button"
+					onClick={onClose}
+					className="flex h-8 w-full items-center gap-2 px-1.5 text-left text-ui font-medium text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
+				>
+					<ArrowLeftIcon size={14} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+					<span className="truncate">Back to App</span>
+				</button>
 				<div className="relative">
 					<MagnifyingGlassIcon
 						size={13}
@@ -117,7 +128,10 @@ function SettingsSidebar({
 					/>
 				</div>
 			</div>
-			<nav aria-label="Settings navigation" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+			<nav
+				aria-label="Settings navigation"
+				className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[var(--cw-space-2)] pb-3"
+			>
 				{groups.map((group) => (
 					<div key={group} className="flex flex-col gap-0.5">
 						<div className="px-2 py-1 text-[11px] font-medium text-[var(--cw-ink-muted)]">{group}</div>
@@ -259,18 +273,21 @@ export function SettingsScreen({
 			<div data-slot="settings-screen" className="cw-shell">
 				<header
 					style={{ height: "var(--cw-titlebar-height)" }}
-					className={`flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-[var(--cw-desktop)] pr-2.5 select-none [-webkit-app-region:drag] ${isMacElectron ? "pl-[88px]" : "pl-2.5"}`}
+					className="flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
 				>
-					<div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
+					<div
+						style={{ width: "var(--cw-lp-width)" }}
+						className={`flex h-full shrink-0 items-center justify-end gap-0.5 border-r border-edge pr-[var(--cw-space-2)] ${isMacElectron ? "pl-[88px]" : "pl-[var(--cw-space-3)]"}`}
+					>
 						<button
 							type="button"
 							aria-label="Back"
 							title="Back"
 							disabled={!canGoBack}
 							onClick={onBack}
-							className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<ArrowLeftIcon size={14} aria-hidden />
+							<CaretLeftIcon size={14} aria-hidden />
 						</button>
 						<button
 							type="button"
@@ -278,17 +295,9 @@ export function SettingsScreen({
 							title="Forward"
 							disabled={!canGoForward}
 							onClick={onForward}
-							className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<ArrowRightIcon size={14} aria-hidden />
-						</button>
-						<button
-							type="button"
-							onClick={onClose}
-							className="ml-1 inline-flex h-7 items-center gap-1.5 px-2.5 text-[12.5px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
-						>
-							<ArrowLeftIcon size={13} aria-hidden />
-							<span>Back to App</span>
+							<CaretRightIcon size={14} aria-hidden />
 						</button>
 					</div>
 					<div className="min-w-10 flex-1" />
@@ -303,7 +312,7 @@ export function SettingsScreen({
 					</button>
 				</header>
 				<div className="cw-workspace-body">
-					<SettingsSidebar activeSection={section} onSelect={onNavigate} />
+					<SettingsSidebar activeSection={section} onSelect={onNavigate} onClose={onClose} />
 					<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
 						<main ref={viewport} className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-auto">
 							<div className="flex min-h-full flex-col">{content}</div>
