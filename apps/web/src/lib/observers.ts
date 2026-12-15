@@ -135,3 +135,18 @@ export function observeIntersection(
 		}
 	};
 }
+
+/**
+ * Toggles `--visible-animation-state` (`running` / `paused`) via the shared IntersectionObserver
+ * so offscreen CSS spinners inside scrollable lists stop burning GPU frames.
+ */
+export function observeVisibleAnimation(element: HTMLElement | SVGElement): () => void {
+	element.style.setProperty("--visible-animation-state", "paused");
+	const stop = observeIntersection(element, (entry) => {
+		element.style.setProperty("--visible-animation-state", entry.isIntersecting ? "running" : "paused");
+	});
+	return () => {
+		stop();
+		element.style.removeProperty("--visible-animation-state");
+	};
+}

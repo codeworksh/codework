@@ -50,13 +50,12 @@ export function useSettings(instanceId: string) {
 }
 
 /**
- * Slot contribution for `session.header`: hosts ThreadMenu (status/priority/group/color),
- * Git Changes RP toggle, and Project Settings toggle without coupling the shell to session ids.
+ * Slot contribution for `session.header`: hosts the `⋯` Session menu (ThreadMenu: status/priority/group/color,
+ * Changes, and Project Settings) without cluttering the MP header with standalone icon buttons.
  */
 export function SessionHeaderSlot({
 	sessionId,
 	threadId,
-	compact,
 }: {
 	readonly sessionId: string;
 	readonly threadId?: string;
@@ -65,39 +64,14 @@ export function SessionHeaderSlot({
 	const screen = useScreen();
 	const shell = useShell();
 	const address = threadAddress({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
-	const [settings, setSettings] = useSettings(screen.paneId);
 	const [menuOpen, setMenuOpen] = useState(false);
-	const key = threadKey({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
-	const changes = useAtomValue(changesAtom(key));
 
 	return (
-		<div className="flex items-center gap-0.5">
-			{!compact && changes !== undefined && (
-				<button
-					type="button"
-					title="Changes"
-					aria-label="Changes"
-					onClick={() => shell.open(changes, { where: "right", focus: true })}
-					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
-				>
-					<PlusMinusIcon size={14} aria-hidden />
-				</button>
-			)}
-			{!compact && (
-				<button
-					type="button"
-					title={settings ? "Back to Thread" : "Project Settings"}
-					aria-label={settings ? "Back to Thread" : "Project Settings"}
-					onClick={() => setSettings(!settings)}
-					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
-				>
-					{settings ? <ChatTextIcon size={14} aria-hidden /> : <GearSixIcon size={14} aria-hidden />}
-				</button>
-			)}
+		<div className="flex items-center">
 			<Menu open={menuOpen} onOpenChange={setMenuOpen}>
 				<MenuTrigger
 					aria-label="Session menu"
-					className="inline-flex size-5 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
+					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
 				>
 					<DotsThreeIcon size={15} weight="bold" aria-hidden />
 				</MenuTrigger>

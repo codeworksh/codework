@@ -1,3 +1,7 @@
+import { useEffect, useRef } from "react";
+
+import { observeVisibleAnimation } from "../lib/observers";
+
 const pixels = [
 	[0, 0],
 	[6, 0],
@@ -10,10 +14,17 @@ const pixels = [
 ] as const;
 
 export function PixelLoader() {
+	const ref = useRef<SVGSVGElement>(null);
+	useEffect(() => {
+		const el = ref.current;
+		if (el === null) return;
+		return observeVisibleAnimation(el);
+	}, []);
 	return (
 		<svg
+			ref={ref}
 			viewBox="0 0 16 16"
-			className="size-3 animate-pulse"
+			className="cw-visible-anim size-3 animate-pulse"
 			fill="currentColor"
 			shapeRendering="crispEdges"
 			aria-hidden

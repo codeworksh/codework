@@ -598,6 +598,21 @@ export interface ShellController {
 }
 
 let inFlightBoot: Promise<void> | null = null;
+type BootPayload = readonly [ReadonlyArray<Tab>, ReadonlyArray<DockDefault>, Prefs | null];
+let prefetchedBoot: Promise<BootPayload> | null = null;
+
+/**
+ * Starts reading local `app.db` shell tables (`tabs`, `dock`, `prefs`) in parallel with Clerk auth
+ * so `controller.boot()` resolves immediately once `Shell` mounts.
+ */
+export function preloadShellBoot(atomRegistry: AtomRegistry.AtomRegistry): void {
+	if (prefetchedBoot !== null) return;
+	prefetchedBoot = Promise.all([
+		runRpc(atomRegistry, (client) => client("tabs.list", undefined)).catch(() => [] as ReadonlyArray<Tab>),
+		runRpc(atomRegistry, (client) => client("dock.list", undefined)).catch(() => [] as ReadonlyArray<DockDefault>),
+		runRpc(atomRegistry, (client) => client("prefs.get", undefined)).catch(() => null),
+	]);
+}
 
 export function createShellController(registry: Registry, atomRegistry: AtomRegistry.AtomRegistry): ShellController {
 	const pendingTabPuts = new Map<string, Tab>();
@@ -1047,6 +1062,8 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
 		scheduleTabPut(updated);
 		if (opts?.focus !== false) {
+			atomRegistry.set(workspaceViewAtom, null);
+			atomRegistry.set(settingsAddressAtom, null);
 			setActiveTab(tabId);
 			atomRegistry.set(activeRegionAtom, "mp");
 			recordNav({ kind: "pane", tabId, paneId: fresh.id, address: fresh.address });
@@ -1910,13 +1927,18 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (inFlightBoot !== null) return inFlightBoot;
 		inFlightBoot = (async () => {
 			try {
-				const [loadedTabs, loadedDocks, loadedPrefs] = await Promise.all([
-					runRpc(atomRegistry, (client) => client("tabs.list", undefined)).catch(() => [] as ReadonlyArray<Tab>),
-					runRpc(atomRegistry, (client) => client("dock.list", undefined)).catch(
-						() => [] as ReadonlyArray<DockDefault>,
-					),
-					runRpc(atomRegistry, (client) => client("prefs.get", undefined)).catch(() => null),
-				]);
+				const pending = prefetchedBoot;
+				prefetchedBoot = null;
+				const [loadedTabs, loadedDocks, loadedPrefs] = await (pending ??
+					Promise.all([
+						runRpc(atomRegistry, (client) => client("tabs.list", undefined)).catch(
+							() => [] as ReadonlyArray<Tab>,
+						),
+						runRpc(atomRegistry, (client) => client("dock.list", undefined)).catch(
+							() => [] as ReadonlyArray<DockDefault>,
+						),
+						runRpc(atomRegistry, (client) => client("prefs.get", undefined)).catch(() => null),
+					]));
 
 				const dockMap = new Map<string, DockDefault>();
 				for (const d of loadedDocks) dockMap.set(d.context, d);

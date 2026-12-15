@@ -31,6 +31,7 @@ export function SidebarFooterBar() {
 							aria-label="Settings"
 							aria-current={inSettings ? "page" : undefined}
 							data-active={inSettings || undefined}
+							onPointerEnter={() => void import("../settings/layout")}
 							onClick={() => openInShell("codework://settings/themes", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-1 before:-left-2`}
 						>
@@ -48,6 +49,7 @@ export function SidebarFooterBar() {
 							aria-label="Usage"
 							aria-current={inMetrics ? "page" : undefined}
 							data-active={inMetrics || undefined}
+							onPointerEnter={() => void import("../metrics/page")}
 							onClick={() => openInShell("codework://metrics", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-2 before:-left-1`}
 						>

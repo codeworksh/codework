@@ -119,6 +119,10 @@
 	@apply bg-(--ui-overlay);
 }
 
+.cw-visible-anim {
+	animation-play-state: var(--visible-animation-state, running);
+}
+
 /* Set for the frame a theme swaps in (src/theme.ts). */
 .no-transitions,
 .no-transitions * {

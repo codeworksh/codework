@@ -14,6 +14,7 @@ import {
 	Create,
 	type Created,
 	Follow,
+	type FollowReply,
 	Fork,
 	type Forked,
 	Info,
@@ -97,6 +98,7 @@ const encodeCancelled = Schema.encodeEffect(Json.Cancelled);
 const encodeCreated = Schema.encodeEffect(Json.Created);
 const encodeForked = Schema.encodeEffect(Json.Forked);
 const encodeWindow = Schema.encodeEffect(Json.Window);
+const encodeFollowReply = Schema.encodeEffect(Json.FollowReply);
 const encodeUpdate = Schema.encodeEffect(Json.Update);
 
 /**
@@ -256,7 +258,43 @@ export const session = defineBackend({
 				Effect.andThen(Fiber.interrupt(syncing)),
 			);
 
-		yield* handle(topics.follow, Follow, (ref) =>
+		/** Shared page reader used by both `topics.page` and 1-RTT `topics.follow` with `limit`. */
+		const readWindow = (ref: ThreadRef, limit: number, before?: number) =>
+			Effect.gen(function* () {
+				const followed = open.get(threadKey(ref));
+				if (followed === undefined) {
+					return { _tag: "Failed", message: "Follow the session before paging it." } satisfies Window;
+				}
+				const target = { sessionId: followed.sessionId, threadId: followed.threadId };
+				const request = { ...target, limit, ...(before === undefined ? {} : { before }) };
+				const seq = yield* head;
+				return yield* Effect.gen(function* () {
+					let line = yield* sync.line(request);
+					let more = line.more;
+					if (!more && line.floor !== null) {
+						if (line.entries.length >= limit) more = true;
+						else {
+							const fetched = yield* sync
+								.page({ ...target, limit: limit - line.entries.length })
+								.pipe(Effect.orElseSucceed(() => ({ entries: 0, floor: null })));
+							if (fetched.entries > 0) {
+								line = yield* sync.line(request);
+								more = true;
+							}
+						}
+					}
+					return {
+						_tag: "Window",
+						info: toInfo(line.thread),
+						messages: line.entries,
+						queued: line.inbox,
+						seq,
+						more,
+					} satisfies Window;
+				}).pipe(Effect.catch((error) => Effect.succeed<Window>({ _tag: "Failed", message: error.message })));
+			});
+
+		yield* handle(topics.follow, Follow, ({ limit, ...ref }) =>
 			Effect.gen(function* () {
 				const key = threadKey(ref);
 				let ready = following.get(key);
@@ -266,7 +304,13 @@ export const session = defineBackend({
 					const syncing = yield* Effect.forkIn(follow(ref, ready), scope);
 					yield* Effect.forkIn(release(key, syncing), scope);
 				}
-				return yield* encodeReply(yield* Deferred.await(ready)).pipe(Effect.orDie);
+				const result = yield* Deferred.await(ready);
+				if (result._tag === "Failed" || limit === undefined) {
+					return yield* encodeReply(result).pipe(Effect.orDie);
+				}
+				const window = yield* readWindow(ref, limit);
+				const reply: FollowReply = { _tag: "Done", window };
+				return yield* encodeFollowReply(reply).pipe(Effect.orDie);
 			}),
 		);
 
@@ -275,41 +319,7 @@ export const session = defineBackend({
 			topics.page,
 			Page,
 			({ before, limit, ...ref }) =>
-				Effect.gen(function* () {
-					const followed = open.get(threadKey(ref));
-					if (followed === undefined)
-						return yield* encodeWindow({ _tag: "Failed", message: "Follow the session before paging it." }).pipe(
-							Effect.orDie,
-						);
-					const target = { sessionId: followed.sessionId, threadId: followed.threadId };
-					const request = { ...target, limit, ...(before === undefined ? {} : { before }) };
-					const seq = yield* head;
-					const window = yield* Effect.gen(function* () {
-						let line = yield* sync.line(request);
-						let more = line.more;
-						if (!more && line.floor !== null) {
-							if (line.entries.length >= limit) more = true;
-							else {
-								const fetched = yield* sync
-									.page({ ...target, limit: limit - line.entries.length })
-									.pipe(Effect.orElseSucceed(() => ({ entries: 0, floor: null })));
-								if (fetched.entries > 0) {
-									line = yield* sync.line(request);
-									more = true;
-								}
-							}
-						}
-						return {
-							_tag: "Window",
-							info: toInfo(line.thread),
-							messages: line.entries,
-							queued: line.inbox,
-							seq,
-							more,
-						} satisfies Window;
-					}).pipe(Effect.catch((error) => Effect.succeed<Window>({ _tag: "Failed", message: error.message })));
-					return yield* encodeWindow(window).pipe(Effect.orDie);
-				}),
+				readWindow(ref, limit, before).pipe(Effect.flatMap((window) => encodeWindow(window).pipe(Effect.orDie))),
 			{ ephemeral: true },
 		);
 

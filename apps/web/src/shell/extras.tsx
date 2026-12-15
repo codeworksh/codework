@@ -314,6 +314,9 @@ function DockPaneView({
 										key={view.id}
 										ref={index === 0 ? firstWidgetRef : undefined}
 										type="button"
+										onPointerEnter={() => {
+											if (view.id === "changes:main") void import("../widgets/changes/view");
+										}}
 										onClick={() => {
 											setBrowsing(false);
 											controller.openExtraInPane(tabId, paneId, view.id, side === "bp" ? "bottom" : "right");

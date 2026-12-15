@@ -1,9 +1,10 @@
 import { ClerkProvider, SignIn, SignUp, useAuth, useClerk, useUser } from "@clerk/electron/react";
-import { RegistryProvider } from "@effect/atom-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { RegistryContext, RegistryProvider } from "@effect/atom-react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 
 import { setSession } from "./kernel/relay";
 import { RelaySync } from "./shell/relay-sync";
+import { preloadShellBoot } from "./shell/store";
 import { reveal } from "./splash";
 
 const key: unknown = import.meta.env.CLERK_PUBLISHABLE_KEY;
@@ -48,6 +49,15 @@ export function Auth({ children }: { readonly children: ReactNode }) {
 	);
 }
 
+/** Pre-fires local app.db shell boot reads in parallel while Clerk is loading. */
+function ShellBootPreloader() {
+	const registry = useContext(RegistryContext);
+	useEffect(() => {
+		preloadShellBoot(registry);
+	}, [registry]);
+	return null;
+}
+
 function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly children: ReactNode }) {
 	const clerk = useClerk();
 	const { isLoaded, isSignedIn, getToken, userId } = useAuth();
@@ -62,6 +72,7 @@ function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly c
 	// keeping RelaySync in the same registry so sign-out cleanup always runs when signed out.
 	return (
 		<RegistryProvider key={userId ?? "signed-out"}>
+			<ShellBootPreloader />
 			<RelaySync loaded={isLoaded} signedIn={Boolean(ready && isSignedIn)} />
 			{!ready ? <Screen /> : isSignedIn ? children : <SignInScreen signingUp={signingUp} />}
 		</RegistryProvider>

@@ -3,7 +3,7 @@ import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
@@ -37,6 +37,7 @@ const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ defau
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
 import { secondClock, useTickText } from "../../lib/clock";
 import { observeResize } from "../../lib/observers";
+import { makeHost } from "../../kernel/host";
 import { machineReadOnlyAtom } from "../../kernel/servers";
 import { SessionPromptSeat } from "../../shell/interact";
 import { useTabActive } from "../../shell/pane";
@@ -44,7 +45,7 @@ import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
 import { type Info, Json, type ThreadRef, threadKey, topics, type Update } from "./schema";
 
-const decodeReply = Schema.decodeUnknownOption(Json.Reply);
+const decodeFollowReply = Schema.decodeUnknownOption(Json.FollowReply);
 const decodeForked = Schema.decodeUnknownOption(Json.Forked);
 const encodeFork = Schema.encodeSync(Json.Fork);
 const decodeWindow = Schema.decodeUnknownOption(Json.Window);
@@ -126,6 +127,31 @@ function remember(key: string, state: Ready) {
 		if (recent.size <= RECENT) break;
 		recent.delete(oldest);
 	}
+}
+
+const inFlightPrefetch = new Set<string>();
+
+/** Hover/pointerdown intent prefetcher: warms `recent` in 1 RTT so clicking opens on frame 1. */
+export function prefetchSession(registry: AtomRegistry.AtomRegistry, thread: ThreadRef): void {
+	const key = threadKey(thread);
+	if (inFlightPrefetch.has(key)) return;
+	const existing = recent.get(key);
+	if (existing !== undefined && Date.now() - existing.at < 5_000) return;
+	inFlightPrefetch.add(key);
+	const host = makeHost({ registry, package: "codework", instanceId: "sidebar-prefetch" });
+	void host.bus
+		.request({ topic: topics.follow, payload: { ...thread, limit: PAGE } })
+		.then((res) => {
+			const reply = decodeFollowReply(res.payload);
+			if (Option.isSome(reply) && reply.value._tag === "Done" && reply.value.window?._tag === "Window") {
+				const { info, messages, more, queued, seq } = reply.value.window;
+				remember(key, { status: "ready", info, messages, more, queued, after: seq });
+			}
+		})
+		.catch(() => {})
+		.finally(() => {
+			inFlightPrefetch.delete(key);
+		});
 }
 
 /** A notice as the conversation shows it, dismissible when it reports an event rather than a state. */
@@ -384,9 +410,13 @@ function useConversation(thread: ThreadRef) {
 			if (active) setState({ status: "failed", message });
 		};
 		void (async () => {
-			const reply = decodeReply((await bus.request({ topic: topics.follow, payload: thread })).payload);
+			const reply = decodeFollowReply(
+				(await bus.request({ topic: topics.follow, payload: { ...thread, limit: PAGE } })).payload,
+			);
 			if (Option.isSome(reply) && reply.value._tag === "Failed") return fail(reply.value.message);
-			const window = await page(undefined);
+			// 1-RTT fast path: follow reply embeds the initial Window when the backend supports `limit`.
+			const embedded = Option.isSome(reply) && reply.value._tag === "Done" ? reply.value.window : undefined;
+			const window = embedded ?? (await page(undefined));
 			if (window === undefined) return fail(`Could not load session ${threadKey(thread)}.`);
 			if (window._tag === "Failed") return fail(window.message);
 			const { info, messages, more, queued, seq } = window;

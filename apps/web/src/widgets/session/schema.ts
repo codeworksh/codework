@@ -38,7 +38,11 @@ export const topics = {
 	thread: (key: string) => `codework/session/${key}`,
 };
 
-export const Follow = ThreadRef;
+export const Follow = Schema.Struct({
+	...ThreadRef.fields,
+	/** When supplied, the follow reply embeds the newest page so cold session open completes in 1 RTT. */
+	limit: Schema.optionalKey(Schema.Int),
+});
 
 export const Prompt = Schema.Struct({
 	...ThreadRef.fields,
@@ -170,6 +174,13 @@ export const Window = Schema.Union([
 ]);
 export type Window = typeof Window.Type;
 
+/** Follow reply: wire-compatible with `Reply`, optionally embedding the initial `Window` when `limit` was requested. */
+export const FollowReply = Schema.Union([
+	Schema.TaggedStruct("Done", { window: Schema.optionalKey(Window) }),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+]);
+export type FollowReply = typeof FollowReply.Type;
+
 /** Published on a thread's topic as its conversation changes. */
 export const Update = Schema.Union([
 	Schema.TaggedStruct("Info", { info: Info }),
@@ -196,6 +207,7 @@ export const Json = {
 	Fork: Schema.toCodecJson(Fork),
 	Forked: Schema.toCodecJson(Forked),
 	Window: Schema.toCodecJson(Window),
+	FollowReply: Schema.toCodecJson(FollowReply),
 	Reply: Schema.toCodecJson(Reply),
 	Update: Schema.toCodecJson(Update),
 };

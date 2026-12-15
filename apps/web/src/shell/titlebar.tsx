@@ -139,16 +139,17 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		return source !== undefined && target !== undefined && source.pinned === target.pinned;
 	};
 
-	const handleDrop = (targetId: string, after: boolean) => {
-		if (!canDropOn(draggedId, targetId) || draggedId === null) {
+	const handleDrop = (targetId: string, after: boolean, fallbackSourceId?: string) => {
+		const sourceId = draggedId ?? (fallbackSourceId || null);
+		if (!canDropOn(sourceId, targetId) || sourceId === null) {
 			setDraggedId(null);
 			setDragOver(null);
 			return;
 		}
-		const ids = tabs.map((t) => t.id).filter((id) => id !== draggedId);
+		const ids = tabs.map((t) => t.id).filter((id) => id !== sourceId);
 		const targetIdx = ids.indexOf(targetId);
 		if (targetIdx !== -1) {
-			ids.splice(after ? targetIdx + 1 : targetIdx, 0, draggedId);
+			ids.splice(after ? targetIdx + 1 : targetIdx, 0, sourceId);
 			controller.reorderTabs(ids);
 		}
 		setDraggedId(null);
@@ -244,7 +245,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							onDrop={(event) => {
 								event.preventDefault();
 								const rect = event.currentTarget.getBoundingClientRect();
-								handleDrop(tab.id, event.clientX > rect.left + rect.width / 2);
+								handleDrop(
+									tab.id,
+									event.clientX > rect.left + rect.width / 2,
+									event.dataTransfer.getData("text/plain"),
+								);
 							}}
 							onDragEnd={() => {
 								setDraggedId(null);

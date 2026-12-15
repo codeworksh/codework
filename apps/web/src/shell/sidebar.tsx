@@ -15,7 +15,17 @@ import {
 } from "@phosphor-icons/react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { memo, type MouseEvent, type PointerEvent, useCallback, useContext, useMemo, useRef, useState } from "react";
+import {
+	memo,
+	type MouseEvent,
+	type PointerEvent,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
 import { DisplayMenu } from "@/components/display";
 import { marked, MenuChoice } from "@/components/menu";
@@ -30,6 +40,7 @@ import { sessionAddress } from "../widgets/session/address";
 import { useRunDisplay } from "../widgets/session/display";
 import { projectsAtom } from "../widgets/session/projects";
 import { RunMark } from "../widgets/session/run";
+import { prefetchSession } from "../widgets/session/view";
 import { PriorityIcon, StatusIcon } from "../widgets/threads/marks";
 import { Ago } from "../widgets/time";
 import { SidebarFooterBar } from "./footer-controls";
@@ -121,6 +132,32 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 			return next;
 		});
 	}, []);
+
+	const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	const scheduleSessionPrefetch = useCallback(
+		(sessionId: string, immediate: boolean) => {
+			if (prefetchTimerRef.current !== undefined) {
+				clearTimeout(prefetchTimerRef.current);
+				prefetchTimerRef.current = undefined;
+			}
+			if (immediate) {
+				prefetchSession(atomRegistry, { sessionId });
+				return;
+			}
+			prefetchTimerRef.current = setTimeout(() => {
+				prefetchTimerRef.current = undefined;
+				prefetchSession(atomRegistry, { sessionId });
+			}, 150);
+		},
+		[atomRegistry],
+	);
+	const cancelSessionPrefetch = useCallback(() => {
+		if (prefetchTimerRef.current !== undefined) {
+			clearTimeout(prefetchTimerRef.current);
+			prefetchTimerRef.current = undefined;
+		}
+	}, []);
+	useEffect(() => cancelSessionPrefetch, [cancelSessionPrefetch]);
 
 	const handleSessionClick = useCallback(
 		(sessionId: string, event: MouseEvent) => {
@@ -275,6 +312,9 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 						<button
 							key={item.id}
 							type="button"
+							onPointerEnter={() => {
+								if (item.opens === "codework://threads") void import("../widgets/threads/threads");
+							}}
 							onClick={(event) => {
 								if (item.onSelect) {
 									item.onSelect();
@@ -376,6 +416,8 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 									onStartInProject={startInProject}
 									onSessionClick={handleSessionClick}
 									onSessionMenu={openSessionContext}
+									onSessionPrefetch={scheduleSessionPrefetch}
+									onSessionPrefetchCancel={cancelSessionPrefetch}
 								/>
 							);
 						})}
@@ -411,6 +453,8 @@ const GroupSection = memo(function GroupSection({
 	onStartInProject,
 	onSessionClick,
 	onSessionMenu,
+	onSessionPrefetch,
+	onSessionPrefetchCancel,
 }: {
 	readonly group: Group;
 	readonly expanded: boolean;
@@ -426,6 +470,8 @@ const GroupSection = memo(function GroupSection({
 		sessionId: string,
 		anchor: { readonly x: number; readonly y: number } | HTMLElement,
 	) => void;
+	readonly onSessionPrefetch: (sessionId: string, immediate: boolean) => void;
+	readonly onSessionPrefetchCancel: () => void;
 }) {
 	const label = groupLabel(group);
 	const currentEntry = expanded
@@ -461,6 +507,8 @@ const GroupSection = memo(function GroupSection({
 				badgeState={badgeState}
 				onClick={onSessionClick}
 				onMenu={onSessionMenu}
+				onPrefetch={onSessionPrefetch}
+				onPrefetchCancel={onSessionPrefetchCancel}
 			/>
 		);
 	};
@@ -529,6 +577,8 @@ const SessionRow = memo(function SessionRow({
 	badgeState,
 	onClick,
 	onMenu,
+	onPrefetch,
+	onPrefetchCancel,
 }: {
 	readonly session: SidebarSession;
 	readonly projectName: string;
@@ -538,6 +588,8 @@ const SessionRow = memo(function SessionRow({
 	readonly badgeState: ScopedStatus["state"] | undefined;
 	readonly onClick: (sessionId: string, event: MouseEvent) => void;
 	readonly onMenu: (sessionId: string, anchor: { readonly x: number; readonly y: number } | HTMLElement) => void;
+	readonly onPrefetch: (sessionId: string, immediate: boolean) => void;
+	readonly onPrefetchCancel: () => void;
 }) {
 	const display = useRunDisplay([{ key: session.id, runState: session.runState }]);
 	const fullLabel = `${projectName} / ${session.title}`;
@@ -548,6 +600,9 @@ const SessionRow = memo(function SessionRow({
 				title={`${fullLabel}\n${session.path} on ${machineName}\nShift-click splits right · ${isMac ? "⌘" : "Ctrl"}-click opens in new tab`}
 				aria-current={state === "current" ? "true" : undefined}
 				data-state={state}
+				onPointerEnter={() => onPrefetch(session.id, false)}
+				onPointerLeave={onPrefetchCancel}
+				onPointerDown={() => onPrefetch(session.id, true)}
 				onClick={(event) => onClick(session.id, event)}
 				onAuxClick={(event) => onClick(session.id, event)}
 				onContextMenu={(event) => {
