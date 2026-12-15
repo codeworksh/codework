@@ -32,6 +32,15 @@ import { Server } from "../kernel/rpc";
 
 const MAX_SPLIT_PANES = 4;
 export const MAX_DOCK_PANES = 2;
+export const LP_MIN_WIDTH = 180;
+export const LP_MAX_WIDTH = 420;
+export const LP_DEFAULT_WIDTH = 236;
+export const RP_MIN_WIDTH = 200;
+export const RP_MAX_WIDTH = 840;
+export const RP_DEFAULT_WIDTH = 360;
+export const BP_MIN_HEIGHT = 140;
+export const BP_MAX_HEIGHT = 600;
+export const BP_DEFAULT_HEIGHT = 240;
 const MAX_STATUS_PER_SCOPE = 64;
 
 /** Parses a dock tab key (`viewId` or `viewId#N`) into its registered view id and 1-based instance number. */
@@ -335,6 +344,21 @@ function cloneLayoutFresh(
 }
 
 function normalizeTabs(tabs: ReadonlyArray<Tab>): ReadonlyArray<Tab> {
+	let seenUnpinned = false;
+	let inOrder = true;
+	for (let i = 0; i < tabs.length; i++) {
+		const tab = tabs[i]!;
+		if (tab.pinned && seenUnpinned) {
+			inOrder = false;
+			break;
+		}
+		if (!tab.pinned) seenUnpinned = true;
+		if (tab.pos !== i) {
+			inOrder = false;
+			break;
+		}
+	}
+	if (inOrder) return tabs;
 	const pinned = tabs.filter((t) => t.pinned);
 	const unpinned = tabs.filter((t) => !t.pinned);
 	return [...pinned, ...unpinned].map((tab, pos) => (tab.pos === pos ? tab : { ...tab, pos }));
@@ -409,7 +433,60 @@ export const statusStoreAtom = Atom.make<ReadonlyMap<string, ReadonlyArray<Scope
 	Atom.keepAlive,
 );
 export const unreadSessionsAtom = Atom.make(new Set<string>() as ReadonlySet<string>).pipe(Atom.keepAlive);
-export const resizingAtom = Atom.make(false).pipe(Atom.keepAlive);
+
+// Narrow derived selector atoms (avoid broad root/pane re-renders).
+export const settingsOpenAtom = Atom.make((get) => get(settingsAddressAtom) !== null);
+export const canGoBackAtom = Atom.make((get) => get(navHistoryAtom).index > 0);
+export const canGoForwardAtom = Atom.make((get) => {
+	const h = get(navHistoryAtom);
+	return h.index >= 0 && h.index < h.entries.length - 1;
+});
+export const lpOpenedAtom = Atom.make((get) => get(prefsAtom).lpOpened);
+export const paneMetaForAtom = Atom.family((paneId: string) =>
+	Atom.make((get): ViewMeta | undefined => get(paneMetaAtom).get(paneId)).pipe(Atom.setIdleTTL(0)),
+);
+export const paneFocusedRegionAtom = Atom.family((paneId: string) =>
+	Atom.make((get): Region | null => {
+		const activeTabId = get(activeTabIdAtom);
+		const tabs = get(tabsListAtom);
+		const tab = tabs.find((t) => t.id === activeTabId);
+		if (tab === undefined || tab.focused !== paneId) return null;
+		return get(activeRegionAtom);
+	}).pipe(Atom.setIdleTTL(0)),
+);
+
+const sameStringSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
+	if (a.size !== b.size) return false;
+	for (const item of a) if (!b.has(item)) return false;
+	return true;
+};
+
+let prevOpenAddresses: ReadonlySet<string> = new Set();
+export const activeOpenAddressesAtom = Atom.make((get): ReadonlySet<string> => {
+	const activeTabId = get(activeTabIdAtom);
+	const tabs = get(tabsListAtom);
+	const tab = tabs.find((t) => t.id === activeTabId);
+	const next = new Set<string>();
+	if (tab !== undefined) {
+		for (const pane of listPanes(tab.layout)) {
+			next.add(pane.address.split("?")[0] ?? pane.address);
+		}
+	}
+	if (sameStringSet(prevOpenAddresses, next)) return prevOpenAddresses;
+	prevOpenAddresses = next;
+	return next;
+});
+
+export const activeFocusedAddressAtom = Atom.make((get): string | undefined => {
+	const workspaceView = get(workspaceViewAtom);
+	if (workspaceView !== null) return workspaceView.split("?")[0];
+	const activeTabId = get(activeTabIdAtom);
+	const tabs = get(tabsListAtom);
+	const tab = tabs.find((t) => t.id === activeTabId);
+	if (tab === undefined) return undefined;
+	const pane = findPane(tab.layout, tab.focused);
+	return pane?.address.split("?")[0];
+});
 
 /** Per-pane imperative composer bindings registered by mounted MP views (read by RP/BP `screen.composer`). */
 const composerRegistry = new Map<string, ScreenComposer>();
@@ -449,14 +526,22 @@ export interface ShellController {
 	setResizing(active: boolean): void;
 	setPaneMeta(paneId: string, meta: ViewMeta): void;
 	markTabDirty(tabId: string, dirty: boolean): void;
+	markPaneDirty(paneId: string, dirty: boolean): void;
 	markSessionUnread(sessionId: string): void;
 	clearSessionUnread(sessionId: string): void;
 	setActiveRegion(region: Region): void;
 	focusTab(tabId: string): void;
+	cycleTab(delta: 1 | -1): void;
 	focusPane(tabId: string, paneId: string, region?: Region): void;
+	cycleSplitPane(delta: 1 | -1): void;
 	openAddress(address: string, options?: OpenOptions & { readonly smart?: boolean }): void;
 	replacePaneAddress(
 		tabId: string,
+		paneId: string,
+		address: string,
+		opts?: { readonly title?: string | undefined; readonly params?: Params | undefined },
+	): void;
+	replacePaneById(
 		paneId: string,
 		address: string,
 		opts?: { readonly title?: string | undefined; readonly params?: Params | undefined },
@@ -501,6 +586,7 @@ export interface ShellController {
 	resizeDock(tabId: string, paneId: string, side: "rp" | "bp", size: number): void;
 	toggleMaximize(tabId: string, paneId: string, target: "rp" | "bp"): void;
 	toggleZoom(tabId: string, paneId: string, target: "pane" | "rp" | "bp"): void;
+	unzoomActive(): boolean;
 	toggleLp(): void;
 	setLpWidth(width: number): void;
 	updatePrefs(patch: Partial<Prefs>): void;
@@ -515,13 +601,25 @@ let inFlightBoot: Promise<void> | null = null;
 
 export function createShellController(registry: Registry, atomRegistry: AtomRegistry.AtomRegistry): ShellController {
 	const pendingTabPuts = new Map<string, Tab>();
+	const pendingDockPuts = new Map<string, DockDefault>();
 	let tabPutTimer: ReturnType<typeof setTimeout> | undefined;
 	let prefsPutTimer: ReturnType<typeof setTimeout> | undefined;
+	let dockPutTimer: ReturnType<typeof setTimeout> | undefined;
 	let pendingPrefs: Prefs | undefined;
+	let persistChain: Promise<void> = Promise.resolve();
 	let isResizingNow = false;
 	let navigatingHistory = false;
 	const queuedCommands: Array<{ command: string; args?: Record<string, unknown> }> = [];
 	let drainingQueue = false;
+
+	const enqueuePersist = (label: string, fn: () => Promise<unknown>) => {
+		persistChain = persistChain
+			.then(() => fn())
+			.then(() => undefined)
+			.catch((err) => {
+				console.warn(`[shell] persist failed (${label}):`, err);
+			});
+	};
 
 	const getTabs = () => atomRegistry.get(tabsListAtom);
 	const getActiveTabId = () => atomRegistry.get(activeTabIdAtom);
@@ -573,9 +671,20 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (pendingTabPuts.size > 0) {
 			const toSave = [...pendingTabPuts.values()];
 			pendingTabPuts.clear();
-			for (const tab of toSave) {
-				void runRpc(atomRegistry, (client) => client("tabs.put", tab)).catch(() => {});
-			}
+			enqueuePersist("tabs.put", () =>
+				Promise.all(toSave.map((tab) => runRpc(atomRegistry, (client) => client("tabs.put", tab)))),
+			);
+		}
+		if (dockPutTimer !== undefined) {
+			clearTimeout(dockPutTimer);
+			dockPutTimer = undefined;
+		}
+		if (pendingDockPuts.size > 0) {
+			const toSave = [...pendingDockPuts.values()];
+			pendingDockPuts.clear();
+			enqueuePersist("dock.put", () =>
+				Promise.all(toSave.map((entry) => runRpc(atomRegistry, (client) => client("dock.put", entry)))),
+			);
 		}
 		if (prefsPutTimer !== undefined) {
 			clearTimeout(prefsPutTimer);
@@ -584,7 +693,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (pendingPrefs !== undefined) {
 			const toSave = pendingPrefs;
 			pendingPrefs = undefined;
-			void runRpc(atomRegistry, (client) => client("prefs.put", toSave)).catch(() => {});
+			enqueuePersist("prefs.put", () => runRpc(atomRegistry, (client) => client("prefs.put", toSave)));
 		}
 	};
 
@@ -607,10 +716,10 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		readonly deletes: ReadonlyArray<string>;
 		readonly order?: ReadonlyArray<string>;
 	}) => {
-		// Clear any queued single-tab puts covered by this batch.
+		// Clear any queued single-tab puts covered by this batch and sequence after prior writes.
 		for (const t of input.upserts) pendingTabPuts.delete(t.id);
 		for (const id of input.deletes) pendingTabPuts.delete(id);
-		void runRpc(atomRegistry, (client) => client("tabs.batch", input)).catch(() => {});
+		enqueuePersist("tabs.batch", () => runRpc(atomRegistry, (client) => client("tabs.batch", input)));
 	};
 
 	const persistDockDefault = (context: ViewContext, pane: PaneNode) => {
@@ -624,7 +733,85 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const nextMap = new Map(getDocks());
 		nextMap.set(context, entry);
 		atomRegistry.set(dockDefaultsAtom, nextMap);
-		void runRpc(atomRegistry, (client) => client("dock.put", entry)).catch(() => {});
+		pendingDockPuts.set(context, entry);
+		if (isResizingNow) return;
+		if (dockPutTimer !== undefined) clearTimeout(dockPutTimer);
+		dockPutTimer = setTimeout(flushPending, SETTLE_MS);
+	};
+
+	const cleanupClosedResources = (closedTabIds: ReadonlySet<string>, closedPaneIds: ReadonlySet<string>) => {
+		if (closedPaneIds.size > 0) {
+			const prevMeta = atomRegistry.get(paneMetaAtom);
+			let metaChanged = false;
+			for (const pid of closedPaneIds) {
+				if (prevMeta.has(pid)) {
+					metaChanged = true;
+					break;
+				}
+			}
+			if (metaChanged) {
+				const nextMeta = new Map(prevMeta);
+				for (const pid of closedPaneIds) nextMeta.delete(pid);
+				atomRegistry.set(paneMetaAtom, nextMeta);
+			}
+
+			const prevStatus = atomRegistry.get(statusStoreAtom);
+			let statusChanged = false;
+			for (const pid of closedPaneIds) {
+				if (prevStatus.has(`pane:${pid}`)) {
+					statusChanged = true;
+					break;
+				}
+			}
+			if (statusChanged) {
+				const nextStatus = new Map(prevStatus);
+				for (const pid of closedPaneIds) nextStatus.delete(`pane:${pid}`);
+				atomRegistry.set(statusStoreAtom, nextStatus);
+			}
+		}
+
+		if (closedTabIds.size > 0) {
+			const prevDirty = atomRegistry.get(dirtyTabsAtom);
+			let dirtyChanged = false;
+			for (const tid of closedTabIds) {
+				if (prevDirty.has(tid)) {
+					dirtyChanged = true;
+					break;
+				}
+			}
+			if (dirtyChanged) {
+				const nextDirty = new Set(prevDirty);
+				for (const tid of closedTabIds) nextDirty.delete(tid);
+				atomRegistry.set(dirtyTabsAtom, nextDirty);
+			}
+
+			const prevRecent = atomRegistry.get(recentTabIdsAtom);
+			const nextRecent = prevRecent.filter((id) => !closedTabIds.has(id));
+			if (nextRecent.length !== prevRecent.length) {
+				atomRegistry.set(recentTabIdsAtom, nextRecent);
+			}
+		}
+
+		// Prune closed tabs/panes from navHistory so Back never resurrects closed tabs.
+		const hist = atomRegistry.get(navHistoryAtom);
+		if (hist.entries.length > 0) {
+			let removedBeforeOrAt = 0;
+			const filtered: Array<NavEntry> = [];
+			for (let i = 0; i < hist.entries.length; i++) {
+				const entry = hist.entries[i]!;
+				const stale = entry.kind === "pane" && (closedTabIds.has(entry.tabId) || closedPaneIds.has(entry.paneId));
+				if (stale) {
+					if (i <= hist.index) removedBeforeOrAt++;
+				} else if (!sameNavEntry(filtered[filtered.length - 1], entry)) {
+					filtered.push(entry);
+				}
+			}
+			if (filtered.length !== hist.entries.length) {
+				const nextIndex =
+					filtered.length === 0 ? -1 : Math.max(0, Math.min(filtered.length - 1, hist.index - removedBeforeOrAt));
+				atomRegistry.set(navHistoryAtom, { entries: filtered, index: nextIndex });
+			}
+		}
 	};
 
 	const resolveViewKind = (address: string): { kind: string; context: ViewContext; title?: string } => {
@@ -674,13 +861,13 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 	const setActiveTab = (tabId: string | undefined) => {
 		atomRegistry.set(activeTabIdAtom, tabId);
 		if (tabId !== undefined) recordRecent(tabId);
-		const currentPrefs = getPrefs();
-		if (currentPrefs.activeTabId !== tabId) {
-			const next = {
-				...currentPrefs,
+		// Persist activeTabId into prefs without mutating prefsAtom on every tab switch (avoids root Shell cascades).
+		const basePrefs = pendingPrefs ?? getPrefs();
+		if (basePrefs.activeTabId !== tabId) {
+			const next: Prefs = {
+				...basePrefs,
 				...(tabId === undefined ? { activeTabId: undefined } : { activeTabId: tabId }),
 			};
-			atomRegistry.set(prefsAtom, next);
 			schedulePrefsPut(next);
 		}
 	};
@@ -692,7 +879,8 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 	};
 
 	const updatePrefs = (patch: Partial<Prefs>) => {
-		const next: Prefs = { ...getPrefs(), ...patch };
+		const base = pendingPrefs ?? getPrefs();
+		const next: Prefs = { ...base, ...patch };
 		atomRegistry.set(prefsAtom, next);
 		applyBootPrefs(next);
 		schedulePrefsPut(next);
@@ -738,6 +926,16 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		recordActivePane(tab.id);
 	};
 
+	const cycleTab = (delta: 1 | -1) => {
+		const tabs = getTabs();
+		if (tabs.length <= 1) return;
+		const activeId = getActiveTabId();
+		const idx = tabs.findIndex((t) => t.id === activeId);
+		const nextIdx = idx === -1 ? 0 : (idx + delta + tabs.length) % tabs.length;
+		const target = tabs[nextIdx];
+		if (target !== undefined) focusTab(target.id);
+	};
+
 	const focusPane = (tabId: string, paneId: string, region: Region = "mp") => {
 		const tabs = getTabs();
 		const tab = tabs.find((t) => t.id === tabId);
@@ -756,6 +954,18 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (region === "mp") {
 			recordNav({ kind: "pane", tabId, paneId, address: pane.address });
 		}
+	};
+
+	const cycleSplitPane = (delta: 1 | -1) => {
+		const tabs = getTabs();
+		const activeTab = tabs.find((t) => t.id === getActiveTabId()) ?? tabs[0];
+		if (activeTab === undefined) return;
+		const panes = listPanes(activeTab.layout);
+		if (panes.length <= 1) return;
+		const idx = panes.findIndex((p) => p.id === activeTab.focused);
+		const nextIdx = idx === -1 ? 0 : (idx + delta + panes.length) % panes.length;
+		const nextPane = panes[nextIdx];
+		if (nextPane !== undefined) focusPane(activeTab.id, nextPane.id, "mp");
 	};
 
 	const replacePaneAddress = (
@@ -788,6 +998,20 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		scheduleTabPut(updated);
 		if (getActiveTabId() === tabId && updated.focused === paneId) {
 			recordNav({ kind: "pane", tabId, paneId, address });
+		}
+	};
+
+	const replacePaneById = (
+		paneId: string,
+		address: string,
+		opts?: { readonly title?: string | undefined; readonly params?: Params | undefined },
+	) => {
+		const tabs = getTabs();
+		const owner = tabs.find((t) => findPane(t.layout, paneId) !== undefined);
+		if (owner !== undefined) {
+			replacePaneAddress(owner.id, paneId, address, opts);
+		} else {
+			newTab(address, { focus: true, title: opts?.title, params: opts?.params });
 		}
 	};
 
@@ -890,7 +1114,18 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 	const closeSettings = () => {
 		if (atomRegistry.get(settingsAddressAtom) === null) return;
 		atomRegistry.set(settingsAddressAtom, null);
+		// Step back when the prior nav entry is already the underlying view/pane (prevents Back ping-pong).
+		const hist = atomRegistry.get(navHistoryAtom);
+		const prev = hist.index > 0 ? hist.entries[hist.index - 1] : undefined;
 		const view = atomRegistry.get(workspaceViewAtom);
+		if (
+			prev !== undefined &&
+			((view !== null && prev.kind === "view" && prev.address === view) ||
+				(view === null && prev.kind === "pane" && prev.tabId === getActiveTabId()))
+		) {
+			atomRegistry.set(navHistoryAtom, { ...hist, index: hist.index - 1 });
+			return;
+		}
 		if (view !== null) recordNav({ kind: "view", address: view });
 		else recordActivePane();
 	};
@@ -1050,6 +1285,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const closing = tabs[idx]!;
 		const closedStack = [closing, ...atomRegistry.get(closedTabsAtom)].slice(0, 20);
 		atomRegistry.set(closedTabsAtom, closedStack);
+		cleanupClosedResources(new Set([tabId]), new Set(listPanes(closing.layout).map((p) => p.id)));
 
 		const remaining = tabs.filter((t) => t.id !== tabId);
 		// Only spawn a fresh codework://newtab when 0 tabs remain; closing the last unpinned tab
@@ -1067,6 +1303,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 			persistBatch({ upserts: [freshTab], deletes: [tabId], order: [freshTab.id] });
 			setActiveTab(freshTab.id);
 			atomRegistry.set(activeRegionAtom, "mp");
+			recordActivePane(freshTab.id);
 			return;
 		}
 		const normalized = setTabsState(remaining);
@@ -1074,6 +1311,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		if (getActiveTabId() === tabId) {
 			const nextTab = normalized[Math.min(idx, normalized.length - 1)]!;
 			setActiveTab(nextTab.id);
+			recordActivePane(nextTab.id);
 		}
 	};
 
@@ -1084,9 +1322,13 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const deleteSet = new Set(deletes);
 		const closed = tabs.filter((t) => deleteSet.has(t.id));
 		atomRegistry.set(closedTabsAtom, [...closed, ...atomRegistry.get(closedTabsAtom)].slice(0, 20));
+		cleanupClosedResources(deleteSet, new Set(closed.flatMap((t) => listPanes(t.layout).map((p) => p.id))));
 		const remaining = setTabsState(tabs.filter((t) => !deleteSet.has(t.id)));
 		persistBatch({ upserts: [], deletes, order: remaining.map((t) => t.id) });
+		atomRegistry.set(workspaceViewAtom, null);
+		atomRegistry.set(settingsAddressAtom, null);
 		setActiveTab(tabId);
+		recordActivePane(tabId);
 	};
 
 	const closeRight = (tabId: string) => {
@@ -1101,10 +1343,12 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const deleteSet = new Set(deletes);
 		const closed = tabs.filter((t) => deleteSet.has(t.id));
 		atomRegistry.set(closedTabsAtom, [...closed, ...atomRegistry.get(closedTabsAtom)].slice(0, 20));
+		cleanupClosedResources(deleteSet, new Set(closed.flatMap((t) => listPanes(t.layout).map((p) => p.id))));
 		const remaining = setTabsState(tabs.filter((t) => !deleteSet.has(t.id)));
 		persistBatch({ upserts: [], deletes, order: remaining.map((t) => t.id) });
 		if (getActiveTabId() !== undefined && deleteSet.has(getActiveTabId()!)) {
 			setActiveTab(tabId);
+			recordActivePane(tabId);
 		}
 	};
 
@@ -1120,7 +1364,11 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const next = setTabsState([...tabs, toInsert]);
 		const saved = next.find((t) => t.id === toInsert.id) ?? toInsert;
 		persistBatch({ upserts: [saved], deletes: [], order: next.map((t) => t.id) });
+		atomRegistry.set(workspaceViewAtom, null);
+		atomRegistry.set(settingsAddressAtom, null);
 		setActiveTab(saved.id);
+		atomRegistry.set(activeRegionAtom, "mp");
+		recordActivePane(saved.id);
 	};
 
 	const pinTab = (tabId: string, pinned?: boolean) => {
@@ -1156,7 +1404,11 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const normalized = setTabsState(raw);
 		const saved = normalized.find((t) => t.id === dup.id) ?? dup;
 		persistBatch({ upserts: [saved], deletes: [], order: normalized.map((t) => t.id) });
+		atomRegistry.set(workspaceViewAtom, null);
+		atomRegistry.set(settingsAddressAtom, null);
 		setActiveTab(saved.id);
+		atomRegistry.set(activeRegionAtom, "mp");
+		recordActivePane(saved.id);
 	};
 
 	const renameTab = (tabId: string, label: string | undefined) => {
@@ -1202,6 +1454,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 			closeTab(tabId);
 			return;
 		}
+		cleanupClosedResources(new Set(), new Set([paneId]));
 		const remainingPanes = listPanes(nextLayout);
 		const nextFocused = remainingPanes.some((p) => p.id === tab.focused) ? tab.focused : remainingPanes[0]!.id;
 		const updated: Tab = {
@@ -1212,6 +1465,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		};
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
 		scheduleTabPut(updated);
+		if (getActiveTabId() === tabId) recordActivePane(tabId);
 	};
 
 	const popOutPane = (tabId: string, paneId: string) => {
@@ -1245,7 +1499,11 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const savedSource = next.find((t) => t.id === updatedSource.id) ?? updatedSource;
 		const savedPopped = next.find((t) => t.id === poppedTab.id) ?? poppedTab;
 		persistBatch({ upserts: [savedSource, savedPopped], deletes: [], order: next.map((t) => t.id) });
+		atomRegistry.set(workspaceViewAtom, null);
+		atomRegistry.set(settingsAddressAtom, null);
 		setActiveTab(savedPopped.id);
+		atomRegistry.set(activeRegionAtom, "mp");
+		recordActivePane(savedPopped.id);
 	};
 
 	const popAllPanesToTabs = (tabId: string) => {
@@ -1337,6 +1595,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const tab = tabs.find((t) => t.id === tabId);
 		if (tab === undefined) return;
 		let context: ViewContext = "none";
+		let anyTabsRemaining = false;
 		const nextLayout = updatePane(tab.layout, paneId, (p) => {
 			context = resolveViewKind(p.address).context;
 			const dock = p[side];
@@ -1351,8 +1610,9 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 						...(nextActive === undefined ? { active: undefined } : { active: nextActive }),
 					};
 				})
-				.filter((dp, idx, arr) => arr.length === 1 || dp.tabs.length > 0);
+				.filter((dp, _idx, arr) => arr.length === 1 || dp.tabs.length > 0);
 			const anyTabs = nextPanes.some((dp) => dp.tabs.length > 0);
+			anyTabsRemaining = anyTabs;
 			const normalizedPanes = toDockPanes(
 				nextPanes.length === 0
 					? [{ tabs: [], ratio: 1 }]
@@ -1370,14 +1630,12 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 			};
 		});
 		const updatedPane = findPane(nextLayout, paneId);
-		const closedDock = updatedPane !== undefined && !updatedPane[side].opened;
 		const nextZoomed =
-			closedDock && tab.zoomed?.paneId === paneId && tab.zoomed.target === side ? undefined : tab.zoomed;
+			!anyTabsRemaining && tab.zoomed?.paneId === paneId && tab.zoomed.target === side ? undefined : tab.zoomed;
 		const updated: Tab = { ...tab, layout: nextLayout, zoomed: nextZoomed };
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
 		scheduleTabPut(updated);
 		if (updatedPane) persistDockDefault(context, updatedPane);
-		if (closedDock) atomRegistry.set(activeRegionAtom, "mp");
 	};
 
 	const moveExtraTab = (tabId: string, paneId: string, from: "rp" | "bp", to: "rp" | "bp", viewId: string) => {
@@ -1466,7 +1724,9 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 	};
 
 	const resizeDock = (tabId: string, paneId: string, side: "rp" | "bp", size: number) => {
-		const clamped = Math.round(Math.max(180, Math.min(960, size)));
+		const min = side === "rp" ? RP_MIN_WIDTH : BP_MIN_HEIGHT;
+		const max = side === "rp" ? RP_MAX_WIDTH : BP_MAX_HEIGHT;
+		const clamped = Math.round(Math.max(min, Math.min(max, size)));
 		const tabs = getTabs();
 		const tab = tabs.find((t) => t.id === tabId);
 		if (tab === undefined) return;
@@ -1555,24 +1815,39 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 
 	const setStatus = (record: StatusRecord) => {
 		const key = statusScopeKey(record.scope);
-		const map = new Map(atomRegistry.get(statusStoreAtom));
-		const existing = map.get(key) ?? [];
+		const prev = atomRegistry.get(statusStoreAtom);
+		const existing = prev.get(key) ?? [];
 		if (record.state === "clear") {
+			if (existing.length === 0) return;
 			const prefix = `${record.id}/`;
 			const filtered = existing.filter((item) => item.id !== record.id && !item.id.startsWith(prefix));
+			if (filtered.length === existing.length) return;
+			const map = new Map(prev);
 			if (filtered.length === 0) map.delete(key);
 			else map.set(key, filtered);
 			atomRegistry.set(statusStoreAtom, map);
+			return;
+		}
+		const prevEntry = existing.find((item) => item.id === record.id);
+		const nextMsg = record.msg?.slice(0, 240);
+		if (
+			prevEntry !== undefined &&
+			prevEntry.state === record.state &&
+			prevEntry.kind === record.kind &&
+			prevEntry.msg === nextMsg &&
+			prevEntry.progress === record.progress
+		) {
 			return;
 		}
 		const entry: ScopedStatus = {
 			id: record.id,
 			state: record.state,
 			...(record.kind === undefined ? {} : { kind: record.kind }),
-			...(record.msg === undefined ? {} : { msg: record.msg.slice(0, 240) }),
+			...(nextMsg === undefined ? {} : { msg: nextMsg }),
 			...(record.progress === undefined ? {} : { progress: record.progress }),
 			updatedAt: Date.now(),
 		};
+		const map = new Map(prev);
 		const next = [...existing.filter((item) => item.id !== record.id), entry].slice(-MAX_STATUS_PER_SCOPE);
 		map.set(key, next);
 		atomRegistry.set(statusStoreAtom, map);
@@ -1580,15 +1855,21 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 
 	const clearStatus = (scope: StatusScope, id?: string) => {
 		const key = statusScopeKey(scope);
-		const map = new Map(atomRegistry.get(statusStoreAtom));
+		const prev = atomRegistry.get(statusStoreAtom);
+		const existing = prev.get(key);
+		if (existing === undefined) return;
 		if (id === undefined) {
+			const map = new Map(prev);
 			map.delete(key);
-		} else {
-			const prefix = `${id}/`;
-			const filtered = (map.get(key) ?? []).filter((item) => item.id !== id && !item.id.startsWith(prefix));
-			if (filtered.length === 0) map.delete(key);
-			else map.set(key, filtered);
+			atomRegistry.set(statusStoreAtom, map);
+			return;
 		}
+		const prefix = `${id}/`;
+		const filtered = existing.filter((item) => item.id !== id && !item.id.startsWith(prefix));
+		if (filtered.length === existing.length) return;
+		const map = new Map(prev);
+		if (filtered.length === 0) map.delete(key);
+		else map.set(key, filtered);
 		atomRegistry.set(statusStoreAtom, map);
 	};
 
@@ -1692,7 +1973,6 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		flushPending,
 		setResizing: (active) => {
 			isResizingNow = active;
-			atomRegistry.set(resizingAtom, active);
 			if (!active) flushPending();
 		},
 		setPaneMeta: (paneId, meta) => {
@@ -1734,6 +2014,16 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 			else next.delete(tabId);
 			atomRegistry.set(dirtyTabsAtom, next);
 		},
+		markPaneDirty: (paneId, dirty) => {
+			const owner = getTabs().find((t) => findPane(t.layout, paneId) !== undefined);
+			if (owner === undefined) return;
+			const prev = atomRegistry.get(dirtyTabsAtom);
+			if (prev.has(owner.id) === dirty) return;
+			const next = new Set(prev);
+			if (dirty) next.add(owner.id);
+			else next.delete(owner.id);
+			atomRegistry.set(dirtyTabsAtom, next);
+		},
 		markSessionUnread: (sessionId) => {
 			const prev = atomRegistry.get(unreadSessionsAtom);
 			if (prev.has(sessionId)) return;
@@ -1750,9 +2040,12 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		},
 		setActiveRegion: (region) => atomRegistry.set(activeRegionAtom, region),
 		focusTab,
+		cycleTab,
 		focusPane,
+		cycleSplitPane,
 		openAddress,
 		replacePaneAddress,
+		replacePaneById,
 		newTab,
 		closeTab,
 		closeOthers,
@@ -1776,6 +2069,26 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		resizeDock,
 		toggleMaximize,
 		toggleZoom,
+		unzoomActive: () => {
+			const tabs = getTabs();
+			const activeTab = tabs.find((t) => t.id === getActiveTabId());
+			if (activeTab === undefined) return false;
+			if (activeTab.zoomed !== undefined) {
+				const updated: Tab = { ...activeTab, zoomed: undefined };
+				setTabsState(tabs.map((t) => (t.id === activeTab.id ? updated : t)));
+				scheduleTabPut(updated);
+				return true;
+			}
+			const pane = findPane(activeTab.layout, activeTab.focused);
+			if (pane?.maximized !== undefined) {
+				const nextLayout = updatePane(activeTab.layout, pane.id, (p) => ({ ...p, maximized: undefined }));
+				const updated: Tab = { ...activeTab, layout: nextLayout };
+				setTabsState(tabs.map((t) => (t.id === activeTab.id ? updated : t)));
+				scheduleTabPut(updated);
+				return true;
+			}
+			return false;
+		},
 		toggleLp,
 		setLpWidth,
 		updatePrefs,

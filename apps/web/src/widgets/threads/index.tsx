@@ -1,8 +1,10 @@
 import { defineView, defineWidget } from "@codeworksh/widget/view";
 import { ListBulletsIcon } from "@phosphor-icons/react";
+import { lazy, Suspense } from "react";
 
 import { openInShell } from "../../shell/shell";
-import { AllThreads } from "./threads";
+
+const LazyAllThreads = lazy(() => import("./threads").then((m) => ({ default: m.AllThreads })));
 
 export const threadsWidget = defineWidget({
 	id: "threads",
@@ -14,7 +16,11 @@ export const threadsWidget = defineWidget({
 			opens: ["codework://threads"],
 			title: "Threads",
 			icon: ListBulletsIcon,
-			render: (props) => <AllThreads {...props} />,
+			render: (props) => (
+				<Suspense fallback={null}>
+					<LazyAllThreads {...props} />
+				</Suspense>
+			),
 		}),
 	],
 	nav: [

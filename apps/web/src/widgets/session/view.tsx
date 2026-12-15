@@ -1,18 +1,21 @@
 import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
-import { RegistryContext, useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
 	type CSSProperties,
+	lazy,
 	memo,
 	type ReactNode,
+	Suspense,
 	use,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -24,16 +27,19 @@ import { threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
-import { changesAtom, menuThreads, useSettings } from "./menu";
+import { changesAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { Message } from "./message";
 import { Queue, trayCard } from "./queue";
-import { ProjectSettings } from "./settings";
 import { type Handoff, handoffs } from "./handoff";
+
+const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ default: m.ProjectSettings })));
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
-import { useNowSecond } from "../../hooks/now";
-import { serversAtom } from "../../kernel/servers";
+import { secondClock, useTickText } from "../../lib/clock";
+import { observeResize } from "../../lib/observers";
+import { machineReadOnlyAtom } from "../../kernel/servers";
 import { SessionPromptSeat } from "../../shell/interact";
+import { useTabActive } from "../../shell/pane";
 import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
 import { type Info, Json, type ThreadRef, threadKey, topics, type Update } from "./schema";
@@ -60,7 +66,6 @@ export function Session({ address, paneId, compact = false }: ViewRenderProps) {
 	// The thread this pane showed before, so a switch can keep it in view while the next one loads.
 	const [shown, setShown] = useState<{ readonly key: string; readonly previous?: string }>({ key });
 	if (shown.key !== key) setShown({ key, previous: shown.key });
-	useAtomMount(menuThreads);
 	const [settings, setSettings] = useSettings(paneId);
 	if (thread === undefined) return <p className="p-3 text-ink-muted">Not a session: {address}</p>;
 	// The thread stays mounted under its project's settings, so it comes back as it was left.
@@ -69,7 +74,11 @@ export function Session({ address, paneId, compact = false }: ViewRenderProps) {
 			<div hidden={settings} className="h-full">
 				<Conversation key={key} thread={thread} paneId={paneId} compact={compact} previous={shown.previous} />
 			</div>
-			{settings && <ProjectSettings sessionId={thread.sessionId} onBack={() => setSettings(false)} />}
+			{settings && (
+				<Suspense fallback={null}>
+					<LazyProjectSettings sessionId={thread.sessionId} onBack={() => setSettings(false)} />
+				</Suspense>
+			)}
 		</>
 	);
 }
@@ -280,9 +289,22 @@ const sameStructure = (previous: State, next: State) =>
 			(message, at) => message === next.messages[at] || streamedInto(message, next.messages[at]!),
 		));
 
+const messageIndexCache = new WeakMap<readonly HistoryEntry[], ReadonlyMap<string, HistoryEntry>>();
+
+function messageMapOf(messages: readonly HistoryEntry[]): ReadonlyMap<string, HistoryEntry> {
+	let map = messageIndexCache.get(messages);
+	if (map === undefined) {
+		const next = new Map<string, HistoryEntry>();
+		for (const entry of messages) next.set(entry.id, entry);
+		messageIndexCache.set(messages, next);
+		map = next;
+	}
+	return map;
+}
+
 /**
  * A conversation as it streams. `quiet` holds while only a draft's text grows, so the transcript
- * re-renders on structure alone; a streaming row reads its own text through `message`.
+ * re-renders on structure alone; a streaming row reads its own text in O(1) through `message`.
  */
 function conversationStore(initial: State) {
 	const live = Atom.make<State>(initial);
@@ -290,8 +312,8 @@ function conversationStore(initial: State) {
 	const message = Atom.family((id: string) =>
 		Atom.make((get) => {
 			const state = get(live);
-			return state.status === "ready" ? state.messages.find((entry) => entry.id === id) : undefined;
-		}),
+			return state.status === "ready" ? messageMapOf(state.messages).get(id) : undefined;
+		}).pipe(Atom.setIdleTTL(0)),
 	);
 	return { live, quiet, message };
 }
@@ -376,30 +398,60 @@ function useConversation(thread: ThreadRef) {
 	}, [bus, thread, page]);
 
 	const after = state.status === "ready" ? state.after : undefined;
-	// Updates that arrive within a frame apply together, in one render, instead of one render each.
+	const tabActive = useTabActive();
+	const tabActiveRef = useRef(tabActive);
+	useLayoutEffect(() => {
+		tabActiveRef.current = tabActive;
+	}, [tabActive]);
+
+	// Updates that arrive within a frame apply together in one render.
+	// While a tab is hidden in the LRU cache (or window hidden), deltas buffer with 0 rAF / 0 React commits
+	// and flush atomically in a single frame the instant the tab becomes active again.
 	const pending = useRef<Update[]>([]);
 	const scheduled = useRef<() => void>(undefined);
+
+	const flushPending = useStableCallback(() => {
+		scheduled.current?.();
+		scheduled.current = undefined;
+		const batch = pending.current;
+		if (batch.length === 0) return;
+		pending.current = [];
+		setState((current) => batch.reduce(apply, current));
+	});
+
 	useEffect(() => () => scheduled.current?.(), []);
+
+	// Flush buffered deltas immediately when this tab is revealed or the window becomes visible.
+	useEffect(() => {
+		if (tabActive && !document.hidden && pending.current.length > 0) {
+			flushPending();
+		}
+		if (!tabActive) return;
+		const onVisibility = () => {
+			if (!document.hidden && tabActiveRef.current && pending.current.length > 0) {
+				flushPending();
+			}
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		return () => document.removeEventListener("visibilitychange", onVisibility);
+	}, [tabActive, flushPending]);
+
 	useEvents(after === undefined ? undefined : { topics: [topics.thread(threadKey(thread))], after }, (item) => {
 		if ("_tag" in item) return;
 		const update = decodeUpdate(item.payload);
 		if (Option.isNone(update)) return;
 		pending.current.push(update.value);
+		// Hidden tabs stay completely idle (0 rAF, 0 React renders) while buffering every update.
+		if (!tabActiveRef.current || document.hidden) return;
 		if (scheduled.current !== undefined) return;
-		const run = () => {
+		const frame = requestAnimationFrame(() => {
 			scheduled.current = undefined;
 			const batch = pending.current;
+			if (batch.length === 0) return;
 			pending.current = [];
 			setState((current) => batch.reduce(apply, current));
-		};
-		// A hidden window gets no animation frames, so updates still land, just less often.
-		if (document.hidden) {
-			const timer = setTimeout(run, 50);
-			scheduled.current = () => clearTimeout(timer);
-		} else {
-			const frame = requestAnimationFrame(run);
-			scheduled.current = () => cancelAnimationFrame(frame);
-		}
+		});
+		scheduled.current = () => cancelAnimationFrame(frame);
 	});
 
 	const oldest = state.status === "ready" && state.more ? state.messages[0]?.seq : undefined;
@@ -615,22 +667,17 @@ function Conversation({
 			setInset(lastInset);
 		};
 		sync();
-		const observer = new ResizeObserver(sync);
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeResize(element, sync);
 	}, [state.status]);
 
-	const serversResult = useAtomValue(serversAtom);
 	// A thread not shown lately keeps the one before it in view, inert, for a quick load.
 	const stand =
 		state.status === "loading" && !slow && previous !== undefined ? recent.get(previous)?.state : undefined;
 	const view = stand ?? state;
+	const viewMachineId = view.status === "ready" ? view.info.machineId : "";
+	const readOnly = useAtomValue(machineReadOnlyAtom(viewMachineId));
 	if (view.status === "loading") return <Loading prompt={sent[0]} />;
 	if (view.status === "failed") return <p className="p-3 text-ink-muted">{view.message}</p>;
-	const server = AsyncResult.isSuccess(serversResult)
-		? serversResult.value.find((row) => row.id === view.info.machineId)
-		: undefined;
-	const readOnly = server?.kind === "remote" && server.accessMode === "member";
 	const running = isRunning(view);
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
@@ -814,7 +861,7 @@ function Transcript({
 		inset,
 		anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
 	});
-	const extraData = { phase, modelName, pending };
+	const extraData = useMemo(() => ({ phase, modelName, pending }), [phase, modelName, pending]);
 
 	if (turns.length === 0)
 		return (
@@ -1007,9 +1054,7 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 			if (!expanded) setOverflows(element.scrollHeight > element.clientHeight + 1);
 		};
 		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeResize(element, measure);
 	}, [text, expanded]);
 	return (
 		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text} onFork={onFork}>
@@ -1089,7 +1134,7 @@ function WorkLabel({
 	);
 }
 
-// A leaf of its own, so the second tick re-renders only the label's text.
+// Imperative DOM text updater backed by the shared second clock: ZERO React re-renders per second while running.
 function LiveWorkLabel({
 	started,
 	modelName,
@@ -1097,15 +1142,10 @@ function LiveWorkLabel({
 	readonly started: number | undefined;
 	readonly modelName: string | undefined;
 }) {
-	const now = useNowSecond();
-	return formatWorkingDuration(started === undefined ? undefined : Math.max(0, now - started), modelName, false);
-}
-
-/** Flags the edges with more to scroll to, so only those fade. */
-function markScrollEdges(el: HTMLElement) {
-	const below = el.scrollHeight - el.clientHeight - el.scrollTop;
-	el.dataset.fadeTop = String(el.scrollTop > 1);
-	el.dataset.fadeBottom = String(below > 1);
+	const format = (now: number) =>
+		formatWorkingDuration(started === undefined ? undefined : Math.max(0, now - started), modelName, false);
+	const ref = useTickText<HTMLSpanElement>(format, true, secondClock);
+	return <span ref={ref}>{format(secondClock.getSnapshot())}</span>;
 }
 
 function nestedScrollAbsorbsWheel(
@@ -1137,7 +1177,6 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 		}
 		if (stickToBottom.current) el.scrollTo({ top: el.scrollHeight });
 		lastScrollTop.current = el.scrollTop;
-		markScrollEdges(el);
 	};
 
 	useLayoutEffect(() => {
@@ -1163,7 +1202,6 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 				stickToBottom.current = true;
 			}
 			lastScrollTop.current = el.scrollTop;
-			markScrollEdges(el);
 		};
 		const onWheel = (event: WheelEvent) => {
 			if (!nestedScrollAbsorbsWheel(el, event.deltaY)) return;
@@ -1173,13 +1211,12 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 		el.addEventListener("scroll", onScroll, { passive: true });
 		el.addEventListener("wheel", onWheel, { passive: true });
 		const inner = el.firstElementChild;
-		const observer = new ResizeObserver(pin);
-		if (inner !== null) observer.observe(inner);
+		const stopResize = inner !== null ? observeResize(inner, pin) : undefined;
 		pin();
 		return () => {
 			el.removeEventListener("scroll", onScroll);
 			el.removeEventListener("wheel", onWheel);
-			observer.disconnect();
+			stopResize?.();
 		};
 	}, [el, enabled, pin]);
 }

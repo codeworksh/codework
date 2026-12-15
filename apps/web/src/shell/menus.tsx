@@ -11,8 +11,9 @@ import {
 } from "@codeworksh/ui";
 import type { Interact, MenuAction } from "@codeworksh/widget/view";
 import { useAtom } from "@effect/atom-react";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
 import { imperativeMenuAtom } from "./interact";
 import { formatShortcut } from "./shortcuts";
 import { countPanes, type ShellController } from "./store";
@@ -52,6 +53,24 @@ function renderMenuActions(items: ReadonlyArray<MenuAction>, close: () => void) 
 /** Floating Top Layer host for imperative `{ x, y }` context menus (`interact.menu`). */
 export function ImperativeMenuHost() {
 	const [request, setRequest] = useAtom(imperativeMenuAtom);
+	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const wasOpenRef = useRef(false);
+
+	useModalPresence(request !== null);
+
+	useLayoutEffect(() => {
+		const isOpen = request !== null;
+		if (isOpen && !wasOpenRef.current) {
+			previousFocusRef.current = captureFocusTarget();
+		} else if (!isOpen && wasOpenRef.current) {
+			const target = previousFocusRef.current;
+			previousFocusRef.current = null;
+			requestAnimationFrame(() => {
+				restoreFocusTarget(target);
+			});
+		}
+		wasOpenRef.current = isOpen;
+	}, [request]);
 
 	useEffect(() => {
 		if (request === null) return;

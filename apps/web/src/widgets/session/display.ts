@@ -30,7 +30,9 @@ const sentOf = Atom.family((_key: string) => Atom.make<Sent>(NONE).pipe(Atom.kee
 
 /** These keys' sent state, joined by newlines in `keys`: recomputed only when one of them changes. */
 const sentAll = Atom.family((keys: string) =>
-	Atom.make((get) => (keys === "" ? [] : keys.split("\n").map((key) => [key, get(sentOf(key))] as const))),
+	Atom.make((get) => (keys === "" ? [] : keys.split("\n").map((key) => [key, get(sentOf(key))] as const))).pipe(
+		Atom.setIdleTTL(0),
+	),
 );
 
 /** The commands that move a thread's client state: a prompt sent or landed, a stop sent or settled. */

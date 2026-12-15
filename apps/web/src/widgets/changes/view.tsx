@@ -31,11 +31,13 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
-import { useNowMinute } from "@/hooks/now";
+import { minuteClock, useTickText } from "../../lib/clock";
+import { observeIntersection } from "../../lib/observers";
 import { ago } from "../time";
 import { changesAtom } from "../session/menu";
 import { threadKey } from "../session/schema";
@@ -114,15 +116,13 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	);
 }
 
-/** Whether the element is on screen: a frame stays mounted, hidden, while overflowed or collapsed. */
+/** Whether the element is on screen: uses multiplexed IntersectionObserver. */
 function useShown(ref: RefObject<HTMLElement | null>) {
 	const [shown, setShown] = useState(true);
 	useEffect(() => {
 		const element = ref.current;
 		if (element === null) return;
-		const observer = new IntersectionObserver((entries) => setShown(entries.at(-1)?.isIntersecting === true));
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeIntersection(element, (entry) => setShown(entry.isIntersecting));
 	}, [ref]);
 	return shown;
 }
@@ -187,6 +187,84 @@ function Bar({ className = "", style }: { readonly className?: string; readonly 
 	return <span style={style} className={`h-2.5 shrink-0 rounded-sm bg-ink/8 ${className}`} />;
 }
 
+/** Tiny external store for the currently scrolled-to file so scroll ticks only re-render the counter leaf. */
+function createSelectedStore(initial: string | undefined) {
+	let current = initial;
+	const listeners = new Set<() => void>();
+	return {
+		get: () => current,
+		set: (next: string | undefined) => {
+			if (current === next) return;
+			current = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe: (listener: () => void) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+}
+
+function FileNavCounter({
+	store,
+	files,
+	onGo,
+}: {
+	readonly store: ReturnType<typeof createSelectedStore>;
+	readonly files: ReadonlyArray<ChangedFile>;
+	readonly onGo: (at: number) => void;
+}) {
+	const selected = useSyncExternalStore(store.subscribe, store.get, store.get);
+	const [listed, setListed] = useState(false);
+	const index = Math.max(
+		0,
+		files.findIndex((file) => file.file === selected),
+	);
+	const step = (by: number) => onGo((index + by + files.length) % files.length);
+
+	return (
+		<div className="flex shrink-0 items-center">
+			<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>
+				<ArrowLeftIcon className="size-3.5" aria-hidden />
+			</IconButton>
+			<Popover open={listed} onOpenChange={setListed}>
+				<PopoverTrigger
+					aria-label="Changed Files"
+					style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
+					className="h-6 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none transition-colors duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
+				>
+					{index + 1}/{files.length}
+				</PopoverTrigger>
+				<PopoverContent
+					align="start"
+					className="max-h-80 w-80 overflow-y-auto p-1"
+					onMouseDown={(event) => event.stopPropagation()}
+				>
+					{files.map((file, at) => (
+						<button
+							key={file.file}
+							type="button"
+							aria-current={at === index}
+							onClick={() => {
+								setListed(false);
+								onGo(at);
+							}}
+							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-[8px] px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
+						>
+							<Path file={file.file} status={file.status} />
+						</button>
+					))}
+				</PopoverContent>
+			</Popover>
+			<IconButton label="Next File" disabled={files.length < 2} onClick={() => step(1)}>
+				<ArrowRightIcon className="size-3.5" aria-hidden />
+			</IconButton>
+		</div>
+	);
+}
+
 function Files(props: {
 	readonly space: string;
 	readonly instanceId: string;
@@ -202,7 +280,6 @@ function Files(props: {
 		result !== undefined && Result.isFailure(result) ? failureOf(result.failure, props.where) : undefined;
 	const files = expand(status.files, diff);
 	const patches = new Map(diff?.files.map((entry) => [entry.file, entry.patch]));
-	// Why an unfolded file shows no patch. A file that just changed may be in the patches being read.
 	const absent =
 		failure !== undefined
 			? failure.title
@@ -212,22 +289,23 @@ function Files(props: {
 					? "Left Out of the Diff"
 					: "No Diff";
 	useViewMeta({ title: `Files Changed ${files.length}`, badge: files.length });
-	// As this copy last showed the space, while it was off the screen with its tab.
 	const [before] = useState(() => recall(instanceId, space));
-	// Both kept by path, so a refresh that reorders the list keeps the same file current and unfolded.
-	// Folded unless unfolded: hundreds of files open as a list to pick from, and a new file joins it folded.
-	const [selected, setSelected] = useState(before.selected);
+	const [selectedStore] = useState(() => createSelectedStore(before.selected));
 	const [opened, setOpened] = useState(before.opened);
-	useEffect(() => remember(instanceId, space, { opened, selected }), [instanceId, space, opened, selected]);
-	const [listed, setListed] = useState(false);
+	useEffect(
+		() => remember(instanceId, space, { opened, selected: selectedStore.get() }),
+		[instanceId, space, opened, selectedStore],
+	);
 	const [style, setStyle] = useAtom(diffStyleAtom);
 	const scroller = useRef<HTMLDivElement>(null);
-	const index = Math.max(
-		0,
-		files.findIndex((file) => file.file === selected),
+	const scrollRaf = useRef(0);
+	useEffect(
+		() => () => {
+			if (scrollRaf.current !== 0) cancelAnimationFrame(scrollRaf.current);
+		},
+		[],
 	);
 	const allFolded = !files.some((file) => opened.has(file.file));
-	// Before the first paint, where the list was: the file at its top, as far into it.
 	useLayoutEffect(() => {
 		const list = scroller.current;
 		const anchor = before.anchor;
@@ -247,18 +325,14 @@ function Files(props: {
 	const go = (at: number) => {
 		const path = files[at]?.file;
 		if (path === undefined) return;
-		// Scrolled to first, where its header already is: it then unfolds in view, with its diff. Again
-		// after, for a file the list was too short to bring to the top while folded.
 		reveal(at);
+		selectedStore.set(path);
+		remember(instanceId, space, { selected: path });
 		flushSync(() => {
-			setSelected(path);
 			setOpened((set) => (set.has(path) ? set : new Set([...set, path])));
 		});
 		reveal(at);
 	};
-	// One handler on the list rather than one per file: a file then takes plain values alone, and renders
-	// only when they change. Flushed between measuring and sliding, so the slide starts from what
-	// showed and ends on the new layout.
 	const toggle = (event: MouseEvent<HTMLDivElement>) => {
 		const list = event.currentTarget;
 		const header = event.target instanceof Element ? event.target.closest("button[aria-expanded]") : null;
@@ -269,10 +343,8 @@ function Files(props: {
 		const was = shown(list, section);
 		flushSync(() => setOpened((set) => new Set(fold ? [...set].filter((other) => other !== path) : [...set, path])));
 		slide(section, fold ? was : shown(list, section), fold ? "shut" : "open");
-		// Folded from its sticky header, the file would otherwise leave the view on the files below it.
 		if (fold && section.offsetTop < list.scrollTop) list.scrollTop = section.offsetTop;
 	};
-	/** Folds or unfolds every file, keeping the top one at the top. */
 	const toggleAll = () => {
 		const list = scroller.current;
 		const top = list?.children[list === null ? 0 : topOf(list)];
@@ -286,26 +358,38 @@ function Files(props: {
 		for (const [section, part] of fold ? was : parts(inView(list))) slide(section, part, fold ? "shut" : "open");
 		if (fold) list.scrollTop = top.offsetTop;
 	};
-	const step = (by: number) => go((index + by + files.length) % files.length);
+	const step = (by: number) => {
+		const currentIdx = Math.max(
+			0,
+			files.findIndex((file) => file.file === selectedStore.get()),
+		);
+		go((currentIdx + by + files.length) % files.length);
+	};
 	const onScroll = () => {
-		const list = scroller.current;
-		if (list === null) return;
-		const top = topOf(list);
-		// At the end, the files below the top one cannot reach the top: the one navigated to stays current.
-		const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
-		setSelected((path) => (atEnd && files.findIndex((file) => file.file === path) >= top ? path : files[top]?.file));
-		const first = list.children[top];
-		if (first instanceof HTMLElement && first.dataset.file !== undefined)
-			remember(instanceId, space, {
-				anchor: { file: first.dataset.file, offset: list.scrollTop - first.offsetTop },
-				visible: new Set(inView(list).flatMap((section) => section.dataset.file ?? [])),
-			});
+		if (scrollRaf.current !== 0) return;
+		scrollRaf.current = requestAnimationFrame(() => {
+			scrollRaf.current = 0;
+			const list = scroller.current;
+			if (list === null) return;
+			const top = topOf(list);
+			const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+			const current = selectedStore.get();
+			const nextSelected =
+				atEnd && files.findIndex((file) => file.file === current) >= top ? current : files[top]?.file;
+			selectedStore.set(nextSelected);
+			const first = list.children[top];
+			if (first instanceof HTMLElement && first.dataset.file !== undefined)
+				remember(instanceId, space, {
+					selected: nextSelected,
+					anchor: { file: first.dataset.file, offset: list.scrollTop - first.offsetTop },
+					visible: new Set(inView(list).flatMap((section) => section.dataset.file ?? [])),
+				});
+		});
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
 		const target = event.target;
-		// The file list's popover is portalled out, and its keys are its own.
 		if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
 		if (target.isContentEditable || target.closest("input, textarea, select") !== null) return;
 		event.preventDefault();
@@ -316,44 +400,7 @@ function Files(props: {
 			<div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden border-b border-edge px-3 text-xs">
 				<span className="min-w-0 truncate font-medium text-ink">Changes</span>
 				<Counts additions={additions} deletions={deletions} />
-				<div className="flex shrink-0 items-center">
-					<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>
-						<ArrowLeftIcon className="size-3.5" aria-hidden />
-					</IconButton>
-					<Popover open={listed} onOpenChange={setListed}>
-						<PopoverTrigger
-							aria-label="Changed Files"
-							// As wide as its last file, so the arrow after it stays put.
-							style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
-							className="h-6 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none transition-colors duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
-						>
-							{index + 1}/{files.length}
-						</PopoverTrigger>
-						<PopoverContent
-							align="start"
-							className="max-h-80 w-80 overflow-y-auto p-1"
-							onMouseDown={(event) => event.stopPropagation()}
-						>
-							{files.map((file, at) => (
-								<button
-									key={file.file}
-									type="button"
-									aria-current={at === index}
-									onClick={() => {
-										setListed(false);
-										go(at);
-									}}
-									className="flex h-7 w-full min-w-0 items-center gap-2 rounded-[8px] px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
-								>
-									<Path file={file.file} status={file.status} />
-								</button>
-							))}
-						</PopoverContent>
-					</Popover>
-					<IconButton label="Next File" disabled={files.length < 2} onClick={() => step(1)}>
-						<ArrowRightIcon className="size-3.5" aria-hidden />
-					</IconButton>
-				</div>
+				<FileNavCounter store={selectedStore} files={files} onGo={go} />
 				<div className="ml-auto flex shrink-0 items-center gap-0.5">
 					<IconButton label={allFolded ? "Unfold All Files" : "Fold All Files"} onClick={toggleAll}>
 						{allFolded ? (
@@ -446,12 +493,10 @@ const Entry = memo(function Entry(props: {
 		const view = list.getBoundingClientRect();
 		const box = own.getBoundingClientRect();
 		setNear(box.top < view.bottom + view.height && box.bottom > view.top - view.height);
-		const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting === true), {
+		return observeIntersection(own, (entry) => setNear(entry.isIntersecting), {
 			root: list,
 			rootMargin: "100% 0px",
 		});
-		observer.observe(own);
-		return () => observer.disconnect();
 	}, [props.folded]);
 	return (
 		<section ref={section} data-file={props.file} className="border-b border-edge">
@@ -594,16 +639,18 @@ function Problem(props: {
 
 /** What the patches shown are, when they are not plainly the latest of every file. */
 function Notes({ diff, observedAt }: { readonly diff: SpaceDiff; readonly observedAt: number }) {
-	const span = ago(observedAt, useNowMinute());
-	const notes = [
-		...(diff.cached === true ? [`From the Last Run, ${span === "now" ? "Just Now" : `${span} Ago`}`] : []),
-		...(diff.truncated === true ? ["Some Files Are Left Out"] : []),
-	];
-	if (notes.length === 0) return null;
+	const format = (now: number) => {
+		const span = ago(observedAt, now);
+		return [
+			...(diff.cached === true ? [`From the Last Run, ${span === "now" ? "Just Now" : `${span} Ago`}`] : []),
+			...(diff.truncated === true ? ["Some Files Are Left Out"] : []),
+		].join(" · ");
+	};
+	const ref = useTickText<HTMLDivElement>(format, diff.cached === true, minuteClock);
+	if (diff.cached !== true && diff.truncated !== true) return null;
 	return (
-		// Below the list: it arrives with the patches, after the files, and above them would push them down.
-		<div className="shrink-0 truncate border-t border-edge px-3 py-1.5 text-2xs text-ink-muted">
-			{notes.join(" · ")}
+		<div ref={ref} className="shrink-0 truncate border-t border-edge px-3 py-1.5 text-2xs text-ink-muted">
+			{format(minuteClock.getSnapshot())}
 		</div>
 	);
 }

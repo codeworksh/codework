@@ -5,10 +5,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { ModelPicker, ThinkingPicker } from "@/components/model";
+import { infoAtom } from "../../kernel/host-info";
 import { Server } from "../../kernel/rpc";
 import { codeworkKey } from "../../kernel/servers";
 import { tilde } from "../../shell/paths";
-import { infoAtom } from "../../shell/sources";
 import { failed } from "../threads/common";
 
 type File = "settings" | "mcp";

@@ -1,6 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
-import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { Option } from "effect";
@@ -9,12 +8,15 @@ import { type ReactNode, useContext, useEffect, useRef } from "react";
 
 import { CopyButton } from "@/components/copyable";
 import { Button } from "@codeworksh/ui";
-import { machinesAtom, machinesKey, meAtom, reachAtom, relayFailure, workspaceAtom } from "../../kernel/relay";
+import { type Membership, useMembership } from "../../kernel/membership";
+import { machinesAtom, meAtom, reachAtom, workspaceAtom } from "../../kernel/relay";
 import { serversAtom } from "../../kernel/servers";
 import { CollapsiblePanel } from "../connectors/inline";
 import { BACK_CLASS, Group, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
-import { useSettingsNavigate } from "../layout";
+import { useSettingsNavigate } from "../nav";
+
+export { type Membership, useMembership };
 
 const isPaired = (server: ServerStatus): server is RemoteServerStatus =>
 	server.kind === "remote" && server.accessMode === "paired";
@@ -59,45 +61,6 @@ const noMachines = Atom.make<Machines>(AsyncResult.initial());
 
 /** How often a page showing links asks the relay again, so a change made elsewhere shows. */
 const RELAY_REFRESH_MS = 15_000;
-
-/**
- * Whether a machine is listed for the workspace (owned in personal `local`, or linked in a shared workspace).
- * Relay alone decides; while it can't be reached, its last answer stands, marked stale.
- */
-export type Membership =
-	| { readonly state: "loading" }
-	| { readonly state: "unknown"; readonly reason: string }
-	| { readonly state: "unlinked"; readonly stale: boolean }
-	| {
-			readonly state: "linked";
-			readonly keyId: string;
-			readonly held: boolean;
-			readonly leaving: boolean;
-			readonly stale: boolean;
-	  };
-
-function membershipOf(machines: Machines, machineId: string | null, relay: Machine.RelayStatus | null): Membership {
-	if (AsyncResult.isInitial(machines)) return { state: "loading" };
-	const last = AsyncResult.isFailure(machines) ? Option.getOrUndefined(machines.previousSuccess) : undefined;
-	if (AsyncResult.isFailure(machines) && last === undefined)
-		return { state: "unknown", reason: relayFailure(machines.cause) };
-	const list = AsyncResult.isSuccess(machines) ? machines.value : (last?.value ?? []);
-	const stale = !AsyncResult.isSuccess(machines);
-	const listed = list.find((machine) => machine.id === machineId);
-	if (listed === undefined) return { state: "unlinked", stale };
-	const held = relay !== null;
-	return { state: "linked", keyId: listed.keyId, held, leaving: relay?.leaving === true, stale };
-}
-
-/** A machine's membership in the workspace the app works in; none without a workspace. */
-export function useMembership(
-	machineId: string | null,
-	relay: Machine.RelayStatus | null,
-	workspace: Relay.Workspace | undefined,
-): Membership | undefined {
-	const machines = useAtomValue(workspace === undefined ? noMachines : machinesAtom(machinesKey(workspace)));
-	return workspace === undefined ? undefined : membershipOf(machines, machineId, relay);
-}
 
 /** A list Relay gave, and whether it is the last one it gave before it went out of reach. */
 export interface Listed {

@@ -1,171 +1,361 @@
-import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import { memo, useEffect, useReducer, useState } from "react";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-import type { BundledLanguage, BundledTheme, CodeToHastOptions, Highlighter } from "shiki";
+import type {
+	DiffsHighlighter,
+	DiffsStreamTokenizer,
+	DiffsThemeNames,
+	SupportedLanguages,
+	ThemedToken,
+} from "@pierre/diffs";
+import { Fragment, memo, useEffect, useReducer, useState } from "react";
 
 import type { ThemeId } from "../../theme";
 
-/** Syntax colours follow the app's light or dark appearance. */
-const SHIKI_THEMES: Record<ThemeId, BundledTheme> = {
+/** Syntax colors follow the app's light or dark appearance via @pierre/diffs's bundled themes. */
+const HIGHLIGHT_THEMES: Record<ThemeId, DiffsThemeNames> = {
 	light: "github-light",
 	dark: "github-dark-default",
 };
 
-type Root = ReturnType<Highlighter["codeToHast"]>;
-/** One `span.line` of Shiki's hast tree. */
-type Line = Extract<Root["children"][number], { type: "element" }>;
+const ALL_THEMES: DiffsThemeNames[] = ["github-light", "github-dark-default"];
 
-/**
- * A fence's language, lower-cased; whether Shiki has a grammar for it is known once Shiki loads.
- * Shiki itself loads with the first code block rather than with the app.
- */
-export function languageOf(name: string | undefined): BundledLanguage | undefined {
-	return (name?.toLowerCase() || undefined) as BundledLanguage | undefined;
-}
-
-// One highlighter for the app, with grammars and themes loaded as code blocks ask for them.
-let shiki: Promise<typeof import("shiki")> | undefined;
-let highlighter: Highlighter | undefined;
-let creating: Promise<Highlighter> | undefined;
-const loading = new Map<string, Promise<void>>();
-const listeners = new Set<() => void>();
-
-const notify = () => {
-	for (const listener of listeners) listener();
+/** Common fence aliases mapped to @pierre/diffs supported language names. */
+const LANG_ALIASES: Readonly<Record<string, SupportedLanguages>> = {
+	ts: "typescript",
+	tsx: "tsx",
+	js: "javascript",
+	jsx: "jsx",
+	py: "python",
+	rb: "ruby",
+	rs: "rust",
+	sh: "bash",
+	zsh: "bash",
+	shell: "bash",
+	yml: "yaml",
+	md: "markdown",
+	cs: "csharp",
+	"c++": "cpp",
+	"c#": "csharp",
+	dockerfile: "docker",
+	plaintext: "text",
+	txt: "text",
 };
 
-function load(kind: "lang" | "theme", name: string) {
-	const key = `${kind}:${name}`;
-	if (loading.has(key)) return;
-	shiki ??= import("shiki");
-	creating ??= shiki.then((module) =>
-		module.createHighlighter({ themes: [], langs: [] }).then((created) => (highlighter = created)),
-	);
-	const task = shiki
-		.then(async (module) => {
-			// A language Shiki has no grammar for stays plain text.
-			if (kind === "lang" && !(name in module.bundledLanguages || name in module.bundledLanguagesAlias)) return;
-			const ready = await creating;
-			await (kind === "lang"
-				? ready?.loadLanguage(name as BundledLanguage)
-				: ready?.loadTheme(name as BundledTheme));
-			notify();
-		})
-		.catch(() => undefined);
-	loading.set(key, task);
+export function languageOf(name: string | undefined): SupportedLanguages | undefined {
+	const raw = name?.trim().toLowerCase();
+	if (!raw || raw === "text" || raw === "plaintext" || raw === "txt") return undefined;
+	return (LANG_ALIASES[raw] ?? raw) as SupportedLanguages;
 }
 
-/** Whether `code` can be highlighted right now; if not, loading starts and subscribers re-render. */
-function ready(lang: BundledLanguage, theme: BundledTheme) {
-	const hasLang = highlighter?.getLoadedLanguages().includes(lang) === true;
-	const hasTheme = highlighter?.getLoadedThemes().includes(theme) === true;
-	if (!hasLang) load("lang", lang);
-	if (!hasTheme) load("theme", theme);
-	return hasLang && hasTheme;
-}
+type TokenLine = readonly ThemedToken[];
 
-/** The `span.line` elements of Shiki's `pre > code`. */
-function linesOf(root: Root): Line[] {
-	const pre = root.children[0];
-	const code = pre?.type === "element" ? pre.children[0] : undefined;
-	return code?.type === "element" ? code.children.filter((node) => node.type === "element") : [];
-}
+// Per-language subscriber registry so loading `rust` never wakes `typescript` code blocks.
+const langListeners = new Map<string, Set<() => void>>();
+const loadingKeys = new Set<string>();
+const failedLangs = new Set<string>();
 
-// Finished code, highlighted once: lists remount their rows on scroll and thread switches remount them all.
-const CACHE_SIZE = 500;
-const cache = new Map<string, Line[]>();
-
-function highlight(highlighter: Highlighter, code: string, lang: BundledLanguage, theme: BundledTheme) {
-	const key = `${theme}|${lang}|${code}`;
-	const hit = cache.get(key);
-	if (hit !== undefined) {
-		cache.delete(key);
-		cache.set(key, hit);
-		return hit;
+function subscribeLang(lang: string, listener: () => void): () => void {
+	let set = langListeners.get(lang);
+	if (set === undefined) {
+		set = new Set();
+		langListeners.set(lang, set);
 	}
-	const lines = linesOf(highlighter.codeToHast(code, { lang, theme }));
-	cache.set(key, lines);
-	if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value!);
+	set.add(listener);
+	return () => {
+		const current = langListeners.get(lang);
+		if (current === undefined) return;
+		current.delete(listener);
+		if (current.size === 0) langListeners.delete(lang);
+	};
+}
+
+function notifyLang(lang: string): void {
+	const set = langListeners.get(lang);
+	if (set === undefined) return;
+	for (const listener of set) listener();
+}
+
+let diffsModule: typeof import("@pierre/diffs") | undefined;
+let diffsLoading: Promise<typeof import("@pierre/diffs")> | undefined;
+
+function loadDiffsModule(): Promise<typeof import("@pierre/diffs")> {
+	if (diffsModule !== undefined) return Promise.resolve(diffsModule);
+	diffsLoading ??= import("@pierre/diffs").then((mod) => {
+		diffsModule = mod;
+		return mod;
+	});
+	return diffsLoading;
+}
+
+function requestLoad(lang: SupportedLanguages, theme: DiffsThemeNames): void {
+	if (failedLangs.has(lang)) return;
+	const key = `${theme}:${lang}`;
+	if (loadingKeys.has(key)) return;
+	loadingKeys.add(key);
+	void loadDiffsModule()
+		.then((mod) =>
+			mod.getSharedHighlighter({
+				themes: ALL_THEMES,
+				langs: [lang],
+				preferredHighlighter: "highlights",
+			}),
+		)
+		.then(() => {
+			loadingKeys.delete(key);
+			notifyLang(lang);
+		})
+		.catch(() => {
+			loadingKeys.delete(key);
+			failedLangs.add(lang);
+		});
+}
+
+// Byte-budgeted LRU cache for completed code blocks (prevents unbounded heap growth on long sessions).
+const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_CHARS = 1_500_000;
+const tokenCache = new Map<string, { readonly lines: readonly TokenLine[]; readonly chars: number }>();
+let cachedChars = 0;
+
+function getCachedTokens(
+	highlighter: DiffsHighlighter,
+	code: string,
+	lang: SupportedLanguages,
+	theme: DiffsThemeNames,
+): readonly TokenLine[] {
+	const key = `${theme}|${lang}|${code}`;
+	const hit = tokenCache.get(key);
+	if (hit !== undefined) {
+		tokenCache.delete(key);
+		tokenCache.set(key, hit);
+		return hit.lines;
+	}
+	const result = highlighter.codeToTokens(code, { lang, theme });
+	const lines = result.tokens;
+	const chars = code.length;
+	tokenCache.set(key, { lines, chars });
+	cachedChars += chars;
+	while (tokenCache.size > MAX_CACHE_ENTRIES || cachedChars > MAX_CACHE_CHARS) {
+		const oldestKey = tokenCache.keys().next().value;
+		if (oldestKey === undefined) break;
+		const oldest = tokenCache.get(oldestKey);
+		tokenCache.delete(oldestKey);
+		if (oldest !== undefined) cachedChars -= oldest.chars;
+	}
 	return lines;
 }
 
-/**
- * A block's highlighter for code that grows by appending: completed lines keep their nodes, and
- * only new lines and the open last line are tokenized, resuming from the grammar state where the
- * completed lines end. Shiki tokenizes line by line carrying that state, so the lines match a full
- * highlight of the code. It starts over when the language or theme changes or the code is rewritten.
- */
-function incremental() {
-	let key = "";
-	let done = "";
-	let lines: Line[] = [];
-	let options: CodeToHastOptions<BundledLanguage, BundledTheme> | undefined;
-	return (highlighter: Highlighter, code: string, lang: BundledLanguage, theme: BundledTheme) => {
-		if (options === undefined || key !== `${theme}|${lang}` || !code.startsWith(done)) {
-			key = `${theme}|${lang}`;
-			done = "";
-			lines = [];
-			options = { lang, theme };
+/** Splits a flat stream of `ThemedToken`s (which may contain embedded `\n` tokens) into line arrays. */
+function appendStreamTokens(target: ThemedToken[][], tokens: readonly ThemedToken[]): void {
+	if (target.length === 0) target.push([]);
+	for (const token of tokens) {
+		if (!token.content.includes("\n")) {
+			if (token.content.length > 0) target[target.length - 1]!.push(token);
+			continue;
 		}
-		const end = code.lastIndexOf("\n") + 1;
-		if (end > done.length) {
-			const root = highlighter.codeToHast(code.slice(done.length, end - 1), options);
-			const grammarState = highlighter.getLastGrammarState(root);
-			lines = [...lines, ...linesOf(root)];
-			if (grammarState !== undefined) options = { lang, theme, grammarState };
-			done = code.slice(0, end);
+		const parts = token.content.split("\n");
+		for (let i = 0; i < parts.length; i++) {
+			if (i > 0) target.push([]);
+			const part = parts[i]!;
+			if (part.length > 0) {
+				target[target.length - 1]!.push({ ...token, content: part });
+			}
 		}
-		return [...lines, ...linesOf(highlighter.codeToHast(code.slice(end), options))];
+	}
+}
+
+interface IncrementalState {
+	key: string;
+	done: string;
+	stableLines: ThemedToken[][];
+	lastUnstableCount: number;
+	tokenizer: DiffsStreamTokenizer | undefined;
+	/** Snapshot returned on the last render when `code` hasn't changed. */
+	lastCode: string;
+	lastLines: readonly TokenLine[];
+}
+
+function createIncrementalState(): IncrementalState {
+	return {
+		key: "",
+		done: "",
+		stableLines: [],
+		lastUnstableCount: 0,
+		tokenizer: undefined,
+		lastCode: "",
+		lastLines: [],
 	};
 }
 
 /**
- * `code` highlighted for the palette, as Shiki's line elements, or undefined until its grammar and
- * theme have loaded (the caller shows the plain text meanwhile). Synchronous once loaded, so a
- * streaming block re-highlights in the same render as its text changes, with nothing to flash.
- * Finished code is `cached`; code still streaming grows incrementally instead, as caching would
- * only fill the cache with its prefixes.
+ * Incrementally tokenizes streaming code using @pierre/diffs's `createStreamTokenizer`
+ * (backed by the `"highlights"` WASM engine). Completed lines keep identical array references
+ * so memoized `<CodeLine>` rows render once.
  */
-export function useHighlight(
+function runIncremental(
+	state: IncrementalState,
+	highlighter: DiffsHighlighter,
 	code: string,
-	lang: BundledLanguage | undefined,
-	theme: ThemeId,
-	cached: boolean,
-): readonly Line[] | undefined {
-	const [, rerender] = useReducer((n: number) => n + 1, 0);
-	const [grow] = useState(incremental);
-	useEffect(() => {
-		listeners.add(rerender);
-		return () => {
-			listeners.delete(rerender);
-		};
-	}, []);
-	const shikiTheme = SHIKI_THEMES[theme];
-	if (lang === undefined || !ready(lang, shikiTheme) || highlighter === undefined) return undefined;
-	// A CR may be half of a CRLF Shiki would split on.
-	if (cached || code.includes("\r")) {
-		return cached
-			? highlight(highlighter, code, lang, shikiTheme)
-			: linesOf(highlighter.codeToHast(code, { lang, theme: shikiTheme }));
+	lang: SupportedLanguages,
+	theme: DiffsThemeNames,
+): readonly TokenLine[] {
+	const key = `${theme}|${lang}`;
+	if (state.key === key && state.lastCode === code && state.tokenizer !== undefined) {
+		return state.lastLines;
 	}
-	return grow(highlighter, code, lang, shikiTheme);
+
+	if (state.tokenizer === undefined || state.key !== key || !code.startsWith(state.done)) {
+		state.tokenizer?.dispose();
+		state.key = key;
+		state.done = "";
+		state.stableLines = [];
+		state.lastUnstableCount = 0;
+		state.tokenizer = highlighter.createStreamTokenizer({ lang, theme });
+	}
+
+	const delta = code.slice(state.done.length);
+	if (delta.length === 0) {
+		return state.lastLines;
+	}
+
+	const enqueued = state.tokenizer.enqueue(delta);
+	if (enqueued instanceof Promise || enqueued.recall > state.lastUnstableCount) {
+		// Async backend or multi-line grammar recall past unstable tail: re-sync cleanly via codeToTokens.
+		const fallback = highlighter.codeToTokens(code, { lang, theme }).tokens;
+		state.tokenizer.dispose();
+		state.tokenizer = undefined;
+		state.done = code;
+		state.lastUnstableCount = 0;
+		state.lastCode = code;
+		state.lastLines = fallback;
+		return fallback;
+	}
+
+	state.done = code;
+	state.lastUnstableCount = enqueued.unstable.length;
+	if (enqueued.stable.length > 0) {
+		const nextStable = [...state.stableLines];
+		if (nextStable.length > 0) {
+			nextStable[nextStable.length - 1] = [...nextStable[nextStable.length - 1]!];
+		}
+		appendStreamTokens(nextStable, enqueued.stable);
+		state.stableLines = nextStable;
+	}
+
+	let combined: readonly TokenLine[] = state.stableLines;
+	if (enqueued.unstable.length > 0) {
+		const tailLines: ThemedToken[][] =
+			state.stableLines.length > 0 ? [[...state.stableLines[state.stableLines.length - 1]!]] : [[]];
+		appendStreamTokens(tailLines, enqueued.unstable);
+		combined = [...state.stableLines.slice(0, Math.max(0, state.stableLines.length - 1)), ...tailLines];
+	}
+
+	state.lastCode = code;
+	state.lastLines = combined;
+	return combined;
 }
 
-const runtime = { Fragment, jsx, jsxs };
+function createIncrementalRunner() {
+	const state = createIncrementalState();
+	let streamed = false;
+	return {
+		run: (
+			highlighter: DiffsHighlighter,
+			code: string,
+			lang: SupportedLanguages,
+			theme: DiffsThemeNames,
+			cached: boolean,
+		): readonly TokenLine[] => {
+			if (!cached) streamed = true;
+			// If this block streamed earlier, keep its incremental line arrays when streaming finishes so
+			// DOM nodes don't tear down and drop an active text selection!
+			if (!cached || streamed) {
+				return runIncremental(state, highlighter, code, lang, theme);
+			}
+			return getCachedTokens(highlighter, code, lang, theme);
+		},
+		dispose: () => {
+			state.tokenizer?.dispose();
+			state.tokenizer = undefined;
+		},
+	};
+}
 
-/** A completed line keeps its node while the code grows, so it renders once. */
-const CodeLine = memo(function CodeLine({ line }: { readonly line: Line }) {
-	return toJsxRuntime(line, runtime);
+/**
+ * Highlights `code` synchronously via @pierre/diffs's shared `"highlights"` WASM engine once
+ * the language & theme are loaded; triggers lazy load and notifies ONLY blocks of that language.
+ */
+export function useHighlight(
+	rawCode: string,
+	lang: SupportedLanguages | undefined,
+	theme: ThemeId,
+	cached: boolean,
+): readonly TokenLine[] | undefined {
+	const [, rerender] = useReducer((n: number) => n + 1, 0);
+	const [runner] = useState(createIncrementalRunner);
+
+	const targetTheme = HIGHLIGHT_THEMES[theme];
+	const highlighter =
+		lang === undefined ? undefined : diffsModule?.getHighlighterIfLoaded({ theme: targetTheme, lang });
+
+	useEffect(() => {
+		if (lang === undefined) return;
+		const unsubscribe = subscribeLang(lang, rerender);
+		if (diffsModule?.getHighlighterIfLoaded({ theme: targetTheme, lang }) !== undefined) {
+			if (highlighter === undefined) rerender();
+		} else {
+			requestLoad(lang, targetTheme);
+		}
+		return unsubscribe;
+	}, [lang, targetTheme, highlighter]);
+
+	useEffect(() => () => runner.dispose(), [runner]);
+
+	if (lang === undefined || highlighter === undefined) return undefined;
+
+	const code = rawCode.includes("\r") ? rawCode.replace(/\r\n?/g, "\n") : rawCode;
+	return runner.run(highlighter, code, lang, targetTheme, cached);
+}
+
+const FONT_ITALIC = 1;
+const FONT_BOLD = 2;
+const FONT_UNDERLINE = 4;
+
+/** A completed line keeps its exact array reference while code streams, so it renders once. */
+const CodeLine = memo(function CodeLine({ tokens }: { readonly tokens: TokenLine }) {
+	return (
+		<span className="line">
+			{tokens.map((token, idx) => {
+				const fs = token.fontStyle ?? 0;
+				const italic = (fs & FONT_ITALIC) !== 0;
+				const bold = (fs & FONT_BOLD) !== 0;
+				const underline = (fs & FONT_UNDERLINE) !== 0;
+				if (token.color === undefined && !italic && !bold && !underline) {
+					return <Fragment key={idx}>{token.content}</Fragment>;
+				}
+				return (
+					<span
+						key={idx}
+						style={{
+							...(token.color !== undefined ? { color: token.color } : {}),
+							...(italic ? { fontStyle: "italic" } : {}),
+							...(bold ? { fontWeight: 600 } : {}),
+							...(underline ? { textDecoration: "underline" } : {}),
+						}}
+					>
+						{token.content}
+					</span>
+				);
+			})}
+		</span>
+	);
 });
 
-/** The highlighted lines alone, in Shiki's `code` shape: its `pre` (and background) is left out. */
-export const HighlightedCode = memo(function HighlightedCode({ lines }: { readonly lines: readonly Line[] }) {
+/** Highlighted lines inside a `<code>` element without extra HAST-to-JSX overhead. */
+export const HighlightedCode = memo(function HighlightedCode({ lines }: { readonly lines: readonly TokenLine[] }) {
 	return (
 		<code>
 			{lines.map((line, index) => (
 				<Fragment key={index}>
 					{index > 0 && "\n"}
-					<CodeLine line={line} />
+					<CodeLine tokens={line} />
 				</Fragment>
 			))}
 		</code>

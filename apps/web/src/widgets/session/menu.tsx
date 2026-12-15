@@ -6,6 +6,7 @@ import { MENU_ROW, MenuChoice } from "@/components/menu";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { useScreen, useShell } from "@codeworksh/widget/view";
 import { ChatTextIcon, DotsThreeIcon, GearSixIcon, PlusMinusIcon } from "@phosphor-icons/react";
+import { useState } from "react";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
 import {
@@ -27,7 +28,7 @@ import { threadKey } from "./schema";
  * The list the menu reads its thread from. Its frame keeps it mounted, so the menu opens with its
  * rows instead of growing by them a read later.
  */
-export const menuThreads = threadsAtom("status");
+const menuThreads = threadsAtom("status");
 
 /** The session frames showing their project's settings in place of their thread, by instance id. */
 const settingsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
@@ -36,7 +37,9 @@ const settingsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
  * The address of the changes in each thread's space, by thread key: known once a view has loaded the
  * thread, which the menu, outside the view, cannot do itself.
  */
-export const changesAtom = Atom.family((_key: string) => Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive));
+export const changesAtom = Atom.family((_key: string) =>
+	Atom.make<string | undefined>(undefined).pipe(Atom.setIdleTTL("30 seconds")),
+);
 
 /** Whether a session frame shows its project's settings, and the switch between them and its thread. */
 export function useSettings(instanceId: string) {
@@ -63,6 +66,7 @@ export function SessionHeaderSlot({
 	const shell = useShell();
 	const address = threadAddress({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
 	const [settings, setSettings] = useSettings(screen.paneId);
+	const [menuOpen, setMenuOpen] = useState(false);
 	const key = threadKey({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
 	const changes = useAtomValue(changesAtom(key));
 
@@ -90,7 +94,7 @@ export function SessionHeaderSlot({
 					{settings ? <ChatTextIcon size={14} aria-hidden /> : <GearSixIcon size={14} aria-hidden />}
 				</button>
 			)}
-			<Menu>
+			<Menu open={menuOpen} onOpenChange={setMenuOpen}>
 				<MenuTrigger
 					aria-label="Session menu"
 					className="inline-flex size-5 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
@@ -98,11 +102,13 @@ export function SessionHeaderSlot({
 					<DotsThreeIcon size={15} weight="bold" aria-hidden />
 				</MenuTrigger>
 				<MenuContent align="end" className="w-52">
-					<ThreadMenu
-						address={address}
-						instanceId={screen.paneId}
-						onOpen={(target) => shell.open(target, { where: "right", focus: true })}
-					/>
+					{menuOpen && (
+						<ThreadMenu
+							address={address}
+							instanceId={screen.paneId}
+							onOpen={(target) => shell.open(target, { where: "right", focus: true })}
+						/>
+					)}
 				</MenuContent>
 			</Menu>
 		</div>

@@ -18,7 +18,7 @@ import { useState } from "react";
 
 import { useMachineName } from "@/components/machine";
 import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
-import { useNowMinute } from "@/hooks/now";
+import { minuteClock, useTickText } from "../../lib/clock";
 import { capitalized } from "@/lib/utils";
 import { threadAddress } from "../session/address";
 import { useRunDisplay } from "../session/display";
@@ -53,7 +53,11 @@ const refOf = (thread: SpaceThread) =>
  */
 export function Space({ space, status }: { readonly space: string; readonly status: SpaceChanges }) {
 	const where = Option.getOrNull(AsyncResult.value(useAtomValue(spaceAtom(space))));
-	const span = ago(status.observedAt, useNowMinute());
+	const formatUpdated = (now: number) => {
+		const span = ago(status.observedAt, now);
+		return `Updated ${span === "now" ? "Just Now" : `${span} Ago`}`;
+	};
+	const updatedRef = useTickText<HTMLSpanElement>(formatUpdated, true, minuteClock);
 	const branch = status.branch ?? status.head?.slice(0, 7);
 	const cut = branch !== undefined && branch.length > TAIL * 2 ? branch.length - TAIL : branch?.length;
 	const machine = useMachineName(space.split("/")[0] ?? "");
@@ -82,8 +86,8 @@ export function Space({ space, status }: { readonly space: string; readonly stat
 					<span className="@max-lg:sr-only">{environment.label}</span>
 				</span>
 			)}
-			<span className="shrink-0 tabular-nums @max-lg:hidden">
-				Updated {span === "now" ? "Just Now" : `${span} Ago`}
+			<span ref={updatedRef} className="shrink-0 tabular-nums @max-lg:hidden">
+				{formatUpdated(minuteClock.getSnapshot())}
 			</span>
 			{where !== null && where.threads.length > 0 && <Threads threads={where.threads} />}
 		</div>

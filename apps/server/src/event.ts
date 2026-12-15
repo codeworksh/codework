@@ -5,7 +5,7 @@ import {
 	Effect,
 	Layer,
 	Option,
-	PubSub,
+	Queue,
 	Schema,
 	Semaphore,
 	Stream,
@@ -60,7 +60,47 @@ export const layer = Layer.effect(
 	Service,
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
-		const live = yield* PubSub.unbounded<Event>();
+		// Topic-indexed subscriber map: publishing wakes ONLY subscribers listening to `event.topic` (O(watchers(topic))).
+		const topicSubscribers = new Map<string, Set<Queue.Queue<Event>>>();
+		const dispatchSync = (event: Event): void => {
+			const set = topicSubscribers.get(event.topic);
+			if (set === undefined) return;
+			for (const queue of set) {
+				Queue.offerUnsafe(queue, event);
+			}
+		};
+		const dispatchEffect = (event: Event) => {
+			const set = topicSubscribers.get(event.topic);
+			if (set === undefined || set.size === 0) return Effect.void;
+			return Effect.forEach(set, (queue) => Queue.offer(queue, event), { discard: true }).pipe(
+				Effect.andThen(Effect.yieldNow),
+			);
+		};
+		const subscribeTopics = (topics: ReadonlySet<string>) =>
+			Effect.acquireRelease(
+				Effect.gen(function* () {
+					const queue = yield* Queue.unbounded<Event>();
+					for (const topic of topics) {
+						let set = topicSubscribers.get(topic);
+						if (set === undefined) {
+							set = new Set();
+							topicSubscribers.set(topic, set);
+						}
+						set.add(queue);
+					}
+					return queue;
+				}),
+				(queue) =>
+					Effect.sync(() => {
+						for (const topic of topics) {
+							const set = topicSubscribers.get(topic);
+							if (set === undefined) continue;
+							set.delete(queue);
+							if (set.size === 0) topicSubscribers.delete(topic);
+						}
+					}).pipe(Effect.andThen(Queue.shutdown(queue))),
+			);
+
 		// Insert and broadcast as one step, so live subscribers see events in seq order.
 		const lock = yield* Semaphore.make(1);
 		const watching = yield* SubscriptionRef.make<ReadonlyMap<string, number>>(new Map());
@@ -128,10 +168,11 @@ export const layer = Layer.effect(
 				return { ...event, seq: rows[0]!.seq } satisfies Event;
 			});
 
-		const publish = Effect.fn("Event.publish")(function* (input: Publish) {
+		// Untraced fast path for ephemeral streaming deltas; persisted events run under the serializing lock.
+		const publish = Effect.fnUntraced(function* (input: Publish) {
 			const { event, ephemeral } = yield* prepare(input);
 			if (ephemeral) {
-				yield* PubSub.publish(live, event);
+				dispatchSync(event);
 				return event;
 			}
 			return yield* lock.withPermit(
@@ -139,7 +180,7 @@ export const layer = Layer.effect(
 					const stored = yield* byId(event.id);
 					if (stored !== undefined) return stored;
 					const committed = yield* insert(event);
-					yield* PubSub.publish(live, committed);
+					yield* dispatchEffect(committed);
 					return committed;
 				}),
 			);
@@ -159,7 +200,7 @@ export const layer = Layer.effect(
 							}),
 						),
 					);
-					yield* PubSub.publishAll(live, pending);
+					for (const event of pending) yield* dispatchEffect(event);
 					return result;
 				}),
 			);
@@ -178,12 +219,13 @@ export const layer = Layer.effect(
 				const isReply = (event: Event) => event.cause === id && event.topic === input.topic;
 				return yield* Effect.scoped(
 					Effect.gen(function* () {
-						// Listening before publishing: a handler replying at once cannot slip past.
-						const subscription = yield* PubSub.subscribe(live);
+						// Listening before publishing on ONLY `input.topic`: a handler replying at once cannot slip past,
+						// and unrelated high-frequency topics never wake this pending request.
+						const queue = yield* subscribeTopics(new Set([input.topic]));
 						yield* publish({ ...input, id });
 						const stored = yield* replyTo(input.topic, id);
 						if (stored !== undefined) return stored;
-						return yield* Stream.fromSubscription(subscription).pipe(
+						return yield* Stream.fromQueue(queue).pipe(
 							Stream.filter(isReply),
 							Stream.runHead,
 							Effect.map(Option.getOrThrow),
@@ -200,11 +242,11 @@ export const layer = Layer.effect(
 			subscribe: ({ topics, after }) =>
 				Stream.unwrap(
 					Effect.gen(function* () {
+						const wanted = new Set(topics);
 						// Subscribe before reading the head: an event committed in between is then both
 						// replayed and live, and the live copy is dropped by seq; none can fall between.
-						const subscription = yield* PubSub.subscribe(live);
+						const queue = yield* subscribeTopics(wanted);
 						const through = yield* head;
-						const wanted = new Set(topics);
 						// Counted for the stream's lifetime, so a client that disconnects stops counting.
 						yield* Effect.acquireRelease(watch(wanted, 1), () => watch(wanted, -1));
 						const past =
@@ -214,10 +256,8 @@ export const layer = Layer.effect(
 						return Stream.fromIterable<Event | Synced>(past).pipe(
 							Stream.concat(Stream.make(WidgetEvent.Synced.make({ seq: through }))),
 							Stream.concat(
-								Stream.fromSubscription(subscription).pipe(
-									Stream.filter(
-										(event) => wanted.has(event.topic) && (event.seq === undefined || event.seq > through),
-									),
+								Stream.fromQueue(queue).pipe(
+									Stream.filter((event) => event.seq === undefined || event.seq > through),
 								),
 							),
 						);

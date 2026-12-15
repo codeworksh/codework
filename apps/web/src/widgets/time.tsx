@@ -1,4 +1,5 @@
-import { useNowMinute } from "@/hooks/now";
+import { memo } from "react";
+import { minuteClock, useTickText } from "../lib/clock";
 
 const units = [
 	{ unit: "d", ms: 24 * 60 * 60 * 1000 },
@@ -13,7 +14,11 @@ export function ago(time: number, now = Date.now()) {
 	return match === undefined ? "now" : `${Math.floor(elapsed / match.ms)}${match.unit}`;
 }
 
-/** `ago(time)`, kept current by the shared minute tick. */
-export function Ago({ time }: { readonly time: number }) {
-	return ago(time, useNowMinute());
-}
+/**
+ * `ago(time)` updated directly in DOM `textContent` by the shared minute clock —
+ * zero React re-renders across sidebar rows, thread lists, and diffs.
+ */
+export const Ago = memo(function Ago({ time }: { readonly time: number }) {
+	const ref = useTickText<HTMLSpanElement>((now) => ago(time, now), true, minuteClock);
+	return <span ref={ref}>{ago(time)}</span>;
+});

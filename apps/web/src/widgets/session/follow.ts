@@ -89,10 +89,19 @@ function releases(navigation: Navigation, el: HTMLElement) {
 	}
 }
 
+/** Cached reduced-motion media query so wheel/render paths avoid repeated matchMedia allocations. */
+const reducedMotionQuery =
+	typeof window !== "undefined" && typeof window.matchMedia === "function"
+		? window.matchMedia("(prefers-reduced-motion: reduce)")
+		: undefined;
+const prefersReducedMotion = () => reducedMotionQuery?.matches === true;
+
 /** Whether a wheel at `target` scrolls the transcript itself rather than a scroller nested in it. */
 function scrollsTranscript(target: EventTarget | null, el: HTMLElement, deltaY: number) {
 	if (!(target instanceof Element) || !el.contains(target) || deltaY === 0) return false;
 	for (let node: Element | null = target; node !== null && node !== el; node = node.parentElement) {
+		// Cheap geometry gate before calling getComputedStyle() — skips 95%+ of non-scrollable ancestors.
+		if (node.scrollHeight <= node.clientHeight + 1 && node.scrollTop === 0) continue;
 		const style = getComputedStyle(node);
 		if (style.overflowY !== "auto" && style.overflowY !== "scroll") continue;
 		const canScroll = deltaY < 0 ? node.scrollTop > 0 : node.scrollTop < node.scrollHeight - node.clientHeight;
@@ -165,7 +174,7 @@ function riseIntoAnchor(scroller: HTMLElement | undefined, promptId: string) {
 	if (scroller === undefined) return undefined;
 	const row = scroller.querySelector<HTMLElement>(`[data-prompt-anchor="${CSS.escape(promptId)}"]`);
 	if (row === null || typeof row.animate !== "function") return undefined;
-	if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
+	if (prefersReducedMotion()) return undefined;
 	const view = scroller.getBoundingClientRect();
 	const dy = Math.min(PROMPT_RISE_MAX_PX, view.top + view.height * PROMPT_RISE_FROM - row.getBoundingClientRect().top);
 	if (dy <= 1) return undefined;
@@ -332,7 +341,7 @@ export function useFollow({
 		if (grew && anchoredEndSpace === undefined && store.read().mode === "following") toEnd();
 	});
 
-	const smooth = running && settled && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+	const smooth = running && settled && !prefersReducedMotion();
 	return {
 		ref,
 		onScroll,

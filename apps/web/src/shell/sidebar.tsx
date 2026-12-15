@@ -1,7 +1,7 @@
 import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
 import { isMac, useInteract, useRegistry } from "@codeworksh/widget/view";
-import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { RegistryContext as AtomRegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
 	ArrowsDownUpIcon,
 	CaretRightIcon,
@@ -15,13 +15,14 @@ import {
 } from "@phosphor-icons/react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { memo, type MouseEvent, type PointerEvent, useCallback, useRef, useState } from "react";
+import { memo, type MouseEvent, type PointerEvent, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 import { DisplayMenu } from "@/components/display";
 import { marked, MenuChoice } from "@/components/menu";
 import { OpenMachineSettings } from "@/components/offline";
 import { ProviderIcon } from "@/components/provider";
-import { problemAtom, serversAtom } from "../kernel/servers";
+import { useResizeDrag } from "../hooks/resize";
+import { defaultMachineIdAtom, problemAtom } from "../kernel/servers";
 import { Empty, EmptyAction } from "../landing/empty";
 import { type Entry, type Group, groupLabel, GROUPS, groupsOf, ORDERS, useDisplay } from "../landing/groups";
 import { machineAtom, placeAtom } from "../landing/place";
@@ -35,18 +36,19 @@ import { SidebarFooterBar } from "./footer-controls";
 import { buildSessionMenu } from "./menus";
 import { useAddProject } from "./palette";
 import {
-	activeTabIdAtom,
-	findPane,
+	activeFocusedAddressAtom,
+	activeOpenAddressesAtom,
 	highestStatus,
-	listPanes,
+	LP_DEFAULT_WIDTH,
+	LP_MAX_WIDTH,
+	LP_MIN_WIDTH,
+	lpOpenedAtom,
 	NEWTAB_ADDRESS,
 	prefsAtom,
 	type ScopedStatus,
 	type ShellController,
 	statusStoreAtom,
-	tabsListAtom,
 	unreadSessionsAtom,
-	workspaceViewAtom,
 } from "./store";
 import { WorkspaceSwitcher } from "./workspace";
 
@@ -71,28 +73,28 @@ function GroupMark({ group, expanded }: { readonly group: Group; readonly expand
 }
 
 export function ShellSidebar({ controller }: { readonly controller: ShellController }) {
-	const prefs = useAtomValue(prefsAtom);
-	const tabs = useAtomValue(tabsListAtom);
-	const activeTabId = useAtomValue(activeTabIdAtom);
+	const atomRegistry = useContext(AtomRegistryContext);
+	const lpOpened = useAtomValue(lpOpenedAtom);
+	const focusedAddress = useAtomValue(activeFocusedAddressAtom);
+	const openAddresses = useAtomValue(activeOpenAddressesAtom);
 	const statusStore = useAtomValue(statusStoreAtom);
 	const unreadSessions = useAtomValue(unreadSessionsAtom);
-	const workspaceView = useAtomValue(workspaceViewAtom);
 	const registry = useRegistry();
 	const interact = useInteract();
 
 	const result = useAtomValue(projectsAtom);
 	const problem = useAtomValue(problemAtom);
-	const servers = useAtomValue(serversAtom);
+	const defaultId = useAtomValue(defaultMachineIdAtom);
 	const [place, setPlace] = useAtom(placeAtom);
 	const setMachine = useAtomSet(machineAtom);
 	const addProject = useAddProject();
 
 	const [query, setQuery] = useState("");
 	const searchRef = useRef<HTMLInputElement>(null);
+	const asideRef = useRef<HTMLElement>(null);
+	const startResize = useResizeDrag();
 	const [collapsed, setCollapsed] = useState(savedCollapsed);
 	const [display, changeDisplay] = useDisplay();
-
-	const defaultId = AsyncResult.isSuccess(servers) ? servers.value.find((server) => server.isDefault)?.id : undefined;
 
 	const startOn = useCallback(
 		(project: Pick<SidebarProject, "path" | "name" | "onHost" | "machine">) => {
@@ -105,17 +107,6 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 		},
 		[defaultId, setMachine, setPlace],
 	);
-
-	// Derive currently focused & open addresses across active tab for highlighting.
-	const activeTab = tabs.find((t) => t.id === activeTabId);
-	const focusedPane = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused) : undefined;
-	const focusedAddress = workspaceView !== null ? workspaceView.split("?")[0] : focusedPane?.address.split("?")[0];
-	const openAddresses = new Set<string>();
-	if (activeTab !== undefined) {
-		for (const pane of listPanes(activeTab.layout)) {
-			openAddresses.add(pane.address.split("?")[0] ?? pane.address);
-		}
-	}
 
 	const toggleGroup = useCallback((key: string) => {
 		setCollapsed((prev) => {
@@ -144,7 +135,6 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 				controller.openAddress(address, { where: "tab", focus: true });
 				return;
 			}
-			// Default #1: plain click focuses existing MP tab/pane -> else loads into focused newtab -> else opens new MP tab.
 			controller.openAddress(address, { smart: true, focus: true });
 		},
 		[controller],
@@ -166,47 +156,53 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 		[controller, startOn],
 	);
 
-	// Resize LP width smoothly via rAF CSS variable mutation, committing to prefs on pointerup.
-	const onResizePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-		event.preventDefault();
-		const startX = event.clientX;
-		const startWidth = prefs.lpWidth;
-		let latestWidth = startWidth;
-		let raf = 0;
-		controller.setResizing(true);
-		document.documentElement.setAttribute("data-resizing", "true");
+	// 120fps leaf-DOM resize drag: mutates ONLY aside + lp-rail widths mid-drag (zero `:root` style recalc).
+	const onResizePointerDown = useCallback(
+		(event: PointerEvent<HTMLDivElement>) => {
+			const aside = asideRef.current;
+			if (aside === null) return;
+			const startWidth = atomRegistry.get(prefsAtom).lpWidth;
+			const lpRail = document.querySelector<HTMLElement>('[data-slot="lp-rail"]');
+			let latestWidth = startWidth;
+			startResize(event, {
+				startX: event.clientX,
+				startY: event.clientY,
+				onResizingChange: (active) => controller.setResizing(active),
+				onFrame: (dx) => {
+					latestWidth = Math.round(Math.max(LP_MIN_WIDTH, Math.min(LP_MAX_WIDTH, startWidth + dx)));
+					const px = `${latestWidth}px`;
+					aside.style.width = px;
+					if (lpRail !== null) lpRail.style.width = px;
+				},
+				onCommit: () => {
+					aside.style.width = "var(--cw-lp-width)";
+					if (lpRail !== null) lpRail.style.width = "var(--cw-lp-width)";
+					controller.setLpWidth(latestWidth);
+				},
+			});
+		},
+		[atomRegistry, controller, startResize],
+	);
 
-		const onMove = (move: globalThis.PointerEvent) => {
-			latestWidth = Math.round(Math.max(180, Math.min(420, startWidth + (move.clientX - startX))));
-			if (raf === 0) {
-				raf = requestAnimationFrame(() => {
-					raf = 0;
-					document.documentElement.style.setProperty("--cw-lp-width", `${latestWidth}px`);
-				});
-			}
-		};
-		const onUp = () => {
-			if (raf !== 0) cancelAnimationFrame(raf);
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			document.documentElement.removeAttribute("data-resizing");
-			controller.setResizing(false);
-			controller.setLpWidth(latestWidth);
-		};
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
-	};
+	const onResizeDoubleClick = useCallback(() => {
+		controller.setLpWidth(LP_DEFAULT_WIDTH);
+	}, [controller]);
 
 	const needle = query.trim().toLowerCase();
-	const groups = AsyncResult.isSuccess(result) ? groupsOf(result.value, display, needle) : [];
+	const groups = useMemo(
+		() => (AsyncResult.isSuccess(result) ? groupsOf(result.value, display, needle) : []),
+		[result, display, needle],
+	);
 	const primaryNav = registry.navItems("primary");
 	const viewNav = registry.navItems("views");
 
-	if (!prefs.lpOpened) return null;
+	if (!lpOpened) return null;
 
 	return (
 		<aside
+			ref={asideRef}
 			data-slot="shell-sidebar"
+			data-workspace-region="lp"
 			aria-label="Sidebar"
 			onPointerDown={() => controller.setActiveRegion("lp")}
 			style={{ width: "var(--cw-lp-width)" }}
@@ -376,8 +372,8 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 									openAddresses={openAddresses}
 									statusStore={statusStore}
 									unreadSessions={unreadSessions}
-									onToggle={() => toggleGroup(group.key)}
-									onStartNew={group.kind === "project" ? () => startInProject(group.project) : undefined}
+									onToggleGroup={toggleGroup}
+									onStartInProject={startInProject}
 									onSessionClick={handleSessionClick}
 									onSessionMenu={openSessionContext}
 								/>
@@ -389,19 +385,21 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 
 			<SidebarFooterBar />
 
-			{/* Right-edge LP resize handle */}
+			{/* Right-edge LP resize handle (double-click resets to default width) */}
 			<div
 				role="separator"
 				aria-orientation="vertical"
 				aria-label="Resize sidebar"
+				title="Drag to resize · Double-click to reset"
 				onPointerDown={onResizePointerDown}
+				onDoubleClick={onResizeDoubleClick}
 				className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize hover:bg-[var(--ui-foreground)]/20"
 			/>
 		</aside>
 	);
 }
 
-function GroupSection({
+const GroupSection = memo(function GroupSection({
 	group,
 	expanded,
 	omitProjectPrefix,
@@ -409,8 +407,8 @@ function GroupSection({
 	openAddresses,
 	statusStore,
 	unreadSessions,
-	onToggle,
-	onStartNew,
+	onToggleGroup,
+	onStartInProject,
 	onSessionClick,
 	onSessionMenu,
 }: {
@@ -421,8 +419,8 @@ function GroupSection({
 	readonly openAddresses: ReadonlySet<string>;
 	readonly statusStore: ReadonlyMap<string, ReadonlyArray<ScopedStatus>>;
 	readonly unreadSessions: ReadonlySet<string>;
-	readonly onToggle: () => void;
-	readonly onStartNew: (() => void) | undefined;
+	readonly onToggleGroup: (key: string) => void;
+	readonly onStartInProject: (project: Pick<SidebarProject, "path" | "name" | "onHost" | "machine">) => void;
 	readonly onSessionClick: (sessionId: string, event: MouseEvent) => void;
 	readonly onSessionMenu: (
 		sessionId: string,
@@ -437,29 +435,21 @@ function GroupSection({
 	const renderRow = ({ session, project }: Entry) => {
 		const addr = sessionAddress(session.id);
 		const state = addr === focusedAddress ? "current" : openAddresses.has(addr) ? "shown" : undefined;
-		const explicit = statusStore.get(`session:${session.id}`) ?? [];
-		const derived: Array<ScopedStatus> = [...explicit];
-		if (session.runState !== "idle") {
-			derived.push({ id: "run", state: "working", updatedAt: session.updated });
+		const explicit = statusStore.get(`session:${session.id}`);
+		let badgeState: ScopedStatus["state"] | undefined;
+		if (explicit !== undefined && explicit.length > 0) {
+			const derived: Array<ScopedStatus> = [...explicit];
+			if (session.runState !== "idle") derived.push({ id: "run", state: "working", updatedAt: 0 });
+			else if (session.runOutcome === "failed") derived.push({ id: "run", state: "error", updatedAt: 0 });
+			else if (unreadSessions.has(session.id)) derived.push({ id: "run", state: "done", updatedAt: 0 });
+			badgeState = highestStatus(derived)?.state;
+		} else if (session.runState !== "idle") {
+			badgeState = "working";
 		} else if (session.runOutcome === "failed") {
-			const errorMsg =
-				session.runError === undefined
-					? undefined
-					: session.runError._tag === "failed"
-						? session.runError.error.message
-						: session.runError._tag === "runFailed"
-							? session.runError.message
-							: `Interrupted (${session.runError.reason})`;
-			derived.push({
-				id: "run",
-				state: "error",
-				...(errorMsg !== undefined ? { msg: errorMsg } : {}),
-				updatedAt: session.updated,
-			});
+			badgeState = "error";
 		} else if (unreadSessions.has(session.id)) {
-			derived.push({ id: "run", state: "done", updatedAt: session.updated });
+			badgeState = "done";
 		}
-		const badge = highestStatus(derived);
 		return (
 			<SessionRow
 				key={session.id}
@@ -468,12 +458,14 @@ function GroupSection({
 				machineName={project.machine.name}
 				omitProjectPrefix={omitProjectPrefix}
 				state={state}
-				badge={badge}
+				badgeState={badgeState}
 				onClick={onSessionClick}
 				onMenu={onSessionMenu}
 			/>
 		);
 	};
+
+	const isProject = group.kind === "project";
 
 	return (
 		<section className="flex flex-col">
@@ -481,12 +473,12 @@ function GroupSection({
 				<button
 					type="button"
 					aria-expanded={expanded}
-					title={group.kind === "project" ? `${group.project.path} on ${group.project.machine.name}` : undefined}
-					onClick={onToggle}
+					title={isProject ? `${group.project.path} on ${group.project.machine.name}` : undefined}
+					onClick={() => onToggleGroup(group.key)}
 					className={cn(
 						"group/toggle flex h-[26px] w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-[12px] text-[var(--cw-ink-muted)] outline-none",
 						"group-hover/project:bg-[var(--cw-selection-subtle)] group-hover/project:text-[var(--cw-ink)]",
-						onStartNew === undefined ? "pr-2" : "pr-7",
+						!isProject ? "pr-2" : "pr-7",
 					)}
 				>
 					<span className="relative flex size-[15px] shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
@@ -503,16 +495,16 @@ function GroupSection({
 						/>
 					</span>
 					<span className="min-w-0 truncate">{label}</span>
-					{group.kind !== "project" && (
+					{!isProject && (
 						<span className="text-[11px] tabular-nums text-[var(--cw-ink-muted)]">{group.entries.length}</span>
 					)}
 				</button>
-				{onStartNew !== undefined && (
+				{isProject && (
 					<button
 						type="button"
 						aria-label={`New session in ${label}`}
 						title={`New session in ${label}`}
-						onClick={onStartNew}
+						onClick={() => onStartInProject(group.project)}
 						className="absolute right-1 inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none group-hover/project:opacity-100 hover:bg-[var(--cw-selection-strong)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
 					>
 						<PlusIcon size={13} aria-hidden />
@@ -526,7 +518,7 @@ function GroupSection({
 			)}
 		</section>
 	);
-}
+});
 
 const SessionRow = memo(function SessionRow({
 	session,
@@ -534,7 +526,7 @@ const SessionRow = memo(function SessionRow({
 	machineName,
 	omitProjectPrefix,
 	state,
-	badge,
+	badgeState,
 	onClick,
 	onMenu,
 }: {
@@ -543,14 +535,14 @@ const SessionRow = memo(function SessionRow({
 	readonly machineName: string;
 	readonly omitProjectPrefix: boolean;
 	readonly state: "current" | "shown" | undefined;
-	readonly badge: ScopedStatus | undefined;
+	readonly badgeState: ScopedStatus["state"] | undefined;
 	readonly onClick: (sessionId: string, event: MouseEvent) => void;
 	readonly onMenu: (sessionId: string, anchor: { readonly x: number; readonly y: number } | HTMLElement) => void;
 }) {
 	const display = useRunDisplay([{ key: session.id, runState: session.runState }]);
 	const fullLabel = `${projectName} / ${session.title}`;
 	return (
-		<li className="group/row relative [contain-intrinsic-size:auto_26px] [content-visibility:auto]">
+		<li className="group/row relative [contain-intrinsic-block-size:28px] [content-visibility:auto]">
 			<button
 				type="button"
 				title={`${fullLabel}\n${session.path} on ${machineName}\nShift-click splits right · ${isMac ? "⌘" : "Ctrl"}-click opens in new tab`}
@@ -579,11 +571,11 @@ const SessionRow = memo(function SessionRow({
 					/>
 				)}
 				<span className="flex size-[15px] shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
-					{badge?.state === "blocked" ? (
+					{badgeState === "blocked" ? (
 						<span className="size-2 rounded-full bg-[var(--cw-warning)]" aria-label="Blocked" />
-					) : badge?.state === "error" ? (
+					) : badgeState === "error" ? (
 						<span className="size-2 rounded-full bg-[var(--cw-danger)]" aria-label="Error" />
-					) : badge?.state === "done" ? (
+					) : badgeState === "done" ? (
 						<span className="size-2 rounded-full bg-[var(--cw-success)]" aria-label="Unread completion" />
 					) : (
 						<RunMark display={display} />

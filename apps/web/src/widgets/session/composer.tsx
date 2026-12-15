@@ -16,6 +16,25 @@ const encodePrompt = Schema.encodeSync(Json.Prompt);
 const encodeConfigure = Schema.encodeSync(Json.Configure);
 
 const draftKey = (key: string) => `draft/${key}`;
+const localDraftKey = (key: string) => `codework:draft:${key}`;
+
+function readLocalDraft(key: string): string | undefined {
+	try {
+		const raw = localStorage.getItem(localDraftKey(key));
+		return raw === null ? undefined : raw;
+	} catch {
+		return undefined;
+	}
+}
+
+function writeLocalDraft(key: string, value: string): void {
+	try {
+		if (value === "") localStorage.removeItem(localDraftKey(key));
+		else localStorage.setItem(localDraftKey(key), value);
+	} catch {
+		// Storage unavailable; KV still handles persistence.
+	}
+}
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
 const deliveryFor = (running: boolean, submit: Submit): Delivery | undefined =>
@@ -62,8 +81,12 @@ export const SessionComposer = memo(function SessionComposer({
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
-	const [text, setText] = useState("");
+	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
+	const latestRef = useRef({ kv, key, text, loaded });
+	useEffect(() => {
+		latestRef.current = { kv, key, text, loaded };
+	});
 	// Prompts on their way: the same text twice is a double press, a different one is a new prompt.
 	const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
 	// Picks not yet reflected in the session's info; the info wins once it carries them.
@@ -73,10 +96,14 @@ export const SessionComposer = memo(function SessionComposer({
 
 	useEffect(() => {
 		let active = true;
+		const local = readLocalDraft(key);
+		if (local !== undefined) setText((current) => (current === "" ? local : current));
 		void kv
 			.get(draftKey(key))
 			.then((draft) => {
-				if (active && typeof draft === "string") setText((current) => (current === "" ? draft : current));
+				if (active && typeof draft === "string" && local === undefined) {
+					setText((current) => (current === "" ? draft : current));
+				}
 			})
 			.finally(() => {
 				if (active) setLoaded(true);
@@ -92,12 +119,33 @@ export const SessionComposer = memo(function SessionComposer({
 		input.current?.focus();
 	}, [restored]);
 
-	// Saved only once loaded, so the empty initial text never overwrites a stored draft.
+	// Saved only once loaded, with synchronous localStorage fallback on unmount and beforeunload so drafts survive eviction/quit.
 	useEffect(() => {
 		if (!loaded) return;
-		const timer = setTimeout(() => void kv.set(draftKey(key), text), 400);
-		return () => clearTimeout(timer);
+		const timer = setTimeout(() => {
+			writeLocalDraft(key, text);
+			void kv.set(draftKey(key), text);
+		}, 400);
+		return () => {
+			clearTimeout(timer);
+		};
 	}, [kv, key, loaded, text]);
+
+	useEffect(() => {
+		const flush = () => {
+			const cur = latestRef.current;
+			if (!cur.loaded) return;
+			writeLocalDraft(cur.key, cur.text);
+			void cur.kv.set(draftKey(cur.key), cur.text);
+		};
+		window.addEventListener("beforeunload", flush);
+		window.addEventListener("pagehide", flush);
+		return () => {
+			window.removeEventListener("beforeunload", flush);
+			window.removeEventListener("pagehide", flush);
+			flush();
+		};
+	}, []);
 
 	const ask = async (topic: string, payload: Schema.Json) => {
 		onError(undefined);

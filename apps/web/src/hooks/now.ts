@@ -1,11 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-import { type Clock, minuteTick, secondTick } from "@/kernel/clock";
+import { minuteClock } from "../lib/clock";
 
-const useClock = (clock: Clock) => useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
+const subscribeMinute = (cb: () => void) => minuteClock.subscribe(() => cb());
 
-/** Epoch ms floored to the minute, re-rendering once a minute. */
-export const useNowMinute = () => useClock(minuteTick);
-
-/** Epoch ms floored to the second, re-rendering once a second. */
-export const useNowSecond = () => useClock(secondTick);
+/** Epoch ms floored to the minute, backed by the single shared wall-clock timer. */
+export const useNowMinute = () =>
+	useSyncExternalStore(subscribeMinute, minuteClock.getSnapshot, minuteClock.getSnapshot);

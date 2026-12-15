@@ -5,13 +5,13 @@ import {
 	HostContext,
 	InteractContext,
 	type OpenOptions,
+	type Region,
 	RegistryContext,
 	ShellContext,
 } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtomValue } from "@effect/atom-react";
 import {
 	CopyIcon,
-	GearSixIcon,
 	PlusIcon,
 	SidebarIcon,
 	SidebarSimpleIcon,
@@ -20,12 +20,12 @@ import {
 	XIcon,
 } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { useContext, useEffect, useMemo, useRef } from "react";
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import { makeHost } from "../kernel/host";
 import { serversAtom } from "../kernel/servers";
-import { SettingsScreen } from "../settings/layout";
-import { SetupGate } from "../setup";
+import { captureFocusTarget, cycleWorkspaceRegion, isModalOrMenuOpen, restoreFocusTarget } from "../lib/focus";
+import { SetupGate } from "../setup-gate";
 import { themeAtom } from "../theme";
 import { registerBuiltins } from "../widgets";
 import { projectsAtom } from "../widgets/session/projects";
@@ -43,8 +43,8 @@ import {
 	findPane,
 	NEWTAB_ADDRESS,
 	prefsAtom,
-	resizingAtom,
 	settingsAddressAtom,
+	settingsOpenAtom,
 	type ShellController,
 	shellReadyAtom,
 	tabsListAtom,
@@ -72,21 +72,100 @@ export function openInShell(address: string, options?: OpenOptions & { readonly 
 	}
 }
 
+/** Headless subscriber syncing themeAtom changes into persisted shell prefs without re-rendering Shell. */
+function ThemeSync({ controller }: { readonly controller: ShellController }) {
+	const atomRegistry = useContext(AtomRegistryContext);
+	const ready = useAtomValue(shellReadyAtom);
+	const theme = useAtomValue(themeAtom);
+
+	useEffect(() => {
+		if (!ready) return;
+		if (atomRegistry.get(prefsAtom).theme !== theme) {
+			controller.updatePrefs({ theme });
+		}
+	}, [ready, theme, atomRegistry, controller]);
+
+	return null;
+}
+
+/** Headless subscriber deriving unread completion dots when a background session finishes a run. */
+function UnreadTracker({ controller }: { readonly controller: ShellController }) {
+	const atomRegistry = useContext(AtomRegistryContext);
+	const projectsResult = useAtomValue(projectsAtom);
+	const prevRunState = useRef(new Map<string, string>());
+
+	useEffect(() => {
+		if (!AsyncResult.isSuccess(projectsResult)) return;
+		const activeTab = atomRegistry.get(tabsListAtom).find((t) => t.id === atomRegistry.get(activeTabIdAtom));
+		const focusedAddr = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused)?.address : undefined;
+
+		for (const project of projectsResult.value) {
+			for (const session of project.sessions) {
+				const prev = prevRunState.current.get(session.id);
+				prevRunState.current.set(session.id, session.runState);
+				if (
+					prev !== undefined &&
+					prev !== "idle" &&
+					session.runState === "idle" &&
+					session.runOutcome === "succeeded"
+				) {
+					const isFocused = focusedAddr?.startsWith(`codework://session/${session.id}`) ?? false;
+					if (!isFocused) controller.markSessionUnread(session.id);
+				}
+			}
+		}
+	}, [projectsResult, atomRegistry, controller]);
+
+	return null;
+}
+
+const LazySettingsScreen = lazy(() => import("../settings/layout").then((m) => ({ default: m.SettingsScreen })));
+
+/** Settings overlay leaf with focus capture before inerting shell and restore on close. */
+function SettingsOverlay({ controller }: { readonly controller: ShellController }) {
+	const settingsAddress = useAtomValue(settingsAddressAtom);
+	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const wasOpenRef = useRef(false);
+
+	useLayoutEffect(() => {
+		const isOpen = settingsAddress !== null;
+		if (isOpen && !wasOpenRef.current) {
+			previousFocusRef.current = captureFocusTarget();
+		} else if (!isOpen && wasOpenRef.current) {
+			const target = previousFocusRef.current;
+			previousFocusRef.current = null;
+			requestAnimationFrame(() => {
+				restoreFocusTarget(target);
+			});
+		}
+		wasOpenRef.current = isOpen;
+	}, [settingsAddress]);
+
+	if (settingsAddress === null) return null;
+
+	return (
+		<Suspense fallback={null}>
+			<LazySettingsScreen
+				address={settingsAddress}
+				onNavigate={(next) => controller.openAddress(next)}
+				onBack={() => controller.navBack()}
+				onForward={() => controller.navForward()}
+				onClose={() => controller.closeSettings()}
+			/>
+		</Suspense>
+	);
+}
+
 /**
  * Desktop UI v2 4-region shell (`Titlebar`, `LP`, `MP Stage`, per-pane `RP/BP Extras`).
- * Boots tabs/dock/prefs from `app.db`, mirrors boot-paint prefs into `localStorage`, and stays
- * strictly widget-agnostic via `@codeworksh/widget` registries.
+ * Root subscribes ONLY to `shellReadyAtom`, `settingsOpenAtom`, and `workspaceViewAtom` so
+ * streaming deltas, project syncs, and tab switches never trigger root-level re-renders.
  */
 export function Shell() {
 	const atomRegistry = useContext(AtomRegistryContext);
 	const ready = useAtomValue(shellReadyAtom);
-	const resizing = useAtomValue(resizingAtom);
-	const prefs = useAtomValue(prefsAtom);
-	const settingsAddress = useAtomValue(settingsAddressAtom);
+	const settingsOpen = useAtomValue(settingsOpenAtom);
 	const workspaceView = useAtomValue(workspaceViewAtom);
-	const theme = useAtomValue(themeAtom);
-	const projectsResult = useAtomValue(projectsAtom);
-	const serversResult = useAtomValue(serversAtom);
 
 	const { registry, controller, interact } = useMemo(() => {
 		const reg = createRegistry();
@@ -244,15 +323,6 @@ export function Shell() {
 						ctrl.toggleZoom(tab.id, tab.focused, target);
 					},
 				},
-				{
-					id: "settings.open",
-					title: "Open Settings",
-					group: "Settings",
-					icon: GearSixIcon,
-					shortcut: "mod+,",
-					risk: "ui",
-					run: () => ctrl.openAddress("codework://settings/themes", { smart: true, focus: true }),
-				},
 			],
 		});
 
@@ -277,13 +347,6 @@ export function Shell() {
 		controller.openAddress(next.address, next.options);
 	}, [ready, controller]);
 
-	// Sync legacy `themeAtom` changes (from Settings/Palette) into `prefs.theme` in app.db.
-	useEffect(() => {
-		if (ready && prefs.theme !== theme) {
-			controller.updatePrefs({ theme });
-		}
-	}, [ready, theme, prefs.theme, controller]);
-
 	// Boot shell state from app.db and flush debounced writes on pagehide/beforeunload.
 	useEffect(() => {
 		void controller.boot();
@@ -297,12 +360,13 @@ export function Shell() {
 		};
 	}, [controller]);
 
-	// Electron IPC listeners: Cmd+, opens Settings in MP; Cmd+W closes active RP/BP tab or MP pane/tab.
+	// Electron IPC listeners: Cmd+, opens Settings; Cmd+W closes active RP/BP tab or MP pane/tab (unless a modal owns input).
 	useEffect(() => {
 		const offSettings = window.desktopBridge?.onOpenSettings?.(() => {
 			controller.openAddress("codework://settings/themes", { smart: true, focus: true });
 		});
 		const offClose = window.desktopBridge?.onCloseActive?.(() => {
+			if (isModalOrMenuOpen()) return;
 			controller.closeActive();
 		});
 		return () => {
@@ -311,31 +375,7 @@ export function Shell() {
 		};
 	}, [controller]);
 
-	// Derive shell-level unread completion dots when a background session finishes a run.
-	const prevRunState = useRef(new Map<string, string>());
-	useEffect(() => {
-		if (!AsyncResult.isSuccess(projectsResult)) return;
-		const activeTab = atomRegistry.get(tabsListAtom).find((t) => t.id === atomRegistry.get(activeTabIdAtom));
-		const focusedAddr = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused)?.address : undefined;
-
-		for (const project of projectsResult.value) {
-			for (const session of project.sessions) {
-				const prev = prevRunState.current.get(session.id);
-				prevRunState.current.set(session.id, session.runState);
-				if (
-					prev !== undefined &&
-					prev !== "idle" &&
-					session.runState === "idle" &&
-					session.runOutcome === "succeeded"
-				) {
-					const isFocused = focusedAddr?.startsWith(`codework://session/${session.id}`) ?? false;
-					if (!isFocused) controller.markSessionUnread(session.id);
-				}
-			}
-		}
-	}, [projectsResult, atomRegistry, controller, serversResult]);
-
-	// Scoped LIFO Shortcut Dispatcher (spec §4)
+	// Scoped LIFO Shortcut Dispatcher (spec §4 + Wave 2 keyboard muscle)
 	useEffect(() => {
 		const dispatcher = new ShortcutDispatcher();
 		const cleanups: Array<() => void> = [
@@ -343,6 +383,7 @@ export function Shell() {
 				id: "palette.toggle",
 				combo: "mod+k",
 				allowInEditable: true,
+				allowInModal: true,
 				run: () => {
 					const current = atomRegistry.get(paletteAtom);
 					atomRegistry.set(paletteAtom, { open: !current.open, stack: [] });
@@ -375,6 +416,18 @@ export function Shell() {
 				},
 			}),
 			dispatcher.register({
+				id: "tab.next",
+				combo: "ctrl+tab",
+				allowInEditable: true,
+				run: () => controller.cycleTab(1),
+			}),
+			dispatcher.register({
+				id: "tab.prev",
+				combo: "ctrl+shift+tab",
+				allowInEditable: true,
+				run: () => controller.cycleTab(-1),
+			}),
+			dispatcher.register({
 				id: "pane.split-right",
 				combo: "mod+\\",
 				allowInEditable: true,
@@ -393,6 +446,18 @@ export function Shell() {
 					const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
 					if (tab !== undefined) controller.splitPane(tab.id, tab.focused, "vertical");
 				},
+			}),
+			dispatcher.register({
+				id: "pane.focus-prev",
+				combo: "alt+mod+arrowleft",
+				allowInEditable: true,
+				run: () => controller.cycleSplitPane(-1),
+			}),
+			dispatcher.register({
+				id: "pane.focus-next",
+				combo: "alt+mod+arrowright",
+				allowInEditable: true,
+				run: () => controller.cycleSplitPane(1),
 			}),
 			dispatcher.register({
 				id: "shell.toggle-lp",
@@ -423,7 +488,7 @@ export function Shell() {
 			dispatcher.register({
 				id: "pane.zoom",
 				combo: "mod+shift+enter",
-				allowInEditable: true,
+				allowInEditable: false,
 				run: () => {
 					const tabs = atomRegistry.get(tabsListAtom);
 					const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
@@ -436,12 +501,14 @@ export function Shell() {
 			dispatcher.register({
 				id: "nav.back",
 				combo: "mod+[",
+				altCombo: "alt+arrowleft",
 				allowInEditable: true,
 				run: () => controller.navBack(),
 			}),
 			dispatcher.register({
 				id: "nav.forward",
 				combo: "mod+]",
+				altCombo: "alt+arrowright",
 				allowInEditable: true,
 				run: () => controller.navForward(),
 			}),
@@ -450,6 +517,41 @@ export function Shell() {
 				combo: "mod+,",
 				allowInEditable: true,
 				run: () => controller.openAddress("codework://settings/themes", { smart: true, focus: true }),
+			}),
+			dispatcher.register({
+				id: "region.next",
+				combo: "f6",
+				allowInEditable: true,
+				run: () => {
+					const next = cycleWorkspaceRegion(1);
+					if (next === "lp" || next === "mp" || next === "rp" || next === "bp") {
+						controller.setActiveRegion(next as Region);
+					}
+				},
+			}),
+			dispatcher.register({
+				id: "region.prev",
+				combo: "shift+f6",
+				allowInEditable: true,
+				run: () => {
+					const next = cycleWorkspaceRegion(-1);
+					if (next === "lp" || next === "mp" || next === "rp" || next === "bp") {
+						controller.setActiveRegion(next as Region);
+					}
+				},
+			}),
+			dispatcher.register({
+				id: "shell.escape",
+				combo: "escape",
+				allowInEditable: false,
+				allowInModal: false,
+				run: () => {
+					if (atomRegistry.get(settingsOpenAtom)) {
+						controller.closeSettings();
+						return;
+					}
+					controller.unzoomActive();
+				},
 			}),
 		];
 
@@ -471,17 +573,19 @@ export function Shell() {
 		}
 
 		const onKeyDown = (event: KeyboardEvent) => {
-			const tabs = atomRegistry.get(tabsListAtom);
-			const activeTab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom));
-			const focusedPane = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused) : undefined;
-			const selection = typeof window !== "undefined" ? (window.getSelection()?.toString() ?? "") : "";
 			dispatcher.dispatch(
 				event,
-				{
-					region: atomRegistry.get(activeRegionAtom),
-					editable: isEditableTarget(event.target),
-					hasSelection: selection.length > 0,
-					sessionActive: focusedPane?.address.startsWith("codework://session/") ?? false,
+				() => {
+					const tabs = atomRegistry.get(tabsListAtom);
+					const activeTab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom));
+					const focusedPane = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused) : undefined;
+					const selection = typeof window !== "undefined" ? (window.getSelection()?.toString() ?? "") : "";
+					return {
+						region: atomRegistry.get(activeRegionAtom),
+						editable: isEditableTarget(event.target),
+						hasSelection: selection.length > 0,
+						sessionActive: focusedPane?.address.startsWith("codework://session/") ?? false,
+					};
 				},
 				atomRegistry.get(prefsAtom).shortcuts,
 			);
@@ -504,13 +608,14 @@ export function Shell() {
 		<RegistryContext.Provider value={registry}>
 			<ShellContext.Provider value={controller.api}>
 				<InteractContext.Provider value={interact}>
+					<ThemeSync controller={controller} />
+					<UnreadTracker controller={controller} />
 					<div
 						data-slot="shell"
-						data-resizing={resizing ? "true" : undefined}
-						hidden={settingsAddress !== null}
-						inert={settingsAddress !== null || undefined}
-						data-agent-hidden={settingsAddress !== null ? "true" : undefined}
-						className={settingsAddress !== null ? "cw-shell paused-animations" : "cw-shell"}
+						hidden={settingsOpen}
+						inert={settingsOpen || undefined}
+						data-agent-hidden={settingsOpen ? "true" : undefined}
+						className={settingsOpen ? "cw-shell paused-animations" : "cw-shell"}
 					>
 						<Titlebar controller={controller} />
 						<div className="cw-workspace-body">
@@ -544,15 +649,7 @@ export function Shell() {
 							)}
 						</div>
 					</div>
-					{settingsAddress !== null && (
-						<SettingsScreen
-							address={settingsAddress}
-							onNavigate={(next) => controller.openAddress(next)}
-							onBack={() => controller.navBack()}
-							onForward={() => controller.navForward()}
-							onClose={() => controller.closeSettings()}
-						/>
-					)}
+					<SettingsOverlay controller={controller} />
 					<Palette />
 					<ImperativeMenuHost />
 					<SetupGate />

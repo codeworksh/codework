@@ -1,11 +1,13 @@
 import { defineView, defineWidget, type Registry } from "@codeworksh/widget/view";
-import { ChartBarIcon } from "@phosphor-icons/react";
+import { ChartBarIcon, GearSixIcon } from "@phosphor-icons/react";
+import { lazy, Suspense } from "react";
 
-import { MetricsPage } from "../metrics/page";
 import { openInShell } from "../shell/shell";
 import { changesWidget } from "./changes";
 import { sessionWidget } from "./session";
 import { threadsWidget } from "./threads";
+
+const LazyMetricsPage = lazy(() => import("../metrics/page").then((m) => ({ default: m.MetricsPage })));
 
 const metricsWidget = defineWidget({
 	id: "metrics",
@@ -17,7 +19,11 @@ const metricsWidget = defineWidget({
 			opens: ["codework://metrics"],
 			title: "Usage",
 			icon: ChartBarIcon,
-			render: () => <MetricsPage />,
+			render: () => (
+				<Suspense fallback={null}>
+					<LazyMetricsPage />
+				</Suspense>
+			),
 		}),
 	],
 	commands: [
@@ -38,10 +44,11 @@ const settingsCommandsWidget = defineWidget({
 		{
 			id: "settings.open",
 			title: "Open Settings",
-			group: "Navigation",
-			shortcut: "Mod+,",
+			group: "Settings",
+			icon: GearSixIcon,
+			shortcut: "mod+,",
 			risk: "ui",
-			run: () => openInShell("codework://settings/themes"),
+			run: () => openInShell("codework://settings/themes", { smart: true, focus: true }),
 		},
 		{
 			id: "settings.providers",

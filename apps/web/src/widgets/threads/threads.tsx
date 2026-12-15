@@ -4,6 +4,7 @@ import { type OpenWhere, useShell, useViewMeta, type ViewRenderProps } from "@co
 import { AsyncResult } from "effect/reactivity";
 import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isEditableFocused } from "../../lib/focus";
 import { threadAddress } from "../session/address";
 import { failed, refOf } from "./common";
 import {
@@ -148,7 +149,7 @@ function List({
 			`[data-thread="${CSS.escape(menu.id)}"] [data-picker="${menu.kind}"]`,
 		);
 		setMenu(anchor === null || anchor === undefined ? undefined : { ...menu, anchor });
-	});
+	}, [menu, board, collapsed]);
 
 	// Every drag ends here, inside the list or out (Escape, a drop elsewhere).
 	useEffect(() => {
@@ -175,7 +176,7 @@ function List({
 		shell.open(threadAddress(refOf(thread)), { where, focus: true });
 
 	const keyDown = (event: KeyboardEvent) => {
-		if (event.target instanceof HTMLInputElement || event.altKey) return;
+		if (isEditableFocused(event.target) || event.altKey) return;
 		const at = visible.findIndex((thread) => thread.id === selected);
 		const step = (by: number) => {
 			event.preventDefault();
@@ -187,7 +188,7 @@ function List({
 		if (event.key === "ArrowUp" || event.key === "k") return step(-1);
 		const thread = visible[at];
 		if (thread === undefined) return;
-		if (event.key === "Enter") {
+		if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
 			event.preventDefault();
 			return open(thread, event.shiftKey ? "split-right" : "tab");
 		}

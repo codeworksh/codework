@@ -128,14 +128,10 @@ export const session = defineBackend({
 				: Effect.all({ sessionId: decodeSessionId(ref.sessionId), threadId: decodeThreadId(threadId) });
 		};
 
-		const publish = (key: string, update: Update, ephemeral = false) =>
-			encodeUpdate(update).pipe(
-				Effect.orDie,
-				Effect.flatMap((payload) =>
-					bus.publish({ topic: topics.thread(key), payload, ...(ephemeral ? { ephemeral: true } : {}) }),
-				),
-				Effect.asVoid,
-			);
+		const publish = Effect.fnUntraced(function* (key: string, update: Update, ephemeral = false) {
+			const payload = yield* encodeUpdate(update).pipe(Effect.orDie);
+			yield* bus.publish({ topic: topics.thread(key), payload, ...(ephemeral ? { ephemeral: true } : {}) });
+		});
 
 		/** The bus head now: a page read after it is followed by every update published past it. */
 		const head = bus
@@ -181,25 +177,37 @@ export const session = defineBackend({
 			});
 
 		/** Forwards a sync notice or delta for the followed thread as the updates its view applies. */
-		const forward = (key: string, event: Event) =>
-			Effect.gen(function* () {
-				const followed = open.get(key);
-				if (followed === undefined) return;
-				if (event.topic !== syncTopics.changed) {
-					const delta = decodeDelta(event.payload);
-					if (Option.isSome(delta)) yield* publish(key, { _tag: "Delta", delta: delta.value }, true);
-					return;
+		const forward = Effect.fnUntraced(function* (key: string, event: Event) {
+			const followed = open.get(key);
+			if (followed === undefined) return;
+			if (event.topic !== syncTopics.changed) {
+				const delta = decodeDelta(event.payload);
+				if (Option.isSome(delta)) {
+					yield* bus.publish({
+						topic: topics.thread(key),
+						payload: { _tag: "Delta", delta: delta.value },
+						ephemeral: true,
+					});
 				}
-				const notice = Option.getOrUndefined(decodeChanged(event.payload));
-				if (notice === undefined) return;
-				const detail = notice.threadId === followed.threadId;
-				// Messages first, so a promoted prompt is in the conversation before it leaves the queue. A
-				// draft is a checkpoint the next one replaces, so only settled messages are stored.
-				if (detail && notice.entry.length > 0)
-					for (const message of yield* sync.entries(notice.entry))
-						yield* publish(key, { _tag: "Message", message }, message.state === "draft");
-				if (detail || notice.thread.length > 0 || notice.removed.length > 0) yield* refresh(key);
-			});
+				return;
+			}
+			const notice = Option.getOrUndefined(decodeChanged(event.payload));
+			if (notice === undefined) return;
+			const detail = notice.threadId === followed.threadId;
+			// Messages first, so a promoted prompt is in the conversation before it leaves the queue. A
+			// draft is a checkpoint the next one replaces, so only settled messages are stored.
+			if (detail && notice.entry.length > 0)
+				for (const message of yield* sync.entries(notice.entry))
+					yield* publish(key, { _tag: "Message", message }, message.state === "draft");
+			// Filter strictly to notices that actually touch this followed thread or session (avoiding N×SQLite queries on unrelated thread changes).
+			const affectsFollowed =
+				detail ||
+				notice.full ||
+				notice.thread.includes(followed.threadId) ||
+				notice.session.includes(followed.sessionId) ||
+				notice.removed.includes(followed.sessionId);
+			if (affectsFollowed) yield* refresh(key);
+		});
 
 		/** Opens the thread's sync, answers `ready` once its notices are followed, then forwards them. */
 		const follow = (ref: ThreadRef, ready: Deferred.Deferred<Reply>) => {

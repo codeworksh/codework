@@ -25,13 +25,11 @@
 		"@tanstack/react-router": "^1.161.0",
 		"clsx": "^2.1.1",
 		"effect": "4.0.5",
-		"hast-util-to-jsx-runtime": "2.3.6",
 		"react": "^19.3.0",
 		"react-dom": "^19.3.0",
 		"react-markdown": "^10.1.0",
 		"remark-gfm": "^4.0.1",
 		"scheduler": "^0.27.0",
-		"shiki": "4.4.3",
 		"sonner": "^2.0.8",
 		"tailwind-merge": "^3.7.0"
 	},

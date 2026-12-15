@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { Fragment, type PointerEvent, useMemo, useRef } from "react";
 
+import { useResizeDrag } from "../hooks/resize";
 import { threadRef } from "../widgets/session/address";
 import { projectsAtom } from "../widgets/session/projects";
 import { sessionPromptsAtom } from "./interact";
@@ -114,6 +115,7 @@ function SplitTree({
 	readonly controller: ShellController;
 }) {
 	const containerRef = useRef<HTMLDivElement>(null);
+	const startResize = useResizeDrag();
 
 	if (node._tag === "pane") {
 		const hiddenByZoom = tab.zoomed !== undefined && tab.zoomed.paneId !== node.id;
@@ -140,51 +142,41 @@ function SplitTree({
 	};
 
 	const onHandleDown = (handleIdx: number, event: PointerEvent<HTMLDivElement>) => {
-		event.preventDefault();
 		const container = containerRef.current;
 		if (container === null) return;
 		const rect = container.getBoundingClientRect();
 		const totalPx = isHorizontal ? rect.width : rect.height;
 		if (totalPx <= 0) return;
 
-		const startPos = isHorizontal ? event.clientX : event.clientY;
 		const startRatios = [...node.ratios];
 		const pairTotal = (startRatios[handleIdx] ?? 0.5) + (startRatios[handleIdx + 1] ?? 0.5);
 		const minRatio = Math.min(0.15, pairTotal / 3);
 		let latest = [...startRatios];
-		let raf = 0;
 
-		controller.setResizing(true);
-		document.documentElement.setAttribute("data-resizing", "true");
+		startResize(event, {
+			startX: event.clientX,
+			startY: event.clientY,
+			onResizingChange: (active) => controller.setResizing(active),
+			onFrame: (dx, dy) => {
+				const delta = (isHorizontal ? dx : dy) / totalPx;
+				const nextA = Math.max(minRatio, Math.min(pairTotal - minRatio, (startRatios[handleIdx] ?? 0.5) + delta));
+				const nextB = pairTotal - nextA;
+				latest = [...startRatios];
+				latest[handleIdx] = nextA;
+				latest[handleIdx + 1] = nextB;
+				for (let i = 0; i < latest.length; i++) {
+					container.style.setProperty(`--split-r-${i}`, String(latest[i]));
+				}
+			},
+			onCommit: () => {
+				controller.resizeSplit(tab.id, path, latest);
+			},
+		});
+	};
 
-		const onMove = (move: globalThis.PointerEvent) => {
-			const delta = ((isHorizontal ? move.clientX : move.clientY) - startPos) / totalPx;
-			const nextA = Math.max(minRatio, Math.min(pairTotal - minRatio, (startRatios[handleIdx] ?? 0.5) + delta));
-			const nextB = pairTotal - nextA;
-			latest = [...startRatios];
-			latest[handleIdx] = nextA;
-			latest[handleIdx + 1] = nextB;
-			if (raf === 0) {
-				raf = requestAnimationFrame(() => {
-					raf = 0;
-					for (let i = 0; i < latest.length; i++) {
-						container.style.setProperty(`--split-r-${i}`, String(latest[i]));
-					}
-				});
-			}
-		};
-
-		const onUp = () => {
-			if (raf !== 0) cancelAnimationFrame(raf);
-			window.removeEventListener("pointermove", onMove);
-			window.removeEventListener("pointerup", onUp);
-			document.documentElement.removeAttribute("data-resizing");
-			controller.setResizing(false);
-			controller.resizeSplit(tab.id, path, latest);
-		};
-
-		window.addEventListener("pointermove", onMove);
-		window.addEventListener("pointerup", onUp);
+	const onHandleDoubleClick = () => {
+		const equal = node.children.map(() => 1 / node.children.length);
+		controller.resizeSplit(tab.id, path, equal);
 	};
 
 	return (
@@ -203,7 +195,9 @@ function SplitTree({
 								role="separator"
 								aria-orientation={isHorizontal ? "vertical" : "horizontal"}
 								aria-label="Resize split panes"
+								title="Drag to resize · Double-click to reset"
 								onPointerDown={(event) => onHandleDown(idx - 1, event)}
+								onDoubleClick={onHandleDoubleClick}
 							/>
 						)}
 						<div

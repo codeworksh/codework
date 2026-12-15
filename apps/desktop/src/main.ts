@@ -1,3 +1,9 @@
+import module from "node:module";
+
+if (typeof module.enableCompileCache === "function") {
+	module.enableCompileCache();
+}
+
 import { createClerkBridge } from "@clerk/electron";
 import { storage } from "@clerk/electron/storage";
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "electron";

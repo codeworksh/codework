@@ -1,4 +1,4 @@
-import { useBus, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
+import { useBus, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretDownIcon, FolderIcon, PlusIcon } from "@phosphor-icons/react";
 import { Option, Schema } from "effect";
@@ -17,7 +17,7 @@ import { projectsAtom } from "../widgets/session/projects";
 import { Json, type Place as Where, topics } from "../widgets/session/schema";
 import { cloneBlock, useClone, useCloneNotice } from "./clones";
 import { useAddProject } from "./palette";
-import { activeTabIdAtom, type ShellController } from "./store";
+import { type ShellController } from "./store";
 
 const encodeCreate = Schema.encodeSync(Json.Create);
 const decodeCreated = Schema.decodeUnknownOption(Json.Created);
@@ -40,8 +40,6 @@ export function NewTabView({
 }: ViewRenderProps & { readonly controller: ShellController }) {
 	useViewMeta({ title: "New Session" });
 	const bus = useBus();
-	const shell = useShell();
-	const activeTabId = useAtomValue(activeTabIdAtom);
 	const projectsResult = useAtomValue(projectsAtom);
 	const inFlight = useSent();
 
@@ -87,12 +85,11 @@ export function NewTabView({
 		}
 	}, [qs]);
 
-	// Mark tab dirty while composer has unsaved text so LRU never evicts it.
+	// Mark this pane's owning tab dirty while composer has unsaved text so LRU never evicts it (even after switching tabs).
 	useEffect(() => {
-		if (activeTabId === undefined) return;
-		controller.markTabDirty(activeTabId, query.trim().length > 0);
-		return () => controller.markTabDirty(activeTabId, false);
-	}, [activeTabId, controller, query]);
+		controller.markPaneDirty(paneId, query.trim().length > 0);
+		return () => controller.markPaneDirty(paneId, false);
+	}, [paneId, controller, query]);
 
 	// Default to the first available project on this machine if no folder is picked yet.
 	const projects = AsyncResult.isSuccess(projectsResult) ? projectsResult.value : [];
@@ -150,11 +147,7 @@ export function NewTabView({
 		handoffs.set(created.sessionId, prompt);
 		const nextAddr = sessionAddress(created.sessionId);
 		const title = `${placeLabel(place)} / ${prompt.text.slice(0, 48)}`;
-		if (activeTabId !== undefined) {
-			controller.replacePaneAddress(activeTabId, paneId, nextAddr, { title });
-		} else {
-			shell.open(nextAddr, { where: "tab", focus: true });
-		}
+		controller.replacePaneById(paneId, nextAddr, { title });
 	};
 
 	return (

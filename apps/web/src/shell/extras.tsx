@@ -11,8 +11,9 @@ import {
 	SquareSplitHorizontalIcon,
 	XIcon,
 } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { handleTablistKeyDown } from "../lib/focus";
 import { buildExtrasMenu } from "./menus";
 import { MAX_DOCK_PANES, parseDockTabId, type ShellController } from "./store";
 
@@ -56,6 +57,7 @@ export function ExtrasDock({
 	return (
 		<section
 			data-slot={`extras-${side}`}
+			data-workspace-region={side}
 			data-focused={focused ? "true" : undefined}
 			onPointerDown={() => controller.focusPane(tabId, paneId, side)}
 			className={cn(
@@ -133,6 +135,11 @@ function DockPaneView({
 	const [browsing, setBrowsing] = useState(false);
 	const firstWidgetRef = useRef<HTMLButtonElement>(null);
 
+	useEffect(() => {
+		if (!browsing) return;
+		requestAnimationFrame(() => firstWidgetRef.current?.focus());
+	}, [browsing]);
+
 	const activeId = dockPane.active ?? dockPane.tabs[0];
 	const activeParsed = activeId !== undefined ? parseDockTabId(activeId) : undefined;
 	const activeView = activeParsed !== undefined ? registry.getView(activeParsed.viewId) : undefined;
@@ -198,7 +205,9 @@ function DockPaneView({
 										event.preventDefault();
 										setBrowsing(false);
 										controller.activateDockTab(tabId, paneId, side, dockPaneIdx, tabKey);
+										return;
 									}
+									handleTablistKeyDown(event);
 								}}
 								className={cn(
 									"cw-mp-tab group flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] text-[var(--cw-ink-muted)] outline-none",

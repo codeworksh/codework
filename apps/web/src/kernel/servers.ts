@@ -112,3 +112,20 @@ export const problemAtom = Atom.make((get) => {
 	const status = get(defaultServerAtom);
 	return status === undefined ? undefined : problemOf(status);
 });
+
+/** Primitive default machine id, stable across periodic server health-check polls. */
+export const defaultMachineIdAtom = Atom.make((get): string | undefined => {
+	const result = get(serversAtom);
+	return AsyncResult.isSuccess(result) ? defaultOf(result.value)?.id : undefined;
+});
+
+/** Narrow per-machine read-only check so panes and conversations don't re-render on server RTT polls. */
+export const machineReadOnlyAtom = Atom.family((machineId: string) =>
+	Atom.make((get): boolean => {
+		if (machineId === "") return false;
+		const result = get(serversAtom);
+		if (!AsyncResult.isSuccess(result)) return false;
+		const server = result.value.find((entry) => entry.id === machineId);
+		return server?.kind === "remote" && server.accessMode === "member";
+	}).pipe(Atom.setIdleTTL(0)),
+);

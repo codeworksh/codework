@@ -1,7 +1,8 @@
 import { defineWidget } from "@codeworksh/widget/view";
 import { PlusMinusIcon } from "@phosphor-icons/react";
+import { lazy, Suspense } from "react";
 
-import { Changes } from "./view";
+const LazyChanges = lazy(() => import("./view").then((m) => ({ default: m.Changes })));
 
 /** A space's working-tree changes, registered as a session-context Extras view (`defaultDock: "right"`). */
 export const changesWidget = defineWidget({
@@ -17,7 +18,11 @@ export const changesWidget = defineWidget({
 			priority: "builtin",
 			title: "Changes",
 			icon: PlusMinusIcon,
-			render: (props) => <Changes {...props} />,
+			render: (props) => (
+				<Suspense fallback={null}>
+					<LazyChanges {...props} />
+				</Suspense>
+			),
 		},
 	],
 });

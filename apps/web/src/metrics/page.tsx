@@ -7,7 +7,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { useViewMeta } from "@codeworksh/widget/view";
 import { Skeleton } from "@codeworksh/ui";
-import { minuteTick } from "../kernel/clock";
+import { minuteClock } from "../lib/clock";
 import { Segmented } from "./charts";
 import {
 	localDay,
@@ -54,6 +54,9 @@ function useYear(scope: Scope, today: string) {
 	return { year, failure, retry };
 }
 
+const subscribeMinute = (cb: () => void) => minuteClock.subscribe(() => cb());
+const getLocalDay = () => localDay(new Date(minuteClock.getSnapshot()));
+
 /** Usage across machines and projects; the header's filters and period scope everything below. */
 export function MetricsPage() {
 	useViewMeta({ title: "Usage" });
@@ -61,7 +64,7 @@ export function MetricsPage() {
 	const setRange = (next: RangeKey) => setView((view) => ({ ...view, range: next }));
 	const setMachineId = (next: string | null) => setView((view) => ({ ...view, machineId: next }));
 	const setProjectId = (next: string | null) => setView((view) => ({ ...view, projectId: next }));
-	const today = localDay(new Date(useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot)));
+	const today = useSyncExternalStore(subscribeMinute, getLocalDay, getLocalDay);
 	// Filtered reads name only what they cover, so the filters list from the unfiltered year: the same read when nothing is filtered.
 	const unfiltered = useYear(EVERYTHING, today).year;
 	// A machine removed since it was picked is no longer listed: every machine shows instead.

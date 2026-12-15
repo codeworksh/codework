@@ -3,10 +3,9 @@ import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import { ArrowLeftIcon, CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { workspaceAtom } from "../kernel/relay";
-import { openInShell } from "../shell/shell";
 import { navHistoryAtom } from "../shell/store";
 import { UserMcpFile } from "../widgets/session/config";
 import { Group, Section } from "./blocks";
@@ -16,33 +15,12 @@ import { MachinePage } from "./machines/machine";
 import { MachinesSettings } from "./machines/page";
 import { THIS_MACHINE } from "./machines/shared";
 import { MembersSettings } from "./members";
+import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
 import { ThemesSettings } from "./themes";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
-
-interface SettingsNavigation {
-	readonly address: string;
-	readonly navigate: (address: string) => void;
-}
-
-const SettingsNavContext = createContext<SettingsNavigation | null>(null);
-
-/** Navigates within full-page Settings in-place, falling back to `openInShell`. */
-export function useSettingsNavigate(): (address: string) => void {
-	const ctx = useContext(SettingsNavContext);
-	return useCallback(
-		(address: string) => {
-			if (ctx !== null) {
-				ctx.navigate(address);
-			} else {
-				openInShell(address, { where: "current", focus: true });
-			}
-		},
-		[ctx],
-	);
-}
 
 /** Parses `codework://settings/<section>[/<subpath>][?<query>]`. */
 function parseSettingsAddress(address: string): {

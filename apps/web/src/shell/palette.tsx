@@ -16,14 +16,18 @@ import { useRegistry, useShell } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { CaretRightIcon, CheckIcon, FolderPlusIcon, GearSixIcon } from "@phosphor-icons/react";
 import { Atom } from "effect/reactivity";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { type MachineEntry, useStartMachine } from "@/components/machine";
+import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
 import { isTheme, previewTheme, THEMES, themeAtom } from "../theme";
 import { appPromptAtom, type PendingPrompt } from "./interact";
 import { formatShortcut } from "./shortcuts";
-import { AddProject, PALETTE_LIST, type View } from "./sources";
+import type { View } from "./sources";
 import { Swatch } from "./swatch";
+
+const LazyAddProject = lazy(() => import("./sources").then((m) => ({ default: m.AddProject })));
+const PALETTE_LIST = "max-h-none min-h-0 flex-1";
 
 const ADD_PROJECT = "projects:add";
 const THEME_SETTINGS = "settings:themes";
@@ -81,6 +85,31 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 	const [activeIdx, setActiveIdx] = useState(0);
 	const [scrollTop, setScrollTop] = useState(0);
 	const cancelRef = useRef<HTMLButtonElement>(null);
+	const listboxRef = useRef<HTMLDivElement>(null);
+
+	useModalPresence(true);
+
+	useLayoutEffect(() => {
+		const previous = captureFocusTarget();
+		return () => {
+			requestAnimationFrame(() => {
+				restoreFocusTarget(previous);
+			});
+		};
+	}, []);
+
+	useEffect(() => {
+		if (prompt.kind !== "pick") return;
+		const el = listboxRef.current;
+		if (el === null) return;
+		const itemTop = activeIdx * VIRTUAL_ROW_HEIGHT;
+		const itemBottom = itemTop + VIRTUAL_ROW_HEIGHT;
+		if (itemTop < el.scrollTop) {
+			el.scrollTop = itemTop;
+		} else if (itemBottom > el.scrollTop + el.clientHeight) {
+			el.scrollTop = Math.max(0, itemBottom - el.clientHeight);
+		}
+	}, [activeIdx, prompt.kind]);
 
 	useEffect(() => {
 		if (prompt.kind === "confirm" && prompt.options.danger) {
@@ -216,6 +245,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 
 						{/* Virtualized viewport (supports up to 2,000 items cleanly) */}
 						<div
+							ref={listboxRef}
 							role="listbox"
 							aria-multiselectable={prompt.options.multiple || undefined}
 							onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
@@ -347,6 +377,23 @@ function CommandPaletteDialog() {
 	const [saved, setTheme] = useAtom(themeAtom);
 	const [value, setValue] = useState<string | null>("");
 	const [rootQuery, setRootQuery] = useState("");
+	const previousFocusRef = useRef<HTMLElement | null>(null);
+	const wasOpenRef = useRef(false);
+
+	useModalPresence(open);
+
+	useLayoutEffect(() => {
+		if (open && !wasOpenRef.current) {
+			previousFocusRef.current = captureFocusTarget();
+		} else if (!open && wasOpenRef.current) {
+			const target = previousFocusRef.current;
+			previousFocusRef.current = null;
+			requestAnimationFrame(() => {
+				restoreFocusTarget(target);
+			});
+		}
+		wasOpenRef.current = open;
+	}, [open]);
 
 	const commands = registry.commands();
 	const groups = useMemo(() => {
@@ -409,15 +456,17 @@ function CommandPaletteDialog() {
 			}}
 		>
 			{step !== undefined ? (
-				<AddProject
-					key={stack.length}
-					machine={machine}
-					step={step}
-					setQuery={setQuery}
-					push={push}
-					pop={pop}
-					close={close}
-				/>
+				<Suspense fallback={null}>
+					<LazyAddProject
+						key={stack.length}
+						machine={machine}
+						step={step}
+						setQuery={setQuery}
+						push={push}
+						pop={pop}
+						close={close}
+					/>
+				</Suspense>
 			) : (
 				<>
 					<CommandInput autoFocus placeholder="Type a command or search…" />

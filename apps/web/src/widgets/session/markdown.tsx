@@ -1,6 +1,5 @@
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useAtomValue } from "@effect/atom-react";
-
 import {
 	type ComponentProps,
 	createContext,
@@ -11,6 +10,7 @@ import {
 	type ReactNode,
 	use,
 	useEffect,
+	useMemo,
 	useState,
 } from "react";
 import type { Components, ExtraProps, Options } from "react-markdown";
@@ -19,7 +19,7 @@ import remarkGfm from "remark-gfm";
 
 import { themeAtom } from "../../theme";
 import { HighlightedCode, languageOf, useHighlight } from "./highlight";
-import { incrementalMarkdown, splitMarkdownBlocks } from "./incremental";
+import { createBlockSplitter, incrementalMarkdown } from "./incremental";
 
 /** An element with fixed classes; react-markdown's `node` prop is dropped so it never reaches the DOM. */
 function styled<Tag extends keyof JSX.IntrinsicElements>(tag: Tag, className: string) {
@@ -35,7 +35,6 @@ function fence(children: ReactNode) {
 	if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return undefined;
 	const { className = "", children: text } = children.props;
 	if (typeof text !== "string") return undefined;
-	// The fence's trailing newline would render as an empty last line.
 	return { language: /language-(\S+)/.exec(className)?.[1], code: text.replace(/\n$/, "") };
 }
 
@@ -93,7 +92,6 @@ function CodeBlock(props: ComponentProps<"pre"> & ExtraProps) {
 const preClass = "overflow-x-auto px-3 py-2.5 font-mono text-xs leading-5 text-ink";
 const Table = styled("table", "w-full border-collapse text-xs");
 
-// GitHub-flavoured markdown at reading size.
 const components: Components = {
 	p: styled("p", "my-3 first:mt-0 last:mb-0"),
 	ul: styled("ul", "my-2 list-disc pl-6"),
@@ -106,7 +104,6 @@ const components: Components = {
 	blockquote: styled("blockquote", "my-3 border-l-4 border-ink/20 pl-4 text-ink-muted"),
 	hr: styled("hr", "my-5 border-0 border-t border-ink/10"),
 	pre: CodeBlock,
-	// Inline code reads as a small chip; inside a fence the block renders the text itself.
 	code: styled("code", "rounded-sm bg-ink/8 px-1.5 py-0.5 font-mono text-xs text-ink"),
 	th: styled("th", "border-b border-ink/10 px-2.5 py-2 text-left font-semibold text-ink"),
 	td: styled("td", "border-t border-ink/5 px-2.5 py-2 align-top"),
@@ -127,12 +124,11 @@ const components: Components = {
 	),
 };
 
-const plugins = [remarkGfm];
+const plugins: Options["remarkPlugins"] = [remarkGfm];
 
 /** Whether a block is the one a streaming reply is still writing, so its code changes every delta. */
 const Growing = createContext(false);
 
-// One block of a reply: it keeps its render while later blocks grow.
 const Block = memo(function Block({
 	source,
 	growing = false,
@@ -152,10 +148,8 @@ const Block = memo(function Block({
 });
 
 /**
- * A message's markdown, rendered as text: raw HTML in it stays escaped. It re-renders only when its
- * text changes. It renders block by block, so a streaming reply parses only its growing block again
- * on each delta and keeps its blocks when it finishes; streamed text that can't be split but has
- * code fences parses incrementally.
+ * A message's markdown rendered incrementally block by block with O(tail) checkpointed splitting
+ * during streaming, memoized `remarkPlugins`, and @pierre/diffs `"highlights"` code highlighting.
  */
 export const Markdown = memo(function Markdown({
 	text,
@@ -167,12 +161,17 @@ export const Markdown = memo(function Markdown({
 	readonly className?: string;
 }) {
 	const [incremental] = useState(incrementalMarkdown);
-	const blocks = splitMarkdownBlocks(text);
-	const fenced = streaming && /(?:^|\n) {0,3}(?:`{3}|~{3})/.test(text);
-	const remarkPlugins = fenced ? [remarkGfm, incremental] : plugins;
+	const [splitBlocks] = useState(createBlockSplitter);
+	const blocks = splitBlocks(text);
+
+	const fenced = blocks === null && streaming && /(?:^|\n) {0,3}(?:`{3}|~{3})/.test(text);
+	const remarkPlugins = useMemo<Options["remarkPlugins"]>(
+		() => (fenced ? [remarkGfm, incremental] : plugins),
+		[fenced, incremental],
+	);
+
 	return (
 		<div className={`min-w-0 ${className ?? ""}`}>
-			{/* react-markdown renders a Fragment, so the blocks' elements sit in this div as one document's would. */}
 			{blocks === null ? (
 				<Block key={0} source={text} growing={streaming} remarkPlugins={remarkPlugins} />
 			) : (

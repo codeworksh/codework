@@ -34,6 +34,41 @@ export default defineConfig({
 				}
 			},
 		},
+		// Guard production builds against circular ES chunk graphs that cause runtime TDZ crashes or bloat.
+		{
+			name: "codework:chunk-cycle-guard",
+			generateBundle(_options, bundle) {
+				const graph = new Map<string, readonly string[]>();
+				for (const [fileName, output] of Object.entries(bundle)) {
+					if (output.type === "chunk") {
+						graph.set(fileName, output.imports);
+					}
+				}
+				const visited = new Set<string>();
+				const stack = new Set<string>();
+				const cycles: string[] = [];
+				const visit = (node: string, trail: string[]) => {
+					if (stack.has(node)) {
+						const start = trail.indexOf(node);
+						cycles.push([...trail.slice(start), node].join(" -> "));
+						return;
+					}
+					if (visited.has(node)) return;
+					visited.add(node);
+					stack.add(node);
+					for (const next of graph.get(node) ?? []) {
+						if (graph.has(next)) visit(next, [...trail, next]);
+					}
+					stack.delete(node);
+				};
+				for (const node of graph.keys()) {
+					if (!visited.has(node)) visit(node, [node]);
+				}
+				if (cycles.length > 0) {
+					this.warn(`Circular chunk imports detected (${cycles.length}):\n  ${cycles.slice(0, 5).join("\n  ")}`);
+				}
+			},
+		},
 		// Route components load as split chunks so feature code stays out of the
 		// cold-start payload; the router prefetches them on navigation intent.
 		tanstackRouter({ autoCodeSplitting: true }),
@@ -58,5 +93,17 @@ export default defineConfig({
 	worker: { format: "es" },
 	// Pinned so the desktop shell can proxy to a fixed address; `localhost`
 	// may bind IPv6-only, which Electron's 127.0.0.1 lookup then misses.
-	server: { host: "127.0.0.1", port: 5173, strictPort: true },
+	server: {
+		host: "127.0.0.1",
+		port: 5173,
+		strictPort: true,
+		warmup: {
+			clientFiles: [
+				"./src/main.tsx",
+				"./src/shell/shell.tsx",
+				"./src/widgets/session/view.tsx",
+				"./src/widgets/session/markdown.tsx",
+			],
+		},
+	},
 });

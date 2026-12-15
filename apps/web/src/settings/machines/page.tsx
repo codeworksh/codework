@@ -10,7 +10,7 @@ import { defaultServerAtom, serversAtom } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { Done, EmptyState, SeenStatus, StatusDot } from "../controls";
-import { useSettingsNavigate } from "../layout";
+import { useSettingsNavigate } from "../nav";
 import { CheckAgain, HealthInterval } from "./health";
 import { isPlain, PairForm } from "./pair";
 import { RegisterForm } from "./register";

@@ -14,17 +14,19 @@ import {
 } from "@phosphor-icons/react";
 import { type DragEvent, useState } from "react";
 
+import { handleTablistKeyDown } from "../lib/focus";
 import { buildTabMenu } from "./menus";
 import {
 	activeTabIdAtom,
+	canGoBackAtom,
+	canGoForwardAtom,
 	closedTabsAtom,
 	findPane,
 	highestStatus,
 	listPanes,
-	navHistoryAtom,
+	lpOpenedAtom,
 	NEWTAB_ADDRESS,
 	paneMetaAtom,
-	prefsAtom,
 	type ScopedStatus,
 	type ShellController,
 	statusStoreAtom,
@@ -60,22 +62,51 @@ function StatusDot({ state }: { readonly state: ScopedStatus["state"] }) {
 	}
 }
 
+/** Isolated nav buttons so history index updates never re-render the tab strip. */
+function NavButtons({ controller }: { readonly controller: ShellController }) {
+	const canGoBack = useAtomValue(canGoBackAtom);
+	const canGoForward = useAtomValue(canGoForwardAtom);
+	return (
+		<div className="flex items-center gap-0.5">
+			<Tooltip>
+				<TooltipTrigger
+					aria-label="Back"
+					disabled={!canGoBack}
+					onClick={() => controller.navBack()}
+					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+				>
+					<CaretLeftIcon size={14} aria-hidden />
+				</TooltipTrigger>
+				<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
+			</Tooltip>
+			<Tooltip>
+				<TooltipTrigger
+					aria-label="Forward"
+					disabled={!canGoForward}
+					onClick={() => controller.navForward()}
+					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+				>
+					<CaretRightIcon size={14} aria-hidden />
+				</TooltipTrigger>
+				<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
+			</Tooltip>
+		</div>
+	);
+}
+
 export function Titlebar({ controller }: { readonly controller: ShellController }) {
 	const tabs = useAtomValue(tabsListAtom);
 	const activeTabId = useAtomValue(activeTabIdAtom);
-	const prefs = useAtomValue(prefsAtom);
+	const lpOpened = useAtomValue(lpOpenedAtom);
 	const closedTabs = useAtomValue(closedTabsAtom);
 	const paneMeta = useAtomValue(paneMetaAtom);
 	const statusStore = useAtomValue(statusStoreAtom);
 	const unreadSessions = useAtomValue(unreadSessionsAtom);
 	const workspaceView = useAtomValue(workspaceViewAtom);
-	const navHistory = useAtomValue(navHistoryAtom);
-	const canGoBack = navHistory.index > 0;
-	const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.entries.length - 1;
 	const registry = useRegistry();
 	const interact = useInteract();
 	const [draggedId, setDraggedId] = useState<string | null>(null);
-	const [dragOverId, setDragOverId] = useState<string | null>(null);
+	const [dragOver, setDragOver] = useState<{ readonly id: string; readonly after: boolean } | null>(null);
 
 	const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
 	const activePane = activeTab !== undefined ? findPane(activeTab.layout, activeTab.focused) : undefined;
@@ -88,7 +119,6 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		for (const pane of listPanes(tab.layout)) {
 			const paneRecords = statusStore.get(`pane:${pane.id}`);
 			if (paneRecords !== undefined) collected.push(...paneRecords);
-			// Derive session scope key generically from canonical `codework://session/<id>` URI if present.
 			const match = /^codework:\/\/session\/([^/?#]+)/.exec(pane.address);
 			if (match !== null) {
 				const sid = match[1]!;
@@ -102,28 +132,30 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		return highestStatus(collected);
 	};
 
-	const handleDrop = (targetId: string) => {
-		if (draggedId === null || draggedId === targetId) {
-			setDraggedId(null);
-			setDragOverId(null);
-			return;
-		}
-		const source = tabs.find((t) => t.id === draggedId);
+	const canDropOn = (sourceId: string | null, targetId: string): boolean => {
+		if (sourceId === null || sourceId === targetId) return false;
+		const source = tabs.find((t) => t.id === sourceId);
 		const target = tabs.find((t) => t.id === targetId);
-		if (source === undefined || target === undefined || source.pinned !== target.pinned) {
+		return source !== undefined && target !== undefined && source.pinned === target.pinned;
+	};
+
+	const handleDrop = (targetId: string, after: boolean) => {
+		if (!canDropOn(draggedId, targetId) || draggedId === null) {
 			setDraggedId(null);
-			setDragOverId(null);
+			setDragOver(null);
 			return;
 		}
 		const ids = tabs.map((t) => t.id).filter((id) => id !== draggedId);
-		const insertIdx = ids.indexOf(targetId);
-		ids.splice(insertIdx, 0, draggedId);
-		controller.reorderTabs(ids);
+		const targetIdx = ids.indexOf(targetId);
+		if (targetIdx !== -1) {
+			ids.splice(after ? targetIdx + 1 : targetIdx, 0, draggedId);
+			controller.reorderTabs(ids);
+		}
 		setDraggedId(null);
-		setDragOverId(null);
+		setDragOver(null);
 	};
 
-	const lpRailStyle = prefs.lpOpened ? { width: "var(--cw-lp-width)" } : undefined;
+	const lpRailStyle = lpOpened ? { width: "var(--cw-lp-width)" } : undefined;
 
 	return (
 		<header
@@ -133,6 +165,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		>
 			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div
+				data-slot="lp-rail"
 				style={lpRailStyle}
 				className={cn(
 					"flex h-full shrink-0 items-center justify-between gap-[var(--cw-space-2)] border-r border-edge pr-[var(--cw-space-2)]",
@@ -141,44 +174,21 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 			>
 				<Tooltip>
 					<TooltipTrigger
-						aria-label={prefs.lpOpened ? "Hide sidebar" : "Show sidebar"}
+						aria-label={lpOpened ? "Hide sidebar" : "Show sidebar"}
 						onClick={() => controller.toggleLp()}
 						className={cn(
 							"inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag]",
 							"hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
-							prefs.lpOpened && "text-[var(--cw-ink-secondary)]",
+							lpOpened && "text-[var(--cw-ink-secondary)]",
 						)}
 					>
 						<SidebarSimpleIcon size={15} aria-hidden />
 					</TooltipTrigger>
 					<TooltipContent>
-						{prefs.lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
+						{lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
 					</TooltipContent>
 				</Tooltip>
-				<div className="flex items-center gap-0.5">
-					<Tooltip>
-						<TooltipTrigger
-							aria-label="Back"
-							disabled={!canGoBack}
-							onClick={() => controller.navBack()}
-							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
-						>
-							<CaretLeftIcon size={14} aria-hidden />
-						</TooltipTrigger>
-						<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
-					</Tooltip>
-					<Tooltip>
-						<TooltipTrigger
-							aria-label="Forward"
-							disabled={!canGoForward}
-							onClick={() => controller.navForward()}
-							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
-						>
-							<CaretRightIcon size={14} aria-hidden />
-						</TooltipTrigger>
-						<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
-					</Tooltip>
-				</div>
+				<NavButtons controller={controller} />
 			</div>
 
 			{/* Chrome-style MP Tabs */}
@@ -206,6 +216,8 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 						event.dataTransfer.setData("text/plain", tab.id);
 					};
 
+					const dropIndicator = dragOver?.id === tab.id ? (dragOver.after ? "after" : "before") : undefined;
+
 					return (
 						<div
 							key={tab.id}
@@ -218,19 +230,25 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							draggable
 							onDragStart={onDragStart}
 							onDragOver={(event) => {
+								if (!canDropOn(draggedId, tab.id)) return;
 								event.preventDefault();
-								if (dragOverId !== tab.id) setDragOverId(tab.id);
+								const rect = event.currentTarget.getBoundingClientRect();
+								const after = event.clientX > rect.left + rect.width / 2;
+								if (dragOver?.id !== tab.id || dragOver.after !== after) {
+									setDragOver({ id: tab.id, after });
+								}
 							}}
 							onDragLeave={() => {
-								if (dragOverId === tab.id) setDragOverId(null);
+								if (dragOver?.id === tab.id) setDragOver(null);
 							}}
 							onDrop={(event) => {
 								event.preventDefault();
-								handleDrop(tab.id);
+								const rect = event.currentTarget.getBoundingClientRect();
+								handleDrop(tab.id, event.clientX > rect.left + rect.width / 2);
 							}}
 							onDragEnd={() => {
 								setDraggedId(null);
-								setDragOverId(null);
+								setDragOver(null);
 							}}
 							onClick={() => controller.focusTab(tab.id)}
 							onAuxClick={(event) => {
@@ -257,14 +275,17 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 								if (event.key === "Enter" || event.key === " ") {
 									event.preventDefault();
 									controller.focusTab(tab.id);
+									return;
 								}
+								handleTablistKeyDown(event);
 							}}
 							title={displayRaw}
 							className={cn(
 								"cw-mp-tab group relative flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[12px] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag]",
 								"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
 								tab.pinned ? "max-w-[148px] min-w-[36px] px-2" : "max-w-[260px] min-w-[116px]",
-								dragOverId === tab.id && "ring-1 ring-[var(--cw-brand)]",
+								dropIndicator === "before" && "shadow-[inset_2px_0_0_var(--cw-brand)]",
+								dropIndicator === "after" && "shadow-[inset_-2px_0_0_var(--cw-brand)]",
 							)}
 						>
 							{tab.pinned && (
@@ -274,7 +295,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							<span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
 								{prefix !== undefined && !tab.pinned && (
 									<>
-										<span className="shrink-0 truncate max-w-[96px] text-[var(--cw-ink-muted)]">
+										<span className="max-w-[96px] shrink-0 truncate text-[var(--cw-ink-muted)]">
 											{prefix}
 										</span>
 										<span className="shrink-0 opacity-40">/</span>

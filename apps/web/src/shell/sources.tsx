@@ -20,6 +20,7 @@ import { messageOf } from "@/lib/utils";
 import { isMac } from "@codeworksh/widget/view";
 import type { SidebarProject } from "@codeworksh/contract";
 import { type MachineEntry, useRowId } from "@/components/machine";
+import { infoAtom } from "../kernel/host-info";
 import { runQuery, Server } from "../kernel/rpc";
 import { machineAtom, placeAtom } from "../landing/place";
 import { useWatchClones } from "./clones";
@@ -63,7 +64,7 @@ export interface Nav {
 }
 
 /** The palette's list fills what its input, summary and footer leave. */
-export const PALETTE_LIST = "max-h-none min-h-0 flex-1";
+const PALETTE_LIST = "max-h-none min-h-0 flex-1";
 
 const BROWSE_START = "~/";
 const LISTING_TTL = "5 seconds";
@@ -72,7 +73,6 @@ const fileManager = isMac ? "Finder" : "Files";
 
 // Keyed by machine, `""` being the default one: each machine has its own home, folders and gh.
 const on = (machineId: string | undefined) => (machineId === undefined ? {} : { machineId });
-export const infoAtom = Atom.family((machineId: string) => Server.query("host.info", on(machineId || undefined)));
 // gh checks its login over the network: kept a while, so opening the palette again does not ask anew.
 const githubAtom = Atom.family((machineId: string) =>
 	Server.query("github.status", on(machineId || undefined), { timeToLive: "5 minutes" }),
