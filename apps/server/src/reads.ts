@@ -97,6 +97,8 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 		modelProvider: string | null;
 		modelId: string | null;
 		runState: SidebarSession["runState"];
+		runOutcome: NonNullable<SidebarSession["runOutcome"]> | null;
+		runError: string | null;
 		status: SidebarSession["status"];
 		priority: SidebarSession["priority"];
 		createdAt: number;
@@ -105,7 +107,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 		SELECT session.id, session.machine_id, space.project_id, space.kind AS space_kind,
 			COALESCE(thread.color, session.color) AS color,
 			session.dir, session.hostdir, space.env IS NULL AS on_host, thread.id AS thread_id, thread.title, thread.model_provider,
-			thread.model_id, thread.run_state, thread.status, thread.priority, thread.created_at,
+			thread.model_id, thread.run_state, thread.run_outcome, thread.run_error, thread.status, thread.priority, thread.created_at,
 			(SELECT MAX(activity.updated_at) FROM thread AS activity
 				WHERE activity.session_id = session.id AND activity.deleted_at IS NULL) AS updated_at
 		FROM session
@@ -132,6 +134,8 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 			title: row.title ?? UNTITLED,
 			...model(row.modelProvider, row.modelId),
 			runState: row.runState,
+			...(row.runOutcome === null ? {} : { runOutcome: row.runOutcome }),
+			...(row.runError === null ? {} : { runError: yield* decodeRunError(row.runError) }),
 			status: row.status,
 			priority: row.priority,
 			created: row.createdAt,
@@ -211,6 +215,8 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 			projectId: string;
 			projectName: string;
 			runState: ListedThread["runState"];
+			runOutcome: NonNullable<ListedThread["runOutcome"]> | null;
+			runError: string | null;
 			status: ThreadStatus;
 			priority: Priority;
 			groupingId: string | null;
@@ -220,7 +226,7 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 		}
 	>`
 		SELECT thread.id, thread.session_id, thread.origin_kind, thread.origin_thread_id, thread.title,
-			machine.id AS machine_id, ${sql.literal(MACHINE)}, project.id AS project_id, project.name AS project_name, thread.run_state, thread.status, thread.priority,
+			machine.id AS machine_id, ${sql.literal(MACHINE)}, project.id AS project_id, project.name AS project_name, thread.run_state, thread.run_outcome, thread.run_error, thread.status, thread.priority,
 			thread.grouping_id, thread.ordering, COALESCE(thread.color, session.color) AS color, thread.updated_at
 		FROM thread
 		JOIN session ON session.id = thread.session_id
@@ -234,22 +240,28 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 		SELECT id, name, color, ordering FROM grouping ORDER BY ordering
 	`;
 	const titleOf = titles(rows);
-	const listed = rows.map((row): ListedThread => ({
-		id: row.id,
-		sessionId: row.sessionId,
-		originKind: row.originKind,
-		originThreadId: row.originThreadId,
-		title: titleOf(row) ?? UNTITLED,
-		machine: { id: row.machineId, name: machineName(row) },
-		project: { id: row.projectId, name: row.projectName },
-		runState: row.runState,
-		status: row.status,
-		priority: row.priority,
-		groupingId: row.groupingId,
-		ordering: row.ordering,
-		color: row.color,
-		updatedAt: row.updatedAt,
-	}));
+	const listed = yield* Effect.forEach(rows, (row) =>
+		Effect.gen(function* (): Effect.fn.Return<ListedThread, unknown, never> {
+			return {
+				id: row.id,
+				sessionId: row.sessionId,
+				originKind: row.originKind,
+				originThreadId: row.originThreadId,
+				title: titleOf(row) ?? UNTITLED,
+				machine: { id: row.machineId, name: machineName(row) },
+				project: { id: row.projectId, name: row.projectName },
+				runState: row.runState,
+				...(row.runOutcome === null ? {} : { runOutcome: row.runOutcome }),
+				...(row.runError === null ? {} : { runError: yield* decodeRunError(row.runError) }),
+				status: row.status,
+				priority: row.priority,
+				groupingId: row.groupingId,
+				ordering: row.ordering,
+				color: row.color,
+				updatedAt: row.updatedAt,
+			};
+		}),
+	);
 	const lists: Array<ThreadList> =
 		by === "status"
 			? STATUSES.map((status) => ({

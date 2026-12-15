@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 
 import { useMachineName } from "@/components/machine";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
 import { capitalized } from "@/lib/utils";
 import { threadAddress } from "../session/address";
@@ -115,7 +115,7 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 						thread={thread}
 						onClick={() => {
 							setOpen(false);
-							shell.open(threadAddress(refOf(thread)), { placement: "next" });
+							shell.open(threadAddress(refOf(thread)), { where: "tab", focus: true });
 						}}
 					/>
 				))}

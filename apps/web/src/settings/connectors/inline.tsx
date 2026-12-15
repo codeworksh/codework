@@ -21,8 +21,8 @@ import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Collapse } from "@/components/collapse";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { quietField } from "../blocks";
 import { Failure } from "../machines/shared";
 import {

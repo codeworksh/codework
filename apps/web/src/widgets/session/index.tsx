@@ -1,0 +1,36 @@
+import { defineWidget } from "@codeworksh/widget/view";
+import { ChatTextIcon } from "@phosphor-icons/react";
+
+import { SessionHeaderSlot } from "./menu";
+import { Session } from "./view";
+
+/** One thread's conversation: `codework://session/<id>` for a session's main thread, `…/<id>/<thread>` for another. */
+export const sessionWidget = defineWidget({
+	id: "session",
+	views: [
+		{
+			id: "session:main",
+			target: "mp",
+			context: "session",
+			opens: ["codework://session/*", "codework://session/*/*"],
+			priority: "builtin",
+			title: "Session",
+			icon: ChatTextIcon,
+			render: (props) => <Session {...props} />,
+		},
+	],
+	slots: [
+		{
+			slot: "session.header",
+			id: "session:header-controls",
+			order: 10,
+			render: (props) => (
+				<SessionHeaderSlot
+					sessionId={props.sessionId}
+					{...(props.threadId === undefined ? {} : { threadId: props.threadId })}
+					compact={props.compact}
+				/>
+			),
+		},
+	],
+});

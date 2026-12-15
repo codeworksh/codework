@@ -19,8 +19,7 @@ const decodeCancelled = Schema.decodeUnknownOption(Json.Cancelled);
 const unreachable = "The CodeWork server is not reachable.";
 
 /** The shape of a card stacked on the composer's top edge, a queued prompt or a notice; each brings its own colors. */
-export const trayCard =
-	"border border-b-0 px-3 text-ui text-ink shadow-[0_-2px_6px_-3px_rgb(0_0_0/0.12)] backdrop-blur-xl";
+export const trayCard = "border border-b-0 bg-frame px-3 text-ui text-ink";
 
 /** A card's height, how much of each card behind the front one shows, and how many show at most. */
 const ROW = 32;

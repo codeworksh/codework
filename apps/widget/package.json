@@ -17,6 +17,7 @@
 		"@codeworksh/schema": "workspace:*"
 	},
 	"devDependencies": {
+		"@codeworksh/ui": "workspace:*",
 		"@phosphor-icons/react": "2.1.10",
 		"@types/react": "^19.3.0",
 		"effect": "4.0.5",
@@ -24,8 +25,20 @@
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {
+		"@codeworksh/ui": "workspace:*",
 		"@phosphor-icons/react": "2.1.10",
 		"effect": "4.0.5",
 		"react": "^19.3.0"
+	},
+	"peerDependenciesMeta": {
+		"@codeworksh/ui": {
+			"optional": true
+		},
+		"@phosphor-icons/react": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		}
 	}
 }

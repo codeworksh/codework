@@ -6,8 +6,8 @@ import { AsyncResult } from "effect/reactivity";
 import { type CSSProperties, useEffect, useState } from "react";
 
 import { Monogram } from "@/components/monogram";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@codeworksh/ui";
+import { Skeleton } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
 import { Frame } from "./frame";
 import { Account } from "./join";

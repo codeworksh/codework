@@ -13,6 +13,7 @@
 			"color": null,
 			"title": "New session",
 			"runState": "idle",
+			"runOutcome": "succeeded",
 			"status": "working",
 			"priority": 0,
 			"created": "<time>",

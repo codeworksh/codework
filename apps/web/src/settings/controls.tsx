@@ -1,7 +1,7 @@
 import { CheckCircleIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { type ReactNode, useRef } from "react";
 
-import { Input } from "@/components/ui/input";
+import { Input } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
 import { quietField } from "./blocks";
 import { ago } from "../widgets/time";

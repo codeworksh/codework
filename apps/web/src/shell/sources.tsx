@@ -10,14 +10,12 @@ import {
 	LinkIcon,
 } from "@phosphor-icons/react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, type KeyboardEvent, type ReactNode, useContext, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@codeworksh/ui";
 import { useLast } from "@/hooks/last";
-import { CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { messageOf } from "@/lib/utils";
 import { isMac } from "@codeworksh/widget/view";
 import type { SidebarProject } from "@codeworksh/contract";
@@ -133,14 +131,12 @@ function useFinish(close: () => void) {
 	const setMachine = useAtomSet(machineAtom);
 	const { machineId } = useAddMachine();
 	const rowId = useRowId(machineId);
-	const navigate = useNavigate();
 	return (path: string, name?: string) => {
 		if (rowId !== undefined) {
 			setMachine(machineId);
 			setPlace({ kind: "folder", path, machineId: rowId, ...(name === undefined ? {} : { name }) });
 		}
 		close();
-		void navigate({ to: "/" });
 	};
 }
 
@@ -709,11 +705,11 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 
 // While Enter adds rather than picks, no row shows as highlighted.
 const listClass = (picked: boolean) =>
-	`${PALETTE_LIST} ${picked ? "" : "[&_[cmdk-item][data-selected=true]]:bg-transparent"}`;
+	`${PALETTE_LIST} ${picked ? "" : "[&_[data-slot=command-item][data-highlighted]]:bg-transparent"}`;
 
 function Input({
 	value,
-	onValueChange,
+	onValueChange: _onValueChange,
 	placeholder,
 	icon,
 	pop,
@@ -733,8 +729,6 @@ function Input({
 	return (
 		<CommandInput
 			autoFocus
-			value={value}
-			onValueChange={onValueChange}
 			placeholder={placeholder}
 			disabled={disabled ?? false}
 			start={

@@ -1,6 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type AllThreads as Board, type ListedThread, type Priority } from "@codeworksh/contract";
-import { isMac, openMode, useShell, type WidgetProps } from "@codeworksh/widget/view";
+import { type OpenWhere, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { AsyncResult } from "effect/reactivity";
 import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -43,8 +43,9 @@ import { Toolbar } from "./toolbar";
  * the chosen order. Dragging a thread moves it in the one manual order, and into the section it is
  * dropped on.
  */
-export function AllThreads({ instanceId }: WidgetProps<unknown>) {
-	const [options, change] = useOptions(instanceId);
+export function AllThreads({ paneId }: ViewRenderProps) {
+	useViewMeta({ title: "Threads" });
+	const [options, change] = useOptions(paneId);
 	const result = useAtomValue(threadsAtom(byOf(options)));
 	const create = useAtomSet(createGroup, { mode: "promise" });
 	const [renaming, setRenaming] = useState<string>();
@@ -170,7 +171,8 @@ function List({
 		body.current?.querySelector(`[data-thread="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
 
-	const open = (thread: ListedThread, mode: "new" | "replace") => shell.open(threadAddress(refOf(thread)), { mode });
+	const open = (thread: ListedThread, where: OpenWhere) =>
+		shell.open(threadAddress(refOf(thread)), { where, focus: true });
 
 	const keyDown = (event: KeyboardEvent) => {
 		if (event.target instanceof HTMLInputElement || event.altKey) return;
@@ -187,7 +189,7 @@ function List({
 		if (thread === undefined) return;
 		if (event.key === "Enter") {
 			event.preventDefault();
-			return open(thread, (isMac ? event.metaKey : event.ctrlKey) ? "new" : "replace");
+			return open(thread, event.shiftKey ? "split-right" : "tab");
 		}
 		if (event.key === "Escape") return setSelected(undefined);
 		const kind = event.metaKey || event.ctrlKey ? undefined : PICKER_KEYS[event.key.toLowerCase()];
@@ -293,7 +295,9 @@ function List({
 		() => ({
 			select: (id) => setSelected(id),
 			open: (thread, event) => {
-				if (event.button <= 1) latest.current.open(thread, openMode(event));
+				if (event.button <= 1) {
+					latest.current.open(thread, event.shiftKey ? "split-right" : "tab");
+				}
 			},
 			menu: (id, kind) => latest.current.openMenu(id, kind),
 			dragStart: (id) => setDrag({ kind: "thread", id }),

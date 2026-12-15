@@ -9,8 +9,8 @@ import type {
 import { CaretRightIcon, PlusIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { codeworkKey } from "@/kernel/servers";
 import { quietField } from "../blocks";
 import { Failure } from "../machines/shared";

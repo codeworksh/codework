@@ -2,7 +2,6 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import { DevicesIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { Relay } from "@codeworksh/schema/relay";
-import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 
@@ -11,6 +10,7 @@ import { defaultServerAtom, serversAtom } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { Done, EmptyState, SeenStatus, StatusDot } from "../controls";
+import { useSettingsNavigate } from "../layout";
 import { CheckAgain, HealthInterval } from "./health";
 import { isPlain, PairForm } from "./pair";
 import { RegisterForm } from "./register";
@@ -202,7 +202,7 @@ function Registered({
 	/** Opens the form on arrival, as the composer's Add Machine asks. */
 	readonly register: boolean;
 }) {
-	const navigate = useNavigate();
+	const settingsNavigate = useSettingsNavigate();
 	const registry = useContext(RegistryContext);
 	const servers = useAtomValue(serversAtom);
 	const localServer = useAtomValue(defaultServerAtom);
@@ -213,8 +213,8 @@ function Registered({
 	useEffect(() => {
 		if (!register) return;
 		setAdding(true);
-		void navigate({ to: "/settings/machines", search: {}, replace: true });
-	}, [register, navigate]);
+		settingsNavigate("codework://settings/machines");
+	}, [register, settingsNavigate]);
 	const localId =
 		((AsyncResult.isSuccess(local) ? local.value.id : null) ?? localServer?.machineId ?? null)?.toLowerCase() ?? null;
 	const rows = new Map(

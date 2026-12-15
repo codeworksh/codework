@@ -15,8 +15,8 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { cleanupStoreAtom, installAtom, serviceAtom, setCliChannelAtom, updateAtom } from "../../kernel/servers";
 import { quietField as field, SavingInput } from "../blocks";

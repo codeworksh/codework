@@ -3,7 +3,7 @@ import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Monogram } from "@/components/monogram";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { BACK_CLASS, Page } from "../blocks";
 import { EmptyState, SearchField } from "../controls";
 import { authSummary, CollapsiblePanel, ConnectToggle, InlineConnectPanel } from "./inline";

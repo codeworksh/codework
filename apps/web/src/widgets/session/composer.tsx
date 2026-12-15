@@ -6,6 +6,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { Composer, ComposerButton, ComposerSubmit, type Submit } from "@/components/composer";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
+import { registerPaneComposer } from "../../shell/store";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -14,7 +15,7 @@ const decodeReply = Schema.decodeUnknownOption(Json.Reply);
 const encodePrompt = Schema.encodeSync(Json.Prompt);
 const encodeConfigure = Schema.encodeSync(Json.Configure);
 
-const draftKey = (instanceId: string) => `widget/${instanceId}/draft`;
+const draftKey = (key: string) => `draft/${key}`;
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
 const deliveryFor = (running: boolean, submit: Submit): Delivery | undefined =>
@@ -32,7 +33,7 @@ const unreachable = "The CodeWork server is not reachable.";
  */
 export const SessionComposer = memo(function SessionComposer({
 	thread,
-	instanceId,
+	paneId,
 	running,
 	stopping,
 	info,
@@ -42,7 +43,7 @@ export const SessionComposer = memo(function SessionComposer({
 	restored,
 }: {
 	readonly thread: ThreadRef;
-	readonly instanceId: string;
+	readonly paneId: string;
 	readonly running: boolean;
 	/** A stop is drawn on its way: the run has not ended yet. */
 	readonly stopping: boolean;
@@ -73,7 +74,7 @@ export const SessionComposer = memo(function SessionComposer({
 	useEffect(() => {
 		let active = true;
 		void kv
-			.get(draftKey(instanceId))
+			.get(draftKey(key))
 			.then((draft) => {
 				if (active && typeof draft === "string") setText((current) => (current === "" ? draft : current));
 			})
@@ -83,7 +84,7 @@ export const SessionComposer = memo(function SessionComposer({
 		return () => {
 			active = false;
 		};
-	}, [kv, instanceId]);
+	}, [kv, key]);
 
 	useEffect(() => {
 		if (restored === undefined) return;
@@ -94,9 +95,9 @@ export const SessionComposer = memo(function SessionComposer({
 	// Saved only once loaded, so the empty initial text never overwrites a stored draft.
 	useEffect(() => {
 		if (!loaded) return;
-		const timer = setTimeout(() => void kv.set(draftKey(instanceId), text), 400);
+		const timer = setTimeout(() => void kv.set(draftKey(key), text), 400);
 		return () => clearTimeout(timer);
-	}, [kv, instanceId, loaded, text]);
+	}, [kv, key, loaded, text]);
 
 	const ask = async (topic: string, payload: Schema.Json) => {
 		onError(undefined);
@@ -158,6 +159,31 @@ export const SessionComposer = memo(function SessionComposer({
 		setPicked((current) => ({ ...current, ...change }));
 		void ask(topics.configure, encodeConfigure({ ...thread, ...change }));
 	};
+
+	const sendRef = useRef(send);
+	useEffect(() => {
+		sendRef.current = send;
+	});
+	useEffect(
+		() =>
+			registerPaneComposer(paneId, {
+				available: true,
+				quote: (snippet) => {
+					setText((current) => (current.trim() === "" ? snippet : `${current}\n\n${snippet}`));
+				},
+				attach: (filePath) => {
+					setText((current) => (current.trim() === "" ? `@${filePath} ` : `${current} @${filePath} `));
+				},
+				send: (promptText) => {
+					setText(promptText);
+					queueMicrotask(() => void sendRef.current({ alternate: false }));
+				},
+				focus: () => {
+					input.current?.focus();
+				},
+			}),
+		[paneId],
+	);
 
 	const empty = text.trim() === "";
 	return (

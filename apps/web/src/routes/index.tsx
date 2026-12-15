@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { Landing } from "../landing/landing";
+import { Shell } from "../shell/shell";
 
-export const Route = createFileRoute("/")({ component: Landing });
+export const Route = createFileRoute("/")({ component: Shell });

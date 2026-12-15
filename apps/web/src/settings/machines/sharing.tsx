@@ -3,8 +3,8 @@ import { Relay } from "@codeworksh/schema/relay";
 import { useContext, useEffect, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@codeworksh/ui";
+import { Switch } from "@codeworksh/ui";
 import { linkMachineAtom, machinesAtom, relayFailure, unlinkMachineAtom } from "../../kernel/relay";
 import { useConnect } from "../../shell/connect";
 import { Group, Row, Section } from "../blocks";

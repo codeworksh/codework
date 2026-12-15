@@ -35,6 +35,8 @@ import {
 	Folder,
 	ModelList,
 	Repository,
+	RunError,
+	RunOutcome,
 	RunState,
 	SpaceInfo,
 	UsageItem,
@@ -127,6 +129,8 @@ export const SidebarSession = Schema.Struct({
 	title: Schema.String,
 	model: Schema.optionalKey(Schema.Struct({ provider: Schema.String, id: Schema.String })),
 	runState: RunState,
+	runOutcome: optional(RunOutcome),
+	runError: optional(RunError),
 	status: ThreadStatus,
 	priority: Priority,
 	/** When it started: its main thread's creation; epoch milliseconds. */
@@ -351,72 +355,121 @@ export type SettingsFile = typeof SettingsFile.Type;
 /** Every settings call's: only a write can conflict, but one set keeps the app server's mapping single. */
 const SettingsErrors = [CodeworkUnavailable, HostError, ProjectError, SettingsError, SettingsConflict] as const;
 
-export const Layout = Schema.Literals(["tile", "monocle"]);
-export type Layout = typeof Layout.Type;
+export const DockPane = Schema.Struct({
+	tabs: Schema.Array(Schema.String),
+	active: optional(Schema.String),
+	ratio: Schema.Finite,
+});
+export type DockPane = typeof DockPane.Type;
 
-/**
- * A tab. `bit` is its webwm tag bit, fixed for life so reordering never
- * rewrites widget masks; `pos` is its place in the tab bar and its Cmd+N key.
- */
+export const PaneDock = Schema.Struct({
+	opened: Schema.Boolean,
+	size: Schema.Finite,
+	panes: Schema.NonEmptyArray(DockPane),
+	focused: Schema.Int,
+});
+export type PaneDock = typeof PaneDock.Type;
+
+export const PaneNode = Schema.Struct({
+	_tag: Schema.Literal("pane"),
+	id: Schema.String,
+	kind: Schema.String,
+	address: Schema.String,
+	title: optional(Schema.String),
+	params: optional(Schema.Record(Schema.String, Schema.Json)),
+	maximized: optional(Schema.Literals(["rp", "bp"])),
+	rp: PaneDock,
+	bp: PaneDock,
+});
+export type PaneNode = typeof PaneNode.Type;
+
+export interface SplitNode {
+	readonly _tag: "split";
+	readonly direction: "horizontal" | "vertical";
+	readonly ratios: ReadonlyArray<number>;
+	readonly children: ReadonlyArray<LayoutNode>;
+}
+
+export type LayoutNode = PaneNode | SplitNode;
+
+export const LayoutNode: Schema.Codec<LayoutNode> = Schema.Union([
+	PaneNode,
+	Schema.Struct({
+		_tag: Schema.Literal("split"),
+		direction: Schema.Literals(["horizontal", "vertical"]),
+		ratios: Schema.Array(Schema.Finite),
+		children: Schema.Array(Schema.suspend((): Schema.Codec<LayoutNode> => LayoutNode)),
+	}),
+]);
+
+export const TabZoom = Schema.Struct({
+	paneId: Schema.String,
+	target: Schema.Literals(["pane", "rp", "bp"]),
+});
+export type TabZoom = typeof TabZoom.Type;
+
 export const Tab = Schema.Struct({
 	id: Schema.String,
-	bit: Schema.Number,
-	pos: Schema.Number,
-	name: Schema.String,
-	layout: Layout,
-	/** Master column share of the width, 0–1. */
-	mfact: Schema.Number,
-	/** Created to show something the user opened (a session); removed once it shows nothing. */
-	auto: Schema.Boolean,
-	/** What it last read, as its focused widget set it; absent until a widget has. */
-	label: Schema.optionalKey(Schema.String),
+	pos: Schema.Int,
+	pinned: Schema.Boolean,
+	label: optional(Schema.String),
+	layout: LayoutNode,
+	focused: Schema.String,
+	zoomed: optional(TabZoom),
 });
 export type Tab = typeof Tab.Type;
 
-export const TabCreate = Schema.Struct({
-	name: Schema.String,
-	auto: Schema.optionalKey(Schema.Boolean),
+export const TabBatch = Schema.Struct({
+	upserts: Schema.Array(Tab),
+	deletes: Schema.Array(Schema.String),
+	order: optional(Schema.Array(Schema.String)),
 });
-export const TabUpdate = Schema.Struct({
-	id: Schema.String,
-	layout: Schema.optional(Layout),
-	mfact: Schema.optional(Schema.Number),
-	label: Schema.optional(Schema.String),
-});
-export const TabId = Schema.Struct({ id: Schema.String });
+export type TabBatch = typeof TabBatch.Type;
 
 export class TabError extends Schema.TaggedError<TabError>()("Server.TabError", {
 	message: Schema.String,
 }) {}
 
-/**
- * One placed widget on the desk. `tags` is its webwm mask: the tabs it shows on, by their
- * bits. `props` and `params` are the widget's own JSON; the server keeps them as given.
- */
-export const Instance = Schema.Struct({
-	id: Schema.String,
-	kind: Schema.String,
-	tags: Schema.Number,
-	props: Schema.Json,
-	pinned: Schema.Boolean,
-	title: Schema.optionalKey(Schema.String),
-	address: Schema.optionalKey(Schema.String),
-	params: Schema.optionalKey(Schema.Json),
-	openedBy: Schema.optionalKey(Schema.String),
+export const DockDefault = Schema.Struct({
+	context: Schema.String,
+	rp: PaneDock,
+	bp: PaneDock,
 });
-export type Instance = typeof Instance.Type;
+export type DockDefault = typeof DockDefault.Type;
 
-/** Every widget on every tab, with the desk-wide tile and focus order over their ids. */
-export const Desk = Schema.Struct({
-	instances: Schema.Array(Instance),
-	tileOrder: Schema.Array(Schema.String),
-	focusOrder: Schema.Array(Schema.String),
+export const Prefs = Schema.Struct({
+	activeTabId: optional(Schema.String),
+	lpWidth: Schema.Finite,
+	lpOpened: Schema.Boolean,
+	theme: Schema.Literals(["dark", "light"]),
+	framing: Schema.Literals(["hybrid", "inset", "flush"]),
+	tabStyle: Schema.Literals(["capsule", "connected", "underline"]),
+	trayGap: Schema.Finite,
+	sheetRadius: Schema.Finite,
+	titlebarHeight: Schema.Finite,
+	extrasHeaderHeight: Schema.Finite,
+	inactiveDim: Schema.Finite,
+	focusStrength: Schema.Finite,
+	shortcuts: Schema.Record(Schema.String, Schema.String),
+	dockOverrides: Schema.Record(Schema.String, Schema.Literals(["right", "bottom"])),
 });
-export type Desk = typeof Desk.Type;
+export type Prefs = typeof Prefs.Type;
 
-export class DeskError extends Schema.TaggedError<DeskError>()("Server.DeskError", {
-	message: Schema.String,
-}) {}
+export const DEFAULT_PREFS: Prefs = {
+	lpWidth: 236,
+	lpOpened: true,
+	theme: "dark",
+	framing: "hybrid",
+	tabStyle: "capsule",
+	trayGap: 6,
+	sheetRadius: 10,
+	titlebarHeight: 40,
+	extrasHeaderHeight: 30,
+	inactiveDim: 14,
+	focusStrength: 100,
+	shortcuts: {},
+	dockOverrides: {},
+};
 
 /**
  * The `codework` executable the app uses, and its `--version`, or why that failed. `custom` when it
@@ -772,6 +825,8 @@ export const ListedThread = Schema.Struct({
 	machine: Schema.Struct({ id: Schema.String, name: Schema.String }),
 	project: Schema.Struct({ id: Schema.String, name: Schema.String }),
 	runState: RunState,
+	runOutcome: optional(RunOutcome),
+	runError: optional(RunError),
 	status: ThreadStatus,
 	priority: Priority,
 	groupingId: Schema.NullOr(Schema.String),
@@ -1168,29 +1223,29 @@ export const Api = RpcGroup.make(
 	Rpc.make("tabs.list", {
 		success: Schema.Array(Tab),
 	}),
-	Rpc.make("tabs.create", {
-		payload: TabCreate,
-		success: Tab,
-		error: TabError,
-	}),
-	Rpc.make("tabs.update", {
-		payload: TabUpdate,
+	Rpc.make("tabs.put", {
+		payload: Tab,
 		success: Schema.Void,
 		error: TabError,
 	}),
-	Rpc.make("tabs.delete", {
-		payload: TabId,
-		success: Schema.Void,
+	Rpc.make("tabs.batch", {
+		payload: TabBatch,
+		success: Schema.Array(Tab),
 		error: TabError,
 	}),
-	Rpc.make("desk.get", {
-		success: Desk,
+	Rpc.make("dock.list", {
+		success: Schema.Array(DockDefault),
 	}),
-	/** Replaces the whole desk; both orders must name every instance exactly once. */
-	Rpc.make("desk.save", {
-		payload: Desk,
+	Rpc.make("dock.put", {
+		payload: DockDefault,
 		success: Schema.Void,
-		error: DeskError,
+	}),
+	Rpc.make("prefs.get", {
+		success: Schema.NullOr(Prefs),
+	}),
+	Rpc.make("prefs.put", {
+		payload: Prefs,
+		success: Schema.Void,
 	}),
 	/**
 	 * Every server, the built-in one first, then in the order added: as last checked, then again each

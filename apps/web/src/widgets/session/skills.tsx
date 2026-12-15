@@ -6,7 +6,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { CaretDownIcon } from "@phosphor-icons/react";
 import { Server } from "../../kernel/rpc";
-import { useElementSize } from "../../wm/size";
+import { useElementSize } from "../../hooks/size";
 import { useNowMinute } from "@/hooks/now";
 import { capitalized } from "@/lib/utils";
 import { ago } from "../time";

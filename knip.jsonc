@@ -21,6 +21,13 @@
 			// Vite+ pack bundles each by path; package.mjs hands electron-builder its config.
 			"entry": ["src/main.ts!", "src/preload.ts!", "electron.config.ts"],
 		},
+		"apps/ui": {
+			"entry": ["src/tokens.css"],
+			"ignoreIssues": {
+				"src/*.tsx": ["exports", "nsExports", "duplicates"],
+				"src/*.ts": ["exports", "nsExports", "duplicates"],
+			},
+		},
 		"apps/web": {
 			// index.html links the themes stylesheet.
 			"entry": ["src/themes.css"],

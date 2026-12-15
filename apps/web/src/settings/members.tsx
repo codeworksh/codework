@@ -17,17 +17,11 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
+import { Skeleton } from "@codeworksh/ui";
 import {
 	createInviteAtom,
 	meAtom,
@@ -39,6 +33,7 @@ import {
 	workspaceInvitesAtom,
 	workspaceMembersAtom,
 } from "../kernel/relay";
+import { openInShell } from "../shell/shell";
 import { Group, Page, Placeholder, quietField, Section } from "./blocks";
 import { EmptyState, SearchField } from "./controls";
 
@@ -240,7 +235,6 @@ function MembersView({
 	readonly membersResult: AsyncResult.AsyncResult<ReadonlyArray<Relay.Member>, unknown>;
 	readonly invitesResult: AsyncResult.AsyncResult<ReadonlyArray<Relay.Invite>, unknown> | undefined;
 }) {
-	const navigate = useNavigate();
 	const updateRole = useAtomSet(updateMemberRoleAtom, { mode: "promise" });
 	const removeMember = useAtomSet(removeMemberAtom, { mode: "promise" });
 	const resendInvite = useAtomSet(resendInviteAtom, { mode: "promise" });
@@ -325,7 +319,7 @@ function MembersView({
 			.then(() => {
 				if (leaving) {
 					toast.success("Left Workspace", { description: workspace.name });
-					void navigate({ to: "/", replace: true });
+					openInShell("codework://newtab", { where: "current", focus: true });
 				} else {
 					toast.success("Member Removed", { description: nameOf(current.member) });
 				}
@@ -358,8 +352,8 @@ function MembersView({
 						<div className="w-52">
 							<SearchField value={query} onChange={setQuery} label="Search people" placeholder="Search" />
 						</div>
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
+						<Menu>
+							<MenuTrigger asChild>
 								<Button
 									variant="outline"
 									size="sm"
@@ -370,10 +364,10 @@ function MembersView({
 									{FILTERS[filter]}
 									<CaretDownIcon size={11} className="text-ink-muted" aria-hidden />
 								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end" className="min-w-0">
+							</MenuTrigger>
+							<MenuContent align="end" className="min-w-0">
 								{filters.map((option) => (
-									<DropdownMenuItem
+									<MenuItem
 										key={option}
 										onSelect={() => {
 											if (option === filter) return;
@@ -386,10 +380,10 @@ function MembersView({
 										<span className="flex w-3.5 justify-end">
 											{filter === option && <CheckIcon size={13} aria-hidden />}
 										</span>
-									</DropdownMenuItem>
+									</MenuItem>
 								))}
-							</DropdownMenuContent>
-						</DropdownMenu>
+							</MenuContent>
+						</Menu>
 					</div>
 				}
 			>
@@ -648,8 +642,8 @@ function MemberRow({
 						{ROLE_LABELS[member.role]}
 					</span>
 				) : (
-					<DropdownMenu>
-						<DropdownMenuTrigger
+					<Menu>
+						<MenuTrigger
 							aria-label={`Role of ${name}: ${ROLE_LABELS[member.role]}`}
 							disabled={locked}
 							style={ink}
@@ -658,36 +652,36 @@ function MemberRow({
 						>
 							{ROLE_LABELS[member.role]}
 							<CaretDownIcon size={10} weight="bold" className="opacity-60" aria-hidden />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="min-w-0">
+						</MenuTrigger>
+						<MenuContent align="end" className="min-w-0">
 							{roles.map((role) => (
-								<DropdownMenuItem key={role} onSelect={() => onRole(role)} className={MENU_ITEM}>
+								<MenuItem key={role} onSelect={() => onRole(role)} className={MENU_ITEM}>
 									<span className="flex-1">{ROLE_LABELS[role]}</span>
 									<span className="flex w-3.5 justify-end">
 										{member.role === role && <CheckIcon size={13} aria-hidden />}
 									</span>
-								</DropdownMenuItem>
+								</MenuItem>
 							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
+						</MenuContent>
+					</Menu>
 				)}
 			</div>
 			<div className="flex w-7 shrink-0 justify-end">
 				{(onRemove !== undefined || onLeave !== undefined) && (
-					<DropdownMenu>
+					<Menu>
 						<MoreTrigger label={`More for ${name}`} disabled={locked} />
-						<DropdownMenuContent align="end" className="min-w-0">
+						<MenuContent align="end" className="min-w-0">
 							{onRemove !== undefined ? (
-								<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onRemove}>
+								<MenuItem variant="destructive" className={MENU_ITEM} onSelect={onRemove}>
 									Remove from Workspace
-								</DropdownMenuItem>
+								</MenuItem>
 							) : (
-								<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onLeave}>
+								<MenuItem variant="destructive" className={MENU_ITEM} onSelect={() => onLeave?.()}>
 									Leave Workspace
-								</DropdownMenuItem>
+								</MenuItem>
 							)}
-						</DropdownMenuContent>
-					</DropdownMenu>
+						</MenuContent>
+					</Menu>
 				)}
 			</div>
 		</div>
@@ -731,18 +725,18 @@ function InviteRow({
 				</span>
 			</div>
 			<div className="flex w-7 shrink-0 justify-end">
-				<DropdownMenu>
+				<Menu>
 					<MoreTrigger label={`More for ${invite.email}`} disabled={locked} />
-					<DropdownMenuContent align="end" className="min-w-0">
-						<DropdownMenuItem className={MENU_ITEM} onSelect={onResend}>
+					<MenuContent align="end" className="min-w-0">
+						<MenuItem className={MENU_ITEM} onSelect={onResend}>
 							Resend Invite
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onRevoke}>
+						</MenuItem>
+						<MenuSeparator />
+						<MenuItem variant="destructive" className={MENU_ITEM} onSelect={onRevoke}>
 							Revoke Invite
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 			</div>
 		</div>
 	);
@@ -751,7 +745,7 @@ function InviteRow({
 /** A row's "…" button; its 28px face takes clicks across 40px. */
 function MoreTrigger({ label, disabled }: { readonly label: string; readonly disabled: boolean }) {
 	return (
-		<DropdownMenuTrigger asChild>
+		<MenuTrigger asChild>
 			<Button
 				variant="ghost"
 				size="icon-sm"
@@ -761,7 +755,7 @@ function MoreTrigger({ label, disabled }: { readonly label: string; readonly dis
 			>
 				<DotsThreeIcon size={16} weight="bold" aria-hidden />
 			</Button>
-		</DropdownMenuTrigger>
+		</MenuTrigger>
 	);
 }
 

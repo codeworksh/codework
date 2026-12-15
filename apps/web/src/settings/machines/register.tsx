@@ -5,8 +5,8 @@ import { useId, useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { approveAtom, inspectAtom, relayFailure } from "../../kernel/relay";
 import { quietField } from "../blocks";
 import { Failure, osName } from "./shared";

@@ -11,13 +11,7 @@ import type { Grouping } from "@codeworksh/contract";
 import type { DragEvent, ReactNode } from "react";
 
 import { MENU_ROW, MenuChoice } from "@/components/menu";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { failed } from "./common";
 import { deleteGroup, updateGroup } from "./data";
 import { COLORS, Dot, PRIORITY, PriorityIcon, STATUS, StatusIcon } from "./marks";
@@ -126,23 +120,23 @@ export function SectionHeader({
 						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 group-hover/header:opacity-100"
 						aria-hidden
 					/>
-					<DropdownMenu>
-						<DropdownMenuTrigger
+					<Menu>
+						<MenuTrigger
 							aria-label={`${group.name} actions`}
 							className="grid size-5 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
 						>
 							<DotsThreeIcon className="size-3.5" aria-hidden />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent
+						</MenuTrigger>
+						<MenuContent
 							align="end"
 							className="min-w-40"
 							// Rename opens a field that takes focus; the menu must not take it back as it closes.
-							onCloseAutoFocus={(event) => event.preventDefault()}
+							finalFocus="none"
 						>
-							<DropdownMenuItem className={MENU_ROW} onSelect={() => onRename(group.id)}>
+							<MenuItem className={MENU_ROW} onSelect={() => onRename(group.id)}>
 								<PencilSimpleIcon aria-hidden />
 								Rename
-							</DropdownMenuItem>
+							</MenuItem>
 							<MenuChoice
 								label="Color"
 								mark={<PaletteIcon aria-hidden />}
@@ -155,7 +149,7 @@ export function SectionHeader({
 								onChange={(color) => void update({ payload: { groupingId: group.id, color } }).catch(failed)}
 								after={
 									group.color === null ? undefined : (
-										<DropdownMenuItem
+										<MenuItem
 											className={MENU_ROW}
 											onSelect={() =>
 												void update({ payload: { groupingId: group.id, color: null } }).catch(failed)
@@ -163,22 +157,22 @@ export function SectionHeader({
 										>
 											<Dot color={null} />
 											Remove
-										</DropdownMenuItem>
+										</MenuItem>
 									)
 								}
 							/>
 							{/* Apart from the rest, so a delete is never one row away from a rename. */}
-							<DropdownMenuSeparator />
-							<DropdownMenuItem
+							<MenuSeparator />
+							<MenuItem
 								variant="destructive"
 								className={MENU_ROW}
 								onSelect={() => void remove({ payload: { groupingId: group.id } }).catch(failed)}
 							>
 								<TrashIcon aria-hidden />
 								Delete
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
+							</MenuItem>
+						</MenuContent>
+					</Menu>
 				</>
 			)}
 		</div>

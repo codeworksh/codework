@@ -47,6 +47,7 @@
 						"name": "Board"
 					},
 					"runState": "idle",
+					"runOutcome": "succeeded",
 					"status": "working",
 					"priority": 0,
 					"groupingId": null,
@@ -75,6 +76,7 @@
 						"name": "Board"
 					},
 					"runState": "idle",
+					"runOutcome": "succeeded",
 					"status": "review",
 					"priority": 0,
 					"groupingId": null,
@@ -97,6 +99,7 @@
 						"name": "Board"
 					},
 					"runState": "idle",
+					"runOutcome": "succeeded",
 					"status": "review",
 					"priority": 0,
 					"groupingId": null,
@@ -130,6 +133,7 @@
 						"name": "Board"
 					},
 					"runState": "idle",
+					"runOutcome": "succeeded",
 					"status": "cancelled",
 					"priority": 0,
 					"groupingId": null,

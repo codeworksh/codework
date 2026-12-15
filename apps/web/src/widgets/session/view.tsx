@@ -1,7 +1,7 @@
 import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
 import { RegistryContext, useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
-import { useBus, useEvents, useFrame, useShell, type WidgetProps } from "@codeworksh/widget/view";
+import { Slot, useBus, useEvents, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
@@ -18,7 +18,6 @@ import {
 } from "react";
 
 import { Logo } from "@/components/logo";
-import { observeVisibleAnimation } from "@/lib/visible";
 import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
 import { useModelName, useModelsNotice } from "@/components/model";
 import { threadAddress, threadRef } from "./address";
@@ -34,6 +33,7 @@ import { type Handoff, handoffs } from "./handoff";
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
 import { useNowSecond } from "../../hooks/now";
 import { serversAtom } from "../../kernel/servers";
+import { SessionPromptSeat } from "../../shell/interact";
 import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
 import { type Info, Json, type ThreadRef, threadKey, topics, type Update } from "./schema";
@@ -54,20 +54,20 @@ const PAGE = 60;
 // Shared reading width for the transcript and floating composer.
 const contentWidth = "mx-auto w-full max-w-conversation";
 
-export function Session({ address, instanceId }: WidgetProps<unknown>) {
+export function Session({ address, paneId, compact = false }: ViewRenderProps) {
 	const thread = threadRef(address);
 	const key = thread === undefined ? (address ?? "") : threadKey(thread);
-	// The thread this frame showed before, so a switch can keep it in view while the next one loads.
+	// The thread this pane showed before, so a switch can keep it in view while the next one loads.
 	const [shown, setShown] = useState<{ readonly key: string; readonly previous?: string }>({ key });
 	if (shown.key !== key) setShown({ key, previous: shown.key });
 	useAtomMount(menuThreads);
-	const [settings, setSettings] = useSettings(instanceId);
+	const [settings, setSettings] = useSettings(paneId);
 	if (thread === undefined) return <p className="p-3 text-ink-muted">Not a session: {address}</p>;
 	// The thread stays mounted under its project's settings, so it comes back as it was left.
 	return (
 		<>
 			<div hidden={settings} className="h-full">
-				<Conversation key={key} thread={thread} instanceId={instanceId} previous={shown.previous} />
+				<Conversation key={key} thread={thread} paneId={paneId} compact={compact} previous={shown.previous} />
 			</div>
 			{settings && <ProjectSettings sessionId={thread.sessionId} onBack={() => setSettings(false)} />}
 		</>
@@ -439,15 +439,16 @@ const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
 
 function Conversation({
 	thread,
-	instanceId,
+	paneId,
+	compact,
 	previous,
 }: {
 	readonly thread: ThreadRef;
-	readonly instanceId: string;
+	readonly paneId: string;
+	readonly compact: boolean;
 	/** The thread shown before this one; its last state stands in, inert, while this one loads. */
 	readonly previous: string | undefined;
 }) {
-	const { setTitle, setIcon, setTab } = useFrame();
 	const { state: loaded, loadOlder, message } = useConversation(thread);
 	const slow = useSlow(loaded.status === "loading");
 	// Prompts sent while idle, shown before the backend echoes them: it queues a prompt before the
@@ -531,7 +532,10 @@ function Conversation({
 			.catch(() => undefined)
 			.then((forked) => {
 				if (forked?._tag === "Forked")
-					shell.open(threadAddress({ sessionId: thread.sessionId, threadId: forked.threadId }), { mode: "new" });
+					shell.open(threadAddress({ sessionId: thread.sessionId, threadId: forked.threadId }), {
+						where: "split-right",
+						focus: true,
+					});
 				else setForkError(forked?.message ?? "The CodeWork server is not reachable.");
 			});
 	});
@@ -542,22 +546,20 @@ function Conversation({
 	const project = listed?.project ?? (state.status === "ready" ? state.info.project : undefined);
 	const projectName = project?.name;
 
-	const [settings] = useSettings(instanceId);
-	useEffect(() => {
-		if (settings) {
-			setTitle("Settings", projectName);
-			setTab(projectName === undefined ? "Settings" : `${projectName} / Settings`);
-			return;
-		}
-		if (title === undefined) return;
-		// The project leads, so sessions from different projects tell apart at a glance.
-		setTitle(title, projectName);
-		// The project's folder icon, as in the sessions sidebar. The run's state shows on the tab
-		// just above, so the frame does not repeat it.
-		if (projectName !== undefined) setIcon(<FolderIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />);
-		// While focused, the tab reads as this session: its project, then its title.
-		setTab(projectName === undefined ? title : `${projectName} / ${title}`);
-	}, [settings, title, projectName, setTitle, setIcon, setTab]);
+	const [settings] = useSettings(paneId);
+	const computedTitle = settings
+		? projectName === undefined
+			? "Settings"
+			: `${projectName} / Settings`
+		: title === undefined
+			? undefined
+			: projectName === undefined
+				? title
+				: `${projectName} / ${title}`;
+	useViewMeta({
+		...(computedTitle === undefined ? {} : { title: computedTitle }),
+		icon: FolderIcon,
+	});
 
 	// Models that can't be listed first: a state that clears itself, so it can't be dismissed. Then a
 	// refused send, else why the last run failed; dismissing hides that one notice only.
@@ -607,6 +609,8 @@ function Conversation({
 		if (element === null) return;
 		const sync = () => {
 			const height = element.getBoundingClientRect().height;
+			// Hidden LRU tabs report height === 0; guard so `lastInset` never collapses.
+			if (height === 0) return;
 			lastInset = Math.ceil(height);
 			setInset(lastInset);
 		};
@@ -630,6 +634,34 @@ function Conversation({
 	const running = isRunning(view);
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
+			{!compact && (
+				<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-edge px-3 select-none">
+					<div className="flex min-w-0 items-center gap-1.5 text-xs">
+						{projectName !== undefined && (
+							<>
+								<FolderIcon size={13} className="shrink-0 text-ink-muted" aria-hidden />
+								<span className="max-w-44 shrink-0 truncate text-ink-muted">{projectName}</span>
+								<span className="shrink-0 text-ink-muted/45">/</span>
+							</>
+						)}
+						<span className="min-w-0 truncate font-medium text-ink">{title ?? "Session"}</span>
+					</div>
+					<div className="flex shrink-0 items-center gap-1">
+						<Slot
+							name="session.header"
+							props={{
+								sessionId: thread.sessionId,
+								...(thread.threadId === undefined ? {} : { threadId: thread.threadId }),
+								...(view.info.machineId === undefined ? {} : { machineId: view.info.machineId }),
+								...(view.info.project?.id === undefined ? {} : { projectId: view.info.project.id }),
+								...(view.info.spaceId === undefined ? {} : { spaceId: view.info.spaceId }),
+								compact: false,
+								readOnly,
+							}}
+						/>
+					</div>
+				</div>
+			)}
 			<StreamedContext value={message}>
 				<ForkContext value={readOnly ? undefined : forkAt}>
 					<Transcript
@@ -647,12 +679,13 @@ function Conversation({
 				className={`${contentWidth} pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pb-3 *:pointer-events-auto`}
 			>
 				{readOnly ? (
-					<div className="flex items-center justify-center gap-2 rounded-xl border border-edge bg-frame-top/95 px-4 py-2.5 text-xs text-ink-muted shadow-(--cw-card-shadow) backdrop-blur-xs">
+					<div className="flex items-center justify-center gap-2 rounded-md border border-edge bg-frame-top px-4 py-2.5 text-xs text-ink-muted">
 						<EyeIcon size={14} aria-hidden />
 						<span>View-only session from a shared workspace machine</span>
 					</div>
 				) : (
 					<>
+						<SessionPromptSeat sessionId={thread.sessionId} />
 						{/* Idle too: prompts left waiting by a stop or a failure run with the next message, so they stay in view. */}
 						{view.queued.length > 0 && (
 							<Queue
@@ -675,7 +708,7 @@ function Conversation({
 						)}
 						<SessionComposer
 							thread={thread}
-							instanceId={instanceId}
+							paneId={paneId}
 							running={running}
 							stopping={phase === "stopping"}
 							info={view.info}
@@ -729,14 +762,7 @@ function Loading({ prompt }: { readonly prompt: HistoryEntry | undefined }) {
  * (see `.loading-caret`). It runs only while on screen and its window is shown.
  */
 function LoadingCaret() {
-	return (
-		<span
-			ref={observeVisibleAnimation}
-			role="status"
-			aria-label="Loading messages"
-			className="loading-caret block h-4 w-2 rounded-[2px] bg-ink"
-		/>
-	);
+	return <span role="status" aria-label="Loading messages" className="block h-4 w-2 animate-pulse bg-ink" />;
 }
 
 const turnKey = (turn: Turn) => turn.user?.id ?? turn.replies[0]?.id ?? "empty";
@@ -774,7 +800,6 @@ function Transcript({
 	/** The composer overlay's height. */
 	readonly inset: number;
 }) {
-	const [scrolled, setScrolled] = useState(false);
 	const modelName = useModelName(state.info.hostDir, state.info.model, state.info.machineId);
 	const turns = useTurns(state.messages);
 	const lastUser = turns.at(-1)?.user;
@@ -824,14 +849,11 @@ function Transcript({
 			maintainScrollAtEndThreshold={1}
 			maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
 			onStartReached={state.more ? loadOlder : undefined}
-			onScroll={(event) => {
-				onScroll();
-				setScrolled(event.nativeEvent.contentOffset.y > 1);
-			}}
+			onScroll={onScroll}
 			tabIndex={0}
 			aria-label="Conversation"
 			data-settled={settled}
-			className={`session-transcript min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${scrolled ? "session-transcript-scrolled" : ""} ${settled ? "" : "invisible"}`}
+			className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${settled ? "" : "invisible"}`}
 			ListHeaderComponent={TRANSCRIPT_HEADER}
 			ListFooterComponent={<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />}
 		/>
@@ -924,7 +946,7 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 	return (
 		<section
 			data-prompt-pending={pending || undefined}
-			className={`transcript-turn ${contentWidth} flex flex-col pt-2 pb-2 text-body`}
+			className={`${contentWidth} flex flex-col pt-2 pb-2 text-body`}
 		>
 			{user !== undefined && (
 				<UserMessage
@@ -1219,7 +1241,7 @@ function WorkLog({
 		</span>
 	);
 	const text = live ? (
-		<span className="shimmer-text min-w-0 truncate text-body">{label}</span>
+		<span className="min-w-0 truncate text-body text-ink-muted">{label}</span>
 	) : (
 		<span
 			className={`min-w-0 flex-1 truncate text-body text-ink-muted ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
@@ -1242,9 +1264,7 @@ function WorkLog({
 				aria-expanded={open}
 				aria-label={open ? "Hide the work" : "Show the work"}
 				onClick={() => setOverride(!open)}
-				className={`group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-					open ? "zen-fold-drop" : ""
-				}`}
+				className="group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				{icon}
 				{text}
@@ -1254,12 +1274,7 @@ function WorkLog({
 					<div ref={setLiveScroller} className="zen-phase-live">
 						<div className="flex min-w-0 flex-col pb-1">
 							{steps.map((step, index) => (
-								<div
-									key={index}
-									className={`zen-fold-rail flow-root pr-4 pb-1 pl-9 last:pb-0 ${
-										index === steps.length - 1 ? "zen-fold-tail" : ""
-									} ${step.part.type === "text" ? "zen-fold-prose" : ""}`}
-								>
+								<div key={index} className="flow-root pr-4 pb-1 pl-9 last:pb-0">
 									<WorkRow {...step} live={working && index === steps.length - 1} />
 								</div>
 							))}
@@ -1353,7 +1368,7 @@ function StepChevron({ open }: { readonly open: boolean }) {
 function ThinkingWorkRow({
 	reply,
 	at,
-	live = false,
+	live: _live = false,
 }: {
 	readonly reply: HistoryEntry;
 	readonly at: number;
@@ -1370,18 +1385,14 @@ function ThinkingWorkRow({
 				onClick={() => setOpen(!open)}
 				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
 			>
-				<span
-					className={`min-w-0 flex-1 truncate text-body text-ink-muted transition-colors duration-150 ease-out group-hover:text-ink-secondary ${
-						live && !open ? "zen-thinking-pulse" : ""
-					}`}
-				>
+				<span className="min-w-0 flex-1 truncate text-body text-ink-muted group-hover:text-ink-secondary">
 					{open ? "Thinking" : summary}
 				</span>
 				<StepChevron open={open} />
 			</button>
 			<WorkStepDetail open={open}>
-				<div className="min-w-0 pb-2">
-					<Markdown text={text} className="agent-reasoning" />
+				<div className="min-w-0 pb-2 text-ink-muted">
+					<Markdown text={text} />
 				</div>
 			</WorkStepDetail>
 		</div>
@@ -1457,7 +1468,7 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 						))}
 				</span>
 				{running ? (
-					<CircleNotchIcon className="zen-tool-spin size-3.5 shrink-0 text-ink-muted" aria-hidden />
+					<CircleNotchIcon className="size-3.5 shrink-0 animate-spin text-ink-muted" aria-hidden />
 				) : (
 					failed && <XIcon className="size-3.5 shrink-0 text-destructive" weight="bold" aria-hidden />
 				)}

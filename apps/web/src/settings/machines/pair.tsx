@@ -5,8 +5,8 @@ import { type ComponentProps, type FormEvent, useId, useRef, useState } from "re
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { bindEndpointAtom, meAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";

@@ -1,74 +1,369 @@
 import {
-	CaretRightIcon,
-	ChatsIcon,
-	CheckIcon,
-	FolderPlusIcon,
-	GearSixIcon,
-	TreeStructureIcon,
-} from "@phosphor-icons/react";
-import { useAtom, useAtomSet } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
-import { Atom } from "effect/reactivity";
-import { useEffect, useState } from "react";
-
-import {
+	Button,
+	cn,
 	CommandDialog,
 	CommandEmpty,
 	CommandGroup,
 	CommandInput,
 	CommandItem,
 	CommandList,
-} from "@/components/ui/command";
+	Dialog,
+	DialogBackdrop,
+	DialogContent,
+	Input,
+} from "@codeworksh/ui";
+import { useRegistry, useShell } from "@codeworksh/widget/view";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { CaretRightIcon, CheckIcon, FolderPlusIcon, GearSixIcon } from "@phosphor-icons/react";
+import { Atom } from "effect/reactivity";
+import { useEffect, useMemo, useRef, useState } from "react";
+
 import { type MachineEntry, useStartMachine } from "@/components/machine";
 import { isTheme, previewTheme, THEMES, themeAtom } from "../theme";
+import { appPromptAtom, type PendingPrompt } from "./interact";
+import { formatShortcut } from "./shortcuts";
 import { AddProject, PALETTE_LIST, type View } from "./sources";
-import { paletteShortcut } from "./switcher";
 import { Swatch } from "./swatch";
 
-const GO_PROJECTS = "navigation:projects";
-const GO_THREADS = "navigation:threads";
 const ADD_PROJECT = "projects:add";
 const THEME_SETTINGS = "settings:themes";
 
-/**
- * Whether the palette is open, and the steps opened past its root list, each with what was typed.
- * Add Project's machine is the start page's when it opened: every step adds to that one.
- */
-const paletteAtom = Atom.make<{
-	open: boolean;
-	stack: ReadonlyArray<{ view: View; query: string }>;
-	machine?: MachineEntry | undefined;
+export const paletteAtom = Atom.make<{
+	readonly open: boolean;
+	readonly stack: ReadonlyArray<{ readonly view: View; readonly query: string }>;
+	readonly machine?: MachineEntry | undefined;
 }>({
 	open: false,
 	stack: [],
 }).pipe(Atom.keepAlive);
 
-/** Opens the palette at Add Project's sources. */
+/** Opens the palette directly at Add Project's sources step. */
 export function useAddProject() {
 	const setPalette = useAtomSet(paletteAtom);
 	const { machine } = useStartMachine();
 	return () => setPalette({ open: true, stack: [{ view: { kind: "sources" }, query: "" }], machine });
 }
 
+const VIRTUAL_ROW_HEIGHT = 36;
+const VIRTUAL_VIEWPORT_HEIGHT = 288;
+const VIRTUAL_OVERSCAN = 6;
+
 /**
- * The Cmd+K command palette. Highlighting a theme with the keyboard previews it;
- * Enter keeps the highlighted one and closing without choosing restores the saved one. The pointer
- * only picks: hovering neither moves the highlight nor previews.
+ * Command Palette (`⌘K`) + Rex app-scoped `interact.input` / `interact.pick` / `interact.confirm` host.
+ * Virtualizes `pick` lists up to 2,000 items, disables filtering during `input`, and focuses Cancel
+ * by default on `danger: true` confirmations.
  */
 export function Palette() {
-	const navigate = useNavigate();
+	const prompt = useAtomValue(appPromptAtom);
+	if (prompt !== null) {
+		return <PromptPaletteDialog key={prompt.id} prompt={prompt} />;
+	}
+	return <CommandPaletteDialog />;
+}
+
+function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
+	const [text, setText] = useState(() =>
+		prompt.kind === "input"
+			? (prompt.options.value ?? "")
+			: prompt.kind === "pick"
+				? (prompt.options.value ?? "")
+				: "",
+	);
+	const [selected, setSelected] = useState<ReadonlySet<string>>(() => {
+		const init = new Set<string>();
+		if (prompt.kind === "pick") {
+			for (const item of prompt.options.items) {
+				if (typeof item !== "string" && item.selected) init.add(item.id);
+			}
+		}
+		return init;
+	});
+	const [activeIdx, setActiveIdx] = useState(0);
+	const [scrollTop, setScrollTop] = useState(0);
+	const cancelRef = useRef<HTMLButtonElement>(null);
+
+	useEffect(() => {
+		if (prompt.kind === "confirm" && prompt.options.danger) {
+			requestAnimationFrame(() => cancelRef.current?.focus());
+		}
+	}, [prompt]);
+
+	const normalizedItems = useMemo(() => {
+		if (prompt.kind !== "pick") return [];
+		const needle = text.trim().toLowerCase();
+		const all = prompt.options.items.map((raw) =>
+			typeof raw === "string"
+				? { id: raw, title: raw, subtitle: undefined, detail: undefined }
+				: { id: raw.id, title: raw.title ?? raw.id, subtitle: raw.subtitle, detail: raw.detail },
+		);
+		if (needle === "") return all;
+		return all.filter(
+			(item) =>
+				item.title.toLowerCase().includes(needle) ||
+				item.id.toLowerCase().includes(needle) ||
+				(item.subtitle?.toLowerCase().includes(needle) ?? false),
+		);
+	}, [prompt, text]);
+
+	const dismiss = () => prompt.resolve({ ok: false, why: "cancelled" });
+
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open) dismiss();
+			}}
+		>
+			<DialogBackdrop />
+			<DialogContent className="w-full max-w-lg p-0 overflow-hidden">
+				<div className="border-b border-[var(--cw-edge)] px-[var(--cw-space-4)] py-[var(--cw-space-3)]">
+					<h2 className="text-[14px] font-semibold text-[var(--cw-ink)]">{prompt.options.title}</h2>
+					{prompt.kind === "confirm" && prompt.options.description && (
+						<p className="mt-1 text-[12.5px] text-[var(--cw-ink-muted)]">{prompt.options.description}</p>
+					)}
+				</div>
+
+				{prompt.kind === "input" && (
+					<form
+						className="flex flex-col gap-3 p-[var(--cw-space-4)]"
+						onSubmit={(e) => {
+							e.preventDefault();
+							prompt.resolve({ ok: true, value: text });
+						}}
+					>
+						<Input
+							autoFocus
+							value={text}
+							placeholder={prompt.options.placeholder}
+							onValueChange={(next) => setText(next)}
+						/>
+						<div className="flex items-center justify-between gap-2">
+							<div>
+								{prompt.options.restoreDefault && (
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										onClick={() => prompt.resolve({ ok: true, value: prompt.options.restoreDefault!.value })}
+									>
+										{prompt.options.restoreDefault.label}
+									</Button>
+								)}
+							</div>
+							<div className="flex items-center gap-2">
+								<Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+									Cancel
+								</Button>
+								<Button type="submit" size="sm" variant="primary">
+									{prompt.options.confirm ?? (text ? `Use “${text}”` : "Confirm")}
+								</Button>
+							</div>
+						</div>
+					</form>
+				)}
+
+				{prompt.kind === "confirm" && (
+					<div className="flex items-center justify-end gap-2 p-[var(--cw-space-4)]">
+						<button
+							ref={cancelRef}
+							type="button"
+							onClick={() => prompt.resolve({ ok: true, value: false })}
+							className="h-8 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-3 text-[13px] font-medium text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
+						>
+							{prompt.options.cancel ?? "Cancel"}
+						</button>
+						<Button
+							size="default"
+							variant={prompt.options.danger ? "destructive" : "primary"}
+							autoFocus={!prompt.options.danger}
+							onClick={() => prompt.resolve({ ok: true, value: true })}
+						>
+							{prompt.options.confirm ?? "Confirm"}
+						</Button>
+					</div>
+				)}
+
+				{prompt.kind === "pick" && (
+					<div className="flex flex-col">
+						<div className="border-b border-[var(--cw-edge)] p-[var(--cw-space-2)]">
+							<Input
+								autoFocus
+								value={text}
+								placeholder={prompt.options.placeholder ?? "Filter options…"}
+								onValueChange={(next) => {
+									setText(next);
+									setActiveIdx(0);
+								}}
+								onKeyDown={(e) => {
+									if (e.key === "ArrowDown") {
+										e.preventDefault();
+										setActiveIdx((i) => Math.min(Math.max(0, normalizedItems.length - 1), i + 1));
+									} else if (e.key === "ArrowUp") {
+										e.preventDefault();
+										setActiveIdx((i) => Math.max(0, i - 1));
+									} else if (e.key === "Enter") {
+										e.preventDefault();
+										const hit = normalizedItems[activeIdx];
+										if (hit !== undefined && !prompt.options.multiple) {
+											prompt.resolve({ ok: true, value: hit.id });
+										} else if (prompt.options.allowOther && text.trim() !== "") {
+											prompt.resolve({ ok: true, value: { text: text.trim() } });
+										}
+									}
+								}}
+							/>
+						</div>
+
+						{/* Virtualized viewport (supports up to 2,000 items cleanly) */}
+						<div
+							role="listbox"
+							aria-multiselectable={prompt.options.multiple || undefined}
+							onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+							style={{
+								height: Math.min(
+									VIRTUAL_VIEWPORT_HEIGHT,
+									Math.max(VIRTUAL_ROW_HEIGHT * 2, normalizedItems.length * VIRTUAL_ROW_HEIGHT + 8),
+								),
+							}}
+							className="relative overflow-y-auto p-1"
+						>
+							{normalizedItems.length === 0 ? (
+								<div className="flex h-full items-center justify-center text-[12.5px] text-[var(--cw-ink-muted)]">
+									{prompt.options.allowOther && text.trim() !== ""
+										? `Press Enter to use “${text.trim()}”`
+										: "No matching items"}
+								</div>
+							) : (
+								<div style={{ height: normalizedItems.length * VIRTUAL_ROW_HEIGHT, position: "relative" }}>
+									{(() => {
+										const start = Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_HEIGHT) - VIRTUAL_OVERSCAN);
+										const end = Math.min(
+											normalizedItems.length,
+											Math.ceil((scrollTop + VIRTUAL_VIEWPORT_HEIGHT) / VIRTUAL_ROW_HEIGHT) +
+												VIRTUAL_OVERSCAN,
+										);
+										return normalizedItems.slice(start, end).map((item, offset) => {
+											const idx = start + offset;
+											const checked = selected.has(item.id);
+											return (
+												<button
+													key={item.id}
+													type="button"
+													role="option"
+													aria-selected={prompt.options.multiple ? checked : idx === activeIdx}
+													style={{
+														position: "absolute",
+														top: idx * VIRTUAL_ROW_HEIGHT,
+														left: 0,
+														right: 0,
+														height: VIRTUAL_ROW_HEIGHT,
+													}}
+													onMouseEnter={() => setActiveIdx(idx)}
+													onClick={() => {
+														if (prompt.options.multiple) {
+															setSelected((prev) => {
+																const next = new Set(prev);
+																if (next.has(item.id)) next.delete(item.id);
+																else next.add(item.id);
+																return next;
+															});
+														} else {
+															prompt.resolve({ ok: true, value: item.id });
+														}
+													}}
+													className={cn(
+														"flex items-center justify-between gap-2 rounded-[var(--cw-radius-sm)] px-2.5 text-left text-[13px]",
+														idx === activeIdx
+															? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]"
+															: "text-[var(--cw-ink-secondary)]",
+													)}
+												>
+													<div className="min-w-0 flex-1">
+														<div className="truncate font-medium">{item.title}</div>
+														{item.subtitle && (
+															<div className="truncate text-[11px] text-[var(--cw-ink-muted)]">
+																{item.subtitle}
+															</div>
+														)}
+													</div>
+													{prompt.options.multiple && checked && (
+														<CheckIcon
+															size={14}
+															className="shrink-0 text-[var(--cw-brand)]"
+															aria-hidden
+														/>
+													)}
+												</button>
+											);
+										});
+									})()}
+								</div>
+							)}
+						</div>
+
+						{(prompt.options.multiple || prompt.options.allowOther) && (
+							<div className="flex items-center justify-end gap-2 border-t border-[var(--cw-edge)] p-[var(--cw-space-2)]">
+								{prompt.options.allowOther && text.trim() !== "" && (
+									<Button
+										size="sm"
+										variant="secondary"
+										onClick={() => prompt.resolve({ ok: true, value: { text: text.trim() } })}
+									>
+										Use “{text.trim()}”
+									</Button>
+								)}
+								<Button size="sm" variant="ghost" onClick={dismiss}>
+									Cancel
+								</Button>
+								{prompt.options.multiple && (
+									<Button
+										size="sm"
+										variant="primary"
+										onClick={() => {
+											const ordered = prompt.options.items
+												.map((raw) => (typeof raw === "string" ? raw : raw.id))
+												.filter((id) => selected.has(id));
+											prompt.resolve({ ok: true, value: ordered });
+										}}
+									>
+										{prompt.options.confirm ?? `Confirm (${selected.size})`}
+									</Button>
+								)}
+							</div>
+						)}
+					</div>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function CommandPaletteDialog() {
+	const shell = useShell();
+	const registry = useRegistry();
 	const [{ open, stack, machine }, setPalette] = useAtom(paletteAtom);
 	const start = useStartMachine().machine;
 	const step = stack.at(-1);
 	const [saved, setTheme] = useAtom(themeAtom);
-	// The highlighted item, controlled so each opening starts at the top.
-	const [value, setValue] = useState(GO_THREADS);
+	const [value, setValue] = useState<string | null>("");
+	const [rootQuery, setRootQuery] = useState("");
+
+	const commands = registry.commands();
+	const groups = useMemo(() => {
+		const grouped = new Map<string, Array<(typeof commands)[number]>>();
+		for (const cmd of commands) {
+			const group = cmd.group ?? "Commands";
+			const list = grouped.get(group) ?? [];
+			list.push(cmd);
+			grouped.set(group, list);
+		}
+		return [...grouped.entries()];
+	}, [commands]);
 
 	const show = (next: boolean) => {
-		if (next) {
-			setValue(GO_THREADS);
-		} else {
+		if (!next) {
 			previewTheme(saved);
+			setRootQuery("");
 		}
 		setPalette({ open: next, stack: [] });
 	};
@@ -89,17 +384,6 @@ export function Palette() {
 			machine,
 		});
 
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (!paletteShortcut(event)) return;
-			event.preventDefault();
-			show(!open);
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	});
-
-	// Closes without putting the saved theme back: the action may have just chosen another.
 	const run = (action: () => void) => {
 		setPalette({ open: false, stack: [] });
 		action();
@@ -109,19 +393,18 @@ export function Palette() {
 		<CommandDialog
 			open={open}
 			onOpenChange={show}
-			showCloseButton={false}
-			// No open/close animation: it is keyboard-opened and used many times a day. One height for
-			// every step and listing, so moving through them never resizes it.
-			className="top-[20%] flex h-[min(440px,70vh)] translate-y-0 flex-col data-[state=closed]:animate-none! data-[state=open]:animate-none! sm:max-w-xl"
+			className="flex h-[min(440px,70vh)] flex-col sm:max-w-xl"
 			command={{
 				value,
-				disablePointerSelection: true,
-				// Typed paths, names and URLs aren't searches; the steps filter their own rows.
-				shouldFilter: step === undefined || step.view.kind === "sources",
+				query: step === undefined ? rootQuery : step.query,
+				onQueryChange: (next) => {
+					if (step === undefined) setRootQuery(next);
+					else setQuery(next);
+				},
+				filter: step === undefined || step.view.kind === "sources" ? "fuzzy" : false,
 				onValueChange: (next) => {
 					setValue(next);
-					// A theme previews as soon as it is highlighted; leaving the list restores the saved one.
-					previewTheme(isTheme(next) ? next : saved);
+					previewTheme(next !== null && isTheme(next) ? next : saved);
 				},
 			}}
 		>
@@ -137,27 +420,32 @@ export function Palette() {
 				/>
 			) : (
 				<>
-					<CommandInput placeholder="Type a command or search…" />
+					<CommandInput autoFocus placeholder="Type a command or search…" />
 					<CommandList className={PALETTE_LIST}>
 						<CommandEmpty>No Results</CommandEmpty>
-						<CommandGroup heading="Navigation">
-							<CommandItem
-								value={GO_THREADS}
-								keywords={["all threads", "go", "issues", "list", "status", "priority", "groups"]}
-								onSelect={() => run(() => void navigate({ to: "/threads" }))}
-							>
-								<ChatsIcon />
-								Threads
-							</CommandItem>
-							<CommandItem
-								value={GO_PROJECTS}
-								keywords={["projects", "go", "sessions", "forks", "tree"]}
-								onSelect={() => run(() => void navigate({ to: "/projects" }))}
-							>
-								<TreeStructureIcon />
-								Projects
-							</CommandItem>
-						</CommandGroup>
+						{groups.map(([heading, items]) => (
+							<CommandGroup key={heading} heading={heading}>
+								{items.map((cmd) => {
+									const Icon = cmd.icon;
+									return (
+										<CommandItem
+											key={cmd.id}
+											value={cmd.id}
+											keywords={[cmd.title, ...(cmd.subtitle ? [cmd.subtitle] : []), heading]}
+											onSelect={() => run(() => void cmd.run())}
+										>
+											{Icon !== undefined && <Icon aria-hidden />}
+											<span className="min-w-0 flex-1 truncate">{cmd.title}</span>
+											{cmd.shortcut !== undefined && (
+												<span className="ml-auto font-mono text-[11px] text-ink-muted">
+													{formatShortcut(cmd.shortcut)}
+												</span>
+											)}
+										</CommandItem>
+									);
+								})}
+							</CommandGroup>
+						))}
 						<CommandGroup heading="Projects">
 							<CommandItem
 								value={ADD_PROJECT}
@@ -177,14 +465,14 @@ export function Palette() {
 								Add Project…
 							</CommandItem>
 						</CommandGroup>
-						<CommandGroup heading="Settings">
+						<CommandGroup heading="Appearance">
 							<CommandItem
 								value={THEME_SETTINGS}
-								keywords={["change theme", "appearance", "colors"]}
-								onSelect={() => run(() => void navigate({ to: "/settings/themes" }))}
+								keywords={["change theme", "appearance", "colors", "settings"]}
+								onSelect={() => run(() => shell.open("codework://settings/themes", { focus: true }))}
 							>
 								<GearSixIcon />
-								Change theme…
+								Theme Settings…
 							</CommandItem>
 							{THEMES.map((theme) => (
 								<CommandItem

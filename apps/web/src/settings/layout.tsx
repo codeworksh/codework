@@ -1,129 +1,316 @@
 import { Relay } from "@codeworksh/schema/relay";
+import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import { ArrowLeftIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-
-import { useScrollFade } from "@/hooks/use-scroll-fade";
+import { ArrowLeftIcon, ArrowRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import { AsyncResult } from "effect/reactivity";
-import { useRef, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
-import {
-	Sidebar,
-	SidebarContent,
-	SidebarGroup,
-	SidebarGroupLabel,
-	SidebarHeader,
-	SidebarInput,
-	SidebarMenu,
-	SidebarMenuButton,
-	SidebarMenuItem,
-	SidebarRail,
-} from "@/components/ui/sidebar";
-import { SidebarFooterBar } from "../shell/footer-controls";
 import { workspaceAtom } from "../kernel/relay";
-import { useTabReturn } from "../wm/tabs";
+import { openInShell } from "../shell/shell";
+import { navHistoryAtom } from "../shell/store";
+import { UserMcpFile } from "../widgets/session/config";
+import { Group, Section } from "./blocks";
+import { ConnectorsPage } from "./connectors/page";
+import { ThisMachine } from "./machines/local";
+import { MachinePage } from "./machines/machine";
+import { MachinesSettings } from "./machines/page";
+import { THIS_MACHINE } from "./machines/shared";
+import { MembersSettings } from "./members";
+import { ProfileSettings } from "./profile";
 import { search } from "./sections";
+import { ThemesSettings } from "./themes";
 
-/** Settings replaces the sessions list within the same app shell and sidebar controls. */
-export function SettingsSidebar() {
-	const pathname = useLocation({ select: (location) => location.pathname });
-	const navigate = useNavigate();
-	const back = useTabReturn();
+const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
+
+interface SettingsNavigation {
+	readonly address: string;
+	readonly navigate: (address: string) => void;
+}
+
+const SettingsNavContext = createContext<SettingsNavigation | null>(null);
+
+/** Navigates within full-page Settings in-place, falling back to `openInShell`. */
+export function useSettingsNavigate(): (address: string) => void {
+	const ctx = useContext(SettingsNavContext);
+	return useCallback(
+		(address: string) => {
+			if (ctx !== null) {
+				ctx.navigate(address);
+			} else {
+				openInShell(address, { where: "current", focus: true });
+			}
+		},
+		[ctx],
+	);
+}
+
+/** Parses `codework://settings/<section>[/<subpath>][?<query>]`. */
+function parseSettingsAddress(address: string): {
+	readonly section: string;
+	readonly rest: string | undefined;
+	readonly searchParams: URLSearchParams;
+} {
+	const [base = "codework://settings/themes", queryString = ""] = address.split("?");
+	const prefix = "codework://settings";
+	const suffix = base.startsWith(prefix) ? base.slice(prefix.length).replace(/^\/+/, "") : "";
+	const [section = "themes", ...restParts] = suffix === "" ? ["themes"] : suffix.split("/");
+	return {
+		section,
+		rest: restParts.length > 0 ? restParts.join("/") : undefined,
+		searchParams: new URLSearchParams(queryString),
+	};
+}
+
+function SettingsSidebar({
+	activeSection,
+	onSelect,
+}: {
+	readonly activeSection: string;
+	readonly onSelect: (address: string) => void;
+}) {
 	const [query, setQuery] = useState("");
 	const current = useAtomValue(workspaceAtom);
 	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
 	const workspaceId = workspace?.id;
 	const isShared = workspace !== undefined && !Relay.isPersonalWorkspace(workspace);
-	// The account's and workspace's pages sit under the workspace, so they wait for it; shared-only sections hide on personal.
+	const registry = useRegistry();
+	const pluginSections = registry.settingsSections();
+
 	const matches = search(query).filter(
-		(section) =>
-			(!section.to.includes("$workspaceId") || workspaceId !== undefined) && (!section.sharedOnly || isShared),
+		(section) => (!section.needsWorkspace || workspaceId !== undefined) && (!section.sharedOnly || isShared),
 	);
-	const params = { workspaceId: workspaceId ?? "" };
+	const pluginMatches = pluginSections.filter((section) => {
+		const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+		if (words.length === 0) return true;
+		const text = section.title.toLowerCase();
+		return words.every((word) => text.includes(word));
+	});
 	const groups = [...new Set(matches.map((section) => section.group))];
+
 	return (
-		<Sidebar collapsible="offcanvas" className="shell-sidebar select-none">
-			<SidebarHeader className="gap-2 px-2 pt-2 pb-2">
-				<Link
-					{...back}
-					className="flex h-7 w-fit items-center gap-1.5 rounded-full pr-3 pl-1.5 text-ui font-medium text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<ArrowLeftIcon size={14} className="shrink-0" aria-hidden />
-					<span>Back to App</span>
-				</Link>
+		<aside
+			aria-label="Settings sections"
+			className="flex h-full w-[224px] shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] px-2.5 pt-2.5 pb-3 select-none"
+		>
+			<div className="shrink-0 pb-2.5">
 				<div className="relative">
 					<MagnifyingGlassIcon
-						size={14}
-						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
+						size={13}
+						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
 						aria-hidden
 					/>
-					<SidebarInput
+					<input
 						type="search"
-						placeholder="Search…"
+						placeholder="Search settings…"
 						aria-label="Search settings"
 						value={query}
-						className="h-7 rounded-lg border border-edge bg-frame-top pr-2 pl-8 text-ui font-medium shadow-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring"
 						onChange={(event) => setQuery(event.target.value)}
 						onKeyDown={(event) => {
 							const first = matches[0];
-							if (event.key === "Enter" && first !== undefined) void navigate({ to: first.to, params });
+							if (event.key === "Enter" && first !== undefined) onSelect(first.address);
 							if (event.key === "Escape" && query !== "") {
 								event.preventDefault();
 								setQuery("");
 							}
 						}}
+						className="h-7 w-full rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-frame)] pr-2 pl-7 text-[13px] text-[var(--cw-ink)] outline-none placeholder:text-[var(--cw-ink-muted)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
 					/>
 				</div>
-			</SidebarHeader>
-			<SidebarContent className="gap-0 px-2 pb-2">
-				<nav aria-label="Settings navigation" className="flex flex-col gap-3 pt-2">
-					{groups.map((group) => (
-						<SidebarGroup key={group} className="p-0">
-							<SidebarGroupLabel className="h-7 px-2.5 text-ui font-medium text-ink-muted">
-								{group}
-							</SidebarGroupLabel>
-							<SidebarMenu className="gap-0.5">
-								{matches
-									.filter((section) => section.group === group)
-									.map(({ to, label, icon: Icon }) => {
-										// By path, so a page under a section (one paired machine) keeps it highlighted.
-										const path = to.replace("$workspaceId", params.workspaceId);
-										const active = pathname === path || pathname.startsWith(`${path}/`);
-										return (
-											<SidebarMenuItem key={to}>
-												<SidebarMenuButton
-													asChild
-													isActive={active}
-													className="h-7 gap-2.5 rounded-lg px-2.5 text-ui font-medium text-ink-muted transition-none hover:bg-selection-subtle hover:text-ink data-[active=true]:bg-selection-current data-[active=true]:font-medium data-[active=true]:text-ink [&>svg]:size-4"
-												>
-													<Link to={to} params={params} aria-current={active ? "page" : undefined}>
-														<Icon size={16} className="shrink-0" aria-hidden />
-														<span>{label}</span>
-													</Link>
-												</SidebarMenuButton>
-											</SidebarMenuItem>
-										);
-									})}
-							</SidebarMenu>
-						</SidebarGroup>
-					))}
-					{matches.length === 0 && <p className="px-2 py-2 text-xs text-ink-muted">No Settings Match “{query}”</p>}
-				</nav>
-			</SidebarContent>
-			<SidebarFooterBar />
-			<SidebarRail />
-		</Sidebar>
+			</div>
+			<nav aria-label="Settings navigation" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+				{groups.map((group) => (
+					<div key={group} className="flex flex-col gap-0.5">
+						<div className="px-2 py-1 text-[11px] font-medium text-[var(--cw-ink-muted)]">{group}</div>
+						{matches
+							.filter((section) => section.group === group)
+							.map(({ id, address, label, icon: Icon }) => {
+								const active = activeSection === id;
+								return (
+									<button
+										key={id}
+										type="button"
+										aria-current={active ? "page" : undefined}
+										data-active={active || undefined}
+										onClick={() => onSelect(address)}
+										className="flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)] data-[active=true]:bg-[var(--cw-selection)] data-[active=true]:text-[var(--cw-ink)]"
+									>
+										<Icon size={15} className="shrink-0" aria-hidden />
+										<span className="truncate">{label}</span>
+									</button>
+								);
+							})}
+					</div>
+				))}
+				{pluginMatches.length > 0 && (
+					<div className="flex flex-col gap-0.5">
+						<div className="px-2 py-1 text-[11px] font-medium text-[var(--cw-ink-muted)]">Extensions</div>
+						{pluginMatches.map((section) => {
+							const active = activeSection === section.id;
+							return (
+								<button
+									key={section.id}
+									type="button"
+									aria-current={active ? "page" : undefined}
+									data-active={active || undefined}
+									onClick={() => onSelect(`codework://settings/${section.id}`)}
+									className="flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)] data-[active=true]:bg-[var(--cw-selection)] data-[active=true]:text-[var(--cw-ink)]"
+								>
+									<span className="truncate">{section.title}</span>
+								</button>
+							);
+						})}
+					</div>
+				)}
+				{matches.length === 0 && pluginMatches.length === 0 && (
+					<p className="px-2 py-2 text-xs text-[var(--cw-ink-muted)]">No Settings Match “{query}”</p>
+				)}
+			</nav>
+		</aside>
 	);
 }
 
-export function SettingsLayout() {
+/**
+ * Full-page Settings screen (not an MP tab): owns the full window with a draggable 40px top bar
+ * (`← Back to App`), its own section sidebar, and a rounded content sheet.
+ */
+export function SettingsScreen({
+	address,
+	onNavigate,
+	onBack,
+	onForward,
+	onClose,
+}: {
+	readonly address: string;
+	readonly onNavigate: (address: string) => void;
+	readonly onBack: () => void;
+	readonly onForward: () => void;
+	readonly onClose: () => void;
+}) {
+	const registry = useRegistry();
+	const current = useAtomValue(workspaceAtom);
+	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
+	const navHistory = useAtomValue(navHistoryAtom);
+	const canGoBack = navHistory.index > 0;
+	const canGoForward = navHistory.index >= 0 && navHistory.index < navHistory.entries.length - 1;
 	const viewport = useRef<HTMLElement>(null);
-	useScrollFade(viewport);
+
+	const { section, rest, searchParams } = parseSettingsAddress(address);
+	const pluginSection = registry.settingsSections().find((s) => s.id === section);
+	const navValue = useMemo<SettingsNavigation>(() => ({ address, navigate: onNavigate }), [address, onNavigate]);
+
+	let content: React.ReactNode;
+	if (section === "profile") {
+		content = <ProfileSettings />;
+	} else if (section === "members") {
+		content = <MembersSettings workspaceId={workspace?.id ?? ""} />;
+	} else if (section === "providers") {
+		content = (
+			<ConnectorsPage
+				kind="provider"
+				title="Providers"
+				description="Connect LLM providers via OAuth, API keys, or host environment variables."
+				emptyTitle="No Providers Available"
+				emptyDescription="Refresh the catalog to load available LLM providers."
+			/>
+		);
+	} else if (section === "mcp") {
+		content = (
+			<ConnectorsPage
+				kind="mcp"
+				title="MCP Connectors"
+				description="Connect hosted MCP servers like Linear. Add them to a project or session from its settings."
+				emptyTitle="No MCP Connectors Available"
+				emptyDescription="Refresh the catalog to load available MCP connectors."
+				advanced={(machineId) => (
+					<Section title="Advanced">
+						<Group>
+							<UserMcpFile machineId={machineId} />
+						</Group>
+					</Section>
+				)}
+			/>
+		);
+	} else if (section === "integrations") {
+		content = (
+			<ConnectorsPage
+				kind="integration"
+				title="Integrations"
+				description="Connect apps and CLI integrations to your workspace."
+				emptyTitle="App and CLI Integrations Coming Next"
+				emptyDescription="This catalog group will host services like Gmail, GitHub, and Slack on the same local credential vault."
+			/>
+		);
+	} else if (section === "machines") {
+		if (rest === THIS_MACHINE) {
+			content = <ThisMachine />;
+		} else if (rest !== undefined && rest !== "") {
+			content = <MachinePage id={decodeURIComponent(rest)} />;
+		} else {
+			content = <MachinesSettings register={searchParams.get("register") === "true"} />;
+		}
+	} else if (pluginSection !== undefined) {
+		content = pluginSection.render();
+	} else {
+		content = <ThemesSettings />;
+	}
+
 	return (
-		<main ref={viewport} className="scroll-fade h-full min-h-0 min-w-0 overflow-auto">
-			<div className="flex min-h-full flex-col">
-				<Outlet />
+		<SettingsNavContext.Provider value={navValue}>
+			<div data-slot="settings-screen" className="cw-shell">
+				<header
+					style={{ height: "var(--cw-titlebar-height)" }}
+					className={`flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-[var(--cw-desktop)] pr-2.5 select-none [-webkit-app-region:drag] ${isMacElectron ? "pl-[88px]" : "pl-2.5"}`}
+				>
+					<div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
+						<button
+							type="button"
+							aria-label="Back"
+							title="Back"
+							disabled={!canGoBack}
+							onClick={onBack}
+							className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+						>
+							<ArrowLeftIcon size={14} aria-hidden />
+						</button>
+						<button
+							type="button"
+							aria-label="Forward"
+							title="Forward"
+							disabled={!canGoForward}
+							onClick={onForward}
+							className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+						>
+							<ArrowRightIcon size={14} aria-hidden />
+						</button>
+						<button
+							type="button"
+							onClick={onClose}
+							className="ml-1 inline-flex h-7 items-center gap-1.5 px-2.5 text-[12.5px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
+						>
+							<ArrowLeftIcon size={13} aria-hidden />
+							<span>Back to App</span>
+						</button>
+					</div>
+					<div className="min-w-10 flex-1" />
+					<button
+						type="button"
+						aria-label="Close settings"
+						title="Close Settings"
+						onClick={onClose}
+						className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+					>
+						<XIcon size={15} aria-hidden />
+					</button>
+				</header>
+				<div className="cw-workspace-body">
+					<SettingsSidebar activeSection={section} onSelect={onNavigate} />
+					<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+						<main ref={viewport} className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-auto">
+							<div className="flex min-h-full flex-col">{content}</div>
+						</main>
+					</div>
+				</div>
 			</div>
-		</main>
+		</SettingsNavContext.Provider>
 	);
 }

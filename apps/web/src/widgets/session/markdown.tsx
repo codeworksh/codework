@@ -171,7 +171,7 @@ export const Markdown = memo(function Markdown({
 	const fenced = streaming && /(?:^|\n) {0,3}(?:`{3}|~{3})/.test(text);
 	const remarkPlugins = fenced ? [remarkGfm, incremental] : plugins;
 	return (
-		<div className={`agent-markdown min-w-0 ${className ?? ""}`}>
+		<div className={`min-w-0 ${className ?? ""}`}>
 			{/* react-markdown renders a Fragment, so the blocks' elements sit in this div as one document's would. */}
 			{blocks === null ? (
 				<Block key={0} source={text} growing={streaming} remarkPlugins={remarkPlugins} />

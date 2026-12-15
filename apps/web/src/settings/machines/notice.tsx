@@ -2,7 +2,7 @@ import type { RemoteServerStatus } from "@codeworksh/contract";
 import { ClockIcon, LinkBreakIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { PairAgain } from "./pair";
 
 const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? "" : "s"}`;

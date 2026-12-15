@@ -3,18 +3,18 @@ import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
 import { CaretLeftIcon, CaretRightIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
-import { Link } from "@tanstack/react-router";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 
 import { CopyButton } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { machinesAtom, machinesKey, meAtom, reachAtom, relayFailure, workspaceAtom } from "../../kernel/relay";
 import { serversAtom } from "../../kernel/servers";
 import { CollapsiblePanel } from "../connectors/inline";
 import { BACK_CLASS, Group, Page } from "../blocks";
 import { SeenStatus, StatusDot } from "../controls";
+import { useSettingsNavigate } from "../layout";
 
 const isPaired = (server: ServerStatus): server is RemoteServerStatus =>
 	server.kind === "remote" && server.accessMode === "paired";
@@ -208,9 +208,10 @@ export function MachineRow({
 	readonly menu?: ReactNode;
 	readonly className?: string;
 }) {
+	const settingsNavigate = useSettingsNavigate();
 	return (
 		<div
-			className={`relative flex min-h-15 items-center gap-4 px-4 py-3 ring-ring ring-inset first:rounded-t-[10px] last:rounded-b-[10px] has-[a:focus-visible]:ring-2 ${open === undefined ? "" : "hover:bg-ink/3"} ${className}`}
+			className={`relative flex min-h-15 items-center gap-4 px-4 py-3 ring-ring ring-inset first:rounded-t-[10px] last:rounded-b-[10px] has-[button:focus-visible]:ring-2 ${open === undefined ? "" : "hover:bg-ink/3"} ${className}`}
 		>
 			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<span className="flex min-w-0 items-center gap-2">
@@ -219,14 +220,14 @@ export function MachineRow({
 							{name}
 						</span>
 					) : (
-						<Link
-							to="/settings/machines/$id"
-							params={{ id: open }}
+						<button
+							type="button"
+							onClick={() => settingsNavigate(`codework://settings/machines/${encodeURIComponent(open)}`)}
 							title={name}
-							className="min-w-0 truncate font-medium outline-none after:absolute after:inset-0"
+							className="min-w-0 truncate text-left font-medium outline-none after:absolute after:inset-0"
 						>
 							{name}
-						</Link>
+						</button>
 					)}
 					{marks}
 				</span>
@@ -353,16 +354,22 @@ export function Failure({ id, children }: { readonly id?: string; readonly child
 
 /** The way back to the list, in the panel's top-left corner, outside the content column. */
 export function Back({ focus = false }: { readonly focus?: boolean }) {
-	const back = useRef<HTMLAnchorElement>(null);
+	const settingsNavigate = useSettingsNavigate();
+	const back = useRef<HTMLButtonElement>(null);
 	// The link that led here is gone with the list; focus lands on the way back instead of the page.
 	useEffect(() => {
 		if (focus) back.current?.focus({ preventScroll: true });
 	}, [focus]);
 	return (
-		<Link ref={back} to="/settings/machines" className={BACK_CLASS}>
+		<button
+			ref={back}
+			type="button"
+			onClick={() => settingsNavigate("codework://settings/machines")}
+			className={BACK_CLASS}
+		>
 			<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
 			Machines
-		</Link>
+		</button>
 	);
 }
 

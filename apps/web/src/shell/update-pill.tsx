@@ -10,9 +10,7 @@ import {
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { menuSurface } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { cn, messageOf } from "@/lib/utils";
 import { checkServersAtom, installAtom } from "../kernel/servers";
 import { SidebarUpdateCapsule } from "./update-capsule";
@@ -371,16 +369,13 @@ export function SidebarUpdateButton() {
 						align="end"
 						sideOffset={8}
 						collisionPadding={8}
-						onOpenAutoFocus={(event) => event.preventDefault()}
-						onCloseAutoFocus={(event) => event.preventDefault()}
+						initialFocus="none"
+						finalFocus="none"
 						onMouseEnter={openNotes}
 						onMouseLeave={scheduleCloseNotes}
 						onFocus={openNotes}
 						onBlur={handleNotesBlur}
-						className={cn(
-							menuSurface,
-							"w-72 border-edge p-3 text-xs data-[side=bottom]:slide-in-from-top-1! data-[side=top]:slide-in-from-bottom-1! data-[state=closed]:zoom-out-100! data-[state=open]:zoom-in-100!",
-						)}
+						className="w-72 p-3 text-xs"
 					>
 						<div className="flex items-center justify-between gap-2">
 							<p className="font-medium text-ink">

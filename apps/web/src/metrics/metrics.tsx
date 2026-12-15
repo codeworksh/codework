@@ -2,7 +2,7 @@ import { ChartBarIcon, InfoIcon } from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { ProviderIcon } from "@/components/provider";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { Activity, Weeks } from "./activity";
 import {
 	Card,

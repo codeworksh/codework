@@ -17,18 +17,18 @@ import type { ReactNode } from "react";
 
 import { DisplayMenu } from "@/components/display";
 import { marked, MenuChoice } from "@/components/menu";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+	Menu,
+	MenuCheckboxItem,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+} from "@codeworksh/ui";
 import { MachineAvatar, PRIORITIES, PRIORITY, PriorityIcon, STATUS, STATUSES, StatusIcon } from "./marks";
 import type { Options } from "./options";
 
@@ -80,16 +80,16 @@ export function Toolbar({
 						New Group
 					</Button>
 				)}
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
+				<Menu>
+					<MenuTrigger asChild>
 						<Button variant="ghost" size="icon-xs" aria-label="Filter" title="Filter">
 							<FunnelSimpleIcon aria-hidden />
 						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end" className="w-44">
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Status</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
+					</MenuTrigger>
+					<MenuContent align="end" className="w-44">
+						<MenuSub>
+							<MenuSubTrigger className="text-xs">Status</MenuSubTrigger>
+							<MenuSubContent className="min-w-44">
 								{STATUSES.map((status) => (
 									<FilterItem
 										key={status}
@@ -99,11 +99,11 @@ export function Toolbar({
 										label={STATUS[status].label}
 									/>
 								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Priority</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
+							</MenuSubContent>
+						</MenuSub>
+						<MenuSub>
+							<MenuSubTrigger className="text-xs">Priority</MenuSubTrigger>
+							<MenuSubContent className="min-w-44">
 								{PRIORITIES.map((priority) => (
 									<FilterItem
 										key={priority}
@@ -113,11 +113,11 @@ export function Toolbar({
 										label={PRIORITY[priority].label}
 									/>
 								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Machine</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
+							</MenuSubContent>
+						</MenuSub>
+						<MenuSub>
+							<MenuSubTrigger className="text-xs">Machine</MenuSubTrigger>
+							<MenuSubContent className="min-w-44">
 								{machines.map((machine) => (
 									<FilterItem
 										key={machine.id}
@@ -127,17 +127,14 @@ export function Toolbar({
 										label={machine.name}
 									/>
 								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							className="text-xs"
-							onSelect={() => onChange({ status: [], priority: [], machine: [] })}
-						>
+							</MenuSubContent>
+						</MenuSub>
+						<MenuSeparator />
+						<MenuItem className="text-xs" onSelect={() => onChange({ status: [], priority: [], machine: [] })}>
 							Clear Filters
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 				<DisplayMenu>
 					<MenuChoice
 						label="Grouping"
@@ -155,15 +152,16 @@ export function Toolbar({
 						options={marked(ORDERS)}
 						onChange={(order) => onChange({ order })}
 					/>
-					<DropdownMenuSeparator />
-					<DropdownMenuCheckboxItem
+					<MenuSeparator />
+					<MenuCheckboxItem
+						value="show-empty"
 						className="py-1 text-[13px]"
 						checked={options.empty}
 						onCheckedChange={(empty) => onChange({ empty })}
-						onSelect={(event) => event.preventDefault()}
+						closeOnSelect={false}
 					>
 						Show Empty Groups
-					</DropdownMenuCheckboxItem>
+					</MenuCheckboxItem>
 				</DisplayMenu>
 			</div>
 			<Chips options={options} onChange={onChange} machines={machines} />
@@ -184,7 +182,7 @@ function FilterItem({
 	readonly label: string;
 }) {
 	return (
-		<DropdownMenuItem
+		<MenuItem
 			onSelect={(event) => {
 				event.preventDefault();
 				onToggle();
@@ -196,7 +194,7 @@ function FilterItem({
 			{mark}
 			<span className="truncate">{label}</span>
 			{checked && <CheckIcon className="ml-auto size-3.5" aria-hidden />}
-		</DropdownMenuItem>
+		</MenuItem>
 	);
 }
 

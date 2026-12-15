@@ -3,8 +3,9 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { MENU_ROW, MenuChoice } from "@/components/menu";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { ChatTextIcon, GearSixIcon, GitDiffIcon } from "@phosphor-icons/react";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
+import { useScreen, useShell } from "@codeworksh/widget/view";
+import { ChatTextIcon, DotsThreeIcon, GearSixIcon, GitDiffIcon } from "@phosphor-icons/react";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
 import {
@@ -19,7 +20,7 @@ import {
 	STATUS,
 	StatusIcon,
 } from "../threads/marks";
-import { threadRef } from "./address";
+import { threadAddress, threadRef } from "./address";
 import { threadKey } from "./schema";
 
 /**
@@ -46,10 +47,73 @@ export function useSettings(instanceId: string) {
 }
 
 /**
+ * Slot contribution for `session.header`: hosts ThreadMenu (status/priority/group/color),
+ * Git Changes RP toggle, and Project Settings toggle without coupling the shell to session ids.
+ */
+export function SessionHeaderSlot({
+	sessionId,
+	threadId,
+	compact,
+}: {
+	readonly sessionId: string;
+	readonly threadId?: string;
+	readonly compact: boolean;
+}) {
+	const screen = useScreen();
+	const shell = useShell();
+	const address = threadAddress({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
+	const [settings, setSettings] = useSettings(screen.paneId);
+	const key = threadKey({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
+	const changes = useAtomValue(changesAtom(key));
+
+	return (
+		<div className="flex items-center gap-0.5">
+			{!compact && changes !== undefined && (
+				<button
+					type="button"
+					title="Git Changes"
+					aria-label="Git Changes"
+					onClick={() => shell.open(changes, { where: "right", focus: true })}
+					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
+				>
+					<GitDiffIcon size={14} aria-hidden />
+				</button>
+			)}
+			{!compact && (
+				<button
+					type="button"
+					title={settings ? "Back to Thread" : "Project Settings"}
+					aria-label={settings ? "Back to Thread" : "Project Settings"}
+					onClick={() => setSettings(!settings)}
+					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
+				>
+					{settings ? <ChatTextIcon size={14} aria-hidden /> : <GearSixIcon size={14} aria-hidden />}
+				</button>
+			)}
+			<Menu>
+				<MenuTrigger
+					aria-label="Session menu"
+					className="inline-flex size-5 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
+				>
+					<DotsThreeIcon size={15} weight="bold" aria-hidden />
+				</MenuTrigger>
+				<MenuContent align="end" className="w-52">
+					<ThreadMenu
+						address={address}
+						instanceId={screen.paneId}
+						onOpen={(target) => shell.open(target, { where: "right", focus: true })}
+					/>
+				</MenuContent>
+			</Menu>
+		</div>
+	);
+}
+
+/**
  * A session frame's menu rows: its thread's, then its space's changes and its project's settings
  * below a divider. `onOpen` opens an address beside the frame.
  */
-export function ThreadMenu({
+function ThreadMenu({
 	address,
 	instanceId,
 	onOpen,
@@ -64,21 +128,21 @@ export function ThreadMenu({
 	return (
 		<>
 			<ThreadRows address={address} />
-			<DropdownMenuSeparator />
+			<MenuSeparator />
 			{changes !== undefined && (
-				<DropdownMenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
+				<MenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
 					<span className="grid size-[15px] shrink-0 place-items-center">
 						<GitDiffIcon aria-hidden />
 					</span>
 					Git Changes
-				</DropdownMenuItem>
+				</MenuItem>
 			)}
-			<DropdownMenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
+			<MenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
 				<span className="grid size-[15px] shrink-0 place-items-center">
 					{settings ? <ChatTextIcon aria-hidden /> : <GearSixIcon aria-hidden />}
 				</span>
 				{settings ? "Back to Thread" : "Settings"}
-			</DropdownMenuItem>
+			</MenuItem>
 		</>
 	);
 }
@@ -157,13 +221,13 @@ function ThreadRows({ address }: { readonly address: string | undefined }) {
 				onChange={(next) => void color({ payload: { threadId, color: next } }).catch(failed)}
 				after={
 					thread.color === null ? undefined : (
-						<DropdownMenuItem
+						<MenuItem
 							className={MENU_ROW}
 							onSelect={() => void color({ payload: { threadId, color: null } }).catch(failed)}
 						>
 							<Dot color={null} />
 							Remove
-						</DropdownMenuItem>
+						</MenuItem>
 					)
 				}
 			/>

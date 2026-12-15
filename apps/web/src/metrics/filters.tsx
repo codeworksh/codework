@@ -1,14 +1,23 @@
 import { CaretUpDownIcon, CheckIcon, DesktopIcon, SquaresFourIcon } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@codeworksh/ui";
 import { Monogram } from "@/components/monogram";
 import { formatCount, type Project, type ProjectOption } from "./data";
 
 const ALL = "all";
 const ROW = "min-h-7 gap-2 py-1 text-[13px]";
-const GROUP = "[&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:pb-1";
+const GROUP = "[&_[data-slot=command-group-heading]]:text-2xs [&_[data-slot=command-group-heading]]:pb-1";
 
 /** cmdk filters on the value, so it carries the name; the id keeps two same-named projects apart. */
 const valueOf = (item: { readonly id: string; readonly name: string }) => `${item.name}\u0000${item.id}`;
@@ -78,7 +87,7 @@ export function ProjectSelect({
 }) {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
-	const [highlight, setHighlight] = useState(ALL);
+	const [highlight, setHighlight] = useState<string | null>(ALL);
 
 	const active = options.filter((row) => row.prompts > 0).toSorted((a, b) => b.prompts - a.prompts);
 	const idle = options
@@ -112,7 +121,13 @@ export function ProjectSelect({
 	});
 
 	const row = (project: Project, prompts: number | undefined) => (
-		<CommandItem key={project.id} value={valueOf(project)} onSelect={() => pick(project.id)} className={ROW}>
+		<CommandItem
+			key={project.id}
+			value={valueOf(project)}
+			label={project.name}
+			onSelect={() => pick(project.id)}
+			className={ROW}
+		>
 			<Monogram id={project.id} name={project.name} />
 			<span title={project.name} className={`truncate ${prompts === undefined ? "text-ink-muted" : ""}`}>
 				{project.name}
@@ -139,12 +154,10 @@ export function ProjectSelect({
 			onOpenChange={show}
 			width="w-96"
 		>
-			<Command loop value={highlight} onValueChange={setHighlight}>
+			<Command loop value={highlight} onValueChange={setHighlight} query={search} onQueryChange={setSearch}>
 				<div className="relative">
 					<CommandInput
 						autoFocus
-						value={search}
-						onValueChange={setSearch}
 						placeholder="Filter Projects…"
 						aria-label="Filter Projects"
 						spellCheck={false}
@@ -159,7 +172,7 @@ export function ProjectSelect({
 						No Projects Match “{search.trim()}”
 					</CommandEmpty>
 					<CommandGroup>
-						<CommandItem value={ALL} onSelect={() => pick(null)} className={ROW}>
+						<CommandItem value={ALL} label="All Projects" onSelect={() => pick(null)} className={ROW}>
 							<SquaresFourIcon className="size-4 text-ink-muted" aria-hidden />
 							<span className="truncate">All Projects</span>
 							<span
@@ -216,7 +229,7 @@ export function MachineSelect({
 			<Command loop defaultValue={selected === undefined ? ALL : valueOf(selected)}>
 				<CommandList className="max-h-80">
 					<CommandGroup>
-						<CommandItem value={ALL} onSelect={() => pick(null)} className={ROW}>
+						<CommandItem value={ALL} label="All Projects" onSelect={() => pick(null)} className={ROW}>
 							<span className="truncate">All Machines</span>
 							<span className="ml-auto" />
 							<Check on={value === null} />
@@ -225,6 +238,7 @@ export function MachineSelect({
 							<CommandItem
 								key={machine.id}
 								value={valueOf(machine)}
+								label={machine.name}
 								onSelect={() => pick(machine.id)}
 								className={ROW}
 							>

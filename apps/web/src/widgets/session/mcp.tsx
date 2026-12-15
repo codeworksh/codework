@@ -3,19 +3,20 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useContext, useId, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
+	Menu,
+	MenuContent,
+	MenuGroup,
+	MenuGroupLabel,
+	MenuItem,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+} from "@codeworksh/ui";
+import { Switch } from "@codeworksh/ui";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "@/settings/controls";
 import { ArrowCounterClockwiseIcon, CheckIcon, DotsThreeIcon, PlusIcon } from "@phosphor-icons/react";
@@ -238,8 +239,8 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 				</Slot>
 				<Slot>
 					{(picker || row.own) && (
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
+						<Menu>
+							<MenuTrigger asChild>
 								<Button
 									type="button"
 									variant="ghost"
@@ -249,16 +250,16 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 								>
 									<DotsThreeIcon weight="bold" aria-hidden />
 								</Button>
-							</DropdownMenuTrigger>
+							</MenuTrigger>
 							{/* Opens to the left, away from the switch; accounts sit inline, since a submenu would open toward it. */}
-							<DropdownMenuContent side="left" align="start" sideOffset={6} className="w-56">
+							<MenuContent side="left" align="start" sideOffset={6} className="w-56">
 								{picker && (
-									<>
-										<DropdownMenuLabel>Use Account</DropdownMenuLabel>
+									<MenuGroup>
+										<MenuGroupLabel>Use Account</MenuGroupLabel>
 										{row.accounts.map((account) => {
 											const picked = account.uid === row.connection;
 											return (
-												<DropdownMenuItem
+												<MenuItem
 													key={account.uid}
 													role="menuitemradio"
 													aria-checked={picked}
@@ -279,19 +280,19 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 														className={cn("size-3.5 shrink-0 text-ink", !picked && "invisible")}
 														aria-hidden
 													/>
-												</DropdownMenuItem>
+												</MenuItem>
 											);
 										})}
-									</>
+									</MenuGroup>
 								)}
-								{picker && row.own && <DropdownMenuSeparator />}
+								{picker && row.own && <MenuSeparator />}
 								{row.own && (
-									<DropdownMenuItem onSelect={() => edit({ _tag: "remove", connector: row.connector ?? "" })}>
+									<MenuItem onSelect={() => edit({ _tag: "remove", connector: row.connector ?? "" })}>
 										Remove from {where}
-									</DropdownMenuItem>
+									</MenuItem>
 								)}
-							</DropdownMenuContent>
-						</DropdownMenu>
+							</MenuContent>
+						</Menu>
 					)}
 				</Slot>
 				{row.own ? (
@@ -343,7 +344,7 @@ function AddConnector(props: {
 			<span className="min-w-0 truncate text-ink-muted">
 				{props.layer === "project" ? "Add a Connector to This Project" : "Add a Connector to This Session"}
 			</span>
-			<DropdownMenu
+			<Menu
 				open={open}
 				onOpenChange={(next) => {
 					setOpen(next);
@@ -351,7 +352,7 @@ function AddConnector(props: {
 					else setQuery("");
 				}}
 			>
-				<DropdownMenuTrigger asChild>
+				<MenuTrigger asChild>
 					<button
 						type="button"
 						className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/6"
@@ -359,8 +360,8 @@ function AddConnector(props: {
 						<PlusIcon className="size-3.5" aria-hidden />
 						Add Connector
 					</button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-80 p-0">
+				</MenuTrigger>
+				<MenuContent align="end" className="w-80 p-0">
 					{props.offers.length === 0 ? (
 						<p className="px-3 py-2 text-[13px] text-ink-muted">No Connections</p>
 					) : (
@@ -385,16 +386,16 @@ function AddConnector(props: {
 									const [only] = offer.accounts;
 									if (offer.taken !== undefined)
 										return (
-											<DropdownMenuItem key={offer.connector} disabled className="gap-2">
+											<MenuItem key={offer.connector} disabled className="gap-2">
 												<span className="min-w-0 truncate">{offer.title}</span>
 												<span className="shrink-0 text-ink-muted">
 													{offer.taken === "file" ? "Configured via mcp.json" : "Added"}
 												</span>
-											</DropdownMenuItem>
+											</MenuItem>
 										);
 									if (offer.accounts.length === 1 && only !== undefined)
 										return (
-											<DropdownMenuItem
+											<MenuItem
 												key={offer.connector}
 												className="gap-2"
 												onSelect={() => add(offer.connector, only.uid)}
@@ -403,40 +404,42 @@ function AddConnector(props: {
 												<span className={cn(secondary, only.expired && "text-warning")}>
 													{only.expired ? `Expired · ${nameOf(only)}` : nameOf(only)}
 												</span>
-											</DropdownMenuItem>
+											</MenuItem>
 										);
 									return (
-										<DropdownMenuSub key={offer.connector}>
-											<DropdownMenuSubTrigger className="gap-2">
+										<MenuSub key={offer.connector}>
+											<MenuSubTrigger className="gap-2">
 												<span className="min-w-0 truncate">{offer.title}</span>
 												<span className={cn(secondary, "mr-auto")}>
 													{offer.accounts.length} connections
 												</span>
-											</DropdownMenuSubTrigger>
-											<DropdownMenuSubContent className="max-w-80 min-w-48">
-												<DropdownMenuLabel>{offer.title}</DropdownMenuLabel>
-												<DropdownMenuSeparator />
-												{offer.accounts.map((account) => (
-													<DropdownMenuItem
-														key={account.uid}
-														className="gap-2"
-														onSelect={() => add(offer.connector, account.uid)}
-													>
-														<span className="min-w-0 flex-1 truncate" title={nameOf(account)}>
-															{nameOf(account)}
-														</span>
-														<AccountMeta account={account} />
-													</DropdownMenuItem>
-												))}
-											</DropdownMenuSubContent>
-										</DropdownMenuSub>
+											</MenuSubTrigger>
+											<MenuSubContent className="max-w-80 min-w-48">
+												<MenuGroup>
+													<MenuGroupLabel>{offer.title}</MenuGroupLabel>
+													<MenuSeparator />
+													{offer.accounts.map((account) => (
+														<MenuItem
+															key={account.uid}
+															className="gap-2"
+															onSelect={() => add(offer.connector, account.uid)}
+														>
+															<span className="min-w-0 flex-1 truncate" title={nameOf(account)}>
+																{nameOf(account)}
+															</span>
+															<AccountMeta account={account} />
+														</MenuItem>
+													))}
+												</MenuGroup>
+											</MenuSubContent>
+										</MenuSub>
 									);
 								})}
 							</div>
 						</>
 					)}
-				</DropdownMenuContent>
-			</DropdownMenu>
+				</MenuContent>
+			</Menu>
 		</div>
 	);
 }

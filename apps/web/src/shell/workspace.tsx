@@ -6,17 +6,19 @@ import { AsyncResult } from "effect/reactivity";
 
 import { Monogram } from "@/components/monogram";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+	Menu,
+	MenuContent,
+	MenuGroup,
+	MenuGroupLabel,
+	MenuItem,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+} from "@codeworksh/ui";
 import { chooseWorkspaceAtom, meAtom, myInvitesAtom, workspaceAtom } from "../kernel/relay";
+import { openInShell } from "./shell";
 import { useSignOut } from "./relay-sync";
 
 /**
@@ -25,7 +27,6 @@ import { useSignOut } from "./relay-sync";
  * also the way to settings. The status slot in the sidebar says when CodeWork can't be reached.
  */
 export function WorkspaceSwitcher() {
-	const navigate = useNavigate();
 	const current = useAtomValue(workspaceAtom);
 	const invitesResult = useAtomValue(myInvitesAtom);
 	const refreshInvites = useAtomRefresh(myInvitesAtom);
@@ -35,8 +36,8 @@ export function WorkspaceSwitcher() {
 	const name = workspace?.name ?? Relay.DEFAULT_PERSONAL_WORKSPACE_NAME;
 	const personal = workspace === undefined || Relay.isPersonalWorkspace(workspace);
 	return (
-		<DropdownMenu onOpenChange={(open) => open && refreshInvites()}>
-			<DropdownMenuTrigger className="flex h-8 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-ui text-ink outline-none transition-colors duration-150 ease-out hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
+		<Menu onOpenChange={(open) => open && refreshInvites()}>
+			<MenuTrigger className="flex h-8 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-ui text-ink outline-none transition-colors duration-150 ease-out hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
 				<Monogram id={id} name={name} />
 				<span className="min-w-0 truncate font-medium">{name}</span>
 				{inviteCount > 0 && (
@@ -46,28 +47,23 @@ export function WorkspaceSwitcher() {
 					/>
 				)}
 				<CaretDownIcon size={11} className="shrink-0 text-ink-muted" aria-hidden />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="w-56">
-				<DropdownMenuItem onSelect={() => void navigate({ to: "/settings" })}>Settings</DropdownMenuItem>
+			</MenuTrigger>
+			<MenuContent align="start" className="w-56">
+				<MenuItem onSelect={() => openInShell("codework://settings/themes", { smart: true, focus: true })}>
+					Settings
+				</MenuItem>
 				{personal ? (
-					<DropdownMenuLabel className="text-xs font-normal text-ink-muted">Personal · Only you</DropdownMenuLabel>
+					<div className="px-2 py-1 text-xs text-ink-muted">Personal · Only you</div>
 				) : (
-					<DropdownMenuItem
-						onSelect={() =>
-							void navigate({
-								to: "/workspaces/$workspaceId/settings/members",
-								params: { workspaceId: workspace.id },
-							})
-						}
-					>
+					<MenuItem onSelect={() => openInShell("codework://settings/members", { smart: true, focus: true })}>
 						Invite &amp; Manage Members
-					</DropdownMenuItem>
+					</MenuItem>
 				)}
-				<DropdownMenuSeparator />
+				<MenuSeparator />
 				<SwitchWorkspace current={workspace?.id} inviteCount={inviteCount} />
 				<SignOut />
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</MenuContent>
+		</Menu>
 	);
 }
 
@@ -83,46 +79,48 @@ function SwitchWorkspace({
 	const me = useAtomValue(meAtom);
 	const choose = useAtomSet(chooseWorkspaceAtom);
 	if (!AsyncResult.isSuccess(me)) {
-		return <DropdownMenuItem disabled>Switch Workspace</DropdownMenuItem>;
+		return <MenuItem disabled>Switch Workspace</MenuItem>;
 	}
 	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger>
+		<MenuSub>
+			<MenuSubTrigger>
 				<span className="flex-1">Switch Workspace</span>
 				{inviteCount > 0 && (
 					<span className="mr-1 text-2xs font-medium text-ink-muted tabular-nums">{inviteCount}</span>
 				)}
-			</DropdownMenuSubTrigger>
-			<DropdownMenuSubContent className="w-60">
-				<DropdownMenuLabel className="truncate">{me.value.account.email}</DropdownMenuLabel>
-				{me.value.workspaces.map((option) => (
-					<DropdownMenuItem key={option.id} onSelect={() => choose(option.id)}>
-						<Monogram id={option.id} name={option.name} />
-						<span className="min-w-0 flex-1 truncate">{option.name}</span>
-						{Relay.isPersonalWorkspace(option) && (
-							<span className="shrink-0 text-2xs text-ink-muted">Personal</span>
-						)}
-						{option.id === current && <CheckIcon size={13} className="shrink-0" aria-hidden />}
-					</DropdownMenuItem>
-				))}
-				<DropdownMenuSeparator />
-				<DropdownMenuItem onSelect={() => void navigate({ to: "/workspaces/invites" })}>
+			</MenuSubTrigger>
+			<MenuSubContent className="w-60">
+				<MenuGroup>
+					<MenuGroupLabel className="truncate">{me.value.account.email}</MenuGroupLabel>
+					{me.value.workspaces.map((option) => (
+						<MenuItem key={option.id} onSelect={() => choose(option.id)}>
+							<Monogram id={option.id} name={option.name} />
+							<span className="min-w-0 flex-1 truncate">{option.name}</span>
+							{Relay.isPersonalWorkspace(option) && (
+								<span className="shrink-0 text-2xs text-ink-muted">Personal</span>
+							)}
+							{option.id === current && <CheckIcon size={13} className="shrink-0" aria-hidden />}
+						</MenuItem>
+					))}
+				</MenuGroup>
+				<MenuSeparator />
+				<MenuItem onSelect={() => void navigate({ to: "/workspaces/invites" })}>
 					<UsersIcon size={15} aria-hidden />
 					<span className="min-w-0 flex-1 truncate">Join Workspace</span>
 					{inviteCount > 0 && (
 						<span className="shrink-0 text-2xs text-ink-muted tabular-nums">{inviteCount} available</span>
 					)}
-				</DropdownMenuItem>
-				<DropdownMenuItem onSelect={() => void navigate({ to: "/workspaces/join" })}>
+				</MenuItem>
+				<MenuItem onSelect={() => void navigate({ to: "/workspaces/join" })}>
 					<PlusIcon size={15} aria-hidden />
 					Create Workspace
-				</DropdownMenuItem>
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
+				</MenuItem>
+			</MenuSubContent>
+		</MenuSub>
 	);
 }
 
 function SignOut() {
 	const signOut = useSignOut();
-	return <DropdownMenuItem onSelect={() => void signOut()}>Sign Out</DropdownMenuItem>;
+	return <MenuItem onSelect={() => void signOut()}>Sign Out</MenuItem>;
 }

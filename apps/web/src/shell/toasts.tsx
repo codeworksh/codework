@@ -1,7 +1,6 @@
 import { InfoIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
@@ -17,6 +16,8 @@ import {
 	useCloneActions,
 	useClones,
 } from "./clones";
+import { openInShell } from "./shell";
+import { activeTabIdAtom, findPane, NEWTAB_ADDRESS, tabsListAtom } from "./store";
 import { MigrationToasts } from "./migration-toast";
 import { clearSavedUpdateResult, consumeSavedUpdateResult, saveUpdateResult, useUpdateRun } from "./update-run";
 import {
@@ -304,9 +305,13 @@ function MachineCloneToasts({ machineId }: { readonly machineId: string | undefi
 	const rowId = useRowId(machineId);
 	const setPicked = useAtomSet(machineAtom);
 	const setPlace = useAtomSet(placeAtom);
-	const navigate = useNavigate();
 	const place = useAtomValue(placeAtom);
-	const onStart = useLocation({ select: (location) => location.pathname === "/" });
+	const tabs = useAtomValue(tabsListAtom);
+	const activeTabId = useAtomValue(activeTabIdAtom);
+	const activeTab = tabs.find((t) => t.id === activeTabId);
+	const onStart =
+		activeTab !== undefined &&
+		(findPane(activeTab.layout, activeTab.focused)?.address.startsWith(NEWTAB_ADDRESS) ?? false);
 	const rendered = useRef(new Map<string, { key: string; phase: Clone["phase"] }>());
 	const silenced = useRef(new Set<string>());
 
@@ -358,7 +363,10 @@ function MachineCloneToasts({ machineId }: { readonly machineId: string | undefi
 									setPicked(machineId);
 									setPlace({ kind: "folder", path: clone.path, machineId: rowId });
 								}
-								void navigate({ to: "/" });
+								openInShell(`${NEWTAB_ADDRESS}?project=${encodeURIComponent(clone.path)}`, {
+									where: "tab",
+									focus: true,
+								});
 							},
 						},
 					});

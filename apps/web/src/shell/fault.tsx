@@ -4,7 +4,7 @@ import { Component, type ReactNode, useEffect, useState } from "react";
 
 import { CopyButton } from "@/components/copyable";
 import { GLOW, onScreen, spritePath, TERMINAL_HEIGHT, TERMINAL_WIDTH } from "@/components/pixel";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { reveal } from "../splash";
 

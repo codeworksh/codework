@@ -7,7 +7,7 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+} from "@codeworksh/ui";
 import type { DesktopUpdateState } from "../env";
 import type { CliUpdateInfo } from "./updates";
 

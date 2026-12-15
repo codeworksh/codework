@@ -1,6 +1,3 @@
-import { PlusIcon } from "@phosphor-icons/react";
-import { type ReactNode, useState } from "react";
-
 import {
 	Command,
 	CommandEmpty,
@@ -9,12 +6,17 @@ import {
 	CommandItem,
 	CommandList,
 	CommandShortcut,
-} from "@/components/ui/command";
+	Popover,
+	PopoverContent,
+} from "@codeworksh/ui";
+import { PlusIcon } from "@phosphor-icons/react";
+import { type ReactNode, useState } from "react";
+
 import { MENU_ROW, MenuCheck } from "@/components/menu";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 
 /** Rows as the menus' are: dense, 13px, one height. */
-const PICKER_ROW = `${MENU_ROW} min-h-7 rounded-[8px] py-1`;
+const PICKER_ROW = `${MENU_ROW} min-h-7 py-1`;
+const CREATE_VALUE = "__create__";
 
 export interface Option {
 	readonly value: string;
@@ -65,23 +67,26 @@ export function Picker({
 	};
 	return (
 		<Popover open onOpenChange={(open) => !open && onClose()}>
-			<PopoverAnchor virtualRef={{ current: anchor }} />
 			<PopoverContent
+				anchor={anchor}
 				align="start"
-				// Opened from a key, many times a day: shown at once, without the popover's zoom.
-				className="w-52 p-0 data-[state=closed]:animate-none data-[state=open]:animate-none"
-				// The list takes focus back, so the keyboard stays on it.
-				onCloseAutoFocus={(event) => event.preventDefault()}
-				// A click on its own button closes it there, rather than here and open again.
-				onInteractOutside={(event) => {
-					if (event.target instanceof Node && anchor.contains(event.target)) event.preventDefault();
-				}}
+				finalFocus="none"
+				className="w-52 p-0"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
-				<Command loop>
+				<Command
+					loop
+					query={search}
+					onQueryChange={setSearch}
+					filter={(item, query) => {
+						if (item.value === CREATE_VALUE) return true;
+						const q = query.trim().toLowerCase();
+						if (q === "") return true;
+						return (item.label ?? item.value).toLowerCase().includes(q);
+					}}
+				>
 					<CommandInput
-						value={search}
-						onValueChange={setSearch}
+						autoFocus
 						placeholder={placeholder}
 						aria-label={placeholder}
 						onKeyDown={(event) => {
@@ -97,11 +102,12 @@ export function Picker({
 					/>
 					<CommandList>
 						<CommandEmpty className="py-4 text-center text-xs text-ink-muted">No Results</CommandEmpty>
-						<CommandGroup heading={heading} className="[&_[cmdk-group-heading]]:text-2xs">
+						<CommandGroup heading={heading}>
 							{options.map((option, index) => (
 								<CommandItem
 									key={option.value}
-									value={`${option.label}\u0000${option.value}`}
+									value={option.value}
+									label={option.label}
 									onSelect={() => pick(option)}
 									className={PICKER_ROW}
 								>
@@ -117,8 +123,13 @@ export function Picker({
 							))}
 						</CommandGroup>
 						{creatable && (
-							<CommandGroup forceMount>
-								<CommandItem forceMount value={`\u0000create ${name}`} onSelect={create} className={PICKER_ROW}>
+							<CommandGroup>
+								<CommandItem
+									value={CREATE_VALUE}
+									label={`Create ${onCreate.noun} ${name}`}
+									onSelect={create}
+									className={PICKER_ROW}
+								>
 									<PlusIcon aria-hidden />
 									<span className="truncate">
 										Create {onCreate.noun} <span className="text-ink-muted">“{name}”</span>

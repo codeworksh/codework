@@ -1,7 +1,7 @@
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { type ReactNode, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { cn } from "@/lib/utils";
 
 /**

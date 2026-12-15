@@ -4,10 +4,12 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "elect
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
+	CLOSE_ACTIVE_CHANNEL,
 	HOME_CHANNEL,
 	OPEN_SETTINGS_CHANNEL,
 	PICK_FOLDER_CHANNEL,
 	REVEAL_CHANNEL,
+	SET_TITLEBAR_HEIGHT_CHANNEL,
 	UPDATE_CHECK_CHANNEL,
 	UPDATE_DOWNLOAD_CHANNEL,
 	UPDATE_GET_STATE_CHANNEL,
@@ -276,6 +278,12 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
+	ipcMain.on(SET_TITLEBAR_HEIGHT_CHANNEL, (event, height: unknown) => {
+		if (process.platform !== "darwin" || typeof height !== "number" || !Number.isFinite(height)) return;
+		const window = BrowserWindow.fromWebContents(event.sender);
+		if (window === null || window.isDestroyed()) return;
+		window.setWindowButtonPosition({ x: 14, y: Math.max(6, Math.round((height - 12) / 2)) });
+	});
 	const lastStartedVersion = readLastStartedVersion();
 	const splash = createSplash();
 	let server: Awaited<ReturnType<typeof startServer>>;
@@ -344,6 +352,16 @@ void app.whenReady().then(async () => {
 			activateWindow();
 			if (mainWindow !== null && !mainWindow.isDestroyed()) {
 				mainWindow.webContents.send(OPEN_SETTINGS_CHANNEL);
+			}
+		},
+		closeActive: () => {
+			const focused = BrowserWindow.getFocusedWindow();
+			if (focused !== null && !focused.isDestroyed()) {
+				if (focused === mainWindow) {
+					mainWindow.webContents.send(CLOSE_ACTIVE_CHANNEL);
+				} else {
+					focused.close();
+				}
 			}
 		},
 	});

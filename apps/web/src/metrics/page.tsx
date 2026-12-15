@@ -5,9 +5,9 @@ import { Option } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
-import { Skeleton } from "@/components/ui/skeleton";
+import { useViewMeta } from "@codeworksh/widget/view";
+import { Skeleton } from "@codeworksh/ui";
 import { minuteTick } from "../kernel/clock";
-import { Page } from "../shell/page";
 import { Segmented } from "./charts";
 import {
 	localDay,
@@ -56,6 +56,7 @@ function useYear(scope: Scope, today: string) {
 
 /** Usage across machines and projects; the header's filters and period scope everything below. */
 export function MetricsPage() {
+	useViewMeta({ title: "Usage" });
 	const [{ range, machineId: picked, projectId }, setView] = useAtom(viewAtom);
 	const setRange = (next: RangeKey) => setView((view) => ({ ...view, range: next }));
 	const setMachineId = (next: string | null) => setView((view) => ({ ...view, machineId: next }));
@@ -77,19 +78,19 @@ export function MetricsPage() {
 	const machines = everything?.machines ?? [];
 
 	return (
-		<Page
-			instanceId="metrics"
-			title="Metrics"
-			icon={ChartBarIcon}
-			actions={
-				<>
+		<div className="flex h-full min-h-0 flex-col">
+			<header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-edge px-4">
+				<div className="flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
+					<ChartBarIcon size={15} className="shrink-0 text-ink-muted" aria-hidden />
+					<span className="truncate">Usage</span>
+				</div>
+				<div className="flex shrink-0 items-center gap-2">
 					{machines.length > 1 && <MachineSelect value={machineId} onChange={setMachineId} machines={machines} />}
 					<ProjectSelect value={projectId} onChange={setProjectId} options={projects} />
 					<Segmented options={RANGES} value={range} onChange={setRange} label="Period" />
-				</>
-			}
-		>
-			<div className="@container h-full overflow-y-auto">
+				</div>
+			</header>
+			<div className="@container min-h-0 flex-1 overflow-y-auto">
 				{failure !== undefined && <Failed detail={failure} onRetry={retry} alone={metrics === undefined} />}
 				{metrics !== undefined && whole !== undefined ? (
 					<MetricsBody
@@ -103,7 +104,7 @@ export function MetricsPage() {
 					failure === undefined && <Loading />
 				)}
 			</div>
-		</Page>
+		</div>
 	);
 }
 

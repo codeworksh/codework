@@ -1,0 +1,45 @@
+{
+	"name": "@codeworksh/ui",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Browser-only UI primitives, Linear-calm skin tokens, and semantic agent bridge for CodeWork Desktop.",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./tokens.css": "./src/tokens.css",
+		"./agent": "./src/agent.ts",
+		"./button": "./src/button.tsx",
+		"./input": "./src/input.tsx",
+		"./dialog": "./src/dialog.tsx",
+		"./menu": "./src/menu.tsx",
+		"./popover": "./src/popover.tsx",
+		"./tabs": "./src/tabs.tsx",
+		"./switch": "./src/switch.tsx",
+		"./tooltip": "./src/tooltip.tsx",
+		"./command": "./src/command.tsx",
+		"./splitter": "./src/splitter.tsx",
+		"./skeleton": "./src/skeleton.tsx",
+		"./toast": "./src/toast.tsx"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@ui-sdk/core": "0.1.0-beta.25",
+		"@ui-sdk/react": "0.1.0-beta.25",
+		"clsx": "^2.1.1",
+		"sonner": "^2.0.8",
+		"tailwind-merge": "^3.7.0"
+	},
+	"devDependencies": {
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"react": "^19.3.0",
+		"react-dom": "^19.3.0",
+		"typescript": "catalog:"
+	},
+	"peerDependencies": {
+		"react": "^19.3.0",
+		"react-dom": "^19.3.0"
+	}
+}

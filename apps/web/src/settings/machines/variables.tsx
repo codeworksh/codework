@@ -2,8 +2,8 @@ import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
 import type { CliEnvVar } from "@codeworksh/contract";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { quietField } from "../blocks";
 
 interface Row {

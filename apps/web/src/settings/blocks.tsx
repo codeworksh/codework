@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@codeworksh/ui";
+import { Skeleton } from "@codeworksh/ui";
 
 /** Building blocks every settings section is made of: a page of titled sections of row groups. */
 

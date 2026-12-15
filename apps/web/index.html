@@ -4,16 +4,36 @@
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>CodeWork</title>
-		<!-- The saved theme (src/theme.ts) lands before first paint; an unknown id falls back to the default. -->
+		<!-- Boot-paint prefs (theme and geometry vars) land synchronously before first paint. -->
 		<script>
 			try {
-				const saved = localStorage.getItem("codework-theme");
-				document.documentElement.dataset.theme = saved === "light" ? "light" : "dark";
+				const raw = localStorage.getItem("codework-prefs-boot");
+				const prefs = raw ? JSON.parse(raw) : null;
+				const savedTheme = prefs?.theme ?? localStorage.getItem("codework-theme");
+				const root = document.documentElement;
+				root.dataset.theme = savedTheme === "light" ? "light" : "dark";
+				if (prefs) {
+					if (typeof prefs.lpWidth === "number") root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
+					if (typeof prefs.titlebarHeight === "number")
+						root.style.setProperty("--cw-titlebar-height", `${prefs.titlebarHeight}px`);
+					if (typeof prefs.extrasHeaderHeight === "number")
+						root.style.setProperty("--cw-extras-header-height", `${prefs.extrasHeaderHeight}px`);
+				}
 			} catch {}
 		</script>
-		<!-- Linked here rather than imported by style.css, so the splash paints in the theme before the app's JS runs. -->
-		<link rel="stylesheet" href="/src/themes.css" />
 		<style>
+			html[data-theme="dark"] {
+				color-scheme: dark;
+				background: oklch(0.226 0 0);
+				color: oklch(0.985 0 0);
+			}
+
+			html[data-theme="light"] {
+				color-scheme: light;
+				background: oklch(0.967 0 0);
+				color: oklch(0.145 0 0);
+			}
+
 			html,
 			body,
 			#root {
@@ -21,10 +41,10 @@
 				margin: 0;
 			}
 
-			/* The app's desktop tint (--cw-desktop in style.css), so the swap to the app does not shift colour. */
+			/* Bare-bones boot surface matching @ui-sdk/core/web.css before the app mounts. */
 			body {
-				background: var(--cw-desktop, var(--t-bg));
-				color: var(--t-text);
+				background: var(--cw-desktop, inherit);
+				color: var(--cw-ink, inherit);
 				font:
 					var(--text-ui, 12px) / 1.4 var(--font-sans, system-ui),
 					-apple-system,

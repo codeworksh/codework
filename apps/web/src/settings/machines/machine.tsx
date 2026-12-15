@@ -2,18 +2,18 @@ import { useAtomSet } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
 import { Relay } from "@codeworksh/schema/relay";
 import { LinkBreakIcon } from "@phosphor-icons/react";
-import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { unlinkMachineAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { removeAtom, updateAtom } from "../../kernel/servers";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
 import { EmptyState, SeenStatus, StatusDot } from "../controls";
+import { useSettingsNavigate } from "../layout";
 import { Notice } from "./notice";
 import { addressOf, isPlain, NOT_ENCRYPTED, urlOf } from "./pair";
 import { ConfirmRemove, type Deregister, RemoveButton, useDeregister } from "./remove";
@@ -98,6 +98,7 @@ export function MachinePage({ id }: { readonly id: string }) {
  * list, in the card the list itself uses when it is empty.
  */
 function Missing() {
+	const settingsNavigate = useSettingsNavigate();
 	return (
 		<div className="relative">
 			<Back />
@@ -108,8 +109,12 @@ function Missing() {
 					title="Machine Not Found"
 					description="It is no longer paired, registered or shared with you"
 					action={
-						<Button size="sm" variant="secondary" asChild>
-							<Link to="/settings/machines">View Machines</Link>
+						<Button
+							size="sm"
+							variant="secondary"
+							onClick={() => settingsNavigate("codework://settings/machines")}
+						>
+							View Machines
 						</Button>
 					}
 				/>
@@ -167,7 +172,7 @@ function OwnDetail({
 	const update = useAtomSet(updateAtom, { mode: "promise" });
 	const remove = useAtomSet(removeAtom, { mode: "promise" });
 	const deregister = useDeregister();
-	const navigate = useNavigate();
+	const settingsNavigate = useSettingsNavigate();
 	const [labelError, setLabelError] = useState<string | null>(null);
 	const [addressError, setAddressError] = useState<string | null>(null);
 	const [removing, setRemoving] = useState<"computer" | "account" | null>(null);
@@ -301,7 +306,7 @@ function OwnDetail({
 							: Promise.resolve()
 				}
 				onClose={() => setRemoving(null)}
-				onDone={() => void navigate({ to: "/settings/machines" })}
+				onDone={() => settingsNavigate("codework://settings/machines")}
 			/>
 		</Sub>
 	);
@@ -318,7 +323,7 @@ function SharedDetail({
 	readonly stale: boolean;
 }) {
 	const unlink = useAtomSet(unlinkMachineAtom, { mode: "promise" });
-	const navigate = useNavigate();
+	const settingsNavigate = useSettingsNavigate();
 	const [removing, setRemoving] = useState(false);
 	const name = machine.givenName ?? machine.localHostName;
 	// Relay lets a workspace's owners and admins unlink any machine shared there.
@@ -362,7 +367,7 @@ function SharedDetail({
 					title={`Remove ${name} from ${workspace.name}?`}
 					run={() => unlink({ workspaceId: workspace.id, machineId: machine.id })}
 					onClose={() => setRemoving(false)}
-					onDone={() => void navigate({ to: "/settings/machines" })}
+					onDone={() => settingsNavigate("codework://settings/machines")}
 				/>
 			)}
 		</Sub>

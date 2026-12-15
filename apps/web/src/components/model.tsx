@@ -1,4 +1,18 @@
 import {
+	Command,
+	CommandEmpty,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@codeworksh/ui";
+import {
 	BrainIcon,
 	CaretDownIcon,
 	CheckIcon,
@@ -7,19 +21,11 @@ import {
 } from "@phosphor-icons/react";
 import { type ModelProvider, ThinkingLevel } from "@codeworksh/widget/codework";
 import { useAtomValue } from "@effect/atom-react";
-import { Command as CommandPrimitive } from "cmdk";
 import { Cause, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { useRef, useState } from "react";
 
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Server } from "../kernel/rpc";
 import { codeworkKey, problemAtom } from "../kernel/servers";
 import type { Notice } from "./banner";
@@ -261,14 +267,9 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 				align="start"
 				side="bottom"
 				sideOffset={4}
-				// Below the composer, flipping above only when it does not fit there.
 				collisionPadding={5}
-				// Search takes focus on open, not the first provider, so typing filters straight away.
-				onOpenAutoFocus={(event) => {
-					event.preventDefault();
-					search.current?.focus();
-				}}
-				className="w-64 overflow-hidden rounded-lg border-ink/10 bg-popover/90 p-0 shadow-(--cw-menu-shadow) backdrop-blur-xl"
+				initialFocus={() => search.current}
+				className="w-64 overflow-hidden p-0"
 			>
 				<div className="flex max-h-56 min-h-0 flex-row">
 					<div
@@ -306,33 +307,32 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 							);
 						})}
 					</div>
-					<CommandPrimitive
-						shouldFilter={false}
+					<Command
+						filter={false}
+						query={query}
+						onQueryChange={setQuery}
 						// Opens on the current model, as the highlighted row.
 						{...(current === undefined ? {} : { defaultValue: `${current.provider}/${current.id}` })}
 						className="flex min-w-0 flex-1 flex-col"
 					>
 						<div className="flex shrink-0 items-center gap-1.5 border-b border-edge px-2 py-1.5 text-ink-muted">
 							<MagnifyingGlassIcon className="size-3 shrink-0" aria-hidden />
-							<CommandPrimitive.Input
+							<CommandInput
 								ref={search}
 								placeholder="Search models…"
-								value={query}
-								onValueChange={setQuery}
-								className="min-w-0 flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-ink-muted/70"
+								className="min-w-0 flex-1 border-none bg-transparent p-0 text-xs text-ink outline-none placeholder:text-ink-muted/70"
 							/>
 						</div>
-						<CommandPrimitive.List className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1 scrollbar-thin">
-							<CommandPrimitive.Empty className="px-2 py-2 text-xs text-ink-muted">
-								{empty}
-							</CommandPrimitive.Empty>
+						<CommandList className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1 scrollbar-thin">
+							<CommandEmpty className="px-2 py-2 text-xs text-ink-muted">{empty}</CommandEmpty>
 							<div className="flex flex-col gap-px">
 								{rows.map(({ provider, model }) => {
 									const isCurrent = current?.provider === provider.id && current.id === model.id;
 									return (
-										<CommandPrimitive.Item
+										<CommandItem
 											key={`${provider.id}/${model.id}`}
 											value={`${provider.id}/${model.id}`}
+											label={`${model.name} ${provider.name}`}
 											// Shown so the default stays in view, but a session on it would fail.
 											disabled={!provider.available}
 											title={
@@ -344,7 +344,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 												onChange({ provider: provider.id, id: model.id });
 												setOpen(false);
 											}}
-											className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs text-ink outline-none select-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-ink-muted/40 data-[selected=true]:bg-selection"
+											className="flex h-7 cursor-pointer items-center gap-1.5 px-2 text-xs"
 										>
 											<span className="min-w-0 flex-1 truncate">{model.name}</span>
 											{needle !== "" && (
@@ -355,12 +355,12 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 											{isCurrent && (
 												<CheckIcon className="size-3 shrink-0 text-ink-muted" weight="bold" aria-hidden />
 											)}
-										</CommandPrimitive.Item>
+										</CommandItem>
 									);
 								})}
 							</div>
-						</CommandPrimitive.List>
-					</CommandPrimitive>
+						</CommandList>
+					</Command>
 				</div>
 			</PopoverContent>
 		</Popover>
@@ -426,13 +426,13 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 	const choosable = shown !== undefined && levels.some((level) => level !== "off");
 
 	return (
-		<DropdownMenu
+		<Menu
 			// Focus moves to the current level once the menu opens, so it is the one row that reads as picked.
 			onOpenChange={(open) => {
 				if (open) requestAnimationFrame(() => picked.current?.focus());
 			}}
 		>
-			<DropdownMenuTrigger
+			<MenuTrigger
 				disabled={!choosable}
 				className={`${trigger} max-w-28`}
 				title={
@@ -445,33 +445,25 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 			>
 				<BrainIcon className="size-3.5 shrink-0" aria-hidden />
 				<span className="truncate">{choosable ? levelLabels[shown] : "Reasoning"}</span>
-				<CaretDownIcon
-					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-(--ease-out) group-data-[state=open]:rotate-180 motion-reduce:transition-none"
-					aria-hidden
-				/>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="start"
-				side="bottom"
-				sideOffset={4}
-				collisionPadding={5}
-				className="min-w-36 rounded-lg border-ink/10 bg-popover/90 p-1 shadow-(--cw-menu-shadow) backdrop-blur-xl"
-			>
+				<CaretDownIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+			</MenuTrigger>
+			<MenuContent align="start" side="bottom" sideOffset={4} collisionPadding={5} className="min-w-36 p-1">
 				{levels.map((level) => (
-					<DropdownMenuItem
+					<MenuItem
 						key={level}
+						value={level}
 						onSelect={() => onChange(level)}
 						aria-current={level === shown}
 						{...(level === shown ? { ref: picked } : {})}
-						className="flex h-7 items-center justify-between gap-1.5 rounded-md px-2 text-xs text-ink focus:bg-selection aria-current:bg-selection/60"
+						className="flex h-7 items-center justify-between gap-1.5 px-2 text-xs"
 					>
 						<span className="min-w-0 flex-1 truncate">{levelLabels[level]}</span>
 						{level === shown && (
 							<CheckIcon className="size-3 shrink-0 text-ink-muted" weight="bold" aria-hidden />
 						)}
-					</DropdownMenuItem>
+					</MenuItem>
 				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</MenuContent>
+		</Menu>
 	);
 }

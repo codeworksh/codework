@@ -1,12 +1,6 @@
 import type { ReactNode } from "react";
 
-import {
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-} from "@/components/ui/dropdown-menu";
+import { MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@codeworksh/ui";
 import { CheckIcon } from "@phosphor-icons/react";
 
 /** Menu rows read as an OS menu's: 13px text and a 15px leading mark. */
@@ -45,8 +39,8 @@ export function MenuChoice<A extends string>({
 	readonly after?: ReactNode;
 }) {
 	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger
+		<MenuSub>
+			<MenuSubTrigger
 				className={`${MENU_ROW} [&>svg:last-child]:size-3.5 ${current === undefined ? "" : "[&>svg:last-child]:ml-0"}`}
 			>
 				{/* One width for every mark, so a dot's label lines up with an icon's. */}
@@ -55,11 +49,11 @@ export function MenuChoice<A extends string>({
 				{current !== undefined && (
 					<span className="ml-auto max-w-28 truncate pl-4 text-[12px] text-ink-muted">{current}</span>
 				)}
-			</DropdownMenuSubTrigger>
+			</MenuSubTrigger>
 			{/* Shifted up by its padding and border, so its first row lines up with the trigger. */}
-			<DropdownMenuSubContent alignOffset={-5} className="min-w-40">
+			<MenuSubContent alignOffset={-5} className="min-w-40">
 				{options.map((option) => (
-					<DropdownMenuItem
+					<MenuItem
 						key={option.value}
 						role="menuitemradio"
 						aria-checked={option.value === value}
@@ -69,15 +63,15 @@ export function MenuChoice<A extends string>({
 						{option.mark}
 						{option.label}
 						{option.value === value && <MenuCheck />}
-					</DropdownMenuItem>
+					</MenuItem>
 				))}
 				{after !== undefined && (
 					<>
-						<DropdownMenuSeparator />
+						<MenuSeparator />
 						{after}
 					</>
 				)}
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
+			</MenuSubContent>
+		</MenuSub>
 	);
 }

@@ -4,7 +4,7 @@ import { DEFAULT_SERVER_HEALTH } from "@codeworksh/contract";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { serversAtom } from "../../kernel/servers";

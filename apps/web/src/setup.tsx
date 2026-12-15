@@ -10,9 +10,10 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import { BusyLabel } from "@/components/busy";
 import { Collapse } from "@/components/collapse";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Frame } from "./frame";
+import { openInShell } from "./shell/shell";
 import { linkMachineAtom, machinesAtom, machinesKey, relayFailure, workspaceAtom } from "./kernel/relay";
 import { defaultServerAtom, installAtom, installCommand, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
@@ -371,7 +372,10 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							onClick={() => {
 								if (workspaceId !== undefined) setUpLater(workspaceId);
 								// Skipping the link leaves a machine ready to use.
-								void navigate({ to: current === 2 ? "/" : "/settings/machines" });
+								void navigate({ to: "/" });
+								if (current !== 2) {
+									openInShell("codework://settings/machines", { smart: true, focus: true });
+								}
 							}}
 						>
 							{current === 2 ? "Skip" : "Set Up Later"}

@@ -29,15 +29,10 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
+import { Switch } from "@codeworksh/ui";
 import { codeworkKey } from "@/kernel/servers";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
@@ -529,8 +524,8 @@ export function ConnectorsPage({
 															/>
 														)}
 													{!conn.readOnly && (
-														<DropdownMenu>
-															<DropdownMenuTrigger asChild>
+														<Menu>
+															<MenuTrigger asChild>
 																<Button
 																	type="button"
 																	variant="ghost"
@@ -540,11 +535,11 @@ export function ConnectorsPage({
 																>
 																	<DotsThreeIcon weight="bold" aria-hidden />
 																</Button>
-															</DropdownMenuTrigger>
-															<DropdownMenuContent align="end">
+															</MenuTrigger>
+															<MenuContent align="end">
 																{isCustom ? (
 																	<>
-																		<DropdownMenuItem
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({
@@ -556,8 +551,8 @@ export function ConnectorsPage({
 																		>
 																			<PlusIcon aria-hidden />
 																			<span>Add Model</span>
-																		</DropdownMenuItem>
-																		<DropdownMenuItem
+																		</MenuItem>
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({
@@ -569,11 +564,11 @@ export function ConnectorsPage({
 																		>
 																			<PencilSimpleIcon aria-hidden />
 																			<span>Edit</span>
-																		</DropdownMenuItem>
+																		</MenuItem>
 																	</>
 																) : (
 																	spec !== undefined && (
-																		<DropdownMenuItem
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({ kind: "connection", connectionId: conn.id })
@@ -581,37 +576,37 @@ export function ConnectorsPage({
 																		>
 																			<ArrowsClockwiseIcon aria-hidden />
 																			<span>Reconnect</span>
-																		</DropdownMenuItem>
+																		</MenuItem>
 																	)
 																)}
 																{!conn.isDefault && (
-																	<DropdownMenuItem
+																	<MenuItem
 																		className={MENU_DENSE}
 																		onSelect={() => void handleMakeDefault(conn)}
 																	>
 																		<StarIcon aria-hidden />
 																		<span>Set as Default</span>
-																	</DropdownMenuItem>
+																	</MenuItem>
 																)}
 																{conn.status === "active" && (
-																	<DropdownMenuItem
+																	<MenuItem
 																		className={MENU_DENSE}
 																		onSelect={() => void handleDisconnect(conn)}
 																	>
 																		<PlugIcon aria-hidden />
 																		<span>Disconnect</span>
-																	</DropdownMenuItem>
+																	</MenuItem>
 																)}
-																<DropdownMenuItem
+																<MenuItem
 																	className={MENU_DENSE}
 																	variant="destructive"
 																	onSelect={() => setRemoving(conn)}
 																>
 																	<TrashIcon aria-hidden />
 																	<span>Remove</span>
-																</DropdownMenuItem>
-															</DropdownMenuContent>
-														</DropdownMenu>
+																</MenuItem>
+															</MenuContent>
+														</Menu>
 													)}
 												</div>
 											</ConnectorRow>

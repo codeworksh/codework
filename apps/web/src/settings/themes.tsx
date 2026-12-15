@@ -11,38 +11,38 @@ function ThemePreview({ theme }: { readonly theme: ThemeId }) {
 		<span
 			data-theme={theme}
 			aria-hidden="true"
-			className="flex aspect-16/10 w-full overflow-hidden bg-(--t-bg) p-3 text-(--t-text)"
+			className="flex aspect-16/10 w-full overflow-hidden bg-desktop p-3 text-ink"
 		>
 			<span className="flex w-1/4 shrink-0 flex-col gap-2.5 pt-1 pr-3">
 				<span className="mb-2 flex gap-1">
 					{[0, 1, 2].map((dot) => (
-						<span key={dot} className="size-1 rounded-full bg-(--t-text-muted)/35" />
+						<span key={dot} className="size-1 rounded-full bg-ink-muted/35" />
 					))}
 				</span>
-				<span className="h-1 w-4/5 rounded-full bg-(--t-text-muted)/45" />
-				<span className="-mx-1 flex h-4 items-center rounded bg-(--t-text)/8 px-1">
-					<span className="h-1 w-3/4 rounded-full bg-(--t-text-secondary)/70" />
+				<span className="h-1 w-4/5 rounded-full bg-ink-muted/45" />
+				<span className="-mx-1 flex h-4 items-center rounded bg-ink/8 px-1">
+					<span className="h-1 w-3/4 rounded-full bg-ink/70" />
 				</span>
-				<span className="h-1 w-3/5 rounded-full bg-(--t-text-muted)/30" />
-				<span className="h-1 w-4/5 rounded-full bg-(--t-text-muted)/30" />
-				<span className="mt-auto h-1 w-1/2 rounded-full bg-(--t-text-muted)/30" />
+				<span className="h-1 w-3/5 rounded-full bg-ink-muted/30" />
+				<span className="h-1 w-4/5 rounded-full bg-ink-muted/30" />
+				<span className="mt-auto h-1 w-1/2 rounded-full bg-ink-muted/30" />
 			</span>
-			<span className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-(--t-border-subtle) bg-(--t-surface)">
-				<span className="flex h-6 shrink-0 items-center border-b border-(--t-border-subtle) px-2.5">
-					<span className="h-1 w-12 rounded-full bg-(--t-text-muted)/35" />
+			<span className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-md border border-edge bg-frame">
+				<span className="flex h-6 shrink-0 items-center border-b border-edge px-2.5">
+					<span className="h-1 w-12 rounded-full bg-ink-muted/35" />
 				</span>
 				<span className="flex flex-1 flex-col justify-center gap-2 px-3 py-3">
-					<span className="ml-auto h-5 w-3/4 rounded-md bg-(--t-text)/7" />
+					<span className="ml-auto h-5 w-3/4 rounded-md bg-ink/8" />
 					<span className="flex items-center gap-1.5">
-						<span className="size-2 shrink-0 rounded-sm bg-(--t-brand)" />
-						<span className="h-1 w-1/3 rounded-full bg-(--t-text-secondary)/60" />
+						<span className="size-2 shrink-0 rounded-sm bg-brand" />
+						<span className="h-1 w-1/3 rounded-full bg-ink/60" />
 					</span>
-					<span className="ml-3.5 h-1 w-4/5 rounded-full bg-(--t-text-muted)/30" />
-					<span className="ml-3.5 h-1 w-3/5 rounded-full bg-(--t-text-muted)/30" />
+					<span className="ml-3.5 h-1 w-4/5 rounded-full bg-ink-muted/30" />
+					<span className="ml-3.5 h-1 w-3/5 rounded-full bg-ink-muted/30" />
 				</span>
-				<span className="mx-2 mb-2 flex h-7 shrink-0 items-center justify-between rounded-md border border-(--t-border-subtle) bg-(--t-surface-2) px-2">
-					<span className="h-1 w-1/2 rounded-full bg-(--t-text-muted)/30" />
-					<span className="flex size-3.5 items-center justify-center rounded bg-(--t-brand) text-[10px] leading-none text-(--t-brand-ink)">
+				<span className="mx-2 mb-2 flex h-7 shrink-0 items-center justify-between rounded-md border border-edge bg-frame-top px-2">
+					<span className="h-1 w-1/2 rounded-full bg-ink-muted/30" />
+					<span className="flex size-3.5 items-center justify-center rounded bg-brand text-[10px] leading-none text-brand-ink">
 						↑
 					</span>
 				</span>

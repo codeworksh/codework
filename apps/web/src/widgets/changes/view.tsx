@@ -6,7 +6,7 @@ import {
 	type SpaceDiff,
 } from "@codeworksh/contract";
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
-import { useFrame, type WidgetProps } from "@codeworksh/widget/view";
+import { useMountedSession, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -16,13 +16,10 @@ import {
 	ArrowsOutLineVerticalIcon,
 	CaretRightIcon,
 	ColumnsIcon,
-	GitDiffIcon,
 	RowsIcon,
 	WarningCircleIcon,
 } from "@phosphor-icons/react";
 import {
-	type ComponentProps,
-	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
 	memo,
@@ -37,9 +34,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
 import { ago } from "../time";
+import { changesAtom } from "../session/menu";
+import { threadKey } from "../session/schema";
 import { changesRef } from "./address";
 import { diffAtom, fileAtom, hiddenAtom, type Patches, spaceAtom, statusAtom } from "./data";
 import { Diff, DiffPool, type DiffStyle, diffStyleAtom, LINE } from "./diff";
@@ -47,16 +46,25 @@ import { inView, shown, slide, topOf } from "./fold";
 import { recall, remember } from "./memory";
 import { Space } from "./space";
 
-// A frame draws its icon with stroke props, which a filled icon does not take.
-export const ChangesIcon = forwardRef<SVGSVGElement, ComponentProps<"svg">>(({ className }, ref) => (
-	<GitDiffIcon ref={ref} className={className} aria-hidden />
-));
-
-export function Changes({ address, instanceId }: WidgetProps<unknown>) {
-	const ref = changesRef(address);
-	if (ref === undefined) return <p className="p-3 text-ink-muted">Not a space: {address}</p>;
+export function Changes({ address, paneId }: ViewRenderProps) {
+	const mounted = useMountedSession();
+	const sessionChangesAddr = useAtomValue(
+		changesAtom(
+			mounted === undefined
+				? ""
+				: threadKey({
+						sessionId: mounted.sessionId,
+						...(mounted.threadId === undefined ? {} : { threadId: mounted.threadId }),
+					}),
+		),
+	);
+	const resolvedAddress = changesRef(address) !== undefined ? address : sessionChangesAddr;
+	const ref = changesRef(resolvedAddress);
+	if (ref === undefined) {
+		return <Message>Waiting for Session Space…</Message>;
+	}
 	// Another space starts over: its own file, its own position.
-	return <Review key={address} instanceId={instanceId} space={`${ref.machineId}/${ref.spaceId}`} />;
+	return <Review key={resolvedAddress} instanceId={paneId} space={`${ref.machineId}/${ref.spaceId}`} />;
 }
 
 const unavailable: Record<NonNullable<SpaceChanges["reason"]>, string> = {
@@ -79,12 +87,7 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	// An untracked folder is one entry until the patches name its files: listed before them, its row
 	// would turn into theirs under the reader's eyes.
 	const known = status !== undefined && !(listed && patches === undefined && status.files.some(folderOf));
-	const { setTitle } = useFrame();
-	// With changes, the list titles the frame: its folders open into their files. Not while unknown:
-	// a frame coming back would name itself twice.
-	useEffect(() => {
-		if (known && !listed) setTitle("Git Changes");
-	}, [known, listed, setTitle]);
+	useViewMeta(known && !listed ? { title: "Git Changes" } : {});
 	// Nothing was known of the space when this opened: its shape stands in, and what is read fades in
 	// over it. A space read before shows at once, as it is.
 	const [cold] = useState(!known);
@@ -208,8 +211,7 @@ function Files(props: {
 				: diff.truncated === true
 					? "Left Out of the Diff"
 					: "No Diff";
-	const { setTitle } = useFrame();
-	useEffect(() => setTitle(`Files Changed ${files.length}`), [files.length, setTitle]);
+	useViewMeta({ title: `Files Changed ${files.length}`, badge: files.length });
 	// As this copy last showed the space, while it was off the screen with its tab.
 	const [before] = useState(() => recall(instanceId, space));
 	// Both kept by path, so a refresh that reorders the list keeps the same file current and unfolded.

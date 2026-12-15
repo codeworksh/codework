@@ -6,8 +6,8 @@ import { useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, installCommand } from "../../kernel/servers";
