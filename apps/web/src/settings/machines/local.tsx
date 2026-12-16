@@ -13,6 +13,7 @@ import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, installCommand } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
+import { MachineDesktopConnectRow } from "../connect";
 import { StatusDot } from "../controls";
 import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
 import {
@@ -96,6 +97,7 @@ export function ThisMachine() {
 			<Section title="Machine">
 				<Group>
 					<Identity status={status} identity={identity} endpointId={listing?.endpointId} onRenamed={refresh} />
+					<MachineDesktopConnectRow machineId={status.id} />
 				</Group>
 			</Section>
 			<Sharing

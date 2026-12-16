@@ -44,7 +44,17 @@ import {
 import { MessageID, SessionID, ThreadID } from "./ids.ts";
 import { DirectoryNotFoundError, NotDirectoryError } from "./location.ts";
 import { Machine } from "./machine.ts";
-import { McpEdit, McpEditError, McpSkipped, McpState, McpView, UnknownServerError } from "./mcp.ts";
+import {
+	McpBridgeError,
+	McpBridgeEvent,
+	McpBridgeExposure,
+	McpEdit,
+	McpEditError,
+	McpSkipped,
+	McpState,
+	McpView,
+	UnknownServerError,
+} from "./mcp.ts";
 import { ModelCatalogError } from "./model.ts";
 import { ProjectCheckoutError, ProjectNotFoundError } from "./project.ts";
 import {
@@ -573,6 +583,35 @@ export const Api = RpcGroup.make(
 			SettingsError,
 			McpEditError,
 		]),
+	}),
+	/**
+	 * Attaches a reverse MCP bridge (such as Desktop UI's `ui` server) for the life of this stream.
+	 * Only one active bridge owner exists per `(host, name)` (last-writer-wins takeover); ending the
+	 * stream detaches the server immediately without touching `mcp.json`.
+	 */
+	Rpc.make("mcp.bridge.attach", {
+		payload: {
+			name: Schema.String,
+			exposure: optional(McpBridgeExposure),
+			timeout: optional(Schema.Int),
+			description: optional(Schema.String),
+		},
+		success: McpBridgeEvent,
+		error: Schema.Union([Forbidden, McpBridgeError]),
+		stream: true,
+	}),
+	/**
+	 * Sends a JSON-RPC response or notification from an attached reverse MCP bridge back to a session's
+	 * bridge transport. Refused unless the caller's connection matches the active `mcp.bridge.attach` owner.
+	 */
+	Rpc.make("mcp.bridge.send", {
+		payload: {
+			name: Schema.String,
+			sessionId: SessionID,
+			message: Schema.Json,
+		},
+		success: Schema.Void,
+		error: Schema.Union([Forbidden, McpBridgeError]),
 	}),
 	/** This machine and its Relay registration. */
 	Rpc.make("machine.info", {

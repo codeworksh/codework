@@ -457,12 +457,37 @@ export const Prefs = Schema.Struct({
 });
 export type Prefs = typeof Prefs.Type;
 
+/**
+ * How this computer accesses a remote machine: full control as a paired device or as the signed-in
+ * account that owns it, or read-only through a shared workspace.
+ */
+export const AccessMode = Schema.Literals(["paired", "owner", "member"]);
+export type AccessMode = typeof AccessMode.Type;
+
+export const UiMcpBridgeState = Schema.Literals(["connected", "connecting", "offline", "off", "not_allowed"]);
+export type UiMcpBridgeState = typeof UiMcpBridgeState.Type;
+
+export const UiMcpMachineStatus = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	kind: Schema.Literals(["local", "remote"]),
+	accessMode: optional(AccessMode),
+	enabled: Schema.Boolean,
+	eligible: Schema.Boolean,
+	online: Schema.Boolean,
+	state: UiMcpBridgeState,
+	error: optional(Schema.String),
+});
+export type UiMcpMachineStatus = typeof UiMcpMachineStatus.Type;
+
 export const UiMcpStatus = Schema.Struct({
 	enabled: Schema.Boolean,
+	httpEnabled: Schema.Boolean,
 	running: Schema.Boolean,
 	url: Schema.NullOr(Schema.String),
 	token: Schema.NullOr(Schema.String),
 	clientConnected: Schema.Boolean,
+	machines: Schema.Array(UiMcpMachineStatus),
 });
 export type UiMcpStatus = typeof UiMcpStatus.Type;
 
@@ -602,13 +627,6 @@ export const Mismatch = Schema.Union([
 	}),
 ]);
 export type Mismatch = typeof Mismatch.Type;
-
-/**
- * How this computer accesses a remote machine: full control as a paired device or as the signed-in
- * account that owns it, or read-only through a shared workspace.
- */
-export const AccessMode = Schema.Literals(["paired", "owner", "member"]);
-export type AccessMode = typeof AccessMode.Type;
 
 /**
  * A remote machine: a paired machine reached with a pairing code (full control, via direct URL and/or
@@ -1272,13 +1290,28 @@ export const Api = RpcGroup.make(
 		payload: Prefs,
 		success: Schema.Void,
 	}),
-	/** Status and loopback connection details for the opt-in Desktop UI-as-MCP server. */
+	/** Status and connection details for Desktop Connect (Host RPC bridge + optional loopback HTTP). */
 	Rpc.make("uiMcp.status", {
 		success: UiMcpStatus,
 	}),
-	/** Starts or stops the opt-in loopback UI-as-MCP server and persists `prefs.uiMcpEnabled`. */
+	/** Streams Desktop Connect status whenever settings, machines, or live bridge connections change. */
+	Rpc.make("uiMcp.watch", {
+		success: UiMcpStatus,
+		stream: true,
+	}),
+	/** Master switch for Desktop Connect (OFF by default). */
 	Rpc.make("uiMcp.setEnabled", {
 		payload: { enabled: Schema.Boolean },
+		success: UiMcpStatus,
+	}),
+	/** Sub-toggle for External Local Clients (Loopback HTTP, OFF by default). */
+	Rpc.make("uiMcp.setHttpEnabled", {
+		payload: { enabled: Schema.Boolean },
+		success: UiMcpStatus,
+	}),
+	/** Per-machine toggle for the Host RPC reverse MCP bridge (This Machine ON by default, remotes OFF). */
+	Rpc.make("uiMcp.setMachineEnabled", {
+		payload: { machineId: Schema.String, enabled: Schema.Boolean },
 		success: UiMcpStatus,
 	}),
 	/** Rotates the dedicated loopback UI-as-MCP bearer token without touching Door's admin RPC token. */

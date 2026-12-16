@@ -46,6 +46,7 @@ import {
 	Fiber,
 	FiberSet,
 	Layer,
+	Option,
 	Redacted,
 	Schema,
 	Scope,
@@ -60,6 +61,7 @@ import { ID as SessionId } from "../session/schema.ts";
 import { ID as ThreadId } from "../thread/schema.ts";
 import type { DeferredTool } from "../tool/offer.ts";
 import { type RegisteredTool, toAikitTool } from "../tool/tool.ts";
+import * as McpBridge from "./bridge.ts";
 import * as McpClient from "./client.ts";
 import { namespace } from "./config.ts";
 import * as McpLog from "./log.ts";
@@ -168,11 +170,30 @@ interface Live {
 	refreshes: number;
 }
 
+/** In-memory reverse bridge server merged after `McpLayers.resolve`; never written to `mcp.json`. */
+interface BridgeServer {
+	readonly type: "bridge";
+	readonly attachmentId: string;
+	readonly exposure?: Exposure;
+	readonly toolExposure?: Readonly<Record<string, Exposure>>;
+	readonly enabled?: boolean;
+	readonly scope?: "session";
+	readonly timeout?: number;
+	readonly description?: string;
+}
+
+type ResolvedConfig = ServerConfig | BridgeServer;
+
+const isBridgeConfig = (config: ResolvedConfig): config is BridgeServer => "type" in config && config.type === "bridge";
+
 /** One running instance of a server, shared by the threads whose servers resolve to its key. */
 interface Server {
 	readonly name: string;
 	/** The config it was started with. Exposure is read from each thread's own config instead. */
-	readonly config: ServerConfig;
+	readonly config: ResolvedConfig;
+	/** For `bridge` instances, the session and latest thread routed over the reverse bridge transport. */
+	readonly bridgeSessionId?: SessionId | undefined;
+	bridgeThreadId?: ThreadId | undefined;
 	/** The scope and everything a connection is made from. */
 	readonly key: string;
 	readonly cwd: string;
@@ -211,7 +232,7 @@ interface Server {
 
 /** One of a thread's servers: its own config, and the instance it resolves to unless disabled. */
 interface Entry {
-	readonly config: ServerConfig;
+	readonly config: ResolvedConfig;
 	readonly server: Server | undefined;
 }
 
@@ -247,7 +268,7 @@ const canonical = (value: unknown): string =>
 const instanceKey = (
 	scope: string,
 	name: string,
-	config: ServerConfig,
+	config: ResolvedConfig,
 	cwd: string,
 	roots: ReadonlyArray<string> | undefined,
 ) => {
@@ -255,23 +276,23 @@ const instanceKey = (
 	return canonical({ scope, name, rest, cwd, roots });
 };
 
-const exposureOf = (config: ServerConfig) => config.exposure ?? "direct";
+const exposureOf = (config: ResolvedConfig) => config.exposure ?? "direct";
 
 /** An `Authorization` header is the user's own credential; OAuth stays out of its way. */
-const usesOAuth = (config: ServerConfig) =>
+const usesOAuth = (config: ResolvedConfig) =>
 	"url" in config && !Object.keys(config.headers ?? {}).some((header) => header.toLowerCase() === "authorization");
 
 /** What the model reads about a server that needs sign-in: how the user signs in. */
-const signInHint = (name: string, config: ServerConfig) =>
+const signInHint = (name: string, config: ResolvedConfig) =>
 	"connector" in config
 		? `MCP server "${name}" requires sign-in for connection "${config.connection ?? config.connector}". Sign in to it again in Connectors, or run "codework connector login ${config.connection ?? config.connector}".`
 		: `MCP server "${name}" requires sign-in. Run "codework mcp login ${name}".`;
 
 /** Where a server's connects queue up: one at a time per remote endpoint. */
-const endpointKey = (config: ServerConfig) =>
+const endpointKey = (config: ResolvedConfig) =>
 	"url" in config ? config.url : "connector" in config ? `connector:${config.connector}` : undefined;
 
-const hasTools = (config: ServerConfig, exposure: Exposure) =>
+const hasTools = (config: ResolvedConfig, exposure: Exposure) =>
 	exposureOf(config) === exposure || Object.values(config.toolExposure ?? {}).some((one) => one === exposure);
 
 /** Whether a loaded tool name could belong to the server; its tools are not known before it connects. */
@@ -330,6 +351,7 @@ export const layer = (options: {
 		Effect.gen(function* () {
 			const root = yield* Effect.scope;
 			const events = yield* Event.Service;
+			const bridges = Option.getOrUndefined(yield* Effect.serviceOption(McpBridge.Service));
 			// Connections close in parallel on shutdown, so one slow server's stop grace does not hold up
 			// the rest. Made before the fibers below, so connect attempts are interrupted before it closes.
 			const servers = yield* Scope.fork(root, "parallel");
@@ -428,7 +450,7 @@ export const layer = (options: {
 				});
 
 			/** The stored connection a connector server runs on, while it exists and is turned on. */
-			const connectionOf = (config: ServerConfig) =>
+			const connectionOf = (config: ResolvedConfig) =>
 				"connector" in config && config.connection !== undefined && options.broker !== undefined
 					? options.broker.mcpConnections().pipe(
 							Effect.map((all) => all.find((one) => one.uid === config.connection && one.enabled)),
@@ -439,6 +461,19 @@ export const layer = (options: {
 			const endpoint = Effect.fnUntraced(function* (server: Server) {
 				const config = server.config;
 				const what = `MCP server "${server.name}"`;
+				if (isBridgeConfig(config)) {
+					if (bridges === undefined || server.bridgeSessionId === undefined)
+						return yield* new ConnectError({ server: server.name, message: `${what} bridge is unavailable` });
+					return {
+						_tag: "Bridge",
+						transport: () =>
+							bridges.openTransport({
+								name: server.name,
+								sessionId: server.bridgeSessionId!,
+								...(server.bridgeThreadId === undefined ? {} : { threadId: server.bridgeThreadId }),
+							}),
+					} satisfies McpClient.Bridge;
+				}
 				if ("connector" in config) {
 					const found = yield* connectionOf(config);
 					if (found === undefined)
@@ -970,9 +1005,30 @@ export const layer = (options: {
 					thread.reported.add(error);
 					yield* Effect.logWarning(`mcp config: ${error}`);
 				}
+				// Merge active reverse MCP bridges in-memory after `McpLayers.resolve` (never written to `mcp.json`).
+				const activeBridges = bridges === undefined ? [] : bridges.list();
+				const bridgeNames = new Set(activeBridges.map((bridge) => bridge.name));
+				const allServers: Array<readonly [string, ResolvedConfig]> = [
+					...input.servers.filter(([name]) => !bridgeNames.has(name)),
+					...activeBridges.map((bridge): readonly [string, BridgeServer] => [
+						bridge.name,
+						{
+							type: "bridge",
+							attachmentId: bridge.attachmentId,
+							exposure: bridge.exposure,
+							timeout: bridge.timeout,
+							scope: "session",
+							...(bridge.description === undefined ? {} : { description: bridge.description }),
+						},
+					]),
+				];
 				/** Where a server of this scope starts, the roots it is sent, and the key of its instances. */
-				const placement = (scope: ServerConfig["scope"]) => {
-					switch (scope ?? "session") {
+				const placement = (config: ResolvedConfig) => {
+					if (isBridgeConfig(config)) {
+						// One bridge transport per session; cwd and roots never apply to a reverse bridge.
+						return { key: `session:${input.sessionId}`, cwd: "", roots: undefined };
+					}
+					switch (config.scope ?? "session") {
 						case "app":
 							return { key: "app", cwd: options.hostCwd, roots: undefined };
 						case "space": {
@@ -996,9 +1052,9 @@ export const layer = (options: {
 				// in this process or another, and expects the next turn to have its tools. Only the instances
 				// this thread's servers resolve to are checked.
 				const signedIn = new Set<Server>();
-				for (const [name, config] of input.servers) {
+				for (const [name, config] of allServers) {
 					if (config.enabled === false) continue;
-					const where = placement(config.scope);
+					const where = placement(config);
 					const server = instances.get(instanceKey(where.key, name, config, where.cwd, where.roots));
 					if (
 						server !== undefined &&
@@ -1022,20 +1078,23 @@ export const layer = (options: {
 					const before = new Map(thread.servers);
 					const previous = used(thread);
 					thread.servers.clear();
-					for (const [name, config] of input.servers) {
+					for (const [name, config] of allServers) {
 						if (config.enabled === false) {
 							thread.servers.set(name, { config, server: undefined });
 							const was = before.get(name);
 							if (was === undefined || was.server !== undefined) disabled.push(name);
 							continue;
 						}
-						const where = placement(config.scope);
+						const where = placement(config);
 						const key = instanceKey(where.key, name, config, where.cwd, where.roots);
 						let server = instances.get(key);
 						if (server === undefined || server.closed) {
 							server = {
 								name,
 								config,
+								...(isBridgeConfig(config)
+									? { bridgeSessionId: input.sessionId, bridgeThreadId: input.threadId }
+									: {}),
 								key,
 								cwd: where.cwd,
 								roots: where.roots,
@@ -1061,6 +1120,10 @@ export const layer = (options: {
 							instances.set(key, server);
 							created.push(server);
 						} else {
+							if (isBridgeConfig(config)) {
+								server.bridgeThreadId = input.threadId;
+								bridges?.setThread(name, input.sessionId, input.threadId);
+							}
 							if (signedIn.has(server) && server.attempt === undefined) restart.add(server);
 							if (!server.users.has(thread.id)) joined.push([server, server.published]);
 						}

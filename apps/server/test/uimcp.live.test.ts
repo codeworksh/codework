@@ -216,18 +216,21 @@ async function callAppRpc<T = unknown>(tag: string, payload?: unknown): Promise<
 	});
 }
 
-async function openSettingsMcp(): Promise<void> {
+async function openSettingsConnect(): Promise<void> {
 	evalJs(`(() => {
+		if (document.querySelector('[data-slot="settings-screen"]')) return;
 		const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Settings' || b.getAttribute('aria-label') === 'Settings');
 		if (btn) btn.click();
 	})()`);
 	await waitFor("Settings screen", () => evalJs<boolean>(`!!document.querySelector('[data-slot="settings-screen"]')`));
 	evalJs(`(() => {
-		const btn = [...document.querySelectorAll('[data-slot="settings-screen"] nav button')].find(b => b.textContent?.includes('MCP Connectors'));
+		const btn = [...document.querySelectorAll('[data-slot="settings-screen"] nav button')].find(b => b.textContent?.includes('Desktop Connect'));
 		if (btn) btn.click();
 	})()`);
-	await waitFor("Desktop UI MCP section", () =>
-		evalJs<boolean>(`document.body.textContent.includes('Enable Desktop UI MCP')`),
+	await waitFor("Desktop Connect section", () =>
+		evalJs<boolean>(
+			`(document.querySelector('[data-slot="settings-screen"] main')?.innerText ?? '').includes('Enable Desktop Connect')`,
+		),
 	);
 }
 
@@ -252,18 +255,19 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 			}
 		})()`);
 
-		// Ensure opt-in default starts OFF.
+		// Ensure opt-in defaults start OFF (master switch + Loopback HTTP sub-toggle).
+		await callAppRpc("uiMcp.setHttpEnabled", { enabled: false });
 		await callAppRpc("uiMcp.setEnabled", { enabled: false });
 
 		const coveredTools = new Set<string>();
 		const coveredResources = new Set<string>();
 		const artifact: Record<string, unknown> = {};
 
-		// 1. Settings UI opt-in toggle, auth security (401/404/405), token rotation, secret redaction.
-		await openSettingsMcp();
+		// 1. Settings > Application > Desktop Connect opt-in toggles, Host RPC bridge, Loopback HTTP auth/rotation, secret redaction.
+		await openSettingsConnect();
 		const initialSwitch = await waitFor("switch ready", () =>
 			evalJs<{ readonly checked: boolean; readonly disabled: boolean } | null>(`(() => {
-				const sw = document.querySelector('[aria-label="Enable Desktop UI MCP"]');
+				const sw = document.querySelector('[aria-label="Enable Desktop Connect"]');
 				if (!sw) return null;
 				const disabled = sw.disabled === true || sw.getAttribute('aria-disabled') === 'true';
 				if (disabled) return null;
@@ -272,21 +276,36 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 		);
 		expect(initialSwitch.checked).toBe(false);
 
-		evalJs(`document.querySelector('[aria-label="Enable Desktop UI MCP"]')?.click()`);
+		evalJs(`document.querySelector('[aria-label="Enable Desktop Connect"]')?.click()`);
+		await waitFor("This Machine Host RPC bridge connected", async () => {
+			const next = await callAppRpc<{
+				readonly enabled: boolean;
+				readonly httpEnabled: boolean;
+				readonly running: boolean;
+				readonly machines: ReadonlyArray<{ readonly id: string; readonly state: string }>;
+			}>("uiMcp.status");
+			return next.enabled && next.machines.find((m) => m.id === "local")?.state === "connected" ? next : null;
+		});
+
+		// Loopback HTTP stays OFF until explicitly enabled.
+		evalJs(`document.querySelector('[aria-label="Enable Loopback HTTP Endpoint"]')?.click()`);
 		await waitFor("Listening status", () =>
 			evalJs<boolean>(
-				`document.body.textContent.includes('Loopback Endpoint') && document.body.textContent.includes('Window connected')`,
+				`(document.querySelector('[data-slot="settings-screen"] main')?.innerText ?? '').includes('Loopback Endpoint')`,
 			),
 		);
 
 		let status = await callAppRpc<{
 			readonly enabled: boolean;
+			readonly httpEnabled: boolean;
 			readonly running: boolean;
 			readonly url: string;
 			readonly token: string;
 			readonly clientConnected: boolean;
+			readonly machines: ReadonlyArray<{ readonly id: string; readonly state: string }>;
 		}>("uiMcp.status");
-		expect(status.enabled && status.running && status.clientConnected).toBe(true);
+		expect(status.enabled && status.httpEnabled && status.running && status.clientConnected).toBe(true);
+		expect(status.machines.find((m) => m.id === "local")?.state).toBe("connected");
 		expect(status.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
 
 		// HTTP auth & method security probes.
@@ -371,7 +390,7 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 
 		const prefs0 = await mcp.readResource<Record<string, unknown>>("ui://prefs");
 		coveredResources.add("ui://prefs");
-		expect(prefs0.uiMcpEnabled).toBe(true);
+		expect(typeof prefs0.theme).toBe("string");
 
 		// 3. Real-world Multi-Model Dev Scenario on project `mud` (OpenRouter DeepSeek -> GitHub Copilot Claude Haiku 5.5).
 		const modelsRes = await mcp.callTool("command", { id: "models.list", args: { hostDir: MUD_REPO } });

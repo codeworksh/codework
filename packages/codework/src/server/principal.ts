@@ -5,7 +5,14 @@ import { NodeServices } from "@effect/platform-node";
 import { Current, Forbidden, type Principal } from "@codeworksh/schema/host/principal";
 import { Context, Effect, FileSystem, Layer } from "effect";
 
-export { Current, Door, Forbidden, type Principal, Unauthorized } from "@codeworksh/schema/host/principal";
+export {
+	ConnectionKey,
+	Current,
+	Door,
+	Forbidden,
+	type Principal,
+	Unauthorized,
+} from "@codeworksh/schema/host/principal";
 
 /** Outer-layer actor resolved at the door; the harness only ever receives `ref`. */
 export type HostActor =

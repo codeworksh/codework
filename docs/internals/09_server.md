@@ -101,6 +101,10 @@ Durable catch-up goes through the sync RPCs (`index.sync`, `thread.sync`, `usage
 
 The order is fixed in [server.ts](../../packages/codework/src/server/server.ts). Before the listener opens, every execution the last process left open gets a durable interrupt, so a client never sees a dead execution as live. The runs it cut off then resume in the background. On shutdown, active runs are interrupted with reason `shutdown`, then managed sandboxes are stopped. External sandboxes are left running. Both steps are bounded so a provider cannot hold the process open. A stop that is cut short is persisted as faulted and recovers on the next mount. The registration is removed after that, and only if it still names this server.
 
+## Reverse MCP Bridge
+
+`mcp.bridge.attach` (push stream) and `mcp.bridge.send` (unary reply) let a trusted client expose an in-memory MCP server to harness runs without writing `mcp.json` ([bridge.ts](../../packages/harness/src/mcp/bridge.ts)). `actor` callers are rejected at the door (`Server.Forbidden`). Each bridge name has one active owner keyed by the door-injected `Principal.ConnectionKey` (unforgeable): `mcp.bridge.send` rejects any other connection, a newer attach for the same name takes over (last-writer-wins) and closes the prior stream, and ending the stream detaches the server immediately.
+
 ## ACP
 
 `codework acp` ([acp](../../packages/codework/src/acp)) serves the Agent Client Protocol on stdio for editors. It is a best-effort add-on, not a surface. It always runs its own harness in-process and never talks to an RPC server. Its shutdown mirrors the server's: when the editor disconnects, active runs are interrupted and managed sandboxes stopped. stdout carries the protocol, so logs go to stderr.

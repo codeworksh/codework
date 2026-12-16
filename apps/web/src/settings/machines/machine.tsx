@@ -12,6 +12,7 @@ import { unlinkMachineAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { removeAtom, updateAtom } from "../../kernel/servers";
 import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
+import { MachineDesktopConnectRow } from "../connect";
 import { EmptyState, SeenStatus, StatusDot } from "../controls";
 import { useSettingsNavigate } from "../nav";
 import { Notice } from "./notice";
@@ -271,6 +272,7 @@ function OwnDetail({
 							<StatusDot tone="muted">Unavailable</StatusDot>
 						)}
 					</Row>
+					{server !== undefined && <MachineDesktopConnectRow machineId={server.id} />}
 				</Group>
 			</Section>
 			<Sharing workspace={workspace} machineId={machineId} registered={registered} registration={registration} />

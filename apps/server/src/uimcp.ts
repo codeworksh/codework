@@ -1,8 +1,10 @@
 import {
 	DEFAULT_PREFS,
 	type LayoutNode,
+	LOCAL_SERVER,
 	type PaneNode,
 	Prefs as PrefsSchema,
+	type UiMcpMachineStatus,
 	type UiMcpSessionToken,
 	type UiMcpStatus,
 	uiMcpTopics,
@@ -11,13 +13,45 @@ import { AbsolutePath } from "@codeworksh/schema/common";
 import { Door } from "@codeworksh/schema/door";
 import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
 import { Codework as Client } from "@codeworksh/widget/backend";
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, Schema, Stream } from "effect";
+import {
+	Cause,
+	Clock,
+	Context,
+	Deferred,
+	Duration,
+	Effect,
+	Fiber,
+	FiberMap,
+	FiberSet,
+	Layer,
+	Option,
+	Schema,
+	Semaphore,
+	Stream,
+	SubscriptionRef,
+} from "effect";
 import { SqlClient } from "effect/sql";
 /* @effect-diagnostics nodeBuiltinImport:off -- the loopback UI MCP server binds a raw Node HTTP listener. */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+	type BridgeRuntimeState,
+	checkMachinePin,
+	computeMachineBridgeState,
+	DEFAULT_CONNECT_CONFIG,
+	decodeConnectConfig,
+	type DesktopConnectConfig,
+	extractUriPinTarget,
+	isMachineEligible,
+	isMachineOptedIn,
+	pruneConfig,
+	setMachineToggle,
+	shouldAttachBridge,
+	shouldRunHttp,
+} from "./connect-policy.ts";
 import { Event } from "./event.ts";
 import { Kv } from "./kv.ts";
+import { Servers } from "./servers.ts";
 import { Sync } from "./sync.ts";
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
@@ -31,7 +65,14 @@ const decodePrefs = Schema.decodeUnknownEffect(PrefsText);
 const encodePrefs = Schema.encodeEffect(PrefsText);
 const decodePath = Schema.decodeUnknownEffect(AbsolutePath);
 
+const CONNECT_KV_PACKAGE = "codework";
+const CONNECT_KV_KEY = "desktop-connect";
+const BRIDGE_SERVER_NAME = "ui";
+const BRIDGE_DESCRIPTION =
+	"CodeWork Desktop UI tools and resources (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs).";
+
 interface CallerIdentity {
+	readonly machineId?: string | undefined;
 	readonly sessionId?: string | undefined;
 	readonly threadId?: string | undefined;
 	readonly bound: boolean;
@@ -49,6 +90,13 @@ interface JsonRpcRequest {
 	readonly params?: Record<string, unknown>;
 }
 
+interface JsonRpcResponse {
+	readonly jsonrpc: "2.0";
+	readonly id: string | number | null;
+	readonly result?: unknown;
+	readonly error?: { readonly code: number; readonly message: string };
+}
+
 interface BridgeError {
 	readonly ok: false;
 	readonly why: "disconnected" | "timeout" | "unsupported" | "failed" | "busy" | "cancelled";
@@ -57,7 +105,10 @@ interface BridgeError {
 
 export interface Interface {
 	readonly status: Effect.Effect<UiMcpStatus>;
+	readonly watch: Stream.Stream<UiMcpStatus>;
 	readonly setEnabled: (enabled: boolean) => Effect.Effect<UiMcpStatus>;
+	readonly setHttpEnabled: (enabled: boolean) => Effect.Effect<UiMcpStatus>;
+	readonly setMachineEnabled: (machineId: string, enabled: boolean) => Effect.Effect<UiMcpStatus>;
 	readonly rotateToken: Effect.Effect<UiMcpStatus>;
 	readonly mintSessionToken: (input: {
 		readonly sessionId: string;
@@ -596,18 +647,70 @@ export const layer = Layer.effect(
 		const events = yield* Event.Service;
 		const kv = yield* Kv.Service;
 		const sync = yield* Sync.Service;
+		const servers = yield* Servers.Service;
 		const defaultClient = yield* Client;
 
 		let httpServer: ReturnType<typeof createServer> | null = null;
 		let port: number | null = null;
 		let masterToken: string | null = null;
-		let enabled = false;
+		const saved = yield* kv.get(CONNECT_KV_PACKAGE, CONNECT_KV_KEY);
+		let config: DesktopConnectConfig = Option.isSome(saved)
+			? decodeConnectConfig(saved.value)
+			: DEFAULT_CONNECT_CONFIG;
 		let clientCount = 0;
+		let latestRows: ReadonlyArray<Servers.Row> = [];
+
+		const bridgeFibers = yield* FiberMap.make<string>();
+		const bridgeStates = new Map<string, BridgeRuntimeState>();
+		const bridgeActive = new Set<string>();
+		const configLock = Semaphore.makeUnsafe(1);
 
 		const sessionTokens = new Map<string, { readonly sessionId: string; readonly threadId?: string | undefined }>();
 		const mcpSessions = new Map<string, McpSessionRecord>();
 		const pending = new Map<string, Deferred.Deferred<unknown>>();
 		const handoffHops = new Map<string, number>();
+
+		const persistConfig = (next: DesktopConnectConfig) =>
+			Effect.gen(function* () {
+				config = next;
+				yield* kv.set(CONNECT_KV_PACKAGE, CONNECT_KV_KEY, {
+					enabled: next.enabled,
+					httpEnabled: next.httpEnabled,
+					machines: { ...next.machines },
+				});
+			});
+
+		const machineStatuses = (): ReadonlyArray<UiMcpMachineStatus> =>
+			latestRows.map((row) => {
+				const eligible = isMachineEligible(row);
+				const optedIn = eligible && isMachineOptedIn(config, row.id);
+				const computed = computeMachineBridgeState(config, row, bridgeStates.get(row.id));
+				const online = row.kind === "local" ? true : row.online;
+				return {
+					id: row.id,
+					name: row.name,
+					kind: row.kind,
+					...(row.kind === "remote" ? { accessMode: row.accessMode } : {}),
+					enabled: optedIn,
+					eligible,
+					online,
+					state: computed.state,
+					...(computed.error === undefined ? {} : { error: computed.error }),
+				};
+			});
+
+		const currentStatus = (): UiMcpStatus => ({
+			enabled: config.enabled,
+			httpEnabled: config.httpEnabled,
+			running: httpServer !== null && port !== null,
+			url: httpServer !== null && port !== null ? `http://127.0.0.1:${port}/mcp` : null,
+			token: masterToken,
+			clientConnected: clientCount > 0,
+			machines: machineStatuses(),
+		});
+
+		const statusRef = yield* SubscriptionRef.make<UiMcpStatus>(currentStatus());
+		const publishStatus = Effect.suspend(() => SubscriptionRef.set(statusRef, currentStatus()));
 
 		const readPrefs = Effect.gen(function* () {
 			const rows = yield* sql<{ readonly value: string }>`SELECT value FROM prefs WHERE id = 1`.pipe(Effect.orDie);
@@ -680,13 +783,26 @@ export const layer = Layer.effect(
 				Effect.map((row) => row !== undefined && row.kind === "remote" && row.accessMode === "member"),
 			);
 
-		const clientForSession = (sessionId: string) =>
+		const resolveSessionMachine = (sessionId: string) =>
 			Effect.gen(function* () {
-				const machine = yield* sync.machineOf(sessionId);
-				if (Option.isNone(machine)) {
-					return defaultClient;
+				const meta = yield* sessionMeta(sessionId);
+				if (meta !== undefined) return meta.machineId;
+				const synced = yield* sync.machineOf(sessionId);
+				return Option.isSome(synced) ? synced.value : undefined;
+			});
+
+		const clientForMachine = (machineId: string | undefined) =>
+			Effect.gen(function* () {
+				if (machineId === undefined || machineId === LOCAL_SERVER) {
+					return yield* sync.client(LOCAL_SERVER).pipe(Effect.orElseSucceed(() => defaultClient));
 				}
-				return yield* sync.client(machine.value).pipe(Effect.orElseSucceed(() => defaultClient));
+				return yield* sync.client(machineId);
+			});
+
+		const clientForSession = (sessionId: string, caller: CallerIdentity) =>
+			Effect.gen(function* () {
+				const machineId = caller.machineId ?? (yield* resolveSessionMachine(sessionId));
+				return yield* clientForMachine(machineId);
 			});
 
 		const callBridge = (method: string, params: Record<string, unknown>, timeoutMs = DEFAULT_BRIDGE_TIMEOUT_MS) =>
@@ -744,6 +860,7 @@ export const layer = Layer.effect(
 						}
 						pending.clear();
 					}
+					yield* publishStatus;
 				}),
 			),
 			Effect.forkScoped,
@@ -763,7 +880,7 @@ export const layer = Layer.effect(
 			Effect.forkScoped,
 		);
 
-		const checkMutationAllowed = (caller: CallerIdentity, targetSessionId?: string) =>
+		const checkMutationAllowed = (caller: CallerIdentity, targetSessionId?: string, action = "mutation") =>
 			Effect.gen(function* () {
 				const checkId = targetSessionId ?? caller.sessionId;
 				if (checkId !== undefined && (yield* isSessionReadOnly(checkId))) {
@@ -772,6 +889,18 @@ export const layer = Layer.effect(
 						why: "unsupported",
 						detail: "Read-only member sessions cannot mutate the desktop UI.",
 					} satisfies BridgeError;
+				}
+				if (caller.machineId !== undefined && targetSessionId !== undefined) {
+					const targetMachine = yield* resolveSessionMachine(targetSessionId);
+					if (targetMachine === undefined) {
+						return {
+							ok: false,
+							why: "unsupported",
+							detail: `Cannot verify machine ownership for session '${targetSessionId}'.`,
+						} satisfies BridgeError;
+					}
+					const pinError = checkMachinePin(caller.machineId, targetMachine, action);
+					if (pinError !== null) return pinError;
 				}
 				return null;
 			});
@@ -801,7 +930,7 @@ export const layer = Layer.effect(
 							threadId,
 							paneId,
 							tabId,
-							machineId: meta?.machineId ?? null,
+							machineId: meta?.machineId ?? caller.machineId ?? null,
 							readOnly: meta !== undefined && meta.kind === "remote" && meta.accessMode === "member",
 						};
 					}
@@ -874,16 +1003,16 @@ export const layer = Layer.effect(
 			Effect.gen(function* () {
 				switch (id) {
 					case "models.list": {
-						const machineId = asString(args.machineId);
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "models.list");
+						if (pinError !== null) return pinError;
+						const machineId = requestedMachine ?? caller.machineId;
 						const hostDirRaw = asString(args.hostDir);
 						const hostDir =
 							hostDirRaw === undefined
 								? undefined
 								: yield* decodePath(hostDirRaw).pipe(Effect.mapError((e) => String(e)));
-						const client =
-							machineId === undefined
-								? defaultClient
-								: yield* sync.client(machineId).pipe(Effect.mapError((e) => e.message));
+						const client = yield* clientForMachine(machineId).pipe(Effect.mapError((e) => e.message));
 						const listed = yield* client("model.list", hostDir === undefined ? {} : { hostDir }).pipe(
 							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
 						);
@@ -896,7 +1025,7 @@ export const layer = Layer.effect(
 						if (sessionId === undefined) {
 							return { ok: false, why: "failed", detail: "session.configure requires sessionId." };
 						}
-						const denied = yield* checkMutationAllowed(caller, sessionId);
+						const denied = yield* checkMutationAllowed(caller, sessionId, "session.configure");
 						if (denied !== null) return denied;
 						const modelArg = isRecord(args.model)
 							? { provider: asString(args.model.provider), id: asString(args.model.id) }
@@ -913,7 +1042,7 @@ export const layer = Layer.effect(
 								detail: "session.configure requires at least model or thinkingLevel.",
 							};
 						}
-						const client = yield* clientForSession(sessionId);
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 						yield* client("thread.configure", {
 							sessionId: SessionID.make(sessionId),
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
@@ -946,9 +1075,12 @@ export const layer = Layer.effect(
 					}
 
 					case "session.create": {
-						const denied = yield* checkMutationAllowed(caller);
+						const denied = yield* checkMutationAllowed(caller, undefined, "session.create");
 						if (denied !== null) return denied;
-						const machineId = asString(args.machineId);
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "session.create");
+						if (pinError !== null) return pinError;
+						const machineId = requestedMachine ?? caller.machineId;
 						const title = asString(args.title);
 						const promptText = asString(args.prompt);
 						const where = asString(args.where) ?? "background";
@@ -963,6 +1095,21 @@ export const layer = Layer.effect(
 							modelArg !== undefined && modelArg.provider !== undefined && modelArg.id !== undefined
 								? { provider: modelArg.provider, id: modelArg.id }
 								: undefined;
+
+						if (projectIdArg !== undefined && caller.machineId !== undefined) {
+							const proj = yield* sql<{ readonly machineId: string }>`
+								SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
+							`.pipe(Effect.orDie);
+							const projPin = checkMachinePin(caller.machineId, proj[0]?.machineId, "session.create");
+							if (projPin !== null) return projPin;
+							if (proj.length === 0) {
+								return {
+									ok: false,
+									why: "unsupported",
+									detail: `Project '${projectIdArg}' was not found on machine '${caller.machineId}'.`,
+								};
+							}
+						}
 
 						let directory = directoryArg;
 						if (directory === undefined && projectIdArg !== undefined) {
@@ -983,10 +1130,7 @@ export const layer = Layer.effect(
 										hostDir: yield* decodePath(directory).pipe(Effect.mapError((e) => String(e))),
 									};
 
-						const client =
-							machineId === undefined
-								? defaultClient
-								: yield* sync.client(machineId).pipe(Effect.mapError((e) => e.message));
+						const client = yield* clientForMachine(machineId).pipe(Effect.mapError((e) => e.message));
 
 						const created = yield* client("session.create", {
 							...place,
@@ -1080,7 +1224,7 @@ export const layer = Layer.effect(
 								detail: "session.prompt requires non-empty sessionId and text.",
 							};
 						}
-						const denied = yield* checkMutationAllowed(caller, sessionId);
+						const denied = yield* checkMutationAllowed(caller, sessionId, "session.prompt");
 						if (denied !== null) return denied;
 
 						const nextHop = caller.sessionId === undefined ? 0 : (handoffHops.get(caller.sessionId) ?? 0) + 1;
@@ -1118,7 +1262,7 @@ export const layer = Layer.effect(
 							});
 						}
 
-						const client = yield* clientForSession(sessionId);
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 						yield* client("thread.prompt", {
 							sessionId: SessionID.make(sessionId),
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
@@ -1145,7 +1289,7 @@ export const layer = Layer.effect(
 						if (sessionId === undefined || text === undefined) {
 							return { ok: false, why: "failed", detail: "session.draft requires sessionId and text." };
 						}
-						const denied = yield* checkMutationAllowed(caller, sessionId);
+						const denied = yield* checkMutationAllowed(caller, sessionId, "session.draft");
 						if (denied !== null) return denied;
 						const key = threadId === undefined ? sessionId : `${sessionId}/${threadId}`;
 						yield* kv.set("codework", `draft/${key}`, text);
@@ -1161,9 +1305,9 @@ export const layer = Layer.effect(
 						if (sessionId === undefined) {
 							return { ok: false, why: "failed", detail: "session.stop requires sessionId." };
 						}
-						const denied = yield* checkMutationAllowed(caller, sessionId);
+						const denied = yield* checkMutationAllowed(caller, sessionId, "session.stop");
 						if (denied !== null) return denied;
-						const client = yield* clientForSession(sessionId);
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 						yield* client("thread.interrupt", {
 							sessionId: SessionID.make(sessionId),
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
@@ -1181,7 +1325,7 @@ export const layer = Layer.effect(
 						if (sessionId === undefined) {
 							return { ok: false, why: "failed", detail: "thread.fork requires sessionId." };
 						}
-						const denied = yield* checkMutationAllowed(caller, sessionId);
+						const denied = yield* checkMutationAllowed(caller, sessionId, "thread.fork");
 						if (denied !== null) return denied;
 
 						let entryId = asString(args.entryId);
@@ -1199,7 +1343,7 @@ export const layer = Layer.effect(
 							return { ok: false, why: "failed", detail: "No committed history entry found to fork from." };
 						}
 
-						const client = yield* clientForSession(sessionId);
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 						const forked = yield* client("thread.fork", {
 							sessionId: SessionID.make(sessionId),
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
@@ -1330,7 +1474,10 @@ export const layer = Layer.effect(
 								true,
 							);
 						}
-						const denied = yield* checkMutationAllowed(caller);
+						const uriPin = extractUriPinTarget(address);
+						const machinePin = checkMachinePin(caller.machineId, uriPin.machineId, "open");
+						if (machinePin !== null) return toolText(machinePin, true);
+						const denied = yield* checkMutationAllowed(caller, uriPin.sessionId, "open");
 						if (denied !== null) return toolText(denied, true);
 						const where = asString(rawArgs.where);
 						// Focus defaults to false for agent opens so background work does not steal focus.
@@ -1353,7 +1500,9 @@ export const layer = Layer.effect(
 						if (hostResult !== undefined) {
 							return toolText(hostResult, isRecord(hostResult) && hostResult.ok === false);
 						}
-						const denied = yield* checkMutationAllowed(caller);
+						const machinePin = checkMachinePin(caller.machineId, asString(args.machineId), `command '${id}'`);
+						if (machinePin !== null) return toolText(machinePin, true);
+						const denied = yield* checkMutationAllowed(caller, asString(args.sessionId), `command '${id}'`);
 						if (denied !== null) return toolText(denied, true);
 						const result = yield* callBridge("command.run", { id, args });
 						return toolText(result, isRecord(result) && result.ok === false);
@@ -1493,6 +1642,109 @@ export const layer = Layer.effect(
 			response.end(JSON.stringify(body));
 		};
 
+		/**
+		 * Shared JSON-RPC 2.0 handler used by both the Host RPC reverse MCP bridge (local + remote
+		 * machines) and the optional local loopback HTTP endpoint. Returns `null` for notifications.
+		 */
+		const handleJsonRpc = (rpc: JsonRpcRequest, caller: CallerIdentity): Effect.Effect<JsonRpcResponse | null> =>
+			Effect.gen(function* () {
+				if (rpc.id === undefined) return null;
+				const params = isRecord(rpc.params) ? rpc.params : {};
+				switch (rpc.method) {
+					case "initialize": {
+						const requestedVersion = asString(params.protocolVersion);
+						return {
+							jsonrpc: "2.0",
+							id: rpc.id,
+							result: {
+								protocolVersion: requestedVersion ?? MCP_PROTOCOL_VERSION,
+								capabilities: {
+									tools: {},
+									resources: {},
+								},
+								serverInfo: { name: "codework-ui", version: "1.0.0" },
+								instructions:
+									"CodeWork Desktop UI MCP server. Use ui://* resources to inspect workspace state and controls, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
+							},
+						} satisfies JsonRpcResponse;
+					}
+
+					case "ping":
+						return { jsonrpc: "2.0", id: rpc.id, result: {} } satisfies JsonRpcResponse;
+
+					case "resources/list":
+						return { jsonrpc: "2.0", id: rpc.id, result: { resources: MCP_RESOURCES } } satisfies JsonRpcResponse;
+
+					case "resources/templates/list":
+						return { jsonrpc: "2.0", id: rpc.id, result: { resourceTemplates: [] } } satisfies JsonRpcResponse;
+
+					case "resources/read": {
+						const uri = asString(params.uri);
+						if (uri === undefined) {
+							return {
+								jsonrpc: "2.0",
+								id: rpc.id,
+								error: { code: -32602, message: "resources/read requires uri" },
+							} satisfies JsonRpcResponse;
+						}
+						const data = yield* readResource(uri, caller);
+						if (
+							isRecord(data) &&
+							typeof data.error === "string" &&
+							uri.startsWith("ui://") &&
+							!MCP_RESOURCES.some((r) => r.uri === uri)
+						) {
+							return {
+								jsonrpc: "2.0",
+								id: rpc.id,
+								error: { code: -32002, message: data.error },
+							} satisfies JsonRpcResponse;
+						}
+						return {
+							jsonrpc: "2.0",
+							id: rpc.id,
+							result: {
+								contents: [{ uri, mimeType: "application/json", text: JSON.stringify(data) }],
+							},
+						} satisfies JsonRpcResponse;
+					}
+
+					case "tools/list":
+						return { jsonrpc: "2.0", id: rpc.id, result: { tools: MCP_TOOLS } } satisfies JsonRpcResponse;
+
+					case "tools/call": {
+						const name = asString(params.name);
+						const args = isRecord(params.arguments) ? params.arguments : {};
+						if (name === undefined) {
+							return {
+								jsonrpc: "2.0",
+								id: rpc.id,
+								error: { code: -32602, message: "tools/call requires tool name" },
+							} satisfies JsonRpcResponse;
+						}
+						const result = yield* callTool(name, args, caller);
+						return { jsonrpc: "2.0", id: rpc.id, result } satisfies JsonRpcResponse;
+					}
+
+					default:
+						return {
+							jsonrpc: "2.0",
+							id: rpc.id,
+							error: { code: -32601, message: `Method not found: ${rpc.method ?? "(none)"}` },
+						} satisfies JsonRpcResponse;
+				}
+			}).pipe(
+				Effect.catchCause((cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.interrupt
+						: Effect.succeed<JsonRpcResponse>({
+								jsonrpc: "2.0",
+								id: rpc.id ?? null,
+								error: { code: -32603, message: String(Cause.squash(cause)) },
+							}),
+				),
+			);
+
 		const handleHttp = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
 			const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
 			if (pathname !== "/mcp") {
@@ -1539,160 +1791,21 @@ export const layer = Layer.effect(
 				return;
 			}
 
+			const reply = await Effect.runPromise(handleJsonRpc(rpc, caller));
 			// Notifications (no id) get 202 Accepted per MCP Streamable HTTP spec.
-			if (rpc.id === undefined) {
+			if (reply === null) {
 				response.writeHead(202).end();
 				return;
 			}
 
 			const carriedSession =
 				typeof request.headers["mcp-session-id"] === "string" ? request.headers["mcp-session-id"] : undefined;
-			const params = isRecord(rpc.params) ? rpc.params : {};
-
-			try {
-				switch (rpc.method) {
-					case "initialize": {
-						const sessionId = `uimcp_${crypto.randomUUID()}`;
-						mcpSessions.set(sessionId, { id: sessionId, caller });
-						const requestedVersion = asString(params.protocolVersion);
-						writeJson(
-							response,
-							200,
-							{
-								jsonrpc: "2.0",
-								id: rpc.id,
-								result: {
-									protocolVersion: requestedVersion ?? MCP_PROTOCOL_VERSION,
-									capabilities: {
-										tools: {},
-										resources: {},
-									},
-									serverInfo: { name: "codework-ui", version: "1.0.0" },
-									instructions:
-										"CodeWork Desktop UI MCP server. Use ui://* resources to inspect workspace state and controls, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
-								},
-							},
-							{ "mcp-session-id": sessionId },
-						);
-						return;
-					}
-
-					case "ping": {
-						writeJson(
-							response,
-							200,
-							{ jsonrpc: "2.0", id: rpc.id, result: {} },
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					case "resources/list": {
-						writeJson(
-							response,
-							200,
-							{ jsonrpc: "2.0", id: rpc.id, result: { resources: MCP_RESOURCES } },
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					case "resources/templates/list": {
-						writeJson(
-							response,
-							200,
-							{ jsonrpc: "2.0", id: rpc.id, result: { resourceTemplates: [] } },
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					case "resources/read": {
-						const uri = asString(params.uri);
-						if (uri === undefined) {
-							writeJson(response, 200, {
-								jsonrpc: "2.0",
-								id: rpc.id,
-								error: { code: -32602, message: "resources/read requires uri" },
-							});
-							return;
-						}
-						const data = await Effect.runPromise(readResource(uri, caller));
-						if (
-							isRecord(data) &&
-							typeof data.error === "string" &&
-							uri.startsWith("ui://") &&
-							!MCP_RESOURCES.some((r) => r.uri === uri)
-						) {
-							writeJson(response, 200, {
-								jsonrpc: "2.0",
-								id: rpc.id,
-								error: { code: -32002, message: data.error },
-							});
-							return;
-						}
-						writeJson(
-							response,
-							200,
-							{
-								jsonrpc: "2.0",
-								id: rpc.id,
-								result: {
-									contents: [{ uri, mimeType: "application/json", text: JSON.stringify(data) }],
-								},
-							},
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					case "tools/list": {
-						writeJson(
-							response,
-							200,
-							{ jsonrpc: "2.0", id: rpc.id, result: { tools: MCP_TOOLS } },
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					case "tools/call": {
-						const name = asString(params.name);
-						const args = isRecord(params.arguments) ? params.arguments : {};
-						if (name === undefined) {
-							writeJson(response, 200, {
-								jsonrpc: "2.0",
-								id: rpc.id,
-								error: { code: -32602, message: "tools/call requires tool name" },
-							});
-							return;
-						}
-						const result = await Effect.runPromise(callTool(name, args, caller));
-						writeJson(
-							response,
-							200,
-							{ jsonrpc: "2.0", id: rpc.id, result },
-							carriedSession === undefined ? undefined : { "mcp-session-id": carriedSession },
-						);
-						return;
-					}
-
-					default: {
-						writeJson(response, 200, {
-							jsonrpc: "2.0",
-							id: rpc.id,
-							error: { code: -32601, message: `Method not found: ${rpc.method ?? "(none)"}` },
-						});
-						return;
-					}
-				}
-			} catch (error) {
-				writeJson(response, 200, {
-					jsonrpc: "2.0",
-					id: rpc.id,
-					error: { code: -32603, message: error instanceof Error ? error.message : String(error) },
-				});
+			let sessionHeader = carriedSession;
+			if (rpc.method === "initialize" && reply.error === undefined) {
+				sessionHeader = `uimcp_${crypto.randomUUID()}`;
+				mcpSessions.set(sessionHeader, { id: sessionHeader, caller });
 			}
+			writeJson(response, 200, reply, sessionHeader === undefined ? undefined : { "mcp-session-id": sessionHeader });
 		};
 
 		const startListener = Effect.gen(function* () {
@@ -1725,54 +1838,199 @@ export const layer = Layer.effect(
 			});
 		});
 
-		const currentStatus = (): UiMcpStatus => ({
-			enabled,
-			running: httpServer !== null && port !== null,
-			url: httpServer !== null && port !== null ? `http://127.0.0.1:${port}/mcp` : null,
-			token: masterToken,
-			clientConnected: clientCount > 0,
+		const setBridgeState = (machineId: string, next: BridgeRuntimeState | undefined) =>
+			Effect.gen(function* () {
+				if (next === undefined) bridgeStates.delete(machineId);
+				else bridgeStates.set(machineId, next);
+				yield* publishStatus;
+			});
+
+		const isUnservedBridge = (cause: Cause.Cause<unknown>) =>
+			cause.reasons.some(
+				(reason) => Cause.isDieReason(reason) && reason.defect === "Unknown request tag: mcp.bridge.attach",
+			);
+
+		const isForbiddenBridge = (cause: Cause.Cause<unknown>) => {
+			const err = Cause.squash(cause);
+			return isRecord(err) && err._tag === "Server.Forbidden";
+		};
+
+		/** Maintains one reverse MCP bridge stream to `machineId`, reconnecting automatically on drops. */
+		const runMachineBridge = (machineId: string) =>
+			Effect.gen(function* () {
+				const attachOnce = Effect.gen(function* () {
+					const client = yield* clientForMachine(machineId);
+					yield* setBridgeState(machineId, { state: "connecting" });
+					const runRequest = yield* FiberSet.makeRuntime<never, void, never>();
+					yield* client("mcp.bridge.attach", {
+						name: BRIDGE_SERVER_NAME,
+						exposure: "direct",
+						timeout: MAX_PROMPT_TIMEOUT_SEC,
+						description: BRIDGE_DESCRIPTION,
+					}).pipe(
+						Stream.runForEach((event) =>
+							Effect.gen(function* () {
+								if (event._tag === "Ready") {
+									yield* setBridgeState(machineId, { state: "connected" });
+									return;
+								}
+								if (event._tag === "Close") return;
+								if (!isRecord(event.message)) return;
+								const rpc = event.message as JsonRpcRequest;
+								const caller: CallerIdentity = {
+									machineId,
+									sessionId: event.sessionId,
+									...(event.threadId === undefined ? {} : { threadId: event.threadId }),
+									bound: true,
+								};
+								// Fork each request so interactive human prompts never block other sessions or tools/list.
+								runRequest(
+									handleJsonRpc(rpc, caller).pipe(
+										Effect.flatMap((reply) =>
+											reply === null
+												? Effect.void
+												: client("mcp.bridge.send", {
+														name: BRIDGE_SERVER_NAME,
+														sessionId: event.sessionId,
+														message: reply as unknown as Schema.Json,
+													}).pipe(Effect.ignore),
+										),
+									),
+								);
+							}),
+						),
+					);
+					return yield* Effect.fail("Bridge stream ended");
+				}).pipe(Effect.scoped);
+
+				yield* attachOnce.pipe(
+					Effect.catchCause((cause) => {
+						if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+						if (isForbiddenBridge(cause)) {
+							return setBridgeState(machineId, {
+								state: "not_allowed",
+								error: "Host refused reverse MCP bridge (read-only access).",
+							}).pipe(Effect.andThen(Effect.never));
+						}
+						if (isUnservedBridge(cause)) {
+							return setBridgeState(machineId, {
+								state: "offline",
+								error: "Host CLI does not support Desktop Connect yet. Update codework on this machine.",
+							}).pipe(Effect.andThen(Effect.sleep("1 minute")));
+						}
+						return setBridgeState(machineId, { state: "offline" }).pipe(Effect.andThen(Effect.sleep("1 second")));
+					}),
+					Effect.forever,
+				);
+			}).pipe(
+				Effect.ensuring(
+					Effect.gen(function* () {
+						bridgeActive.delete(machineId);
+						yield* setBridgeState(machineId, undefined);
+					}),
+				),
+			);
+
+		const reconcile = Effect.gen(function* () {
+			if (shouldRunHttp(config)) {
+				yield* startListener;
+			} else {
+				yield* stopListener;
+			}
+			const wanted = new Set<string>();
+			for (const row of latestRows) {
+				if (shouldAttachBridge(config, row)) {
+					wanted.add(row.id);
+					if (!bridgeActive.has(row.id)) {
+						bridgeActive.add(row.id);
+						yield* FiberMap.run(bridgeFibers, row.id, runMachineBridge(row.id));
+					}
+				}
+			}
+			for (const id of Array.from(bridgeActive)) {
+				if (wanted.has(id)) continue;
+				bridgeActive.delete(id);
+				yield* FiberMap.remove(bridgeFibers, id);
+				bridgeStates.delete(id);
+			}
+			yield* publishStatus;
 		});
 
-		// Boot listener ONLY when explicitly enabled in persisted prefs (opt-in, disabled by default).
-		const initialPrefs = yield* readPrefs;
-		if (initialPrefs.uiMcpEnabled === true) {
-			enabled = true;
+		// Start HTTP listener immediately if enabled; `servers.watch` immediately delivers the cached
+		// machine list and reconciles reverse bridges without blocking layer construction on FS I/O.
+		if (shouldRunHttp(config)) {
 			yield* startListener;
 		}
+		yield* publishStatus;
+
+		// Watch machine list changes: prune removed/unpaired/member rows from kv and reconcile bridges.
+		const serversFiber = yield* servers.watch.pipe(
+			Stream.runForEach((rows) =>
+				Effect.gen(function* () {
+					latestRows = rows;
+					const pruned = pruneConfig(config, rows);
+					if (pruned.changed) {
+						yield* persistConfig(pruned.config);
+					}
+					yield* reconcile;
+				}).pipe(configLock.withPermits(1)),
+			),
+			Effect.forkScoped,
+		);
 
 		yield* Effect.addFinalizer(() =>
-			Effect.all([stopListener, Fiber.interrupt(watcherFiber), Fiber.interrupt(replyFiber)], { discard: true }),
+			Effect.all(
+				[
+					stopListener,
+					FiberMap.clear(bridgeFibers),
+					Fiber.interrupt(serversFiber),
+					Fiber.interrupt(watcherFiber),
+					Fiber.interrupt(replyFiber),
+				],
+				{ discard: true },
+			),
 		);
 
 		return Service.of({
 			status: Effect.sync(currentStatus),
+			watch: SubscriptionRef.changes(statusRef),
 
 			setEnabled: (nextEnabled) =>
 				Effect.gen(function* () {
-					enabled = nextEnabled;
-					const prefs = yield* readPrefs;
-					if (prefs.uiMcpEnabled !== nextEnabled) {
-						yield* writePrefs({ ...prefs, uiMcpEnabled: nextEnabled });
-					}
-					if (nextEnabled) {
-						yield* startListener;
-					} else {
-						yield* stopListener;
+					yield* persistConfig({ ...config, enabled: nextEnabled });
+					yield* reconcile;
+					return currentStatus();
+				}).pipe(configLock.withPermits(1)),
+
+			setHttpEnabled: (nextHttpEnabled) =>
+				Effect.gen(function* () {
+					yield* persistConfig({ ...config, httpEnabled: nextHttpEnabled });
+					yield* reconcile;
+					return currentStatus();
+				}).pipe(configLock.withPermits(1)),
+
+			setMachineEnabled: (machineId, nextEnabled) =>
+				Effect.gen(function* () {
+					const next = setMachineToggle(config, latestRows, machineId, nextEnabled);
+					if (next !== config) {
+						yield* persistConfig(next);
+						yield* reconcile;
 					}
 					return currentStatus();
-				}),
+				}).pipe(configLock.withPermits(1)),
 
 			rotateToken: Effect.gen(function* () {
 				if (httpServer !== null) {
 					masterToken = yield* Door.make;
 					mcpSessions.clear();
+					yield* publishStatus;
 				}
 				return currentStatus();
 			}),
 
 			mintSessionToken: ({ sessionId, threadId }) =>
 				Effect.gen(function* () {
-					if (!enabled || httpServer === null || port === null) return null;
+					if (!shouldRunHttp(config) || httpServer === null || port === null) return null;
 					const token = yield* Door.make;
 					sessionTokens.set(token, { sessionId, threadId });
 					return {

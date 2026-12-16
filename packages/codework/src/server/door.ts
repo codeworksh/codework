@@ -306,8 +306,9 @@ export const rpc = Layer.effect(
 	Effect.gen(function* () {
 		const connections = yield* Connections;
 		return Principal.Door.of((effect, { headers, rpc }) => {
-			const principal = connections.find(Option.getOrUndefined(Headers.get(headers, header)));
-			if (principal === undefined) {
+			const connectionKey = Option.getOrUndefined(Headers.get(headers, header));
+			const principal = connections.find(connectionKey);
+			if (principal === undefined || connectionKey === undefined) {
 				return Effect.fail(new Principal.Unauthorized({ message: "This connection is not open to this server" }));
 			}
 			if (principal.kind === "actor" && !Principal.actorAllowlist.has(rpc._tag)) {
@@ -315,6 +316,7 @@ export const rpc = Layer.effect(
 			}
 			return effect.pipe(
 				Effect.provideService(Principal.Current, principal),
+				Effect.provideService(Principal.ConnectionKey, connectionKey),
 				Effect.provideService(Actor.Current, Principal.actorOf(principal).ref),
 			);
 		});

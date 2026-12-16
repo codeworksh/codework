@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { NonNegativeInt, optional } from "./common.ts";
+import { SessionID, ThreadID } from "./ids.ts";
 
 /** Every state an MCP server can be in. */
 export const McpState = Schema.Literals([
@@ -132,6 +133,38 @@ export class McpEditError extends Schema.TaggedError<McpEditError>()("Mcp.EditEr
 /** The thread has no MCP server of this name, a turn replaced it meanwhile, or no turn started its servers yet. */
 export class UnknownServerError extends Schema.TaggedError<UnknownServerError>()("Mcp.UnknownServerError", {
 	server: Schema.String,
+	message: Schema.String,
+}) {}
+
+export const McpBridgeExposure = Schema.Literals(["direct", "codemode", "deferred", "hidden"]);
+export type McpBridgeExposure = typeof McpBridgeExposure.Type;
+
+/**
+ * Events pushed from a CodeWork host to an attached Desktop reverse MCP bridge.
+ *
+ * `Ready` confirms ownership immediately on attach. Each `Request` carries a JSON-RPC message
+ * originated by a session's MCP client on this host; Desktop answers requests via `mcp.bridge.send`.
+ * `Close` signals that a session's bridge transport ended.
+ */
+export const McpBridgeEvent = Schema.Union([
+	Schema.TaggedStruct("Ready", {
+		name: Schema.String,
+		connectionKey: Schema.String,
+	}),
+	Schema.TaggedStruct("Request", {
+		sessionId: SessionID,
+		threadId: optional(ThreadID),
+		message: Schema.Json,
+	}),
+	Schema.TaggedStruct("Close", {
+		sessionId: SessionID,
+	}),
+]);
+export type McpBridgeEvent = typeof McpBridgeEvent.Type;
+
+/** A reverse MCP bridge operation failed (invalid name, detached bridge, or closed transport). */
+export class McpBridgeError extends Schema.TaggedError<McpBridgeError>()("Mcp.BridgeError", {
+	name: Schema.String,
 	message: Schema.String,
 }) {}
 

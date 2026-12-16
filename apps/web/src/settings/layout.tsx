@@ -9,6 +9,7 @@ import { workspaceAtom } from "../kernel/relay";
 import { navHistoryAtom } from "../shell/store";
 import { UserMcpFile } from "../widgets/session/config";
 import { Group, Section } from "./blocks";
+import { DesktopConnectSettings } from "./connect";
 import { ConnectorsPage } from "./connectors/page";
 import { ThisMachine } from "./machines/local";
 import { MachinePage } from "./machines/machine";
@@ -19,7 +20,6 @@ import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
 import { ThemesSettings } from "./themes";
-import { DesktopUiMcpSection } from "./uimcp";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
 
@@ -215,14 +215,11 @@ export function SettingsScreen({
 				emptyTitle="No MCP Connectors Available"
 				emptyDescription="Refresh the catalog to load available MCP connectors."
 				advanced={(machineId) => (
-					<>
-						<DesktopUiMcpSection />
-						<Section title="Advanced">
-							<Group>
-								<UserMcpFile machineId={machineId} />
-							</Group>
-						</Section>
-					</>
+					<Section title="Advanced">
+						<Group>
+							<UserMcpFile machineId={machineId} />
+						</Group>
+					</Section>
 				)}
 			/>
 		);
@@ -236,6 +233,8 @@ export function SettingsScreen({
 				emptyDescription="This catalog group will host services like Gmail, GitHub, and Slack on the same local credential vault."
 			/>
 		);
+	} else if (section === "connect") {
+		content = <DesktopConnectSettings />;
 	} else if (section === "machines") {
 		if (rest === THIS_MACHINE) {
 			content = <ThisMachine />;

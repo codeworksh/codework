@@ -4,12 +4,21 @@ import {
 	type Icon,
 	PaletteIcon,
 	PlugsConnectedIcon,
+	PlugsIcon,
 	PuzzlePieceIcon,
 	UserIcon,
 	UsersIcon,
 } from "@phosphor-icons/react";
 
-export type SettingsSectionId = "profile" | "members" | "providers" | "mcp" | "integrations" | "themes" | "machines";
+export type SettingsSectionId =
+	| "profile"
+	| "members"
+	| "providers"
+	| "mcp"
+	| "integrations"
+	| "themes"
+	| "machines"
+	| "connect";
 
 export interface SettingsSection {
 	readonly id: SettingsSectionId;
@@ -88,6 +97,14 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		icon: PaletteIcon,
 		group: "Application",
 		keywords: ["appearance", "colors", "dark", "light"],
+	},
+	{
+		id: "connect",
+		address: "codework://settings/connect",
+		label: "Desktop Connect",
+		icon: PlugsIcon,
+		group: "Application",
+		keywords: ["desktop", "connect", "ui", "mcp", "bridge", "loopback", "http", "remote", "tools"],
 	},
 	{
 		id: "machines",

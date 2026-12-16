@@ -15,6 +15,11 @@ export type Principal =
 
 export class Current extends Context.Service<Current, Principal>()("@codeworksh/cli/server/principal/Current") {}
 
+/** Server-assigned per-connection key injected by the door; never spoofable by clients. */
+export class ConnectionKey extends Context.Service<ConnectionKey, string>()(
+	"@codeworksh/cli/server/principal/ConnectionKey",
+) {}
+
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()("Server.Unauthorized", {
 	message: Schema.String,
 }) {}
@@ -28,7 +33,7 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()("Server.Forbidden
  * Decides the caller of every RPC from the connection it comes on. The contract carries the tag; each
  * listener provides its own implementation where it is built.
  */
-export class Door extends RpcMiddleware.Service<Door, { provides: Current }>()(
+export class Door extends RpcMiddleware.Service<Door, { provides: Current | ConnectionKey }>()(
 	"@codeworksh/cli/server/principal/Door",
 	{ error: Schema.Union([Unauthorized, Forbidden]) },
 ) {}

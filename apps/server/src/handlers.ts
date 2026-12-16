@@ -265,7 +265,10 @@ export const layer = Contract.Api.toLayer(
 			...prefs,
 			...tracking,
 			"uiMcp.status": () => uiMcp.status,
+			"uiMcp.watch": () => uiMcp.watch,
 			"uiMcp.setEnabled": ({ enabled }) => uiMcp.setEnabled(enabled),
+			"uiMcp.setHttpEnabled": ({ enabled }) => uiMcp.setHttpEnabled(enabled),
+			"uiMcp.setMachineEnabled": ({ machineId, enabled }) => uiMcp.setMachineEnabled(machineId, enabled),
 			"uiMcp.rotateToken": () => uiMcp.rotateToken,
 			"uiMcp.mintSessionToken": (input) => uiMcp.mintSessionToken(input),
 			"sessions.setColor": (input) =>

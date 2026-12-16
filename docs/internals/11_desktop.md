@@ -93,6 +93,10 @@ The window manager ([wm](../../apps/web/src/wm/desktop.tsx)) is built on webwm. 
 - **Little off screen.** The transcript loads in pages, newest first. Long lists such as thread rows use `content-visibility`, so off-screen rows skip layout and paint.
 - **No endless repaint.** Looping loaders pause off screen and in hidden tabs ([visible.ts](../../apps/web/src/lib/visible.ts)) and respect reduced motion. The text shimmer steps instead of animating every frame, because `background-position` repaints.
 
+## Desktop Connect (UI-as-MCP)
+
+[uimcp.ts](../../apps/server/src/uimcp.ts) exposes desktop UI tools and `ui://*` resources as an opt-in MCP server (`Settings > Application > Desktop Connect`, OFF by default; config in `kv` under `codework` / `desktop-connect`, pruned when a machine is removed, unpaired, or downgraded to `member`). When enabled, the app server attaches `ui` (`exposure: "direct"`) over each opted-in machine's `mcp.bridge` RPC stream (`This Machine` defaults ON, paired/owner remotes default OFF, `member` rows are skipped); loopback HTTP (`127.0.0.1:<port>/mcp`) is a separate sub-toggle for external local clients. Requests from a bridge stream are stamped with that stream's trusted `{ machineId, sessionId, threadId }` and strictly pinned to `machineId` ([connect-policy.ts](../../apps/server/src/connect-policy.ts)), so an agent on one host cannot target another machine.
+
 ## UI Copy
 
 Errors are sentences in the app's own words and say what to do next. The app server translates host failures before they reach the UI. Internal vocabulary is translated: a linked space shows as "Worktree", and the built-in server as "This Machine". Titles and buttons use title case; descriptions use sentence case.

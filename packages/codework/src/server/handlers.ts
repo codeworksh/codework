@@ -8,6 +8,7 @@ import {
 	EventRegistry,
 	EventSchema,
 	Mcp,
+	McpBridge,
 	McpConfig,
 	McpLayers,
 	McpStore,
@@ -311,6 +312,7 @@ export const layer = Contract.Api.toLayer(
 		const events = yield* Event.Service;
 		const registry = yield* EventRegistry.Service;
 		const mcp = yield* Mcp.Service;
+		const mcpBridge = yield* McpBridge.Service;
 		const host = yield* Host.Service;
 		const clones = yield* Clones.Service;
 		const store = yield* Store.Service;
@@ -570,6 +572,23 @@ export const layer = Contract.Api.toLayer(
 				return yield* mcpView(
 					yield* mcpInput(sessionId === undefined ? { projectId: gathered.projectId } : { sessionId }),
 				);
+			}),
+			"mcp.bridge.attach": ({ name, exposure, timeout, description }) =>
+				Stream.unwrap(
+					Effect.gen(function* () {
+						const connectionKey = yield* Principal.ConnectionKey;
+						return mcpBridge.attach({
+							name,
+							connectionKey,
+							...(exposure === undefined ? {} : { exposure }),
+							...(timeout === undefined ? {} : { timeout }),
+							...(description === undefined ? {} : { description }),
+						});
+					}),
+				),
+			"mcp.bridge.send": Effect.fnUntraced(function* ({ name, sessionId, message }) {
+				const connectionKey = yield* Principal.ConnectionKey;
+				return yield* mcpBridge.send({ name, connectionKey, sessionId, message });
 			}),
 			"plugin.reload": Effect.fnUntraced(function* () {
 				return yield* state.reload;

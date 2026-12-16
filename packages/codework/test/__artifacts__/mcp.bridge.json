@@ -1,0 +1,28 @@
+{
+  "mcpJsonExists": false,
+  "distinctConnectionKeys": true,
+  "staleErrorTag": "Server.Forbidden",
+  "observedToolSets": [
+    [
+      "mcp__ui__echo"
+    ],
+    [
+      "mcp__ui__echo"
+    ],
+    [
+      "mcp__ui__echo"
+    ],
+    [
+      "mcp__ui__echo"
+    ],
+    []
+  ],
+  "toolResults": [
+    "owner-1:first turn",
+    "owner-2:second turn"
+  ],
+  "actorBlocked": {
+    "attachAllowed": false,
+    "sendAllowed": false
+  }
+}

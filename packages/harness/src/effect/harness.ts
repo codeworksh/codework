@@ -16,6 +16,7 @@ import { anchor } from "../plugin/loader.ts";
 import * as PluginSource from "../plugin/source.ts";
 import * as PluginStore from "../plugin/store.ts";
 import * as RunnerExecute from "../runner/execute.ts";
+import * as McpBridge from "../mcp/bridge.ts";
 import * as Mcp from "../mcp/mcp.ts";
 import * as McpStore from "../mcp/store.ts";
 import * as LLM from "../runner/llm.ts";
@@ -281,6 +282,7 @@ export const layer = (options: Options = {}) =>
 						idleTimeout: options.mcpIdleTimeout,
 					}).pipe(Layer.provide(Process.host)),
 				),
+				Layer.provideMerge(McpBridge.layer),
 				Layer.provideMerge(Settings.layer(settingsOptions)),
 				Layer.provideMerge(SessionRuntime.layer),
 				Layer.provideMerge(sandboxes),
