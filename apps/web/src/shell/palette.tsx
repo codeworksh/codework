@@ -1,3 +1,4 @@
+import { Relay } from "@codeworksh/schema/relay";
 import {
 	Button,
 	cn,
@@ -7,6 +8,7 @@ import {
 	CommandInput,
 	CommandItem,
 	CommandList,
+	CommandShortcut,
 	Dialog,
 	DialogBackdrop,
 	DialogContent,
@@ -15,27 +17,58 @@ import {
 } from "@codeworksh/ui";
 import { useRegistry, useShell } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Check, ChevronRight, FolderPlus, Palette as PaletteIcon, Search } from "lucide-react";
-import { Atom } from "effect/reactivity";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	ArrowLeft,
+	Check,
+	ChevronRight,
+	Folder,
+	FolderPlus,
+	MessageSquare,
+	Monitor,
+	Moon,
+	Palette as PaletteIcon,
+	Search,
+	Sun,
+} from "lucide-react";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { type MachineEntry, useStartMachine } from "@/components/machine";
+import { workspaceAtom } from "../kernel/relay";
+import { defaultMachineIdAtom } from "../kernel/servers";
+import { machineAtom, placeAtom } from "../landing/place";
 import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
-import { COLOR_SCHEMES, colorSchemeAtom, resolveColorScheme, resolvedThemeAtom, SKINS, skinAtom } from "../theme";
+import { search as searchSettings } from "../settings/sections";
+import {
+	COLOR_SCHEMES,
+	colorSchemeAtom,
+	type ColorSchemeId,
+	resolveColorScheme,
+	resolvedThemeAtom,
+	SKINS,
+	skinAtom,
+} from "../theme";
+import { sessionAddress } from "../widgets/session/address";
+import { projectsAtom } from "../widgets/session/projects";
+import { Ago } from "../widgets/time";
 import { appPromptAtom, type PendingPrompt } from "./interact";
 import { formatShortcut } from "./shortcuts";
-import type { View } from "./sources";
+import { AddProject, type View } from "./sources";
+import { NEWTAB_ADDRESS } from "./store";
 import { Swatch } from "./swatch";
 
-const LazyAddProject = lazy(() => import("./sources").then((m) => ({ default: m.AddProject })));
 const PALETTE_LIST = "max-h-none min-h-0 flex-1";
 
 const ADD_PROJECT = "projects:add";
-const THEME_SETTINGS = "settings:themes";
+const APPEARANCE_SUBMENU = "appearance:menu";
+const RECENT_SESSION_LIMIT = 6;
+const RECENT_PROJECT_LIMIT = 3;
+
+type PaletteView = View | { readonly kind: "appearance" };
 
 export const paletteAtom = Atom.make<{
 	readonly open: boolean;
-	readonly stack: ReadonlyArray<{ readonly view: View; readonly query: string }>;
+	readonly stack: ReadonlyArray<{ readonly view: PaletteView; readonly query: string }>;
 	readonly machine?: MachineEntry | undefined;
 }>({
 	open: false,
@@ -318,7 +351,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														}
 													}}
 													className={cn(
-														"flex items-center justify-between gap-3 px-3 text-left text-ui transition-colors duration-75 outline-none",
+														"flex items-center justify-between gap-3 px-3 text-left text-ui outline-none",
 														idx === activeIdx ? "bg-selection text-ink" : "text-ink-secondary",
 													)}
 												>
@@ -394,6 +427,64 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 	);
 }
 
+function SchemeIcon({ scheme }: { readonly scheme: ColorSchemeId }) {
+	if (scheme === "light") return <Sun size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />;
+	if (scheme === "dark") return <Moon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />;
+	return <Monitor size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />;
+}
+
+function claimDialogInputFocus(input: HTMLInputElement | null) {
+	if (input === null || input.disabled) return;
+	const active = input.ownerDocument.activeElement;
+	const dialog = input.closest<HTMLElement>('[role="dialog"], [data-slot="dialog-content"]');
+	if (active === null || active === input.ownerDocument.body || dialog?.contains(active)) {
+		input.focus();
+	}
+}
+
+function PaletteFooter({
+	items,
+}: {
+	readonly items: ReadonlyArray<{ readonly keys: readonly string[]; readonly label: string }>;
+}) {
+	return (
+		<div className="flex shrink-0 items-center justify-between gap-3 border-t border-edge bg-muted/35 px-3.5 py-2 text-2xs text-ink-muted">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+				{items.slice(0, -1).map((item) => (
+					<span key={item.label} className="inline-flex items-center gap-1">
+						<span className="inline-flex items-center gap-0.5">
+							{item.keys.map((key) => (
+								<kbd
+									key={key}
+									className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
+								>
+									{key}
+								</kbd>
+							))}
+						</span>
+						<span>{item.label}</span>
+					</span>
+				))}
+			</div>
+			{items.length > 0 && (
+				<span className="inline-flex shrink-0 items-center gap-1">
+					<span className="inline-flex items-center gap-0.5">
+						{items[items.length - 1]!.keys.map((key) => (
+							<kbd
+								key={key}
+								className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
+							>
+								{key}
+							</kbd>
+						))}
+					</span>
+					<span>{items[items.length - 1]!.label}</span>
+				</span>
+			)}
+		</div>
+	);
+}
+
 function CommandPaletteDialog() {
 	const shell = useShell();
 	const registry = useRegistry();
@@ -403,8 +494,14 @@ function CommandPaletteDialog() {
 	const [savedScheme, setScheme] = useAtom(colorSchemeAtom);
 	const [savedSkin, setSkin] = useAtom(skinAtom);
 	const resolvedTheme = useAtomValue(resolvedThemeAtom);
-	const [value, setValue] = useState<string | null>("");
+	const projectsResult = useAtomValue(projectsAtom);
+	const workspaceResult = useAtomValue(workspaceAtom);
+	const defaultMachineId = useAtomValue(defaultMachineIdAtom);
+	const setMachine = useAtomSet(machineAtom);
+	const setPlace = useAtomSet(placeAtom);
 	const [rootQuery, setRootQuery] = useState("");
+	const deferredQuery = useDeferredValue(rootQuery);
+	const searching = deferredQuery.trim() !== "";
 	const previousFocusRef = useRef<HTMLElement | null>(null);
 	const wasOpenRef = useRef(false);
 
@@ -424,16 +521,58 @@ function CommandPaletteDialog() {
 	}, [open]);
 
 	const commands = registry.commands();
-	const groups = useMemo(() => {
+	const { groups, openSettingsCmd } = useMemo(() => {
 		const grouped = new Map<string, Array<(typeof commands)[number]>>();
+		let openSettings: (typeof commands)[number] | undefined;
 		for (const cmd of commands) {
+			if (cmd.id === "settings.open") {
+				openSettings = cmd;
+				continue;
+			}
+			// Individual settings sections come from `searchSettings` below with richer keywords and one unified group.
+			if (cmd.id.startsWith("settings.")) continue;
 			const group = cmd.group ?? "Commands";
 			const list = grouped.get(group) ?? [];
 			list.push(cmd);
 			grouped.set(group, list);
 		}
-		return [...grouped.entries()];
+		return { groups: [...grouped.entries()], openSettingsCmd: openSettings };
 	}, [commands]);
+
+	const { allSessions, allProjects } = useMemo(() => {
+		if (!AsyncResult.isSuccess(projectsResult)) {
+			return { allSessions: [], allProjects: [] };
+		}
+		const projects = projectsResult.value;
+		const sessions = projects
+			.flatMap((project) =>
+				project.sessions.map((session) => ({
+					session,
+					projectName: project.name,
+					machineName: project.machine.name,
+				})),
+			)
+			.toSorted((a, b) => b.session.updated - a.session.updated);
+		const sortedProjects = projects
+			.filter((project) => project.onHost)
+			.toSorted(
+				(a, b) =>
+					Math.max(b.created, ...b.sessions.map((s) => s.updated)) -
+					Math.max(a.created, ...a.sessions.map((s) => s.updated)),
+			);
+		return { allSessions: sessions, allProjects: sortedProjects };
+	}, [projectsResult]);
+
+	const visibleSessions = searching ? allSessions : allSessions.slice(0, RECENT_SESSION_LIMIT);
+	const visibleProjects = searching ? allProjects : allProjects.slice(0, RECENT_PROJECT_LIMIT);
+
+	const settingsItems = useMemo(() => {
+		const workspace = AsyncResult.isSuccess(workspaceResult) ? workspaceResult.value : undefined;
+		const isShared = workspace !== undefined && !Relay.isPersonalWorkspace(workspace);
+		return searchSettings("").filter(
+			(section) => (!section.needsWorkspace || workspace !== undefined) && (!section.sharedOnly || isShared),
+		);
+	}, [workspaceResult]);
 
 	const show = (next: boolean) => {
 		if (!next) {
@@ -443,12 +582,10 @@ function CommandPaletteDialog() {
 	};
 	const close = () => show(false);
 
-	const push = (view: View, query = "") => {
-		setValue("");
+	const push = (view: PaletteView, query = "") => {
 		setPalette({ open, stack: [...stack, { view, query }], machine: stack.length === 0 ? start : machine });
 	};
 	const pop = () => {
-		setValue(stack.length === 1 ? ADD_PROJECT : "");
 		setPalette({ open, stack: stack.slice(0, -1), machine });
 	};
 	const setQuery = (query: string) =>
@@ -464,46 +601,149 @@ function CommandPaletteDialog() {
 		action();
 	};
 
+	const isAddProjectStep = step !== undefined && step.view.kind !== "appearance";
 	const fixedHeight = step === undefined || step.view.kind === "browse" || step.view.kind === "destination";
+	const savedSchemeName = COLOR_SCHEMES.find((scheme) => scheme.id === savedScheme)?.name ?? "System";
 
 	return (
 		<CommandDialog
 			open={open}
 			onOpenChange={show}
-			title={step === undefined ? "Command Palette" : "Add Project"}
-			className={cn("cw-palette max-h-[min(480px,76dvh)] tabular-nums", fixedHeight && "h-[min(480px,76dvh)]")}
+			title={step === undefined ? "Command Palette" : step.view.kind === "appearance" ? "Appearance" : "Add Project"}
+			className={cn("cw-palette max-h-[min(26.25rem,76dvh)] tabular-nums", fixedHeight && "h-[min(26.25rem,76dvh)]")}
 			command={{
-				value,
 				query: step === undefined ? rootQuery : step.query,
 				onQueryChange: (next) => {
 					if (step === undefined) setRootQuery(next);
+					else if (step.view.kind === "appearance") setQuery(next);
 				},
-				filter: step === undefined || step.view.kind === "sources" ? "fuzzy" : false,
-				onValueChange: setValue,
+				filter:
+					step === undefined || step.view.kind === "sources" || step.view.kind === "appearance" ? "fuzzy" : false,
 			}}
 		>
-			{step !== undefined ? (
-				<Suspense fallback={null}>
-					<LazyAddProject
-						key={stack.length}
-						machine={machine}
-						step={step}
-						setQuery={setQuery}
-						push={push}
-						pop={pop}
-						close={close}
+			{isAddProjectStep ? (
+				<AddProject
+					key={stack.length}
+					machine={machine}
+					step={{ view: step.view as View, query: step.query }}
+					setQuery={setQuery}
+					push={push}
+					pop={pop}
+					close={close}
+				/>
+			) : step?.view.kind === "appearance" ? (
+				<>
+					<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-edge bg-muted/30 px-2.5 text-xs">
+						<div className="flex min-w-0 items-center gap-1">
+							<button
+								type="button"
+								aria-label="Back"
+								title="Back"
+								onClick={pop}
+								className="relative grid size-6 shrink-0 place-items-center text-ink-muted transition-[background-color,color,transform] duration-100 ease-out before:absolute before:-inset-1 hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:outline-ring motion-safe:active:scale-[0.95]"
+							>
+								<ArrowLeft size={13} aria-hidden />
+							</button>
+							<span className="truncate text-ink-muted">Command Palette</span>
+							<ChevronRight size={11} className="shrink-0 text-ink-muted opacity-60" aria-hidden />
+							<span className="truncate font-medium text-ink">Appearance</span>
+						</div>
+					</div>
+					<CommandInput
+						ref={claimDialogInputFocus}
+						autoFocus
+						start={<PaletteIcon size={15} className="shrink-0 text-ink-muted" aria-hidden />}
+						aria-label="Search appearance"
+						placeholder="Search appearance…"
+						onKeyDown={(event) => {
+							if (event.key === "Backspace" && step.query === "") {
+								event.preventDefault();
+								pop();
+							}
+						}}
 					/>
-				</Suspense>
+					<CommandList className={PALETTE_LIST}>
+						<CommandEmpty>No matching appearance options.</CommandEmpty>
+						<CommandGroup heading="Color Scheme">
+							{COLOR_SCHEMES.map((scheme) => (
+								<CommandItem
+									key={scheme.id}
+									value={`scheme:${scheme.id}`}
+									keywords={["color scheme", "appearance", "mode", scheme.name]}
+									onSelect={() => run(() => setScheme(scheme.id))}
+								>
+									<SchemeIcon scheme={scheme.id} />
+									<span className="min-w-0 flex-1 truncate">{scheme.name}</span>
+									{scheme.id === savedScheme && (
+										<span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-2xs text-ink-muted">
+											<span>Current</span>
+											<Check size={13} className="text-ink" aria-hidden />
+										</span>
+									)}
+								</CommandItem>
+							))}
+						</CommandGroup>
+						<CommandGroup heading="Theme">
+							{SKINS.map((skin) => (
+								<CommandItem
+									key={skin.id}
+									value={`skin:${skin.id}`}
+									keywords={["theme", "skin", "design system", skin.name]}
+									onSelect={() => run(() => setSkin(skin.id))}
+								>
+									<Swatch theme={resolvedTheme} skin={skin.id} />
+									<span className="min-w-0 flex-1 truncate">{skin.name}</span>
+									{skin.id === savedSkin && (
+										<span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-2xs text-ink-muted">
+											<span>Current</span>
+											<Check size={13} className="text-ink" aria-hidden />
+										</span>
+									)}
+								</CommandItem>
+							))}
+						</CommandGroup>
+					</CommandList>
+					<PaletteFooter
+						items={[
+							{ keys: ["↑", "↓"], label: "Navigate" },
+							{ keys: ["↵"], label: "Select" },
+							{ keys: ["⌫"], label: "Back" },
+							{ keys: ["Esc"], label: "Close" },
+						]}
+					/>
+				</>
 			) : (
 				<>
 					<CommandInput
+						ref={claimDialogInputFocus}
 						autoFocus
 						start={<Search size={15} className="shrink-0 text-ink-muted" aria-hidden />}
-						aria-label="Search commands"
-						placeholder="Search commands…"
+						aria-label="Search commands, sessions, projects, or settings"
+						placeholder="Search commands, sessions, projects, or settings…"
 					/>
 					<CommandList className={PALETTE_LIST}>
-						<CommandEmpty>No matching commands</CommandEmpty>
+						<CommandEmpty>No matching commands, sessions, or projects.</CommandEmpty>
+						{visibleSessions.length > 0 && (
+							<CommandGroup heading={searching ? "Sessions" : "Recent Sessions"}>
+								{visibleSessions.map(({ session, projectName, machineName }) => (
+									<CommandItem
+										key={session.id}
+										value={`session:${session.id}`}
+										keywords={[session.title, projectName, machineName, "session"]}
+										onSelect={() => run(() => shell.open(sessionAddress(session.id), { focus: true }))}
+									>
+										<MessageSquare size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+										<span className="min-w-0 flex-1 truncate">{session.title}</span>
+										<span className="max-w-[30%] shrink-0 truncate text-xs text-ink-muted">
+											{projectName}
+										</span>
+										<span className="min-w-7 shrink-0 text-right text-2xs text-ink-muted tabular-nums">
+											<Ago time={session.updated} />
+										</span>
+									</CommandItem>
+								))}
+							</CommandGroup>
+						)}
 						{groups.map(([heading, items]) => (
 							<CommandGroup key={heading} heading={heading}>
 								{items.map((cmd) => {
@@ -520,9 +760,7 @@ function CommandPaletteDialog() {
 											)}
 											<span className="min-w-0 flex-1 truncate">{cmd.title}</span>
 											{cmd.shortcut !== undefined && (
-												<kbd className="ml-auto shrink-0 border-edge bg-muted/60 px-1.5 py-0.5 font-sans text-2xs leading-none tracking-wide text-ink-muted">
-													{formatShortcut(cmd.shortcut)}
-												</kbd>
+												<CommandShortcut>{formatShortcut(cmd.shortcut)}</CommandShortcut>
 											)}
 										</CommandItem>
 									);
@@ -550,76 +788,118 @@ function CommandPaletteDialog() {
 								<span className="min-w-0 flex-1 truncate">Add Project…</span>
 								<ChevronRight size={13} className="ml-auto shrink-0 text-ink-muted opacity-65" aria-hidden />
 							</CommandItem>
+							{visibleProjects.map((project) => (
+								<CommandItem
+									key={project.id}
+									value={`project:${project.id}`}
+									keywords={[project.name, project.path, project.machine.name, "project", "new session"]}
+									onSelect={() =>
+										run(() => {
+											setMachine(project.machine.id === defaultMachineId ? undefined : project.machine.id);
+											setPlace({
+												kind: "folder",
+												path: project.path,
+												name: project.name,
+												machineId: project.machine.id,
+											});
+											shell.open(`${NEWTAB_ADDRESS}?project=${encodeURIComponent(project.path)}`, {
+												where: "tab",
+												focus: true,
+											});
+										})
+									}
+								>
+									<Folder size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+									<span className="min-w-0 flex-1 truncate">{project.name}</span>
+									<span className="shrink-0 text-xs text-ink-muted">New session</span>
+								</CommandItem>
+							))}
 						</CommandGroup>
 						<CommandGroup heading="Appearance">
 							<CommandItem
-								value={THEME_SETTINGS}
-								keywords={["appearance", "change theme", "colors", "skin", "settings"]}
-								onSelect={() => run(() => shell.open("codework://settings/appearance", { focus: true }))}
+								value={APPEARANCE_SUBMENU}
+								keywords={["appearance", "color scheme", "theme", "light", "dark", "system", "mode"]}
+								onSelect={() => push({ kind: "appearance" })}
 							>
-								<PaletteIcon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
-								<span className="min-w-0 flex-1 truncate">Appearance Settings…</span>
+								<SchemeIcon scheme={savedScheme} />
+								<span className="min-w-0 flex-1 truncate">Change Appearance</span>
+								<span className="shrink-0 text-xs text-ink-muted">{savedSchemeName}</span>
+								<ChevronRight size={13} className="ml-1 shrink-0 text-ink-muted opacity-65" aria-hidden />
 							</CommandItem>
-							{SKINS.map((skin) => (
-								<CommandItem
-									key={skin.id}
-									value={`skin:${skin.id}`}
-									keywords={["theme", "skin", "design system", skin.name]}
-									onSelect={() => run(() => setSkin(skin.id))}
-								>
-									<Swatch theme={resolvedTheme} skin={skin.id} />
-									<span className="text-ink-muted">Theme</span>
-									<ChevronRight size={12} className="-mx-1 shrink-0 text-ink-muted opacity-65" aria-hidden />
-									<span>{skin.name}</span>
-									{skin.id === savedSkin && (
-										<Check size={14} className="ml-auto shrink-0 text-ink" aria-label="Current theme" />
-									)}
-								</CommandItem>
-							))}
-							{COLOR_SCHEMES.map((scheme) => (
-								<CommandItem
-									key={scheme.id}
-									value={`scheme:${scheme.id}`}
-									keywords={["color scheme", "appearance", scheme.name]}
-									onSelect={() => run(() => setScheme(scheme.id))}
-								>
-									<Swatch theme={resolveColorScheme(scheme.id)} skin={savedSkin} />
-									<span className="text-ink-muted">Color scheme</span>
-									<ChevronRight size={12} className="-mx-1 shrink-0 text-ink-muted opacity-65" aria-hidden />
-									<span>{scheme.name}</span>
-									{scheme.id === savedScheme && (
-										<Check
-											size={14}
-											className="ml-auto shrink-0 text-ink"
-											aria-label="Current color scheme"
+							{searching &&
+								COLOR_SCHEMES.map((scheme) => (
+									<CommandItem
+										key={scheme.id}
+										value={`scheme:${scheme.id}`}
+										keywords={["color scheme", "appearance", "mode", scheme.name]}
+										onSelect={() => run(() => setScheme(scheme.id))}
+									>
+										<Swatch theme={resolveColorScheme(scheme.id)} skin={savedSkin} />
+										<span className="text-ink-muted">Color scheme</span>
+										<ChevronRight
+											size={12}
+											className="-mx-1 shrink-0 text-ink-muted opacity-65"
+											aria-hidden
 										/>
-									)}
-								</CommandItem>
-							))}
+										<span>{scheme.name}</span>
+										{scheme.id === savedScheme && (
+											<Check
+												size={14}
+												className="ml-auto shrink-0 text-ink"
+												aria-label="Current color scheme"
+											/>
+										)}
+									</CommandItem>
+								))}
 						</CommandGroup>
+						{(openSettingsCmd !== undefined || (searching && settingsItems.length > 0)) && (
+							<CommandGroup heading="Settings">
+								{openSettingsCmd !== undefined &&
+									(() => {
+										const Icon = openSettingsCmd.icon;
+										return (
+											<CommandItem
+												key={openSettingsCmd.id}
+												value={openSettingsCmd.id}
+												keywords={[openSettingsCmd.title, "preferences", "settings"]}
+												onSelect={() => run(() => void openSettingsCmd.run())}
+											>
+												{Icon !== undefined && (
+													<Icon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+												)}
+												<span className="min-w-0 flex-1 truncate">{openSettingsCmd.title}</span>
+												{openSettingsCmd.shortcut !== undefined && (
+													<CommandShortcut>{formatShortcut(openSettingsCmd.shortcut)}</CommandShortcut>
+												)}
+											</CommandItem>
+										);
+									})()}
+								{searching &&
+									settingsItems.map((section) => {
+										const Icon = section.icon;
+										return (
+											<CommandItem
+												key={section.id}
+												value={`settings:${section.id}`}
+												keywords={[section.label, section.group, "settings", ...section.keywords]}
+												onSelect={() => run(() => shell.open(section.address, { focus: true }))}
+											>
+												<Icon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+												<span className="min-w-0 flex-1 truncate">{section.label}</span>
+												<span className="ml-auto shrink-0 text-xs text-ink-muted">{section.group}</span>
+											</CommandItem>
+										);
+									})}
+							</CommandGroup>
+						)}
 					</CommandList>
-					<div className="flex shrink-0 items-center justify-between gap-3 border-t border-edge bg-muted/35 px-3.5 py-2 text-2xs text-ink-muted">
-						<div className="flex items-center gap-3">
-							<span className="inline-flex items-center gap-1">
-								<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
-									↑↓
-								</kbd>
-								<span>Navigate</span>
-							</span>
-							<span className="inline-flex items-center gap-1">
-								<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
-									↵
-								</kbd>
-								<span>Run</span>
-							</span>
-						</div>
-						<span className="inline-flex items-center gap-1">
-							<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
-								Esc
-							</kbd>
-							<span>Close</span>
-						</span>
-					</div>
+					<PaletteFooter
+						items={[
+							{ keys: ["↑", "↓"], label: "Navigate" },
+							{ keys: ["↵"], label: "Select" },
+							{ keys: ["Esc"], label: "Close" },
+						]}
+					/>
 				</>
 			)}
 		</CommandDialog>

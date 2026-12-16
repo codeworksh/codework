@@ -2,7 +2,19 @@ import type { Tab } from "@codeworksh/contract";
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { isMac, Slot, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import { ChevronLeft, ChevronRight, PanelBottom, PanelLeft, PanelRight, Pin, Plus, X } from "lucide-react";
+import {
+	ChevronLeft,
+	ChevronRight,
+	PanelBottom,
+	PanelBottomClose,
+	PanelLeft,
+	PanelLeftClose,
+	PanelRight,
+	PanelRightClose,
+	Pin,
+	Plus,
+	X,
+} from "lucide-react";
 import { type DragEvent, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
@@ -68,7 +80,7 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					onClick={() => controller.navBack()}
 					className={titlebarAction}
 				>
-					<ChevronLeft size={16} strokeWidth={2.5} aria-hidden />
+					<ChevronLeft size={16} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
 			</Tooltip>
@@ -79,7 +91,7 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					onClick={() => controller.navForward()}
 					className={titlebarAction}
 				>
-					<ChevronRight size={16} strokeWidth={2.5} aria-hidden />
+					<ChevronRight size={16} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
 			</Tooltip>
@@ -169,10 +181,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 				<Tooltip>
 					<TooltipTrigger
 						aria-label={lpOpened ? "Hide sidebar" : "Show sidebar"}
+						aria-pressed={lpOpened}
 						onClick={() => controller.toggleLp()}
-						className={cn(titlebarAction, lpOpened && "text-[var(--cw-ink-secondary)]")}
+						className={titlebarAction}
 					>
-						<PanelLeft size={16} strokeWidth={2.5} aria-hidden />
+						{lpOpened ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeft size={16} aria-hidden />}
 					</TooltipTrigger>
 					<TooltipContent>
 						{lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
@@ -326,7 +339,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					onClick={() => controller.newTab()}
 					className={cn(titlebarAction, "ml-0.5 shrink-0 self-center")}
 				>
-					<Plus size={16} strokeWidth={2.5} aria-hidden />
+					<Plus size={16} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>New Session ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
 			</Tooltip>
@@ -349,7 +362,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 									activePane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<PanelRight size={16} strokeWidth={2.5} aria-hidden />
+								{activePane.rp.opened ? (
+									<PanelRightClose size={16} aria-hidden />
+								) : (
+									<PanelRight size={16} aria-hidden />
+								)}
 							</TooltipTrigger>
 							<TooltipContent>Toggle Right Panel ({isMac ? "⌥⌘B" : "Alt+Ctrl+B"})</TooltipContent>
 						</Tooltip>
@@ -363,7 +380,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 									activePane.bp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<PanelBottom size={16} strokeWidth={2.5} aria-hidden />
+								{activePane.bp.opened ? (
+									<PanelBottomClose size={16} aria-hidden />
+								) : (
+									<PanelBottom size={16} aria-hidden />
+								)}
 							</TooltipTrigger>
 							<TooltipContent>Toggle Bottom Panel ({isMac ? "⌘J" : "Ctrl+J"})</TooltipContent>
 						</Tooltip>

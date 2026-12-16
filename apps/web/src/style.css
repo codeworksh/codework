@@ -332,7 +332,7 @@
 	}
 
 	[data-slot="command-item"] {
-		@apply min-h-8.5 gap-2.5 px-2.5 py-1.5 text-ui transition-colors duration-75;
+		@apply min-h-8.5 gap-2.5 px-2.5 py-1.5 text-ui;
 	}
 
 	[data-slot="command-item"][data-highlighted] {

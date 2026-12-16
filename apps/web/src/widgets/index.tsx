@@ -1,5 +1,5 @@
 import { defineView, defineWidget, type Registry } from "@codeworksh/widget/view";
-import { BarChart3, Cpu, Server, Settings, Palette, PlugZap, Cable } from "lucide-react";
+import { Cable, ChartNoAxesColumn, Cpu, Palette, PlugZap, Server, Settings } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { openInShell } from "../shell/shell";
@@ -18,7 +18,7 @@ const metricsWidget = defineWidget({
 			context: "none",
 			opens: ["codework://metrics"],
 			title: "Usage",
-			icon: BarChart3,
+			icon: ChartNoAxesColumn,
 			render: () => (
 				<Suspense fallback={null}>
 					<LazyMetricsPage />
@@ -31,7 +31,7 @@ const metricsWidget = defineWidget({
 			id: "metrics.open",
 			title: "Open Usage",
 			group: "Navigation",
-			icon: BarChart3,
+			icon: ChartNoAxesColumn,
 			risk: "ui",
 			run: () => openInShell("codework://metrics", { smart: true, focus: true }),
 		},

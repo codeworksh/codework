@@ -2,7 +2,18 @@ import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
 import { isMac, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { ArrowUpDown, ChevronRight, Ellipsis, Folder, FolderOpen, Search, Plus, LayoutGrid, X } from "lucide-react";
+import {
+	ArrowUpDown,
+	ChevronRight,
+	EllipsisVertical,
+	Folder,
+	FolderOpen,
+	LayoutGrid,
+	Plus,
+	Search,
+	SquarePen,
+	X,
+} from "lucide-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -20,7 +31,6 @@ import {
 import { DisplayMenu } from "@/components/display";
 import { marked, MenuChoice } from "@/components/menu";
 import { OpenMachineSettings } from "@/components/offline";
-import { ProviderIcon } from "@/components/provider";
 import { useResizeDrag } from "../hooks/resize";
 import { defaultMachineIdAtom, problemAtom } from "../kernel/servers";
 import { Empty, EmptyAction } from "../landing/empty";
@@ -562,7 +572,7 @@ const GroupSection = memo(function GroupSection({
 						onClick={() => onStartInProject(group.project)}
 						className="absolute right-0 inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/project:opacity-100 hover:bg-selection-strong hover:text-ink [@media(hover:none)]:opacity-100"
 					>
-						<Plus size={14} aria-hidden />
+						<SquarePen size={14} aria-hidden />
 					</button>
 				)}
 			</div>
@@ -656,14 +666,6 @@ const SessionRow = memo(function SessionRow({
 				<span className="relative flex shrink-0 items-center justify-end min-w-9 text-2xs tabular-nums text-ink-muted group-hover/row:opacity-0 group-has-[button:last-child:focus-visible]/row:opacity-0">
 					<Ago time={session.updated} />
 				</span>
-				{session.model !== undefined && (
-					<span
-						title={session.model.id}
-						className="pointer-events-none absolute right-7 flex items-center text-[var(--cw-ink-muted)] opacity-0 group-hover/row:opacity-75"
-					>
-						<ProviderIcon id={session.model.provider} name={session.model.provider} className="size-3 shrink-0" />
-					</span>
-				)}
 			</button>
 			<button
 				type="button"
@@ -674,7 +676,7 @@ const SessionRow = memo(function SessionRow({
 				}}
 				className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-hover hover:text-ink [@media(hover:none)]:opacity-100"
 			>
-				<Ellipsis size={15} strokeWidth={2} aria-hidden />
+				<EllipsisVertical size={14} strokeWidth={2} aria-hidden />
 			</button>
 		</li>
 	);

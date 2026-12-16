@@ -169,6 +169,16 @@
 		outline: none;
 	}
 
+	/* Prevent @ui-sdk's `transition: filter 0s linear 0.3s` pending-delay rule from leaking a 300ms
+	   transition-delay into Tailwind `transition-*` utilities on buttons, menu items, and command options. */
+	:where(
+		button[data-slot],
+		[data-slot][role="menuitem"],
+		[data-slot][role="option"]
+	):not([data-pending]) {
+		transition-delay: 0s;
+	}
+
 	[data-slot="dialog-content"],
 	[data-slot="alert-dialog-content"] {
 		border: 1px solid var(--cw-edge);

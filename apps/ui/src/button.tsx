@@ -50,7 +50,7 @@ export function Button({ variant = "default", size = "default", asChild, classNa
 			data-variant={sdkVariantOf(variant)}
 			data-size={size}
 			className={cn(
-				"shrink-0 transition-[background-color,border-color,color,transform] duration-100 ease-out motion-safe:active:scale-[0.97] [-webkit-app-region:no-drag]",
+				"shrink-0 transition-[background-color,border-color,color,transform] duration-100 delay-0 ease-out motion-safe:active:scale-[0.97] [-webkit-app-region:no-drag]",
 				sizeClasses[size],
 				variantClasses[variant],
 				className,

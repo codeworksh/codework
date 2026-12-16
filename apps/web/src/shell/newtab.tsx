@@ -153,43 +153,43 @@ export function NewTabView({
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-none px-[var(--cw-space-4)] py-[var(--cw-space-6)] select-none">
-			<div className="mx-auto flex w-full max-w-conversation flex-1 flex-col justify-center gap-4">
-				<h1
-					className={cn("px-3 font-medium tracking-tight text-balance text-ink", compact ? "text-lg" : "text-2xl")}
-				>
-					What should we work on?
-				</h1>
+			<div className="mx-auto flex w-full max-w-conversation flex-1 flex-col justify-center gap-3">
+				<div className="flex flex-col gap-1.5">
+					<h1 className={cn("font-medium tracking-tight text-balance text-ink", compact ? "text-lg" : "text-2xl")}>
+						What should we work on?
+					</h1>
 
-				{/* Machine & Project selector row */}
-				<div className="flex min-h-8 min-w-0 items-center gap-1 px-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&>button]:text-ink">
-					{machine === undefined ? (
-						<div className="h-8 w-32" aria-hidden />
-					) : (
-						<MachinePicker
-							machines={machines}
-							value={machine}
-							onChange={(next) => {
-								setPicked(next.isDefault ? undefined : next.id);
-								if (next.id !== machine.id) setPlace({ kind: "none" });
-							}}
-						/>
-					)}
-					<button
-						type="button"
-						aria-haspopup="dialog"
-						title={place.kind === "folder" ? place.path : undefined}
-						onClick={addProject}
-						className={headerTrigger}
-					>
-						<Folder className="size-3.5 shrink-0" aria-hidden />
-						<span className="truncate">{placeLabel(place)}</span>
-						{place.kind === "none" ? (
-							<Plus className="size-3 shrink-0 text-ink-muted" aria-hidden />
+					{/* Machine & Project selector row (bleeds -ml-2 so icon aligns flush with heading & composer left edge) */}
+					<div className="-ml-2 flex min-h-8 min-w-0 items-center gap-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&>button]:text-ink">
+						{machine === undefined ? (
+							<div className="h-8 w-32" aria-hidden />
 						) : (
-							<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
+							<MachinePicker
+								machines={machines}
+								value={machine}
+								onChange={(next) => {
+									setPicked(next.isDefault ? undefined : next.id);
+									if (next.id !== machine.id) setPlace({ kind: "none" });
+								}}
+							/>
 						)}
-					</button>
-					{error !== undefined && <span className="ml-auto truncate text-2xs text-destructive">{error}</span>}
+						<button
+							type="button"
+							aria-haspopup="dialog"
+							title={place.kind === "folder" ? place.path : undefined}
+							onClick={addProject}
+							className={headerTrigger}
+						>
+							<Folder className="size-3.5 shrink-0" aria-hidden />
+							<span className="truncate">{placeLabel(place)}</span>
+							{place.kind === "none" ? (
+								<Plus className="size-3 shrink-0 text-ink-muted" aria-hidden />
+							) : (
+								<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
+							)}
+						</button>
+						{error !== undefined && <span className="ml-auto truncate text-2xs text-destructive">{error}</span>}
+					</div>
 				</div>
 
 				{/* Composer */}

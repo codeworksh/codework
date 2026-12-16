@@ -52,7 +52,10 @@ export function CommandDialog({
 			<DialogBackdrop data-instant="" />
 			<DialogContent
 				data-instant=""
-				className={cn("mt-[min(14vh,112px)] mb-auto w-full max-w-xl overflow-hidden p-0", className)}
+				className={cn(
+					"mt-[max(min(25dvh,calc(90dvh-26.25rem)),10dvh,calc(var(--cw-titlebar-height)+0.5rem))] mb-auto w-full max-w-xl overflow-hidden p-0",
+					className,
+				)}
 			>
 				<DialogTitle className="sr-only">{title}</DialogTitle>
 				<DialogDescription className="sr-only">{description}</DialogDescription>
@@ -123,16 +126,43 @@ export function CommandGroupLabel({
 
 export function CommandItem({
 	className,
+	onMouseDown,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandItem>, "className"> & { readonly className?: string }) {
-	return <SdkCommandItem {...props} className={cn(className)} />;
+	return (
+		<SdkCommandItem
+			{...props}
+			onMouseDown={(event) => {
+				event.preventDefault();
+				onMouseDown?.(event);
+			}}
+			className={cn(className)}
+		/>
+	);
 }
+
+const SHORTCUT_SPLIT = /\+(?!$)|(?<=[⌃⌥⇧⌘])/;
 
 export function CommandShortcut({
 	className,
+	children,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandShortcut>, "className"> & { readonly className?: string | undefined }) {
-	return <SdkCommandShortcut {...props} className={cn(className)} />;
+	const keys = typeof children === "string" ? children.split(SHORTCUT_SPLIT).filter(Boolean) : null;
+	return (
+		<SdkCommandShortcut {...props} className={cn("ml-auto inline-flex shrink-0 items-center gap-1", className)}>
+			{keys !== null
+				? keys.map((key, index) => (
+						<kbd
+							key={`${index}:${key}`}
+							className="inline-flex min-w-5 items-center justify-center border-edge bg-muted/65 px-1 py-0.5 font-sans text-2xs leading-none text-ink-muted"
+						>
+							{key}
+						</kbd>
+					))
+				: children}
+		</SdkCommandShortcut>
+	);
 }
 
 export function CommandSeparator({

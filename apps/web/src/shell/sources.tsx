@@ -5,8 +5,8 @@ import {
 	CornerDownLeft,
 	CornerLeftUp,
 	Folder,
+	FolderGit2,
 	FolderOpen,
-	FolderPlus,
 	GitBranch,
 	Link,
 	Search,
@@ -243,7 +243,7 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 					<Row
 						value="source:new"
 						keywords={["new project", "create", "empty", "repository", "git init"]}
-						icon={<FolderPlus size={14} />}
+						icon={<FolderGit2 size={14} />}
 						title="New Git Project"
 						detail="Initialize empty repo"
 						drill
@@ -285,8 +285,9 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 				end={
 					<KeyHints
 						items={[
-							{ keys: "↵", label: "Select" },
-							{ keys: "Esc", label: "Close" },
+							{ keys: ["↵"], label: "Select" },
+							{ keys: ["⌫"], label: "Back" },
+							{ keys: ["Esc"], label: "Close" },
 						]}
 					/>
 				}
@@ -559,7 +560,7 @@ function Create({ step, setQuery, pop, close }: Nav) {
 					setQuery(next);
 				}}
 				placeholder="Project name (e.g. my-app)"
-				icon={<FolderPlus size={15} />}
+				icon={<FolderGit2 size={15} />}
 				pop={pop}
 				onKeyDown={onKeyDown}
 				disabled={made !== undefined}
@@ -817,6 +818,15 @@ function StepHeader({
 	);
 }
 
+function claimDialogInputFocus(input: HTMLInputElement | null) {
+	if (input === null || input.disabled) return;
+	const active = input.ownerDocument.activeElement;
+	const dialog = input.closest<HTMLElement>('[role="dialog"], [data-slot="dialog-content"]');
+	if (active === null || active === input.ownerDocument.body || dialog?.contains(active)) {
+		input.focus();
+	}
+}
+
 function StepInput({
 	value,
 	onValueChange,
@@ -842,6 +852,7 @@ function StepInput({
 }) {
 	return (
 		<CommandInput
+			ref={claimDialogInputFocus}
 			autoFocus
 			placeholder={placeholder}
 			aria-label={placeholder}
@@ -916,7 +927,7 @@ function Row({
 				<ChevronRight
 					size={13}
 					aria-hidden
-					className={`${detail !== undefined || trailing !== undefined ? "ml-1" : "ml-auto"} shrink-0 text-ink-muted transition-opacity duration-100 ${subtleDrill ? "opacity-35 group-hover/row:opacity-100 [[data-highlighted]_&]:opacity-100" : "opacity-65"}`}
+					className={`${detail !== undefined || trailing !== undefined ? "ml-1" : "ml-auto"} shrink-0 text-ink-muted ${subtleDrill ? "opacity-35 group-hover/row:opacity-100 [[data-highlighted]_&]:opacity-100" : "opacity-65"}`}
 				/>
 			)}
 		</CommandItem>
@@ -950,14 +961,25 @@ function Footer({
 	);
 }
 
-function KeyHints({ items }: { readonly items: ReadonlyArray<{ readonly keys: string; readonly label: string }> }) {
+function KeyHints({
+	items,
+}: {
+	readonly items: ReadonlyArray<{ readonly keys: readonly string[]; readonly label: string }>;
+}) {
 	return (
 		<div className="flex shrink-0 items-center gap-3 text-2xs text-ink-muted">
 			{items.map((item) => (
 				<span key={item.label} className="inline-flex items-center gap-1">
-					<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
-						{item.keys}
-					</kbd>
+					<span className="inline-flex items-center gap-0.5">
+						{item.keys.map((key) => (
+							<kbd
+								key={key}
+								className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
+							>
+								{key}
+							</kbd>
+						))}
+					</span>
 					<span>{item.label}</span>
 				</span>
 			))}

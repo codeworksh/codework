@@ -6,8 +6,8 @@ import {
 	ArrowRightToLine,
 	Maximize2,
 	Minimize2,
-	PanelBottom,
-	PanelRight,
+	PanelBottomClose,
+	PanelRightClose,
 	Plus,
 	X,
 } from "lucide-react";
@@ -215,7 +215,7 @@ function DockPaneView({
 									"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 								)}
 							>
-								<Icon size={16} strokeWidth={2.5} className="shrink-0" aria-hidden />
+								<Icon size={15} className="shrink-0" aria-hidden />
 								<span className="max-w-[140px] truncate font-medium">{tabTitle}</span>
 								<button
 									type="button"
@@ -251,7 +251,7 @@ function DockPaneView({
 								browsing && dockPane.tabs.length > 0 && "bg-[var(--cw-frame)] text-[var(--cw-ink)]",
 							)}
 						>
-							<Plus size={16} strokeWidth={2.5} aria-hidden />
+							<Plus size={15} aria-hidden />
 						</button>
 					)}
 				</TabStrip>
@@ -267,9 +267,9 @@ function DockPaneView({
 							className={panelButton}
 						>
 							{otherSide === "bp" ? (
-								<ArrowDownToLine size={16} strokeWidth={2.5} aria-hidden />
+								<ArrowDownToLine size={15} aria-hidden />
 							) : (
-								<ArrowRightToLine size={16} strokeWidth={2.5} aria-hidden />
+								<ArrowRightToLine size={15} aria-hidden />
 							)}
 						</button>
 					)}
@@ -282,11 +282,7 @@ function DockPaneView({
 								onClick={() => controller.toggleMaximize(tabId, paneId, side)}
 								className={panelButton}
 							>
-								{isMaximized ? (
-									<Minimize2 size={16} strokeWidth={2.5} aria-hidden />
-								) : (
-									<Maximize2 size={16} strokeWidth={2.5} aria-hidden />
-								)}
+								{isMaximized ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
 							</button>
 							<button
 								type="button"
@@ -296,9 +292,9 @@ function DockPaneView({
 								className={panelButton}
 							>
 								{side === "rp" ? (
-									<PanelRight size={16} strokeWidth={2.5} aria-hidden />
+									<PanelRightClose size={15} aria-hidden />
 								) : (
-									<PanelBottom size={16} strokeWidth={2.5} aria-hidden />
+									<PanelBottomClose size={15} aria-hidden />
 								)}
 							</button>
 						</>
@@ -330,12 +326,7 @@ function DockPaneView({
 										className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 									>
 										<span className="flex min-w-0 items-center gap-2.5">
-											<Icon
-												size={16}
-												strokeWidth={2.5}
-												className="shrink-0 text-[var(--cw-ink-muted)]"
-												aria-hidden
-											/>
+											<Icon size={15} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
 											<span className="truncate font-medium">{view.title}</span>
 										</span>
 										{openCount > 0 && (

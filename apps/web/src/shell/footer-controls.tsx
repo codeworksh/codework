@@ -1,4 +1,4 @@
-import { BarChart3, Settings } from "lucide-react";
+import { ChartNoAxesColumn, Settings } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
@@ -53,7 +53,7 @@ export function SidebarFooterBar() {
 							onClick={() => openInShell("codework://metrics", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-2 before:-left-1`}
 						>
-							<BarChart3 size={15} aria-hidden />
+							<ChartNoAxesColumn size={15} aria-hidden />
 						</button>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>
