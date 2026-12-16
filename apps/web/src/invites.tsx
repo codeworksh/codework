@@ -1,6 +1,6 @@
 import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { PlusIcon, UsersIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { Plus, Users, AlertCircle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { type CSSProperties, useEffect, useState } from "react";
@@ -118,7 +118,7 @@ export function InvitesPage() {
 							role="alert"
 							className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/8 px-4 py-3 text-xs text-destructive"
 						>
-							<WarningCircleIcon size={15} weight="fill" className="mt-px shrink-0" aria-hidden />
+							<AlertCircle size={15} className="mt-px shrink-0" aria-hidden />
 							<span className="text-pretty wrap-break-word">{error}</span>
 						</div>
 					)}
@@ -148,7 +148,7 @@ export function InvitesPage() {
 						) : !hasInvites ? (
 							<div className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-xl bg-frame-top px-6 py-9 text-center shadow-(--cw-card-shadow)">
 								<div className="pointer-events-none grid size-10 place-items-center rounded-lg bg-selection-subtle text-ink-muted select-none">
-									<UsersIcon size={18} aria-hidden />
+									<Users size={18} aria-hidden />
 								</div>
 								<div className="flex flex-col gap-1">
 									<p className="text-ui font-medium text-ink">No pending invitations</p>
@@ -170,7 +170,7 @@ export function InvitesPage() {
 									onClick={() => void navigate({ to: "/workspaces/join" })}
 									className="relative mt-1 touch-manipulation gap-1.5 pr-3.5 pl-3 text-xs before:absolute before:-inset-y-1.5 before:inset-x-0 active:scale-[0.96]"
 								>
-									<PlusIcon size={13} aria-hidden />
+									<Plus size={13} aria-hidden />
 									Create Workspace
 								</Button>
 							</div>
@@ -266,7 +266,7 @@ export function InvitesPage() {
 								onClick={() => void navigate({ to: "/workspaces/join" })}
 								className="relative shrink-0 touch-manipulation gap-1.5 self-start pr-3.5 pl-3 text-xs before:absolute before:-inset-y-1.5 before:inset-x-0 active:scale-[0.96] sm:self-auto"
 							>
-								<PlusIcon size={13} aria-hidden />
+								<Plus size={13} aria-hidden />
 								Create Workspace
 							</Button>
 						</div>

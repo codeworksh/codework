@@ -1,12 +1,4 @@
-import {
-	ArrowBendDownRightIcon,
-	ArrowCounterClockwiseIcon,
-	type Icon,
-	ListPlusIcon,
-	PaperPlaneRightIcon,
-	PencilSimpleIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { CornerDownRight, RotateCcw, type LucideIcon as Icon, ListPlus, Send, Pencil, Trash2 } from "lucide-react";
 import type { Delivery, QueuedPrompt } from "@codeworksh/widget/codework";
 import { useBus } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
@@ -150,10 +142,10 @@ export const Queue = memo(function Queue({
 					const draft = editing?.id === prompt.id ? editing.text : undefined;
 					// While idle both lanes wait for a wake, so the lane action is "send now".
 					const lane: { readonly label: string; readonly icon: Icon; readonly delivery: Delivery } = !running
-						? { label: "Send Now", icon: PaperPlaneRightIcon, delivery: "steer" }
+						? { label: "Send Now", icon: Send, delivery: "steer" }
 						: steer
-							? { label: "Queue as Follow Up", icon: ListPlusIcon, delivery: "followUp" }
-							: { label: "Steer Now", icon: ArrowBendDownRightIcon, delivery: "steer" };
+							? { label: "Queue as Follow Up", icon: ListPlus, delivery: "followUp" }
+							: { label: "Steer Now", icon: CornerDownRight, delivery: "steer" };
 					return (
 						<li
 							key={prompt.id}
@@ -236,19 +228,19 @@ export const Queue = memo(function Queue({
 											/>
 											<Action
 												label="Edit"
-												icon={PencilSimpleIcon}
+												icon={Pencil}
 												disabled={pending}
 												onClick={() => edit(prompt.id, prompt.text)}
 											/>
 											<Action
 												label="Back to Composer"
-												icon={ArrowCounterClockwiseIcon}
+												icon={RotateCcw}
 												disabled={pending}
 												onClick={() => void cancel(prompt, true)}
 											/>
 											<Action
 												label="Remove"
-												icon={TrashIcon}
+												icon={Trash2}
 												danger
 												disabled={pending}
 												onClick={() => void cancel(prompt, false)}

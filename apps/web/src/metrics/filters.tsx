@@ -1,4 +1,4 @@
-import { CaretUpDownIcon, CheckIcon, DesktopIcon, SquaresFourIcon } from "@phosphor-icons/react";
+import { Check as CheckIcon, ChevronsUpDown, LayoutGrid, Monitor } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import {
@@ -30,7 +30,7 @@ const typing = (target: EventTarget | null) =>
 /** The current pick's check, or the same room empty, so counts line up on every row. */
 function Check({ on }: { readonly on: boolean }) {
 	return on ? (
-		<CheckIcon weight="bold" className="size-3.5 text-ink" aria-label="Current" />
+		<CheckIcon strokeWidth={2.25} className="size-3.5 text-ink" aria-label="Current" />
 	) : (
 		<span className="size-3.5 shrink-0" aria-hidden />
 	);
@@ -65,7 +65,7 @@ function Filter({
 				>
 					{icon}
 					<span className="truncate">{name}</span>
-					<CaretUpDownIcon size={12} className="shrink-0 text-ink-muted" aria-hidden />
+					<ChevronsUpDown size={12} className="shrink-0 text-ink-muted" aria-hidden />
 				</button>
 			</PopoverTrigger>
 			<PopoverContent align="end" className={`${width} p-0`}>
@@ -144,7 +144,7 @@ export function ProjectSelect({
 			label="Project"
 			icon={
 				selected === undefined ? (
-					<SquaresFourIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />
+					<LayoutGrid size={14} className="shrink-0 text-ink-muted" aria-hidden />
 				) : (
 					<Monogram id={selected.id} name={selected.name} />
 				)
@@ -173,7 +173,7 @@ export function ProjectSelect({
 					</CommandEmpty>
 					<CommandGroup>
 						<CommandItem value={ALL} label="All Projects" onSelect={() => pick(null)} className={ROW}>
-							<SquaresFourIcon className="size-4 text-ink-muted" aria-hidden />
+							<LayoutGrid className="size-4 text-ink-muted" aria-hidden />
 							<span className="truncate">All Projects</span>
 							<span
 								title={`${formatCount(sessions)} Active Sessions`}
@@ -220,7 +220,7 @@ export function MachineSelect({
 	return (
 		<Filter
 			label="Machine"
-			icon={<DesktopIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />}
+			icon={<Monitor size={14} className="shrink-0 text-ink-muted" aria-hidden />}
 			name={selected?.name ?? "All Machines"}
 			open={open}
 			onOpenChange={setOpen}

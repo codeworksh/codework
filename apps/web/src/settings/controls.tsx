@@ -1,4 +1,4 @@
-import { CheckCircleIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { CheckCircle2, Search, X } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 
 import { Input } from "@codeworksh/ui";
@@ -51,7 +51,7 @@ export function Done({ children }: { readonly children: ReactNode }) {
 			role="status"
 			className="flex animate-in items-center gap-1.5 text-xs text-ink-secondary duration-200 fade-in-0 motion-reduce:animate-none"
 		>
-			<CheckCircleIcon size={14} weight="fill" className="shrink-0 text-success" aria-hidden />
+			<CheckCircle2 size={14} className="shrink-0 text-success" aria-hidden />
 			{children}
 		</span>
 	);
@@ -105,7 +105,7 @@ export function SearchField({
 	const input = useRef<HTMLInputElement>(null);
 	return (
 		<div className="relative">
-			<MagnifyingGlassIcon
+			<Search
 				size={14}
 				className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
 				aria-hidden
@@ -136,7 +136,7 @@ export function SearchField({
 					}}
 					className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<XIcon className="size-3.5" aria-hidden />
+					<X className="size-3.5" aria-hidden />
 				</button>
 			)}
 		</div>

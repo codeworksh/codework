@@ -2,16 +2,7 @@ import type { Tab } from "@codeworksh/contract";
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { isMac, Slot, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import {
-	CaretLeftIcon,
-	CaretRightIcon,
-	PlusIcon,
-	PushPinIcon,
-	SidebarIcon,
-	SidebarSimpleIcon,
-	SquareSplitHorizontalIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+import { ChevronLeft, ChevronRight, PanelBottom, PanelLeft, PanelRight, Pin, Plus, X } from "lucide-react";
 import { type DragEvent, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
@@ -75,7 +66,7 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					onClick={() => controller.navBack()}
 					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 				>
-					<CaretLeftIcon size={14} aria-hidden />
+					<ChevronLeft size={16} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
 			</Tooltip>
@@ -86,7 +77,7 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					onClick={() => controller.navForward()}
 					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 				>
-					<CaretRightIcon size={14} aria-hidden />
+					<ChevronRight size={16} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
 			</Tooltip>
@@ -162,7 +153,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		<header
 			data-slot="titlebar"
 			style={{ height: "var(--cw-titlebar-height)" }}
-			className="flex w-full shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
+			className="box-content flex w-full shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
 		>
 			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div
@@ -183,7 +174,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							lpOpened && "text-[var(--cw-ink-secondary)]",
 						)}
 					>
-						<SidebarSimpleIcon size={15} aria-hidden />
+						<PanelLeft size={16} aria-hidden />
 					</TooltipTrigger>
 					<TooltipContent>
 						{lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
@@ -293,9 +284,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 								dropIndicator === "after" && "shadow-[inset_-2px_0_0_var(--cw-brand)]",
 							)}
 						>
-							{tab.pinned && (
-								<PushPinIcon size={11} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
-							)}
+							{tab.pinned && <Pin size={12} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />}
 							{status !== undefined && <StatusDot state={status.state} />}
 							<span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
 								{prefix !== undefined && !tab.pinned && (
@@ -327,7 +316,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 										isActive && "opacity-70",
 									)}
 								>
-									<XIcon size={11} aria-hidden />
+									<X size={12} aria-hidden />
 								</button>
 							)}
 						</div>
@@ -339,9 +328,9 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					<TooltipTrigger
 						aria-label="New session"
 						onClick={() => controller.newTab()}
-						className="ml-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
+						className="ml-0.5 inline-flex size-7 shrink-0 self-center items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
 					>
-						<PlusIcon size={14} aria-hidden />
+						<Plus size={16} aria-hidden />
 					</TooltipTrigger>
 					<TooltipContent>New Session ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
 				</Tooltip>
@@ -351,7 +340,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 			<div aria-hidden className="h-full min-w-10 flex-1 [-webkit-app-region:drag]" />
 
 			{/* Right-aligned titlebar actions + RP/BP dock toggles */}
-			<div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
+			<div className="flex shrink-0 items-center gap-1 pl-2 [-webkit-app-region:no-drag]">
 				<Slot name="titlebar.actions" props={{}} />
 				{hasExtras && activeTab !== undefined && activePane !== undefined && (
 					<>
@@ -365,7 +354,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 									activePane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<SidebarIcon size={15} className="rotate-180" aria-hidden />
+								<PanelRight size={16} aria-hidden />
 							</TooltipTrigger>
 							<TooltipContent>Toggle Right Panel ({isMac ? "⌥⌘B" : "Alt+Ctrl+B"})</TooltipContent>
 						</Tooltip>
@@ -379,7 +368,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 									activePane.bp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<SquareSplitHorizontalIcon size={15} className="rotate-90" aria-hidden />
+								<PanelBottom size={16} aria-hidden />
 							</TooltipTrigger>
 							<TooltipContent>Toggle Bottom Panel ({isMac ? "⌘J" : "Ctrl+J"})</TooltipContent>
 						</Tooltip>

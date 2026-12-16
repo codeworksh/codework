@@ -1,7 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import { Relay } from "@codeworksh/schema/relay";
-import { CaretLeftIcon, CaretRightIcon, PlusIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ChevronLeft, ChevronRight, Plus, AlertCircle, X } from "lucide-react";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
@@ -212,7 +212,7 @@ export function MachineRow({
 				<span className="relative flex w-7 shrink-0 justify-end">{menu}</span>
 			) : (
 				<span className="flex w-7 shrink-0 justify-end">
-					<CaretRightIcon size={12} className="text-ink-muted" aria-hidden />
+					<ChevronRight size={12} className="text-ink-muted" aria-hidden />
 				</span>
 			)}
 		</div>
@@ -268,7 +268,7 @@ export function FormToggle({
 			className="w-24 shrink-0 justify-center"
 			onClick={onClick}
 		>
-			{open ? <XIcon size={13} aria-hidden /> : <PlusIcon size={13} aria-hidden />}
+			{open ? <X size={13} aria-hidden /> : <Plus size={13} aria-hidden />}
 			{open ? "Close" : idle}
 		</Button>
 	);
@@ -287,7 +287,7 @@ export function FormList({
 	return (
 		<Group>
 			<CollapsiblePanel open={open}>
-				<div className="border-b border-edge/60 bg-selection-subtle px-4 py-4 first:rounded-t-[10px] only:rounded-[10px] only:border-b-0">
+				<div className="border-b border-edge/60 bg-selection-subtle px-4 py-4 first:rounded-t-lg only:rounded-lg only:border-b-0">
 					{form}
 				</div>
 			</CollapsiblePanel>
@@ -309,7 +309,7 @@ export function Loaded({ children }: { readonly children: ReactNode }) {
 export function Failure({ id, children }: { readonly id?: string; readonly children: ReactNode }) {
 	return (
 		<p id={id} role="alert" className="flex items-start gap-1.5 text-left text-xs text-destructive">
-			<WarningCircleIcon size={14} weight="fill" className="mt-px shrink-0" aria-hidden />
+			<AlertCircle size={14} className="mt-px shrink-0" aria-hidden />
 			<span>{children}</span>
 		</p>
 	);
@@ -330,7 +330,7 @@ export function Back({ focus = false }: { readonly focus?: boolean }) {
 			onClick={() => settingsNavigate("codework://settings/machines")}
 			className={BACK_CLASS}
 		>
-			<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
+			<ChevronLeft size={14} className="shrink-0" aria-hidden />
 			Machines
 		</button>
 	);

@@ -1,4 +1,4 @@
-import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, MinusIcon, PlusIcon } from "@phosphor-icons/react";
+import { RotateCw, RotateCcw, Minus, Plus } from "lucide-react";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DEFAULT_SERVER_HEALTH } from "@codeworksh/contract";
 import { AsyncResult } from "effect/reactivity";
@@ -30,10 +30,7 @@ export function CheckAgain() {
 			className="text-ink-muted"
 			onClick={() => runCheck({ payload: undefined })}
 		>
-			<ArrowClockwiseIcon
-				className={`size-3.5 ${checking ? "animate-spin motion-reduce:animate-none" : ""}`}
-				aria-hidden
-			/>
+			<RotateCw className={`size-3.5 ${checking ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden />
 			<span className="hidden @min-[640px]:inline">
 				{checking ? "Checking…" : <Checked at={AsyncResult.isSuccess(servers) ? servers.value : undefined} />}
 			</span>
@@ -75,7 +72,7 @@ export function HealthInterval() {
 						className="-my-1 disabled:invisible"
 						onClick={() => set(DEFAULT_SERVER_HEALTH.interval)}
 					>
-						<ArrowCounterClockwiseIcon />
+						<RotateCcw />
 					</Button>
 				</span>
 			}
@@ -93,7 +90,7 @@ export function HealthInterval() {
 							className="h-full w-8 rounded-none rounded-l-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(Math.max(0, interval - STEP))}
 						>
-							<MinusIcon />
+							<Minus />
 						</Button>
 						<SavingInput
 							value={String(interval)}
@@ -108,7 +105,7 @@ export function HealthInterval() {
 							className="h-full w-8 rounded-none rounded-r-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(interval + STEP)}
 						>
-							<PlusIcon />
+							<Plus />
 						</Button>
 					</div>
 					<span className="text-xs text-ink-muted">seconds</span>

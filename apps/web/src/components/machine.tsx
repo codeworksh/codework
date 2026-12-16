@@ -11,17 +11,7 @@ import {
 } from "@codeworksh/ui";
 import type { ServerStatus } from "@codeworksh/contract";
 import { useAtomValue } from "@effect/atom-react";
-import {
-	CaretDownIcon,
-	CaretRightIcon,
-	CheckIcon,
-	DesktopIcon,
-	GearSixIcon,
-	HardDrivesIcon,
-	LaptopIcon,
-	MagnifyingGlassIcon,
-	PlusIcon,
-} from "@phosphor-icons/react";
+import { ChevronDown, ChevronRight, Check, Monitor, Settings, HardDrive, Laptop, Search, Plus } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
@@ -250,9 +240,9 @@ function MachineIcon({
 }) {
 	const classes = `shrink-0 ${className}`;
 	if (machine.os === "darwin" || (machine.relation === "local" && machine.os === null))
-		return <LaptopIcon className={classes} aria-hidden />;
-	if (machine.os === "win32") return <DesktopIcon className={classes} aria-hidden />;
-	return <HardDrivesIcon className={classes} aria-hidden />;
+		return <Laptop className={classes} aria-hidden />;
+	if (machine.os === "win32") return <Monitor className={classes} aria-hidden />;
+	return <HardDrive className={classes} aria-hidden />;
 }
 
 /** A quiet selector above the composer: no fill until hovered or open. */
@@ -306,7 +296,7 @@ function MachineItem({
 					{machine.rtt} ms
 				</span>
 			)}
-			{current && <CheckIcon weight="bold" className="size-3 shrink-0 text-ink-muted" aria-hidden />}
+			{current && <Check strokeWidth={2.25} className="size-3 shrink-0 text-ink-muted" aria-hidden />}
 		</CommandItem>
 	);
 }
@@ -341,7 +331,7 @@ function SectionItem({
 		>
 			<span className="min-w-0 flex-1 truncate">{title}</span>
 			<span className="shrink-0 text-2xs text-ink-muted tabular-nums">{count}</span>
-			<CaretRightIcon weight="bold" className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
+			<ChevronRight strokeWidth={2.25} className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
 		</CommandItem>
 	);
 }
@@ -441,7 +431,7 @@ export function MachinePicker({
 				<MachineIcon machine={value} />
 				<span className="truncate">{value.name}</span>
 				<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
-				<CaretDownIcon
+				<ChevronDown
 					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-out group-data-[state=open]:rotate-180"
 					aria-hidden
 				/>
@@ -476,7 +466,7 @@ export function MachinePicker({
 					className="flex flex-col"
 				>
 					<div className="flex h-8 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
-						<MagnifyingGlassIcon className="size-3.5 shrink-0" aria-hidden />
+						<Search className="size-3.5 shrink-0" aria-hidden />
 						<CommandInput
 							ref={search}
 							placeholder="Search machines"
@@ -562,7 +552,7 @@ export function MachinePicker({
 						}}
 						className={`${button} flex-1`}
 					>
-						<PlusIcon className="size-3.5" aria-hidden />
+						<Plus className="size-3.5" aria-hidden />
 						Add Machine
 					</button>
 					<button
@@ -575,7 +565,7 @@ export function MachinePicker({
 						}}
 						className={`${button} w-7 justify-center px-0`}
 					>
-						<GearSixIcon className="size-3.5" aria-hidden />
+						<Settings className="size-3.5" aria-hidden />
 					</button>
 				</div>
 				{sub !== null && shown !== undefined && (

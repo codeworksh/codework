@@ -5,7 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { MENU_ROW, MenuChoice } from "@/components/menu";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { useScreen, useShell } from "@codeworksh/widget/view";
-import { ChatTextIcon, DotsThreeIcon, GearSixIcon, PlusMinusIcon } from "@phosphor-icons/react";
+import { MessageSquareText, Ellipsis, Settings, Diff } from "lucide-react";
 import { useState } from "react";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
@@ -73,7 +73,7 @@ export function SessionHeaderSlot({
 					aria-label="Session menu"
 					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
 				>
-					<DotsThreeIcon size={15} weight="bold" aria-hidden />
+					<Ellipsis size={15} strokeWidth={2.25} aria-hidden />
 				</MenuTrigger>
 				<MenuContent align="end" className="w-52">
 					{menuOpen && (
@@ -112,14 +112,14 @@ function ThreadMenu({
 			{changes !== undefined && (
 				<MenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
 					<span className="grid size-[15px] shrink-0 place-items-center">
-						<PlusMinusIcon aria-hidden />
+						<Diff aria-hidden />
 					</span>
 					Changes
 				</MenuItem>
 			)}
 			<MenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
 				<span className="grid size-[15px] shrink-0 place-items-center">
-					{settings ? <ChatTextIcon aria-hidden /> : <GearSixIcon aria-hidden />}
+					{settings ? <MessageSquareText aria-hidden /> : <Settings aria-hidden />}
 				</span>
 				{settings ? "Back to Thread" : "Settings"}
 			</MenuItem>

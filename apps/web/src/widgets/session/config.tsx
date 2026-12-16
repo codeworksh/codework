@@ -95,7 +95,7 @@ export function Section(props: {
 					{props.action}
 				</div>
 			)}
-			<div className="flex flex-col divide-y divide-edge/60 overflow-hidden rounded-[10px] border border-edge/60">
+			<div className="flex flex-col divide-y divide-edge/60 overflow-hidden rounded-lg border border-edge/60">
 				{children}
 			</div>
 		</section>

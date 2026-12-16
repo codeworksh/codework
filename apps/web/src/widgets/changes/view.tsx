@@ -10,15 +10,15 @@ import { useMountedSession, useViewMeta, type ViewRenderProps } from "@codeworks
 import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
-	ArrowsInLineVerticalIcon,
-	ArrowsOutLineVerticalIcon,
-	CaretRightIcon,
-	ColumnsIcon,
-	RowsIcon,
-	WarningCircleIcon,
-} from "@phosphor-icons/react";
+	ArrowLeft,
+	ArrowRight,
+	FoldVertical,
+	UnfoldVertical,
+	ChevronRight,
+	Columns2,
+	Rows2,
+	AlertCircle,
+} from "lucide-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -227,7 +227,7 @@ function FileNavCounter({
 	return (
 		<div className="flex shrink-0 items-center">
 			<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>
-				<ArrowLeftIcon className="size-3.5" aria-hidden />
+				<ArrowLeft className="size-3.5" aria-hidden />
 			</IconButton>
 			<Popover open={listed} onOpenChange={setListed}>
 				<PopoverTrigger
@@ -251,7 +251,7 @@ function FileNavCounter({
 								setListed(false);
 								onGo(at);
 							}}
-							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-[8px] px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
+							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
 						>
 							<Path file={file.file} status={file.status} />
 						</button>
@@ -259,7 +259,7 @@ function FileNavCounter({
 				</PopoverContent>
 			</Popover>
 			<IconButton label="Next File" disabled={files.length < 2} onClick={() => step(1)}>
-				<ArrowRightIcon className="size-3.5" aria-hidden />
+				<ArrowRight className="size-3.5" aria-hidden />
 			</IconButton>
 		</div>
 	);
@@ -404,16 +404,16 @@ function Files(props: {
 				<div className="ml-auto flex shrink-0 items-center gap-0.5">
 					<IconButton label={allFolded ? "Unfold All Files" : "Fold All Files"} onClick={toggleAll}>
 						{allFolded ? (
-							<ArrowsOutLineVerticalIcon className="size-3.5" aria-hidden />
+							<UnfoldVertical className="size-4" aria-hidden />
 						) : (
-							<ArrowsInLineVerticalIcon className="size-3.5" aria-hidden />
+							<FoldVertical className="size-4" aria-hidden />
 						)}
 					</IconButton>
 					<IconButton label="Inline" pressed={style === "unified"} onClick={() => setStyle("unified")}>
-						<RowsIcon className="size-3.5" aria-hidden />
+						<Rows2 className="size-4" aria-hidden />
 					</IconButton>
 					<IconButton label="Split" pressed={style === "split"} onClick={() => setStyle("split")}>
-						<ColumnsIcon className="size-3.5" aria-hidden />
+						<Columns2 className="size-4" aria-hidden />
 					</IconButton>
 				</div>
 			</div>
@@ -505,7 +505,7 @@ const Entry = memo(function Entry(props: {
 				aria-expanded={!props.folded}
 				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame px-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
 			>
-				<CaretRightIcon
+				<ChevronRight
 					className="size-3.5 shrink-0 text-ink-muted transition-[rotate,color] duration-150 ease-out group-hover:text-ink group-aria-expanded:rotate-90"
 					aria-hidden
 				/>
@@ -615,7 +615,7 @@ function Problem(props: {
 					title={last.detail}
 					className="flex h-7 items-center gap-1.5 border-b border-edge bg-warning/8 px-3 text-2xs whitespace-nowrap text-warning"
 				>
-					<WarningCircleIcon className="size-3 shrink-0" weight="bold" aria-hidden />
+					<AlertCircle className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
 					<span className="shrink-0 font-medium">Diffs Unavailable</span>
 					<span aria-hidden>·</span>
 					<span className="min-w-0 truncate">{last.title}</span>

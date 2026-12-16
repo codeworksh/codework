@@ -1,7 +1,7 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import { ArrowLeftIcon, CaretLeftIcon, CaretRightIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { useMemo, useRef, useState } from "react";
 
@@ -19,7 +19,7 @@ import { MembersSettings } from "./members";
 import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
-import { ThemesSettings } from "./themes";
+import { AppearanceSettings } from "./appearance";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
 
@@ -29,10 +29,11 @@ function parseSettingsAddress(address: string): {
 	readonly rest: string | undefined;
 	readonly searchParams: URLSearchParams;
 } {
-	const [base = "codework://settings/themes", queryString = ""] = address.split("?");
+	const [base = "codework://settings/appearance", queryString = ""] = address.split("?");
 	const prefix = "codework://settings";
 	const suffix = base.startsWith(prefix) ? base.slice(prefix.length).replace(/^\/+/, "") : "";
-	const [section = "themes", ...restParts] = suffix === "" ? ["themes"] : suffix.split("/");
+	const [rawSection = "appearance", ...restParts] = suffix === "" ? ["appearance"] : suffix.split("/");
+	const section = rawSection === "themes" ? "appearance" : rawSection;
 	return {
 		section,
 		rest: restParts.length > 0 ? restParts.join("/") : undefined,
@@ -80,12 +81,12 @@ function SettingsSidebar({
 					onClick={onClose}
 					className="flex h-8 w-full items-center gap-2 px-1.5 text-left text-ui font-medium text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
 				>
-					<ArrowLeftIcon size={14} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+					<ArrowLeft size={16} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
 					<span className="truncate">Back to App</span>
 				</button>
 				<div className="relative">
-					<MagnifyingGlassIcon
-						size={13}
+					<Search
+						size={16}
 						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
 						aria-hidden
 					/>
@@ -127,7 +128,7 @@ function SettingsSidebar({
 										onClick={() => onSelect(address)}
 										className="flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)] data-[active=true]:bg-[var(--cw-selection)] data-[active=true]:text-[var(--cw-ink)]"
 									>
-										<Icon size={15} className="shrink-0" aria-hidden />
+										<Icon size={16} className="shrink-0" aria-hidden />
 										<span className="truncate">{label}</span>
 									</button>
 								);
@@ -246,7 +247,7 @@ export function SettingsScreen({
 	} else if (pluginSection !== undefined) {
 		content = pluginSection.render();
 	} else {
-		content = <ThemesSettings />;
+		content = <AppearanceSettings />;
 	}
 
 	return (
@@ -254,7 +255,7 @@ export function SettingsScreen({
 			<div data-slot="settings-screen" className="cw-shell">
 				<header
 					style={{ height: "var(--cw-titlebar-height)" }}
-					className="flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
+					className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
 				>
 					<div
 						style={{ width: "var(--cw-lp-width)" }}
@@ -268,7 +269,7 @@ export function SettingsScreen({
 							onClick={onBack}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<CaretLeftIcon size={14} aria-hidden />
+							<ChevronLeft size={16} aria-hidden />
 						</button>
 						<button
 							type="button"
@@ -278,7 +279,7 @@ export function SettingsScreen({
 							onClick={onForward}
 							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
-							<CaretRightIcon size={14} aria-hidden />
+							<ChevronRight size={16} aria-hidden />
 						</button>
 					</div>
 					<div className="min-w-10 flex-1" />
@@ -289,7 +290,7 @@ export function SettingsScreen({
 						onClick={onClose}
 						className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 					>
-						<XIcon size={15} aria-hidden />
+						<X size={16} aria-hidden />
 					</button>
 				</header>
 				<div className="cw-workspace-body">

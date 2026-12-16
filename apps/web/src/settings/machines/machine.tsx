@@ -1,7 +1,7 @@
 import { useAtomSet } from "@effect/atom-react";
 import type { RemoteServerStatus } from "@codeworksh/contract";
 import { Relay } from "@codeworksh/schema/relay";
-import { LinkBreakIcon } from "@phosphor-icons/react";
+import { Unlink } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
@@ -106,7 +106,7 @@ function Missing() {
 			<div className="mx-auto flex w-full max-w-settings flex-col px-5 pt-16 pb-16 text-ui sm:px-8">
 				<h1 className="sr-only">Machine Not Found</h1>
 				<EmptyState
-					icon={<LinkBreakIcon size={22} aria-hidden />}
+					icon={<Unlink size={22} aria-hidden />}
 					title="Machine Not Found"
 					description="It is no longer paired, registered or shared with you"
 					action={

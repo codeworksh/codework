@@ -1,4 +1,4 @@
-import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "@phosphor-icons/react";
+import { Lock, LockOpen, Plus, X } from "lucide-react";
 import type { CliEnvVar } from "@codeworksh/contract";
 import { useState } from "react";
 
@@ -67,7 +67,7 @@ export function Variables({
 				className="self-start"
 				onClick={() => setRows((current) => [...current, rowOf({ name: "", value: "", sensitive: false })])}
 			>
-				<PlusIcon />
+				<Plus />
 				Add Variable
 			</Button>
 			{rows.map((row, index) => (
@@ -110,7 +110,7 @@ export function Variables({
 							save(next);
 						}}
 					>
-						{row.sensitive ? <LockIcon className="text-info" /> : <LockOpenIcon />}
+						{row.sensitive ? <Lock className="text-info" /> : <LockOpen />}
 					</Button>
 					<Button
 						size="icon-xs"
@@ -123,7 +123,7 @@ export function Variables({
 							save(next);
 						}}
 					>
-						<XIcon />
+						<X />
 					</Button>
 				</span>
 			))}

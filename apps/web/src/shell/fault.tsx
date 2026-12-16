@@ -1,4 +1,4 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
+import { ChevronRight } from "lucide-react";
 import { type ErrorComponentProps, useNavigate, useRouter } from "@tanstack/react-router";
 import { Component, type ReactNode, useEffect, useState } from "react";
 
@@ -125,7 +125,7 @@ function Crashed({
 					onClick={() => setOpen((value) => !value)}
 					className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs text-ink-muted outline-none transition-colors duration-150 ease-out hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<CaretRightIcon size={10} aria-hidden className={open ? "rotate-90" : ""} />
+					<ChevronRight size={10} aria-hidden className={open ? "rotate-90" : ""} />
 					{open ? "Hide Details" : "Show Details"}
 				</button>
 				{open && (

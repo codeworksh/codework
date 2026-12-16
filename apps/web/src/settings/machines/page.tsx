@@ -1,6 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
-import { DevicesIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import { MonitorSmartphone, UsersRound } from "lucide-react";
 import { Relay } from "@codeworksh/schema/relay";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useContext, useEffect, useState } from "react";
@@ -151,7 +151,7 @@ function Paired({ listed }: { readonly listed: Listed | undefined }) {
 					<Placeholder rows={1} />
 				)
 			) : list.length === 0 && !pairing ? (
-				<EmptyState icon={<DevicesIcon size={22} aria-hidden />} title="No Paired Machines" />
+				<EmptyState icon={<MonitorSmartphone size={22} aria-hidden />} title="No Paired Machines" />
 			) : (
 				<FormList
 					open={pairing}
@@ -248,7 +248,7 @@ function Registered({
 			{added !== null && !adding && <Done key={added}>Registered {added}</Done>}
 			{list.length === 0 && !adding ? (
 				<EmptyState
-					icon={<DevicesIcon size={22} aria-hidden />}
+					icon={<MonitorSmartphone size={22} aria-hidden />}
 					title={machines === "unavailable" ? "Unavailable" : "No Registered Machines"}
 				/>
 			) : (
@@ -303,7 +303,7 @@ function SharedWithYou({
 	const linked = listedOf(useWorkspaceMachines(workspace));
 	const title = "Shared with You";
 	const description = "Machines shared with you in this workspace";
-	const icon = <UsersThreeIcon size={22} aria-hidden />;
+	const icon = <UsersRound size={22} aria-hidden />;
 	if (!ready || (workspace !== undefined && !Relay.isPersonalWorkspace(workspace) && linked === "loading"))
 		return (
 			<Section title={title} description={description}>

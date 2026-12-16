@@ -7,7 +7,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@codeworksh/ui";
-import { ArrowsClockwiseIcon, CheckIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { RefreshCw, Check, AlertCircle } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
@@ -91,14 +91,9 @@ export function SidebarUpdateCapsule({
 										)}
 									>
 										{failed ? (
-											<WarningCircleIcon
-												size={13}
-												weight="fill"
-												className="shrink-0 text-destructive"
-												aria-hidden
-											/>
+											<AlertCircle size={13} className="shrink-0 text-destructive" aria-hidden />
 										) : (
-											<ArrowsClockwiseIcon
+											<RefreshCw
 												size={13}
 												className={cn(
 													"shrink-0",
@@ -162,7 +157,7 @@ export function SidebarUpdateCapsule({
 										"Updating…"
 									) : run.cli.status === "done" ? (
 										<span className="inline-flex items-center gap-1 text-success">
-											<CheckIcon size={11} weight="bold" aria-hidden />
+											<Check size={11} strokeWidth={2.25} aria-hidden />
 											Done
 										</span>
 									) : (

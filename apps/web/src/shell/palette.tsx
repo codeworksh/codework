@@ -14,13 +14,24 @@ import {
 } from "@codeworksh/ui";
 import { useRegistry, useShell } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretRightIcon, CheckIcon, FolderPlusIcon, GearSixIcon } from "@phosphor-icons/react";
+import { Check, ChevronRight, FolderPlus, Palette as PaletteIcon, Search } from "lucide-react";
 import { Atom } from "effect/reactivity";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { type MachineEntry, useStartMachine } from "@/components/machine";
 import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
-import { isTheme, previewTheme, THEMES, themeAtom } from "../theme";
+import {
+	COLOR_SCHEMES,
+	colorSchemeAtom,
+	isColorScheme,
+	isSkin,
+	previewColorScheme,
+	previewSkin,
+	resolveColorScheme,
+	resolvedThemeAtom,
+	SKINS,
+	skinAtom,
+} from "../theme";
 import { appPromptAtom, type PendingPrompt } from "./interact";
 import { formatShortcut } from "./shortcuts";
 import type { View } from "./sources";
@@ -317,11 +328,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														)}
 													</div>
 													{prompt.options.multiple && checked && (
-														<CheckIcon
-															size={14}
-															className="shrink-0 text-[var(--cw-brand)]"
-															aria-hidden
-														/>
+														<Check size={14} className="shrink-0 text-[var(--cw-brand)]" aria-hidden />
 													)}
 												</button>
 											);
@@ -374,7 +381,9 @@ function CommandPaletteDialog() {
 	const [{ open, stack, machine }, setPalette] = useAtom(paletteAtom);
 	const start = useStartMachine().machine;
 	const step = stack.at(-1);
-	const [saved, setTheme] = useAtom(themeAtom);
+	const [savedScheme, setScheme] = useAtom(colorSchemeAtom);
+	const [savedSkin, setSkin] = useAtom(skinAtom);
+	const resolvedTheme = useAtomValue(resolvedThemeAtom);
 	const [value, setValue] = useState<string | null>("");
 	const [rootQuery, setRootQuery] = useState("");
 	const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -409,7 +418,8 @@ function CommandPaletteDialog() {
 
 	const show = (next: boolean) => {
 		if (!next) {
-			previewTheme(saved);
+			previewColorScheme(savedScheme);
+			previewSkin(savedSkin);
 			setRootQuery("");
 		}
 		setPalette({ open: next, stack: [] });
@@ -451,7 +461,18 @@ function CommandPaletteDialog() {
 				filter: step === undefined || step.view.kind === "sources" ? "fuzzy" : false,
 				onValueChange: (next) => {
 					setValue(next);
-					previewTheme(next !== null && isTheme(next) ? next : saved);
+					if (next !== null && next.startsWith("scheme:")) {
+						const id = next.slice("scheme:".length);
+						previewColorScheme(isColorScheme(id) ? id : savedScheme);
+						previewSkin(savedSkin);
+					} else if (next !== null && next.startsWith("skin:")) {
+						const id = next.slice("skin:".length);
+						previewColorScheme(savedScheme);
+						previewSkin(isSkin(id) ? id : savedSkin);
+					} else {
+						previewColorScheme(savedScheme);
+						previewSkin(savedSkin);
+					}
 				},
 			}}
 		>
@@ -469,7 +490,11 @@ function CommandPaletteDialog() {
 				</Suspense>
 			) : (
 				<>
-					<CommandInput autoFocus placeholder="Type a command or search…" />
+					<CommandInput
+						autoFocus
+						start={<Search size={14} className="shrink-0 text-ink-muted" aria-hidden />}
+						placeholder="Type a command or search…"
+					/>
 					<CommandList className={PALETTE_LIST}>
 						<CommandEmpty>No Results</CommandEmpty>
 						{groups.map(([heading, items]) => (
@@ -483,7 +508,9 @@ function CommandPaletteDialog() {
 											keywords={[cmd.title, ...(cmd.subtitle ? [cmd.subtitle] : []), heading]}
 											onSelect={() => run(() => void cmd.run())}
 										>
-											{Icon !== undefined && <Icon aria-hidden />}
+											{Icon !== undefined && (
+												<Icon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+											)}
 											<span className="min-w-0 flex-1 truncate">{cmd.title}</span>
 											{cmd.shortcut !== undefined && (
 												<span className="ml-auto font-mono text-[11px] text-ink-muted">
@@ -510,32 +537,48 @@ function CommandPaletteDialog() {
 								]}
 								onSelect={() => push({ kind: "sources" })}
 							>
-								<FolderPlusIcon />
+								<FolderPlus size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 								Add Project…
 							</CommandItem>
 						</CommandGroup>
 						<CommandGroup heading="Appearance">
 							<CommandItem
 								value={THEME_SETTINGS}
-								keywords={["change theme", "appearance", "colors", "settings"]}
-								onSelect={() => run(() => shell.open("codework://settings/themes", { focus: true }))}
+								keywords={["appearance", "change theme", "colors", "skin", "settings"]}
+								onSelect={() => run(() => shell.open("codework://settings/appearance", { focus: true }))}
 							>
-								<GearSixIcon />
-								Theme Settings…
+								<PaletteIcon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								Appearance Settings…
 							</CommandItem>
-							{THEMES.map((theme) => (
+							{SKINS.map((skin) => (
 								<CommandItem
-									key={theme.id}
-									value={theme.id}
-									keywords={["change theme", theme.name]}
-									onSelect={() => run(() => setTheme(theme.id))}
+									key={skin.id}
+									value={`skin:${skin.id}`}
+									keywords={["theme", "skin", "design system", skin.name]}
+									onSelect={() => run(() => setSkin(skin.id))}
 								>
-									<Swatch theme={theme.id} />
-									<span className="text-ink-muted">Change theme</span>
-									<CaretRightIcon className="-mx-1 size-3.5! text-ink-muted" aria-hidden />
-									{theme.name}
-									{theme.id === saved && (
-										<CheckIcon className="ml-auto text-ink-muted" aria-label="Current theme" />
+									<Swatch theme={resolvedTheme} skin={skin.id} />
+									<span className="text-ink-muted">Theme</span>
+									<ChevronRight className="-mx-1 size-3.5! text-ink-muted" aria-hidden />
+									{skin.name}
+									{skin.id === savedSkin && (
+										<Check className="ml-auto text-ink-muted" aria-label="Current theme" />
+									)}
+								</CommandItem>
+							))}
+							{COLOR_SCHEMES.map((scheme) => (
+								<CommandItem
+									key={scheme.id}
+									value={`scheme:${scheme.id}`}
+									keywords={["color scheme", "appearance", scheme.name]}
+									onSelect={() => run(() => setScheme(scheme.id))}
+								>
+									<Swatch theme={resolveColorScheme(scheme.id)} skin={savedSkin} />
+									<span className="text-ink-muted">Color scheme</span>
+									<ChevronRight className="-mx-1 size-3.5! text-ink-muted" aria-hidden />
+									{scheme.name}
+									{scheme.id === savedScheme && (
+										<Check className="ml-auto text-ink-muted" aria-label="Current color scheme" />
 									)}
 								</CommandItem>
 							))}

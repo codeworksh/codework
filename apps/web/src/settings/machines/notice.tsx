@@ -1,5 +1,5 @@
 import type { RemoteServerStatus } from "@codeworksh/contract";
-import { ClockIcon, LinkBreakIcon, ShieldWarningIcon } from "@phosphor-icons/react";
+import { Clock, Unlink, ShieldAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { Button } from "@codeworksh/ui";
@@ -34,13 +34,13 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 	const { mismatch } = server;
 	const content: { icon: ReactNode; title: string; fact: string; keys?: ReactNode } | null = !server.paired
 		? {
-				icon: <LinkBreakIcon size={16} weight="bold" className="text-ink-muted" />,
+				icon: <Unlink size={16} strokeWidth={2.25} className="text-ink-muted" />,
 				title: "Not Paired",
 				fact: "The machine no longer knows this computer.",
 			}
 		: mismatch?.kind === "machine"
 			? {
-					icon: <ShieldWarningIcon size={16} weight="fill" className="text-warning" />,
+					icon: <ShieldAlert size={16} className="text-warning" />,
 					title: "Different Machine",
 					fact:
 						mismatch.fingerprint === null
@@ -65,13 +65,13 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 				}
 			: mismatch?.kind === "clock"
 				? {
-						icon: <ClockIcon size={16} weight="fill" className="text-warning" />,
+						icon: <Clock size={16} className="text-warning" />,
 						title: `Clock Is ${apart(mismatch.skew)}`,
 						fact: "Clocks must agree within 5 minutes. Turn on automatic time on both computers.",
 					}
 				: mismatch?.kind === "insecure"
 					? {
-							icon: <ShieldWarningIcon size={16} weight="fill" className="text-warning" />,
+							icon: <ShieldAlert size={16} className="text-warning" />,
 							title: "Encrypted Connection Required",
 							fact:
 								mismatch.reason === "public_peer"
@@ -83,7 +83,10 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 	// Pairing again takes the key the address answers with; it can't mend clocks or plain-HTTP refusal.
 	const canPair = mismatch?.kind !== "clock" && mismatch?.kind !== "insecure";
 	return (
-		<div role="status" className="-mb-4 flex flex-col rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
+		<div
+			role="status"
+			className="-mb-4 flex flex-col overflow-hidden rounded-lg border border-edge bg-frame-top shadow-(--cw-card-shadow)"
+		>
 			<div className="flex items-start gap-3 px-4 py-3.5">
 				<span className="mt-0.5 shrink-0" aria-hidden>
 					{content.icon}

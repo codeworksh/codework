@@ -1,5 +1,5 @@
 import { defineView, defineWidget, type Registry } from "@codeworksh/widget/view";
-import { ChartBarIcon, GearSixIcon } from "@phosphor-icons/react";
+import { BarChart3, Cpu, Server, Settings, Palette, PlugZap, Cable } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { openInShell } from "../shell/shell";
@@ -18,7 +18,7 @@ const metricsWidget = defineWidget({
 			context: "none",
 			opens: ["codework://metrics"],
 			title: "Usage",
-			icon: ChartBarIcon,
+			icon: BarChart3,
 			render: () => (
 				<Suspense fallback={null}>
 					<LazyMetricsPage />
@@ -31,6 +31,7 @@ const metricsWidget = defineWidget({
 			id: "metrics.open",
 			title: "Open Usage",
 			group: "Navigation",
+			icon: BarChart3,
 			risk: "ui",
 			run: () => openInShell("codework://metrics", { smart: true, focus: true }),
 		},
@@ -45,15 +46,16 @@ const settingsCommandsWidget = defineWidget({
 			id: "settings.open",
 			title: "Open Settings",
 			group: "Settings",
-			icon: GearSixIcon,
+			icon: Settings,
 			shortcut: "mod+,",
 			risk: "ui",
-			run: () => openInShell("codework://settings/themes", { smart: true, focus: true }),
+			run: () => openInShell("codework://settings/appearance", { smart: true, focus: true }),
 		},
 		{
 			id: "settings.providers",
 			title: "Settings: Providers",
 			group: "Settings",
+			icon: Cpu,
 			risk: "ui",
 			run: () => openInShell("codework://settings/providers"),
 		},
@@ -61,22 +63,33 @@ const settingsCommandsWidget = defineWidget({
 			id: "settings.mcp",
 			title: "Settings: MCP Connectors",
 			group: "Settings",
+			icon: PlugZap,
 			risk: "ui",
 			run: () => openInShell("codework://settings/mcp"),
+		},
+		{
+			id: "settings.connect",
+			title: "Settings: Desktop Connect",
+			group: "Settings",
+			icon: Cable,
+			risk: "ui",
+			run: () => openInShell("codework://settings/connect"),
 		},
 		{
 			id: "settings.machines",
 			title: "Settings: Machines",
 			group: "Settings",
+			icon: Server,
 			risk: "ui",
 			run: () => openInShell("codework://settings/machines"),
 		},
 		{
-			id: "settings.themes",
-			title: "Settings: Themes",
+			id: "settings.appearance",
+			title: "Settings: Appearance",
 			group: "Settings",
+			icon: Palette,
 			risk: "ui",
-			run: () => openInShell("codework://settings/themes"),
+			run: () => openInShell("codework://settings/appearance"),
 		},
 	],
 });

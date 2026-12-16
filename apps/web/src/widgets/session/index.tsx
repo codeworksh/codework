@@ -1,5 +1,5 @@
 import { defineWidget } from "@codeworksh/widget/view";
-import { ChatTextIcon } from "@phosphor-icons/react";
+import { MessageSquareText } from "lucide-react";
 
 import { SessionHeaderSlot } from "./menu";
 import { Session } from "./view";
@@ -15,7 +15,7 @@ export const sessionWidget = defineWidget({
 			opens: ["codework://session/*", "codework://session/*/*"],
 			priority: "builtin",
 			title: "Session",
-			icon: ChatTextIcon,
+			icon: MessageSquareText,
 			render: (props) => <Session {...props} />,
 		},
 	],

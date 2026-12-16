@@ -2,15 +2,15 @@ import type { DockPane, PaneDock } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
 import { Boundary, useInteract, useRegistry, type View, type ViewContext } from "@codeworksh/widget/view";
 import {
-	ArrowsInIcon,
-	ArrowsOutIcon,
-	ArrowSquareDownIcon,
-	ArrowSquareRightIcon,
-	PlusIcon,
-	SidebarIcon,
-	SquareSplitHorizontalIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+	ArrowDownToLine,
+	ArrowRightToLine,
+	Maximize2,
+	Minimize2,
+	PanelBottom,
+	PanelRight,
+	Plus,
+	X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
@@ -214,7 +214,7 @@ function DockPaneView({
 									"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
 								)}
 							>
-								<Icon size={13} className="shrink-0" aria-hidden />
+								<Icon size={16} className="shrink-0" aria-hidden />
 								<span className="max-w-[140px] truncate font-medium">{tabTitle}</span>
 								<button
 									type="button"
@@ -226,7 +226,7 @@ function DockPaneView({
 									}}
 									className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 								>
-									<XIcon size={11} aria-hidden />
+									<X size={12} aria-hidden />
 								</button>
 							</div>
 						);
@@ -250,7 +250,7 @@ function DockPaneView({
 								browsing && dockPane.tabs.length > 0 && "bg-[var(--cw-frame)] text-[var(--cw-ink)]",
 							)}
 						>
-							<PlusIcon size={13} aria-hidden />
+							<Plus size={16} aria-hidden />
 						</button>
 					)}
 				</div>
@@ -263,12 +263,12 @@ function DockPaneView({
 							aria-label={otherSide === "bp" ? "Move to bottom panel" : "Move to right panel"}
 							title={otherSide === "bp" ? "Move to Bottom Panel" : "Move to Right Panel"}
 							onClick={() => controller.moveExtraTab(tabId, paneId, side, otherSide, activeId)}
-							className="inline-flex size-5 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+							className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 						>
 							{otherSide === "bp" ? (
-								<ArrowSquareDownIcon size={13} aria-hidden />
+								<ArrowDownToLine size={16} aria-hidden />
 							) : (
-								<ArrowSquareRightIcon size={13} aria-hidden />
+								<ArrowRightToLine size={16} aria-hidden />
 							)}
 						</button>
 					)}
@@ -279,22 +279,18 @@ function DockPaneView({
 								aria-label={isMaximized ? "Restore panel" : "Maximize in pane"}
 								title={isMaximized ? "Restore Panel" : "Maximize in Pane"}
 								onClick={() => controller.toggleMaximize(tabId, paneId, side)}
-								className="inline-flex size-5 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+								className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 							>
-								{isMaximized ? <ArrowsInIcon size={13} aria-hidden /> : <ArrowsOutIcon size={13} aria-hidden />}
+								{isMaximized ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
 							</button>
 							<button
 								type="button"
 								aria-label={side === "rp" ? "Hide right panel" : "Hide bottom panel"}
 								title={side === "rp" ? "Hide Right Panel" : "Hide Bottom Panel"}
 								onClick={() => controller.toggleDock(tabId, paneId, side)}
-								className="inline-flex size-5 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+								className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 							>
-								{side === "rp" ? (
-									<SidebarIcon size={13} className="rotate-180" aria-hidden />
-								) : (
-									<SquareSplitHorizontalIcon size={13} className="rotate-90" aria-hidden />
-								)}
+								{side === "rp" ? <PanelRight size={16} aria-hidden /> : <PanelBottom size={16} aria-hidden />}
 							</button>
 						</>
 					)}
@@ -324,7 +320,7 @@ function DockPaneView({
 										className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
 									>
 										<span className="flex min-w-0 items-center gap-2.5">
-											<Icon size={15} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+											<Icon size={16} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
 											<span className="truncate font-medium">{view.title}</span>
 										</span>
 										{openCount > 0 && (

@@ -6,7 +6,7 @@ import type {
 	HeaderInjection,
 	ProviderModelSpec,
 } from "@codeworksh/contract";
-import { CaretRightIcon, PlusIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ChevronRight, Plus, XCircle, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
 import { Button } from "@codeworksh/ui";
@@ -456,7 +456,7 @@ function Field({
 			{children}
 			{error !== undefined && (
 				<p role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
-					<XCircleIcon size={14} weight="fill" className="mt-px shrink-0" aria-hidden />
+					<XCircle size={14} className="mt-px shrink-0" aria-hidden />
 					<span>{error}</span>
 				</p>
 			)}
@@ -496,7 +496,7 @@ function AdvancedJsonField({
 				onClick={onToggle}
 				className="-ml-1 inline-flex h-6 w-fit items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[color,transform] duration-150 ease-(--ease-out) outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
 			>
-				<CaretRightIcon
+				<ChevronRight
 					size={12}
 					className={`shrink-0 transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
 					aria-hidden
@@ -529,7 +529,7 @@ function AdvancedJsonField({
 					/>
 					{error !== undefined ? (
 						<p role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
-							<XCircleIcon size={14} weight="fill" className="mt-px shrink-0" aria-hidden />
+							<XCircle size={14} className="mt-px shrink-0" aria-hidden />
 							<span>{error}</span>
 						</p>
 					) : (
@@ -567,7 +567,7 @@ export function CustomAddToggle({
 			className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
 			onClick={onClick}
 		>
-			{open ? <XIcon size={13} aria-hidden /> : <PlusIcon size={13} aria-hidden />}
+			{open ? <X size={13} aria-hidden /> : <Plus size={13} aria-hidden />}
 			<span>{open ? "Close" : label}</span>
 		</Button>
 	);
@@ -984,7 +984,7 @@ export function CustomProviderPanel({
 								})
 							}
 						>
-							<PlusIcon size={12} aria-hidden />
+							<Plus size={12} aria-hidden />
 							<span>Add Model</span>
 						</Button>
 					</div>
@@ -1075,7 +1075,7 @@ export function CustomProviderPanel({
 								<span className="font-normal text-ink-muted/80 tabular-nums">· {draft.models.length}</span>
 							</span>
 							<Button type="button" variant="ghost" size="xs" onClick={appendModel}>
-								<PlusIcon size={12} aria-hidden />
+								<Plus size={12} aria-hidden />
 								<span>Add Model</span>
 							</Button>
 						</div>
@@ -1103,7 +1103,7 @@ export function CustomProviderPanel({
 												}}
 												className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-xs transition-colors duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring"
 											>
-												<CaretRightIcon
+												<ChevronRight
 													size={11}
 													className={`shrink-0 text-ink-muted transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none ${active ? "rotate-90" : ""}`}
 													aria-hidden
@@ -1126,7 +1126,7 @@ export function CustomProviderPanel({
 													onClick={() => removeModelAt(index)}
 													className="relative grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none before:absolute before:-inset-1.5 before:content-[''] hover:bg-selection hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
 												>
-													<XIcon size={12} aria-hidden />
+													<X size={12} aria-hidden />
 												</button>
 											)}
 										</div>

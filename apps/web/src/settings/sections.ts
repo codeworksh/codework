@@ -1,14 +1,4 @@
-import {
-	CpuIcon,
-	DesktopTowerIcon,
-	type Icon,
-	PaletteIcon,
-	PlugsConnectedIcon,
-	PlugsIcon,
-	PuzzlePieceIcon,
-	UserIcon,
-	UsersIcon,
-} from "@phosphor-icons/react";
+import { Cpu, Server, type LucideIcon as Icon, Palette, PlugZap, Cable, Puzzle, User, Users } from "lucide-react";
 
 export type SettingsSectionId =
 	| "profile"
@@ -16,7 +6,7 @@ export type SettingsSectionId =
 	| "providers"
 	| "mcp"
 	| "integrations"
-	| "themes"
+	| "appearance"
 	| "machines"
 	| "connect";
 
@@ -40,7 +30,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "profile",
 		address: "codework://settings/profile",
 		label: "Profile",
-		icon: UserIcon,
+		icon: User,
 		group: "Personal",
 		needsWorkspace: true,
 		keywords: ["account", "name", "email", "picture", "photo", "avatar"],
@@ -49,7 +39,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "members",
 		address: "codework://settings/members",
 		label: "Members",
-		icon: UsersIcon,
+		icon: Users,
 		group: "Workspace",
 		sharedOnly: true,
 		needsWorkspace: true,
@@ -59,7 +49,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "providers",
 		address: "codework://settings/providers",
 		label: "Providers",
-		icon: CpuIcon,
+		icon: Cpu,
 		group: "Connectors",
 		keywords: [
 			"providers",
@@ -78,7 +68,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "mcp",
 		address: "codework://settings/mcp",
 		label: "MCP Connectors",
-		icon: PlugsConnectedIcon,
+		icon: PlugZap,
 		group: "Connectors",
 		keywords: ["mcp", "connectors", "linear", "tools", "oauth", "api key", "server"],
 	},
@@ -86,23 +76,23 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "integrations",
 		address: "codework://settings/integrations",
 		label: "Integrations",
-		icon: PuzzlePieceIcon,
+		icon: Puzzle,
 		group: "Connectors",
 		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
 	},
 	{
-		id: "themes",
-		address: "codework://settings/themes",
-		label: "Themes",
-		icon: PaletteIcon,
+		id: "appearance",
+		address: "codework://settings/appearance",
+		label: "Appearance",
+		icon: Palette,
 		group: "Application",
-		keywords: ["appearance", "colors", "dark", "light"],
+		keywords: ["appearance", "themes", "theme", "skin", "colors", "dark", "light", "system", "monochrome"],
 	},
 	{
 		id: "connect",
 		address: "codework://settings/connect",
 		label: "Desktop Connect",
-		icon: PlugsIcon,
+		icon: Cable,
 		group: "Application",
 		keywords: ["desktop", "connect", "ui", "mcp", "bridge", "loopback", "http", "remote", "tools"],
 	},
@@ -110,7 +100,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		id: "machines",
 		address: "codework://settings/machines",
 		label: "Machines",
-		icon: DesktopTowerIcon,
+		icon: Server,
 		group: "Application",
 		keywords: [
 			"machines",

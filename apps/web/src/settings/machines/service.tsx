@@ -1,5 +1,5 @@
 import { shellQuoted } from "@codeworksh/schema/shell";
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { RotateCcw } from "lucide-react";
 import { useAtomSet } from "@effect/atom-react";
 import { type CliAction, type CliChannel, type LocalServerStatus, type ServerUpdate } from "@codeworksh/contract";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
@@ -443,7 +443,7 @@ export function SettingInput({
 						disabled={saving}
 						onClick={() => save("")}
 					>
-						<ArrowCounterClockwiseIcon />
+						<RotateCcw />
 					</Button>
 				)}
 			</span>

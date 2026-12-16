@@ -1,5 +1,6 @@
-@import "@codeworksh/ui/tokens.css";
+@layer theme, base, ui-sdk, components, utilities;
 @import "tailwindcss";
+@import "@codeworksh/ui/tokens.css";
 @source "../../ui/src";
 @source "../../widget/src";
 @import "tw-animate-css";
@@ -7,21 +8,20 @@
 /* `dark:` follows the app's theme, not the system's: a light theme on a Mac in dark mode stays light. */
 @custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 
-/* App-specific aliases strictly backed by `@ui-sdk/core/web.css` `--ui-*` tokens. */
+/* App-specific aliases backed by active skin `--cw-*` / `--ui-*` tokens. */
 :root {
 	--cw-content-width: 832px;
-	--cw-primary: var(--ui-primary);
-	--cw-primary-ink: var(--ui-primary-foreground);
+	--cw-primary: var(--cw-brand);
+	--cw-primary-ink: var(--cw-brand-ink);
 	--cw-message: var(--ui-muted);
-	--cw-message-ink: var(--ui-foreground);
-	--cw-composer: var(--ui-background);
-	--cw-sidebar: var(--ui-muted);
-	--cw-composer-shadow: none;
-	--cw-scrollbar: color-mix(in oklch, var(--ui-foreground) 18%, transparent);
-	--cw-link: var(--ui-foreground);
-	--cw-drop-shadow: color-mix(in oklch, var(--ui-foreground) 16%, transparent);
-	--cw-panel-shadow: none;
-	--cw-card-shadow: none;
+	--cw-message-ink: var(--cw-ink);
+	--cw-composer: var(--cw-frame-top);
+	--cw-sidebar: var(--cw-desktop);
+	--cw-composer-shadow: var(--cw-sheet-shadow);
+	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
+	--cw-drop-shadow: color-mix(in oklch, var(--cw-ink) 16%, transparent);
+	--cw-panel-shadow: var(--cw-sheet-shadow);
+	--cw-card-shadow: var(--cw-sheet-shadow);
 }
 
 @theme {
@@ -51,6 +51,12 @@
 	--spacing-titlebar: var(--cw-titlebar-height);
 	--spacing-tab: 27px;
 	--spacing-pane: 36px;
+	--radius-xs: var(--cw-radius-xs);
+	--radius-sm: var(--cw-radius-sm);
+	--radius-md: var(--cw-radius-md);
+	--radius-lg: var(--cw-radius-lg);
+	--radius-xl: var(--cw-radius-xl);
+	--radius-2xl: var(--cw-radius-xl);
 	--container-conversation: var(--cw-content-width);
 	--container-settings: 44rem;
 	--container-metrics: 1100px;
@@ -74,45 +80,50 @@
 	--color-link: var(--cw-link);
 	--color-background: var(--ui-background);
 	--color-foreground: var(--ui-foreground);
-	--color-card: var(--ui-background);
-	--color-card-foreground: var(--ui-foreground);
-	--color-popover: var(--ui-background);
-	--color-popover-foreground: var(--ui-foreground);
-	--color-primary: var(--ui-primary);
-	--color-primary-foreground: var(--ui-primary-foreground);
+	--color-card: var(--cw-frame-top);
+	--color-card-foreground: var(--cw-ink);
+	--color-popover: var(--cw-frame-top);
+	--color-popover-foreground: var(--cw-ink);
+	--color-primary: var(--cw-brand);
+	--color-primary-foreground: var(--cw-brand-ink);
 	--color-secondary: var(--ui-muted);
-	--color-secondary-foreground: var(--ui-foreground);
+	--color-secondary-foreground: var(--cw-ink);
 	--color-muted: var(--ui-muted);
-	--color-muted-foreground: var(--ui-muted-foreground);
+	--color-muted-foreground: var(--cw-ink-muted);
 	--color-accent: var(--ui-muted);
-	--color-accent-foreground: var(--ui-foreground);
-	--color-destructive: var(--ui-destructive);
+	--color-accent-foreground: var(--cw-ink);
+	--color-destructive: var(--cw-danger);
 	--color-warning: var(--cw-warning);
 	--color-success: var(--cw-success);
 	--color-info: var(--cw-info);
-	--color-border: var(--ui-border);
+	--color-border: var(--cw-edge);
 	--color-input: var(--ui-input);
-	--color-ring: var(--ui-ring);
-	--color-sidebar: var(--ui-muted);
-	--color-sidebar-foreground: var(--ui-foreground);
-	--color-sidebar-primary: var(--ui-primary);
-	--color-sidebar-primary-foreground: var(--ui-primary-foreground);
-	--color-sidebar-accent: var(--ui-muted);
-	--color-sidebar-accent-foreground: var(--ui-foreground);
-	--color-sidebar-border: var(--ui-border);
-	--color-sidebar-ring: var(--ui-ring);
+	--color-ring: var(--cw-ring);
+	--color-sidebar: var(--cw-desktop);
+	--color-sidebar-foreground: var(--cw-ink);
+	--color-sidebar-primary: var(--cw-brand);
+	--color-sidebar-primary-foreground: var(--cw-brand-ink);
+	--color-sidebar-accent: var(--cw-selection);
+	--color-sidebar-accent-foreground: var(--cw-ink);
+	--color-sidebar-border: var(--cw-edge);
+	--color-sidebar-ring: var(--cw-ring);
 }
 
 @utility panel {
 	@apply border border-edge bg-frame;
+	box-shadow: var(--cw-panel-shadow);
 }
 
 @utility composer-surface {
-	@apply border border-edge bg-frame;
+	border: 1px solid var(--cw-edge);
+	background: var(--cw-composer);
+	box-shadow: var(--cw-composer-shadow);
 }
 
 @utility dialog-glass {
-	@apply border border-edge bg-frame;
+	border: 1px solid var(--cw-edge);
+	background: var(--cw-frame-top);
+	box-shadow: var(--cw-dialog-shadow);
 }
 
 @utility dialog-backdrop {
@@ -223,15 +234,15 @@
 	overflow-anchor: none;
 }
 
-/* Minimal structural shell layout (flush UI SDK borders, 0px radius). */
+/* Structural shell layout driven by active skin tokens. */
 .cw-shell {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	width: 100%;
 	overflow: hidden;
-	background: var(--ui-background);
-	color: var(--ui-foreground);
+	background: var(--cw-desktop);
+	color: var(--cw-ink);
 }
 
 .cw-workspace-body {
@@ -242,20 +253,20 @@
 }
 
 .cw-pane-sheet {
-	background: var(--ui-background);
+	background: var(--cw-frame);
 	overflow: hidden;
 }
 
 .cw-pane-sheet[data-focused="true"] {
-	box-shadow: inset 0 0 0 1px var(--ui-ring-border);
+	box-shadow: inset 0 0 0 1px var(--cw-edge-focus);
 }
 
 .cw-mp-tab {
-	border-right: 1px solid var(--ui-border);
+	border-right: 1px solid var(--cw-edge);
 	background: transparent;
 }
 
 .cw-mp-tab[data-active="true"] {
-	background: var(--ui-background);
-	color: var(--ui-foreground);
+	background: var(--cw-frame);
+	color: var(--cw-ink);
 }

@@ -1,7 +1,7 @@
 import { LOCAL_SERVER, type UiMcpBridgeState, type UiMcpMachineStatus } from "@codeworksh/contract";
 import { Button, Switch, toast } from "@codeworksh/ui";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { ArrowsClockwiseIcon, CopyIcon } from "@phosphor-icons/react";
+import { RefreshCw, Copy } from "lucide-react";
 import { Effect, Schedule, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
@@ -196,7 +196,7 @@ export function DesktopConnectSettings() {
 							{status.running && status.url !== null && (
 								<Row title="Loopback Endpoint" description={status.url}>
 									<Button size="sm" variant="secondary" onClick={() => copyText("endpoint URL", status.url)}>
-										<CopyIcon size={13} aria-hidden />
+										<Copy size={13} aria-hidden />
 										<span>Copy URL</span>
 									</Button>
 								</Row>
@@ -212,7 +212,7 @@ export function DesktopConnectSettings() {
 											variant="secondary"
 											onClick={() => copyText("bearer token", status.token)}
 										>
-											<CopyIcon size={13} aria-hidden />
+											<Copy size={13} aria-hidden />
 											<span>Copy Token</span>
 										</Button>
 										<Button
@@ -221,7 +221,7 @@ export function DesktopConnectSettings() {
 											disabled={busy}
 											onClick={() => run(() => rotateToken({ payload: undefined }), "Rotated bearer token")}
 										>
-											<ArrowsClockwiseIcon size={13} aria-hidden />
+											<RefreshCw size={13} aria-hidden />
 											<span>Rotate</span>
 										</Button>
 									</div>

@@ -46,6 +46,7 @@ export function Button({ variant = "default", size = "default", asChild, classNa
 		<SdkButton
 			{...props}
 			{...slotted}
+			data-ui-button=""
 			data-variant={sdkVariantOf(variant)}
 			data-size={size}
 			className={cn("shrink-0 [-webkit-app-region:no-drag]", sizeClasses[size], variantClasses[variant], className)}

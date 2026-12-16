@@ -19,7 +19,7 @@ import {
 import { Switch } from "@codeworksh/ui";
 import { cn } from "@/lib/utils";
 import { StatusDot } from "@/settings/controls";
-import { ArrowCounterClockwiseIcon, CheckIcon, DotsThreeIcon, PlusIcon } from "@phosphor-icons/react";
+import { RotateCcw, Check, Ellipsis, Plus } from "lucide-react";
 import { Server } from "../../kernel/rpc";
 import { codeworkKey } from "../../kernel/servers";
 import { failed } from "../threads/common";
@@ -233,7 +233,7 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 							onClick={() => edit({ _tag: "reset", slot: row.slot })}
 							className="relative grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-150 ease-out before:absolute before:-inset-1 hover:bg-ink/6 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
 						>
-							<ArrowCounterClockwiseIcon className="size-3.5" aria-hidden />
+							<RotateCcw className="size-3.5" aria-hidden />
 						</button>
 					)}
 				</Slot>
@@ -248,7 +248,7 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 									aria-label={`Actions for ${row.title}`}
 									className="relative text-ink-muted before:absolute before:-inset-1 before:content-['']"
 								>
-									<DotsThreeIcon weight="bold" aria-hidden />
+									<Ellipsis strokeWidth={2.25} aria-hidden />
 								</Button>
 							</MenuTrigger>
 							{/* Opens to the left, away from the switch; accounts sit inline, since a submenu would open toward it. */}
@@ -276,7 +276,7 @@ function ServerRow(props: { readonly row: McpRow; readonly layer: Layer; readonl
 														{nameOf(account)}
 													</span>
 													<AccountMeta account={account} />
-													<CheckIcon
+													<Check
 														className={cn("size-3.5 shrink-0 text-ink", !picked && "invisible")}
 														aria-hidden
 													/>
@@ -357,7 +357,7 @@ function AddConnector(props: {
 						type="button"
 						className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/6"
 					>
-						<PlusIcon className="size-3.5" aria-hidden />
+						<Plus className="size-3.5" aria-hidden />
 						Add Connector
 					</button>
 				</MenuTrigger>

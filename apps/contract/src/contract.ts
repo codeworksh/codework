@@ -437,11 +437,18 @@ export const DockDefault = Schema.Struct({
 });
 export type DockDefault = typeof DockDefault.Type;
 
+export const ColorScheme = Schema.Literals(["system", "dark", "light"]);
+export type ColorScheme = typeof ColorScheme.Type;
+
+export const SkinId = Schema.Literals(["monochrome"]);
+export type SkinId = typeof SkinId.Type;
+
 export const Prefs = Schema.Struct({
 	activeTabId: optional(Schema.String),
 	lpWidth: Schema.Finite,
 	lpOpened: Schema.Boolean,
-	theme: Schema.Literals(["dark", "light"]),
+	theme: ColorScheme,
+	skin: optional(SkinId),
 	framing: Schema.Literals(["hybrid", "inset", "flush"]),
 	tabStyle: Schema.Literals(["capsule", "connected", "underline"]),
 	trayGap: Schema.Finite,
@@ -508,7 +515,8 @@ export const uiMcpTopics = {
 export const DEFAULT_PREFS: Prefs = {
 	lpWidth: 236,
 	lpOpened: true,
-	theme: "dark",
+	theme: "system",
+	skin: "monochrome",
 	framing: "hybrid",
 	tabStyle: "capsule",
 	trayGap: 6,

@@ -1,12 +1,5 @@
 import { useAtomSet } from "@effect/atom-react";
-import {
-	ArrowsClockwiseIcon,
-	ArrowSquareOutIcon,
-	ArrowUpIcon,
-	CheckIcon,
-	DownloadSimpleIcon,
-	ExclamationMarkIcon,
-} from "@phosphor-icons/react";
+import { RefreshCw, ExternalLink, ArrowUp, Check, Download, AlertCircle } from "lucide-react";
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -306,11 +299,11 @@ export function SidebarUpdateButton() {
 							className="transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none"
 						/>
 					</svg>
-					<DownloadSimpleIcon size={11} weight="bold" className="absolute" aria-hidden />
+					<Download size={11} strokeWidth={2.25} className="absolute" aria-hidden />
 				</span>
 			) : iconState === "downloaded" ? (
 				<>
-					<ArrowsClockwiseIcon
+					<RefreshCw
 						size={15}
 						className={`text-ink ${pending ? "animate-spin motion-reduce:animate-none" : ""}`}
 						aria-hidden
@@ -321,12 +314,12 @@ export function SidebarUpdateButton() {
 							hasError ? "bg-destructive" : "bg-success"
 						}`}
 					>
-						{hasError ? <ExclamationMarkIcon size={8} weight="bold" /> : <CheckIcon size={8} weight="bold" />}
+						{hasError ? <AlertCircle size={8} strokeWidth={2.25} /> : <Check size={8} strokeWidth={2.25} />}
 					</span>
 				</>
 			) : iconState === "everything" ? (
 				<>
-					<ArrowUpIcon size={15} weight="bold" className="text-ink" aria-hidden />
+					<ArrowUp size={15} strokeWidth={2.25} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
 						className={`pointer-events-none absolute top-0 right-0 size-2 rounded-full ring-[1.5px] ring-sidebar ${
@@ -336,7 +329,7 @@ export function SidebarUpdateButton() {
 				</>
 			) : iconState === "available" ? (
 				<>
-					<DownloadSimpleIcon size={15} className="text-ink" aria-hidden />
+					<Download size={15} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
 						className={`pointer-events-none absolute top-0 right-0 size-2 rounded-full ring-[1.5px] ring-sidebar ${
@@ -345,9 +338,9 @@ export function SidebarUpdateButton() {
 					/>
 				</>
 			) : iconState === "up-to-date" ? (
-				<CheckIcon size={15} className="text-success" aria-hidden />
+				<Check size={15} className="text-success" aria-hidden />
 			) : (
-				<ArrowsClockwiseIcon
+				<RefreshCw
 					size={15}
 					className={iconState === "checking" ? "animate-spin motion-reduce:animate-none" : undefined}
 					aria-hidden
@@ -402,7 +395,7 @@ export function SidebarUpdateButton() {
 							className="relative mt-2.5 inline-flex items-center gap-1 rounded-sm text-2xs font-medium text-ink-muted outline-none transition-colors duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 						>
 							Release notes
-							<ArrowSquareOutIcon size={11} aria-hidden />
+							<ExternalLink size={11} aria-hidden />
 						</a>
 					</PopoverContent>
 				</Popover>

@@ -1,17 +1,7 @@
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ConnectionSummary, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
 import { isPersonalWorkspace } from "@codeworksh/schema/records";
-import {
-	ArrowClockwiseIcon,
-	ArrowsClockwiseIcon,
-	DotsThreeIcon,
-	PencilSimpleIcon,
-	PlugIcon,
-	PlugsConnectedIcon,
-	PlusIcon,
-	StarIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { RotateCw, RefreshCw, Ellipsis, Pencil, Plug, PlugZap, Plus, Star, Trash2 } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -401,7 +391,7 @@ export function ConnectorsPage({
 						disabled={refreshing}
 						onClick={refreshAll}
 					>
-						<ArrowClockwiseIcon
+						<RotateCw
 							size={14}
 							className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined}
 							aria-hidden
@@ -428,7 +418,7 @@ export function ConnectorsPage({
 					<div className="flex flex-col gap-3">
 						{connections.length === 0 ? (
 							<EmptyState
-								icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+								icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
 								title={emptyConnectedTitle(kind)}
 								description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
 							/>
@@ -533,7 +523,7 @@ export function ConnectorsPage({
 																	aria-label={`Actions for ${conn.uid}`}
 																	className="relative before:absolute before:-inset-1.5 before:content-['']"
 																>
-																	<DotsThreeIcon weight="bold" aria-hidden />
+																	<Ellipsis strokeWidth={2.25} aria-hidden />
 																</Button>
 															</MenuTrigger>
 															<MenuContent align="end">
@@ -549,7 +539,7 @@ export function ConnectorsPage({
 																				})
 																			}
 																		>
-																			<PlusIcon aria-hidden />
+																			<Plus aria-hidden />
 																			<span>Add Model</span>
 																		</MenuItem>
 																		<MenuItem
@@ -562,7 +552,7 @@ export function ConnectorsPage({
 																				})
 																			}
 																		>
-																			<PencilSimpleIcon aria-hidden />
+																			<Pencil aria-hidden />
 																			<span>Edit</span>
 																		</MenuItem>
 																	</>
@@ -574,7 +564,7 @@ export function ConnectorsPage({
 																				setExpanded({ kind: "connection", connectionId: conn.id })
 																			}
 																		>
-																			<ArrowsClockwiseIcon aria-hidden />
+																			<RefreshCw aria-hidden />
 																			<span>Reconnect</span>
 																		</MenuItem>
 																	)
@@ -584,7 +574,7 @@ export function ConnectorsPage({
 																		className={MENU_DENSE}
 																		onSelect={() => void handleMakeDefault(conn)}
 																	>
-																		<StarIcon aria-hidden />
+																		<Star aria-hidden />
 																		<span>Set as Default</span>
 																	</MenuItem>
 																)}
@@ -593,7 +583,7 @@ export function ConnectorsPage({
 																		className={MENU_DENSE}
 																		onSelect={() => void handleDisconnect(conn)}
 																	>
-																		<PlugIcon aria-hidden />
+																		<Plug aria-hidden />
 																		<span>Disconnect</span>
 																	</MenuItem>
 																)}
@@ -602,7 +592,7 @@ export function ConnectorsPage({
 																	variant="destructive"
 																	onSelect={() => setRemoving(conn)}
 																>
-																	<TrashIcon aria-hidden />
+																	<Trash2 aria-hidden />
 																	<span>Remove</span>
 																</MenuItem>
 															</MenuContent>
@@ -677,7 +667,7 @@ export function ConnectorsPage({
 												aria-hidden
 												className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink-muted"
 											>
-												<PlusIcon size={15} aria-hidden />
+												<Plus size={15} aria-hidden />
 											</div>
 										}
 										title="Add Custom Provider"
@@ -725,7 +715,7 @@ export function ConnectorsPage({
 					<Placeholder rows={3} />
 				) : catalog.connectors.length === 0 ? (
 					<EmptyState
-						icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+						icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
 						title={emptyTitle}
 						description={emptyDescription}
 					/>
@@ -754,7 +744,7 @@ export function ConnectorsPage({
 						<Placeholder rows={3} />
 					) : catalog.connectors.length === 0 ? (
 						<EmptyState
-							icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+							icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
 							title={emptyTitle}
 							description={emptyDescription}
 						/>

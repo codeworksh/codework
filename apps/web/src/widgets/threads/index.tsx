@@ -1,5 +1,5 @@
 import { defineView, defineWidget } from "@codeworksh/widget/view";
-import { ListBulletsIcon } from "@phosphor-icons/react";
+import { List } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 import { openInShell } from "../../shell/shell";
@@ -15,7 +15,7 @@ export const threadsWidget = defineWidget({
 			context: "threads",
 			opens: ["codework://threads"],
 			title: "Threads",
-			icon: ListBulletsIcon,
+			icon: List,
 			render: (props) => (
 				<Suspense fallback={null}>
 					<LazyAllThreads {...props} />
@@ -29,7 +29,7 @@ export const threadsWidget = defineWidget({
 			section: "views",
 			order: 10,
 			title: "Threads",
-			icon: ListBulletsIcon,
+			icon: List,
 			opens: "codework://threads",
 		},
 	],
@@ -38,6 +38,7 @@ export const threadsWidget = defineWidget({
 			id: "threads.open",
 			title: "Open Threads",
 			group: "Navigation",
+			icon: List,
 			risk: "ui",
 			run: () => openInShell("codework://threads", { smart: true, focus: true }),
 		},

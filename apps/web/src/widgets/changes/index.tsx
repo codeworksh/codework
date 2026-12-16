@@ -1,5 +1,5 @@
 import { defineWidget } from "@codeworksh/widget/view";
-import { PlusMinusIcon } from "@phosphor-icons/react";
+import { Diff } from "lucide-react";
 import { lazy, Suspense } from "react";
 
 const LazyChanges = lazy(() => import("./view").then((m) => ({ default: m.Changes })));
@@ -17,7 +17,7 @@ export const changesWidget = defineWidget({
 			opens: ["codework://changes/*/*"],
 			priority: "builtin",
 			title: "Changes",
-			icon: PlusMinusIcon,
+			icon: Diff,
 			render: (props) => (
 				<Suspense fallback={null}>
 					<LazyChanges {...props} />

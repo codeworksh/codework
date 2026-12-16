@@ -7,6 +7,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./tokens.css": "./src/tokens.css",
+		"./skins": "./src/skins/index.ts",
 		"./agent": "./src/agent.ts",
 		"./button": "./src/button.tsx",
 		"./input": "./src/input.tsx",

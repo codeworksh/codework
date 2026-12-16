@@ -1,6 +1,6 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretDownIcon, CheckIcon, PlusIcon, UsersIcon } from "@phosphor-icons/react";
+import { ChevronDown, Check, Plus, Users } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 
@@ -46,10 +46,10 @@ export function WorkspaceSwitcher() {
 						className="size-1.5 shrink-0 rounded-full bg-brand"
 					/>
 				)}
-				<CaretDownIcon size={11} className="shrink-0 text-ink-muted" aria-hidden />
+				<ChevronDown size={12} className="shrink-0 text-ink-muted" aria-hidden />
 			</MenuTrigger>
 			<MenuContent align="start" className="w-56">
-				<MenuItem onSelect={() => openInShell("codework://settings/themes", { smart: true, focus: true })}>
+				<MenuItem onSelect={() => openInShell("codework://settings/appearance", { smart: true, focus: true })}>
 					Settings
 				</MenuItem>
 				{personal ? (
@@ -99,20 +99,20 @@ function SwitchWorkspace({
 							{Relay.isPersonalWorkspace(option) && (
 								<span className="shrink-0 text-2xs text-ink-muted">Personal</span>
 							)}
-							{option.id === current && <CheckIcon size={13} className="shrink-0" aria-hidden />}
+							{option.id === current && <Check size={16} className="shrink-0" aria-hidden />}
 						</MenuItem>
 					))}
 				</MenuGroup>
 				<MenuSeparator />
 				<MenuItem onSelect={() => void navigate({ to: "/workspaces/invites" })}>
-					<UsersIcon size={15} aria-hidden />
+					<Users size={16} aria-hidden />
 					<span className="min-w-0 flex-1 truncate">Join Workspace</span>
 					{inviteCount > 0 && (
 						<span className="shrink-0 text-2xs text-ink-muted tabular-nums">{inviteCount} available</span>
 					)}
 				</MenuItem>
 				<MenuItem onSelect={() => void navigate({ to: "/workspaces/join" })}>
-					<PlusIcon size={15} aria-hidden />
+					<Plus size={16} aria-hidden />
 					Create Workspace
 				</MenuItem>
 			</MenuSubContent>

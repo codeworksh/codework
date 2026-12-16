@@ -18,23 +18,23 @@
 	},
 	"devDependencies": {
 		"@codeworksh/ui": "workspace:*",
-		"@phosphor-icons/react": "2.1.10",
 		"@types/react": "^19.3.0",
 		"effect": "4.0.5",
+		"lucide-react": "^1.92.0",
 		"react": "^19.3.0",
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {
 		"@codeworksh/ui": "workspace:*",
-		"@phosphor-icons/react": "2.1.10",
 		"effect": "4.0.5",
+		"lucide-react": "^1.0.0",
 		"react": "^19.3.0"
 	},
 	"peerDependenciesMeta": {
 		"@codeworksh/ui": {
 			"optional": true
 		},
-		"@phosphor-icons/react": {
+		"lucide-react": {
 			"optional": true
 		},
 		"react": {

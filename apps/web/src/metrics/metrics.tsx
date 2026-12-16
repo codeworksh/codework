@@ -1,4 +1,4 @@
-import { ChartBarIcon, InfoIcon } from "@phosphor-icons/react";
+import { BarChart3, Info } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { ProviderIcon } from "@/components/provider";
@@ -116,7 +116,7 @@ function Empty({ projectName, period }: { readonly projectName: string | undefin
 	return (
 		<div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-6 text-center">
 			<span className="grid size-9 place-items-center rounded-lg border border-edge text-ink-muted">
-				<ChartBarIcon size={16} aria-hidden />
+				<BarChart3 size={16} aria-hidden />
 			</span>
 			<div className="flex flex-col gap-1">
 				<h2 className="text-ui font-medium text-ink">No Activity Yet</h2>
@@ -696,7 +696,7 @@ function Estimated() {
 					aria-label="About Response Time"
 					className="relative grid size-4 shrink-0 place-items-center rounded-full text-ink-muted outline-none before:absolute before:-inset-1.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] aria-expanded:text-ink"
 				>
-					<InfoIcon size={14} aria-hidden />
+					<Info size={14} aria-hidden />
 				</button>
 			</PopoverTrigger>
 			<PopoverContent align="start" className="flex w-64 flex-col gap-1 p-3 text-2xs">

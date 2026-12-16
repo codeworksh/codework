@@ -1,6 +1,6 @@
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { StopIcon } from "@phosphor-icons/react";
+import { Square } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
 import { Composer, ComposerButton, ComposerSubmit, type Submit } from "@/components/composer";
@@ -279,7 +279,7 @@ export const SessionComposer = memo(function SessionComposer({
 							disabled={stopping}
 							onClick={() => void stop()}
 						>
-							<StopIcon className="size-3.5" aria-hidden />
+							<Square className="size-3.5" fill="currentColor" aria-hidden />
 						</ComposerButton>
 					)}
 					<ComposerSubmit

@@ -1,4 +1,4 @@
-import type { Icon } from "@phosphor-icons/react";
+import type { LucideIcon as Icon } from "lucide-react";
 import type { Schema } from "effect";
 import { createContext, type ReactNode, useContext, useEffect, useRef } from "react";
 import type { Event, Publish, Request, Synced } from "./event.ts";

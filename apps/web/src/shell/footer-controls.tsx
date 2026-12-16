@@ -1,4 +1,4 @@
-import { ChartBarIcon, GearSixIcon } from "@phosphor-icons/react";
+import { BarChart3, Settings } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
@@ -32,10 +32,10 @@ export function SidebarFooterBar() {
 							aria-current={inSettings ? "page" : undefined}
 							data-active={inSettings || undefined}
 							onPointerEnter={() => void import("../settings/layout")}
-							onClick={() => openInShell("codework://settings/themes", { smart: true, focus: true })}
+							onClick={() => openInShell("codework://settings/appearance", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-1 before:-left-2`}
 						>
-							<GearSixIcon size={15} aria-hidden />
+							<Settings size={16} aria-hidden />
 						</button>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>
@@ -53,7 +53,7 @@ export function SidebarFooterBar() {
 							onClick={() => openInShell("codework://metrics", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-2 before:-left-1`}
 						>
-							<ChartBarIcon size={15} aria-hidden />
+							<BarChart3 size={16} aria-hidden />
 						</button>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>

@@ -12,13 +12,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@codeworksh/ui";
-import {
-	BrainIcon,
-	CaretDownIcon,
-	CheckIcon,
-	FileMagnifyingGlassIcon,
-	MagnifyingGlassIcon,
-} from "@phosphor-icons/react";
+import { Brain, ChevronDown, Check, FileSearch, Search } from "lucide-react";
 import { type ModelProvider, ThinkingLevel } from "@codeworksh/widget/codework";
 import { useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Schema } from "effect";
@@ -100,7 +94,7 @@ export function useModelsNotice(hostDir: string | undefined, machineId?: string)
 		tone: "error",
 		...(reveal === undefined
 			? {}
-			: { actions: [{ label: "Reveal", icon: FileMagnifyingGlassIcon, onClick: () => void reveal(error.path) }] }),
+			: { actions: [{ label: "Reveal", icon: FileSearch, onClick: () => void reveal(error.path) }] }),
 	};
 }
 
@@ -270,7 +264,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 					/>
 				)}
 				<span className={`truncate ${unavailable ? "text-ink-muted/60" : ""}`}>{label}</span>
-				<CaretDownIcon
+				<ChevronDown
 					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-(--ease-out) group-data-[state=open]:rotate-180 motion-reduce:transition-none"
 					aria-hidden
 				/>
@@ -328,7 +322,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 						className="flex min-w-0 flex-1 flex-col"
 					>
 						<div className="flex shrink-0 items-center gap-1.5 border-b border-edge px-2 py-1.5 text-ink-muted">
-							<MagnifyingGlassIcon className="size-3 shrink-0" aria-hidden />
+							<Search className="size-3 shrink-0" aria-hidden />
 							<CommandInput
 								ref={search}
 								placeholder="Search models…"
@@ -365,7 +359,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 												</span>
 											)}
 											{isCurrent && (
-												<CheckIcon className="size-3 shrink-0 text-ink-muted" weight="bold" aria-hidden />
+												<Check className="size-3 shrink-0 text-ink-muted" strokeWidth={2.25} aria-hidden />
 											)}
 										</CommandItem>
 									);
@@ -456,9 +450,9 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 							: "This model does not reason"
 				}
 			>
-				<BrainIcon className="size-3.5 shrink-0" aria-hidden />
+				<Brain className="size-3.5 shrink-0" aria-hidden />
 				<span className="truncate">{choosable ? levelLabels[shown] : "Reasoning"}</span>
-				<CaretDownIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+				<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
 			</MenuTrigger>
 			<MenuContent align="start" side="bottom" sideOffset={4} collisionPadding={5} className="min-w-36 p-1">
 				{levels.map((level) => (
@@ -472,7 +466,7 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 					>
 						<span className="min-w-0 flex-1 truncate">{levelLabels[level]}</span>
 						{level === shown && (
-							<CheckIcon className="size-3 shrink-0 text-ink-muted" weight="bold" aria-hidden />
+							<Check className="size-3 shrink-0 text-ink-muted" strokeWidth={2.25} aria-hidden />
 						)}
 					</MenuItem>
 				))}

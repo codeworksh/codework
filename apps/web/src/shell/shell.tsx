@@ -11,14 +11,23 @@ import {
 } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtomValue } from "@effect/atom-react";
 import {
-	CopyIcon,
-	PlusIcon,
-	SidebarIcon,
-	SidebarSimpleIcon,
-	SquareSplitHorizontalIcon,
-	SquareSplitVerticalIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+	Copy,
+	Diff,
+	Expand,
+	ExternalLink,
+	History,
+	Maximize2,
+	PanelBottom,
+	PanelLeft,
+	PanelRight,
+	Pencil,
+	Pin,
+	PinOff,
+	Plus,
+	SquareSplitHorizontal,
+	SquareSplitVertical,
+	X,
+} from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
@@ -26,7 +35,7 @@ import { makeHost } from "../kernel/host";
 import { serversAtom } from "../kernel/servers";
 import { captureFocusTarget, cycleWorkspaceRegion, isModalOrMenuOpen, restoreFocusTarget } from "../lib/focus";
 import { SetupGate } from "../setup-gate";
-import { themeAtom } from "../theme";
+import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
 import { registerBuiltins } from "../widgets";
 import { projectsAtom } from "../widgets/session/projects";
 import { createInteract } from "./interact";
@@ -73,18 +82,20 @@ export function openInShell(address: string, options?: OpenOptions & { readonly 
 	}
 }
 
-/** Headless subscriber syncing themeAtom changes into persisted shell prefs without re-rendering Shell. */
+/** Headless subscriber syncing colorSchemeAtom & skinAtom changes into persisted shell prefs without re-rendering Shell. */
 function ThemeSync({ controller }: { readonly controller: ShellController }) {
 	const atomRegistry = useContext(AtomRegistryContext);
 	const ready = useAtomValue(shellReadyAtom);
-	const theme = useAtomValue(themeAtom);
+	const theme = useAtomValue(colorSchemeAtom);
+	const skin = useAtomValue(skinAtom);
 
 	useEffect(() => {
 		if (!ready) return;
-		if (atomRegistry.get(prefsAtom).theme !== theme) {
-			controller.updatePrefs({ theme });
+		const current = atomRegistry.get(prefsAtom);
+		if (current.theme !== theme || (current.skin ?? DEFAULT_SKIN) !== skin) {
+			controller.updatePrefs({ theme, skin });
 		}
-	}, [ready, theme, atomRegistry, controller]);
+	}, [ready, theme, skin, atomRegistry, controller]);
 
 	return null;
 }
@@ -196,7 +207,7 @@ export function Shell() {
 					opens: ["codework://newtab"],
 					priority: "builtin",
 					title: "New Session",
-					icon: PlusIcon,
+					icon: Plus,
 					render: (props) => <NewTabView {...props} controller={ctrl} />,
 				},
 			],
@@ -205,7 +216,7 @@ export function Shell() {
 					id: "shell:new-session",
 					section: "primary",
 					title: "New Session",
-					icon: PlusIcon,
+					icon: Plus,
 					order: 1,
 					onSelect: () => ctrl.newTab(NEWTAB_ADDRESS),
 				},
@@ -215,7 +226,7 @@ export function Shell() {
 					id: "tab.new",
 					title: "New Session",
 					group: "Tabs",
-					icon: PlusIcon,
+					icon: Plus,
 					shortcut: "mod+t",
 					risk: "ui",
 					run: () => ctrl.newTab(NEWTAB_ADDRESS),
@@ -224,7 +235,7 @@ export function Shell() {
 					id: "tab.close",
 					title: "Close Active Tab or Pane",
 					group: "Tabs",
-					icon: XIcon,
+					icon: X,
 					shortcut: "mod+w",
 					risk: "ui",
 					run: () => ctrl.closeActive(),
@@ -233,7 +244,7 @@ export function Shell() {
 					id: "tab.duplicate",
 					title: "Duplicate Tab",
 					group: "Tabs",
-					icon: CopyIcon,
+					icon: Copy,
 					shortcut: "mod+d",
 					risk: "ui",
 					run: () => {
@@ -245,6 +256,7 @@ export function Shell() {
 					id: "tab.reopen",
 					title: "Reopen Closed Tab",
 					group: "Tabs",
+					icon: History,
 					shortcut: "mod+shift+t",
 					risk: "ui",
 					run: () => ctrl.reopenClosedTab(),
@@ -253,7 +265,7 @@ export function Shell() {
 					id: "pane.split-right",
 					title: "Split Right",
 					group: "Layout",
-					icon: SquareSplitHorizontalIcon,
+					icon: SquareSplitHorizontal,
 					shortcut: "mod+\\",
 					risk: "ui",
 					run: () => {
@@ -266,7 +278,7 @@ export function Shell() {
 					id: "pane.split-down",
 					title: "Split Down",
 					group: "Layout",
-					icon: SquareSplitVerticalIcon,
+					icon: SquareSplitVertical,
 					shortcut: "mod+shift+\\",
 					risk: "ui",
 					run: () => {
@@ -279,7 +291,7 @@ export function Shell() {
 					id: "shell.toggle-lp",
 					title: "Toggle Sidebar",
 					group: "Layout",
-					icon: SidebarSimpleIcon,
+					icon: PanelLeft,
 					shortcut: "mod+b",
 					risk: "ui",
 					run: () => ctrl.toggleLp(),
@@ -288,7 +300,7 @@ export function Shell() {
 					id: "shell.toggle-rp",
 					title: "Toggle Right Panel",
 					group: "Layout",
-					icon: SidebarIcon,
+					icon: PanelRight,
 					shortcut: "alt+mod+b",
 					risk: "ui",
 					run: () => {
@@ -301,6 +313,7 @@ export function Shell() {
 					id: "shell.toggle-bp",
 					title: "Toggle Bottom Panel",
 					group: "Layout",
+					icon: PanelBottom,
 					shortcut: "mod+j",
 					risk: "ui",
 					run: () => {
@@ -313,6 +326,7 @@ export function Shell() {
 					id: "pane.zoom",
 					title: "Toggle Zoom / Maximize",
 					group: "Layout",
+					icon: Expand,
 					shortcut: "mod+shift+enter",
 					risk: "ui",
 					run: () => {
@@ -328,6 +342,7 @@ export function Shell() {
 					id: "tab.pin",
 					title: "Pin Active Tab",
 					group: "Tabs",
+					icon: Pin,
 					risk: "ui",
 					run: (args) => {
 						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
@@ -338,6 +353,7 @@ export function Shell() {
 					id: "tab.unpin",
 					title: "Unpin Active Tab",
 					group: "Tabs",
+					icon: PinOff,
 					risk: "ui",
 					run: (args) => {
 						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
@@ -348,6 +364,7 @@ export function Shell() {
 					id: "tab.rename",
 					title: "Rename Active Tab",
 					group: "Tabs",
+					icon: Pencil,
 					risk: "ui",
 					run: (args) => {
 						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
@@ -378,6 +395,7 @@ export function Shell() {
 					id: "pane.popout",
 					title: "Pop Focused Pane to New Tab",
 					group: "Layout",
+					icon: ExternalLink,
 					risk: "ui",
 					run: () => {
 						const tabs = atomRegistry.get(tabsListAtom);
@@ -389,6 +407,7 @@ export function Shell() {
 					id: "rp.maximize",
 					title: "Maximize Right Panel in Pane",
 					group: "Layout",
+					icon: Maximize2,
 					risk: "ui",
 					run: () => {
 						const tabs = atomRegistry.get(tabsListAtom);
@@ -400,6 +419,7 @@ export function Shell() {
 					id: "bp.maximize",
 					title: "Maximize Bottom Panel in Pane",
 					group: "Layout",
+					icon: Maximize2,
 					risk: "ui",
 					run: () => {
 						const tabs = atomRegistry.get(tabsListAtom);
@@ -411,6 +431,7 @@ export function Shell() {
 					id: "changes.open",
 					title: "Open Changes Panel",
 					group: "Workspace",
+					icon: Diff,
 					risk: "ui",
 					run: (args) => {
 						const tabs = atomRegistry.get(tabsListAtom);
@@ -460,7 +481,7 @@ export function Shell() {
 	// Electron IPC listeners: Cmd+, opens Settings; Cmd+W closes active RP/BP tab or MP pane/tab (unless a modal owns input).
 	useEffect(() => {
 		const offSettings = window.desktopBridge?.onOpenSettings?.(() => {
-			controller.openAddress("codework://settings/themes", { smart: true, focus: true });
+			controller.openAddress("codework://settings/appearance", { smart: true, focus: true });
 		});
 		const offClose = window.desktopBridge?.onCloseActive?.(() => {
 			if (isModalOrMenuOpen()) return;
@@ -613,7 +634,7 @@ export function Shell() {
 				id: "settings.open",
 				combo: "mod+,",
 				allowInEditable: true,
-				run: () => controller.openAddress("codework://settings/themes", { smart: true, focus: true }),
+				run: () => controller.openAddress("codework://settings/appearance", { smart: true, focus: true }),
 			}),
 			dispatcher.register({
 				id: "region.next",

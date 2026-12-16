@@ -1,6 +1,6 @@
 import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet } from "@effect/atom-react";
-import { ShieldWarningIcon } from "@phosphor-icons/react";
+import { ShieldAlert } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
@@ -102,7 +102,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 						role="status"
 						className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-warning"
 					>
-						<ShieldWarningIcon size={15} weight="fill" className="mt-0.5 shrink-0" aria-hidden />
+						<ShieldAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
 						<span>
 							This replaces an existing machine with the same ID. Its identity key will be swapped while
 							workspace links stay intact.

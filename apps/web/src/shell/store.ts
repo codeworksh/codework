@@ -28,6 +28,8 @@ import type {
 import { Effect } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
+import { colorSchemeAtom, DEFAULT_SKIN, isColorScheme, isSkin, resolveColorScheme, skinAtom } from "../theme";
+
 import { Server } from "../kernel/rpc";
 
 export const MAX_SPLIT_PANES = 4;
@@ -367,7 +369,9 @@ function normalizeTabs(tabs: ReadonlyArray<Tab>): ReadonlyArray<Tab> {
 function applyBootPrefs(prefs: Prefs): void {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
-	root.dataset.theme = prefs.theme;
+	const skin = prefs.skin ?? DEFAULT_SKIN;
+	root.dataset.theme = resolveColorScheme(prefs.theme);
+	root.dataset.skin = skin;
 	root.dataset.framing = prefs.framing;
 	root.dataset.tabStyle = prefs.tabStyle;
 	root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
@@ -380,10 +384,12 @@ function applyBootPrefs(prefs: Prefs): void {
 	window.desktopBridge?.setTitlebarHeight?.(prefs.titlebarHeight);
 	try {
 		localStorage.setItem("codework-theme", prefs.theme);
+		localStorage.setItem("codework-skin", skin);
 		localStorage.setItem(
 			BOOT_PREFS_KEY,
 			JSON.stringify({
 				theme: prefs.theme,
+				skin,
 				framing: prefs.framing,
 				tabStyle: prefs.tabStyle,
 				lpWidth: prefs.lpWidth,
@@ -405,10 +411,24 @@ function initialPrefs(): Prefs {
 		const raw = localStorage.getItem(BOOT_PREFS_KEY);
 		const parsed = raw ? (JSON.parse(raw) as Partial<Prefs>) : null;
 		const savedTheme = localStorage.getItem("codework-theme");
+		const savedSkin = localStorage.getItem("codework-skin");
+		const theme =
+			parsed?.theme !== undefined && isColorScheme(parsed.theme)
+				? parsed.theme
+				: savedTheme !== null && isColorScheme(savedTheme)
+					? savedTheme
+					: DEFAULT_PREFS.theme;
+		const skin =
+			parsed?.skin !== undefined && isSkin(parsed.skin)
+				? parsed.skin
+				: savedSkin !== null && isSkin(savedSkin)
+					? savedSkin
+					: DEFAULT_SKIN;
 		return {
 			...DEFAULT_PREFS,
 			...parsed,
-			theme: parsed?.theme ?? (savedTheme === "light" ? "light" : "dark"),
+			theme,
+			skin,
 		};
 	} catch {
 		return DEFAULT_PREFS;
@@ -1971,6 +1991,13 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 
 				const mergedPrefs: Prefs = loadedPrefs ?? getPrefs();
 				atomRegistry.set(prefsAtom, mergedPrefs);
+				if (atomRegistry.get(colorSchemeAtom) !== mergedPrefs.theme) {
+					atomRegistry.set(colorSchemeAtom, mergedPrefs.theme);
+				}
+				const loadedSkin = mergedPrefs.skin ?? DEFAULT_SKIN;
+				if (atomRegistry.get(skinAtom) !== loadedSkin) {
+					atomRegistry.set(skinAtom, loadedSkin);
+				}
 				applyBootPrefs(mergedPrefs);
 
 				const usableTabs = loadedTabs.filter(

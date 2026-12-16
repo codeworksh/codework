@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { GitBranchIcon, GitForkIcon, HardDrivesIcon, LaptopIcon } from "@phosphor-icons/react";
+import { GitBranch, GitFork, HardDrive, Laptop } from "lucide-react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
@@ -37,8 +37,8 @@ export function SessionPlace({ thread, info }: { readonly thread: ThreadRef; rea
 			project.sessions.some((session) => session.id === thread.sessionId && session.spaceKind === "linked"),
 		);
 
-	const Machine = status?.kind === "local" ? LaptopIcon : HardDrivesIcon;
-	const Branch = worktree ? GitForkIcon : GitBranchIcon;
+	const Machine = status?.kind === "local" ? Laptop : HardDrive;
+	const Branch = worktree ? GitFork : GitBranch;
 	const cut = branch !== undefined && branch.length > TAIL * 2 ? branch.length - TAIL : branch?.length;
 	return (
 		// Always laid out, so the composer keeps its height while the machine and branch load.

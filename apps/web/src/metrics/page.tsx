@@ -1,6 +1,6 @@
 import { MetricsError, type MetricsUsage } from "@codeworksh/contract";
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { ChartBarIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { BarChart3, AlertCircle } from "lucide-react";
 import { Option } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useMemo, useState, useSyncExternalStore } from "react";
@@ -84,7 +84,7 @@ export function MetricsPage() {
 		<div className="flex h-full min-h-0 flex-col">
 			<header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-edge px-4">
 				<div className="flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
-					<ChartBarIcon size={15} className="shrink-0 text-ink-muted" aria-hidden />
+					<BarChart3 size={15} className="shrink-0 text-ink-muted" aria-hidden />
 					<span className="truncate">Usage</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-2">
@@ -133,7 +133,7 @@ function Failed({
 		>
 			<span className={alone ? "flex flex-col items-center gap-1" : "flex min-w-0 items-center gap-1.5"}>
 				<span className="flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
-					<WarningCircleIcon size={16} className="shrink-0 text-ink-muted" aria-hidden />
+					<AlertCircle size={16} className="shrink-0 text-ink-muted" aria-hidden />
 					Could Not Load Metrics
 				</span>
 				<span title={detail} className="min-w-0 truncate text-2xs text-ink-muted">

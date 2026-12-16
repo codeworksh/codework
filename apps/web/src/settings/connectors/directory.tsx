@@ -1,5 +1,5 @@
 import type { ConnectorCategory, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Monogram } from "@/components/monogram";
@@ -64,7 +64,7 @@ function ShelfHeader({
 					className="group -mr-2 inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
 				>
 					<span>{actionLabel}</span>
-					<CaretRightIcon
+					<ChevronRight
 						size={12}
 						className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
 						aria-hidden
@@ -163,7 +163,7 @@ function TwoColShelfGrid({
 						<CollapsiblePanel open={activeSpec !== null}>
 							{activeSpec !== null && (
 								<div className="pt-2 pb-2.5">
-									<div className="overflow-hidden rounded-[10px] bg-frame-top p-4 shadow-(--cw-card-shadow)">
+									<div className="overflow-hidden rounded-lg border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)">
 										<div className="mb-3 flex items-center justify-between gap-2 border-b border-edge/50 pb-2.5">
 											<div className="flex min-w-0 items-center gap-2">
 												<span className="truncate text-xs font-medium text-ink">
@@ -222,7 +222,7 @@ function DrillPage({
 	return (
 		<div className="relative">
 			<button ref={back} type="button" onClick={onBack} className={BACK_CLASS}>
-				<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
+				<ChevronLeft size={14} className="shrink-0" aria-hidden />
 				{backLabel}
 			</button>
 			<Page title={title} count={count} description={description}>
@@ -338,7 +338,7 @@ export function ConnectorsDirectory({
 						</div>
 						<CollapsiblePanel open={isOpen}>
 							<div className="pt-2 pb-2.5">
-								<div className="overflow-hidden rounded-[10px] bg-frame-top p-4 shadow-(--cw-card-shadow)">
+								<div className="overflow-hidden rounded-lg border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)">
 									<InlineConnectPanel
 										key={`${machineId ?? "default"}-${spec.id}-new`}
 										open={isOpen}
@@ -379,7 +379,7 @@ export function ConnectorsDirectory({
 								<span className="truncate font-medium text-ink">{cat.name}</span>
 								<div className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
 									<span className="tabular-nums">{categoryCounts.get(cat.id) ?? 0}</span>
-									<CaretRightIcon
+									<ChevronRight
 										size={12}
 										className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
 										aria-hidden

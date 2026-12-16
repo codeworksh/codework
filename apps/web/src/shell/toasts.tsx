@@ -1,4 +1,4 @@
-import { InfoIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { Info, AlertCircle, X } from "lucide-react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
 import { AsyncResult } from "effect/reactivity";
@@ -47,7 +47,7 @@ export function Toasts() {
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "gap-2.5! rounded-[12px]! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
+						toast: "gap-2.5! rounded-lg! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
 						title: "font-medium!",
 						description: "text-xs! text-ink-muted!",
 						// The app's own extra-small buttons, primary and quiet.
@@ -254,9 +254,9 @@ function UpdatePromptToast({
 	return (
 		<div className="flex w-full items-start gap-2.5 text-ui font-normal text-ink">
 			{tone === "error" ? (
-				<WarningCircleIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+				<AlertCircle size={16} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
 			) : (
-				<InfoIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
+				<Info size={16} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
 			)}
 			<div className="min-w-0 flex-1">
 				<div className="flex items-start justify-between gap-2">
@@ -268,7 +268,7 @@ function UpdatePromptToast({
 						onClick={onDismiss}
 						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
 					>
-						<XIcon size={13} className="pointer-events-none" aria-hidden />
+						<X size={13} className="pointer-events-none" aria-hidden />
 					</button>
 				</div>
 				<p className="mt-0.5 text-xs leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{description}</p>

@@ -516,7 +516,7 @@ const MCP_TOOLS = [
 	{
 		name: "prefs",
 		description:
-			"Read or update Tier 1 visual and layout preferences (theme, framing, tabStyle, geometry, shortcuts, dockOverrides).",
+			"Read or update Tier 1 visual and layout preferences (theme, skin, framing, tabStyle, geometry, shortcuts, dockOverrides).",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -524,7 +524,8 @@ const MCP_TOOLS = [
 					type: "object",
 					description: "Optional partial Tier 1 preferences to update; omit to read current preferences.",
 					properties: {
-						theme: { type: "string", enum: ["dark", "light"] },
+						theme: { type: "string", enum: ["system", "dark", "light"] },
+						skin: { type: "string", enum: ["monochrome"] },
 						framing: { type: "string", enum: ["hybrid", "inset", "flush"] },
 						tabStyle: { type: "string", enum: ["capsule", "connected", "underline"] },
 						lpWidth: { type: "number" },
@@ -558,8 +559,16 @@ const validatePrefsPatch = (
 	for (const [key, value] of Object.entries(patch)) {
 		switch (key) {
 			case "theme":
-				if (value !== "dark" && value !== "light") return { ok: false, error: "theme must be 'dark' or 'light'" };
+				if (value !== "system" && value !== "dark" && value !== "light") {
+					return { ok: false, error: "theme must be 'system', 'dark', or 'light'" };
+				}
 				out.theme = value;
+				break;
+			case "skin":
+				if (value !== "monochrome") {
+					return { ok: false, error: "skin must be 'monochrome'" };
+				}
+				out.skin = value;
 				break;
 			case "framing":
 				if (value !== "hybrid" && value !== "inset" && value !== "flush") {

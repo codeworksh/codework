@@ -2,7 +2,7 @@ import { shellQuoted } from "@codeworksh/schema/shell";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Relay } from "@codeworksh/schema/relay";
 import type { LocalServerStatus } from "@codeworksh/contract";
-import { CaretRightIcon, CheckIcon, WarningIcon } from "@phosphor-icons/react";
+import { ChevronRight, Check, AlertTriangle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useId, useState } from "react";
@@ -131,7 +131,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							Setting up <span className="text-ink">{name}</span>
 						</p>
 					</header>
-					<ol className="flex flex-col rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
+					<ol className="flex flex-col overflow-hidden rounded-lg border border-edge bg-frame-top shadow-(--cw-card-shadow)">
 						<Step
 							index={0}
 							current={current}
@@ -395,7 +395,7 @@ function Step({
 				<span>{title}</span>
 				{notice !== undefined && (
 					<span title={notice} aria-label={notice} className="inline-flex items-center text-ink-muted">
-						<WarningIcon className="size-3.5 shrink-0" weight="bold" aria-hidden />
+						<AlertTriangle className="size-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
 					</span>
 				)}
 			</span>
@@ -403,9 +403,9 @@ function Step({
 				<span className="flex animate-in items-center gap-1 text-xs font-book text-ink-muted duration-200 fade-in-0 motion-reduce:animate-none">
 					{summary}
 					{toggles && (
-						<CaretRightIcon
+						<ChevronRight
 							size={10}
-							weight="bold"
+							strokeWidth={2.25}
 							className={`transition-transform duration-150 ease-out motion-reduce:transition-none ${reopened ? "rotate-90" : ""}`}
 							aria-hidden
 						/>
@@ -424,9 +424,9 @@ function Step({
 				aria-hidden
 			>
 				{done ? (
-					<CheckIcon
+					<Check
 						size={12}
-						weight="bold"
+						strokeWidth={2.25}
 						className="animate-in duration-200 ease-(--ease-out) fade-in-0 zoom-in-50 motion-reduce:animate-none"
 					/>
 				) : (
@@ -496,9 +496,9 @@ function Disclosure({
 			onClick={onToggle}
 			className="relative flex min-h-6 items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-1.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 		>
-			<CaretRightIcon
+			<ChevronRight
 				size={10}
-				weight="bold"
+				strokeWidth={2.25}
 				className={`transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
 				aria-hidden
 			/>

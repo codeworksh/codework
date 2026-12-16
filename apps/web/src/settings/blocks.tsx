@@ -83,7 +83,7 @@ export function Section({
 /** A card of rows with a divider between each, raised on the page's brightest surface. */
 export function Group({ children }: { children: ReactNode }) {
 	return (
-		<div className="flex flex-col divide-y divide-edge/60 rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
+		<div className="flex flex-col divide-y divide-edge/60 overflow-hidden rounded-lg border border-edge bg-frame-top shadow-(--cw-card-shadow)">
 			{children}
 		</div>
 	);

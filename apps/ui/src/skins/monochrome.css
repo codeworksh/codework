@@ -1,0 +1,180 @@
+/* Plain Monochrome — pure @ui-sdk/core/web.css monochrome OKLCH surfaces with sharp 0px geometry. */
+
+:root,
+[data-skin="monochrome"] {
+	/* Structure tokens */
+	--ui-radius: 0px;
+	--cw-skin-tray-gap: 0px;
+	--cw-skin-sheet-radius: 0px;
+	--cw-radius-xs: 0px;
+	--cw-radius-sm: 0px;
+	--cw-radius-md: 0px;
+	--cw-radius-lg: 0px;
+	--cw-radius-xl: 0px;
+	--cw-radius-full: 0px;
+	--cw-button-radius: 0px;
+	--cw-button-solid-radius: 0px;
+	--cw-dialog-radius: 0px;
+	--cw-popover-radius: 0px;
+	--cw-switch-radius: 0px;
+	--cw-tab-radius: 0px;
+	--cw-focus-width: 2px;
+	--cw-focus-offset: 1px;
+	--cw-sheet-shadow: none;
+}
+
+[data-theme="light"],
+[data-skin="monochrome"][data-theme="light"],
+[data-theme="light"] [data-skin="monochrome"] {
+	color-scheme: light;
+	--lightningcss-light: initial;
+	--lightningcss-dark: ;
+
+	--ui-background: oklch(1 0 0);
+	--ui-foreground: oklch(0.145 0 0);
+	--ui-muted: oklch(0.967 0 0);
+	--ui-muted-foreground: oklch(0.528 0 0);
+	--ui-border: oklch(0.919 0 0);
+	--ui-input: oklch(0.84 0 0);
+	--ui-primary: var(--ui-foreground);
+	--ui-primary-foreground: var(--ui-background);
+	--ui-destructive: oklch(0.552 0.224 25.5);
+	--ui-ring: oklch(0.55 0 0);
+	--ui-ring-border: oklch(0.55 0 0);
+	--ui-overlay: oklch(0 0 0 / 0.28);
+	--ui-shadow: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px -8px oklch(0 0 0 / 0.14);
+
+	--cw-desktop: var(--ui-muted);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--ui-background);
+	--cw-surface-hover: oklch(0.945 0 0);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: oklch(0.76 0 0);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-hover: oklch(0.24 0 0);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-danger: var(--ui-destructive);
+	--cw-warning: #d97706;
+	--cw-success: #16a34a;
+	--cw-info: #2563eb;
+	--cw-selection-subtle: oklch(0.145 0 0 / 0.04);
+	--cw-selection: oklch(0.145 0 0 / 0.07);
+	--cw-selection-strong: oklch(0.145 0 0 / 0.11);
+	--cw-selection-hover: oklch(0.145 0 0 / 0.09);
+	--cw-sheet-shadow: none;
+	--cw-menu-shadow: var(--ui-shadow);
+	--cw-dialog-shadow: var(--ui-shadow);
+	--cw-inactive-tint: rgb(0 0 0 / calc(var(--cw-inactive-dim) * 0.25));
+}
+
+[data-theme="dark"],
+[data-skin="monochrome"][data-theme="dark"],
+[data-theme="dark"] [data-skin="monochrome"] {
+	color-scheme: dark;
+	--lightningcss-light: ;
+	--lightningcss-dark: initial;
+
+	--ui-background: oklch(0.145 0 0);
+	--ui-foreground: oklch(0.985 0 0);
+	--ui-muted: oklch(0.205 0 0);
+	--ui-muted-foreground: oklch(0.68 0 0);
+	--ui-border: oklch(0.27 0 0);
+	--ui-input: oklch(0.36 0 0);
+	--ui-primary: var(--ui-foreground);
+	--ui-primary-foreground: var(--ui-background);
+	--ui-destructive: oklch(0.712 0.181 22.8);
+	--ui-ring: oklch(0.62 0 0);
+	--ui-ring-border: oklch(0.62 0 0);
+	--ui-overlay: oklch(0 0 0 / 0.65);
+	--ui-shadow: 0 1px 2px oklch(0 0 0 / 0.4), 0 8px 24px -8px oklch(0 0 0 / 0.6);
+
+	--cw-desktop: var(--ui-muted);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: oklch(0.17 0 0);
+	--cw-surface-hover: oklch(0.245 0 0);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: oklch(0.42 0 0);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-hover: oklch(0.88 0 0);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-danger: var(--ui-destructive);
+	--cw-warning: #f2c94c;
+	--cw-success: #4cb782;
+	--cw-info: #4ea7fc;
+	--cw-selection-subtle: oklch(0.985 0 0 / 0.04);
+	--cw-selection: oklch(0.985 0 0 / 0.08);
+	--cw-selection-strong: oklch(0.985 0 0 / 0.13);
+	--cw-selection-hover: oklch(0.985 0 0 / 0.1);
+	--cw-sheet-shadow: none;
+	--cw-menu-shadow: var(--ui-shadow);
+	--cw-dialog-shadow: var(--ui-shadow);
+	--cw-inactive-tint: rgb(0 0 0 / calc(var(--cw-inactive-dim) * 1.2));
+}
+
+/* Refine @ui-sdk component chrome so ghost/toolbar triggers don't inherit outlined button chrome,
+   while real Button, Input, Switch, Menu, Popover, Dialog, and Command primitives keep full @ui-sdk
+   spacing, padding, borders, and crisp monochrome geometry. */
+@layer components {
+	:is(
+		[data-slot="tooltip-trigger"],
+		[data-slot="popover-trigger"],
+		[data-slot="menu-trigger"],
+		[data-slot="dialog-trigger"],
+		[data-slot="alert-dialog-trigger"]
+	):not([data-ui-button]) {
+		height: auto;
+		padding-inline: 0;
+		border: 0;
+		background: transparent;
+		font-weight: inherit;
+	}
+
+	/* Preserve explicit custom icon `size={n}` over @ui-sdk's 1rem default,
+	   while keeping unsized Lucide defaults (`width="24"`) at @ui-sdk's 1rem (16px). */
+	[data-slot] > svg[width][height]:not([width="24"]) {
+		width: revert;
+		height: revert;
+	}
+
+	/* Refined default Lucide stroke weight (1.75) while respecting explicit strokeWidth overrides. */
+	:where(svg.lucide[stroke-width="2"]) {
+		stroke-width: 1.75;
+	}
+
+	:where([data-slot]):focus-visible {
+		outline: var(--cw-focus-width) solid var(--cw-ring);
+		outline-offset: var(--cw-focus-offset);
+	}
+
+	[data-slot="command-input"]:focus-visible {
+		outline: none;
+	}
+
+	[data-slot="command-item"][data-active],
+	[data-slot="command-item"][aria-selected="true"] {
+		outline: none;
+	}
+
+	[data-slot="dialog-content"] {
+		border: 1px solid var(--cw-edge);
+		background: var(--cw-frame-top);
+		box-shadow: var(--cw-dialog-shadow);
+	}
+
+	[data-slot="menu-content"],
+	[data-slot="popover-content"] {
+		border: 1px solid var(--cw-edge);
+		background: var(--cw-frame-top);
+		box-shadow: var(--cw-menu-shadow);
+	}
+}

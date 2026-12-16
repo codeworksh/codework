@@ -6,7 +6,7 @@ import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import { Atom } from "effect/reactivity";
 import { memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
-import { themeAtom } from "../../theme";
+import { resolvedThemeAtom } from "../../theme";
 
 export type DiffStyle = "unified" | "split";
 
@@ -152,7 +152,7 @@ export function DiffPool({
 
 /** One file's patch; the file header is the caller's. */
 export const Diff = memo(function Diff({ patch, style }: { readonly patch: string; readonly style: DiffStyle }) {
-	const theme = useAtomValue(themeAtom);
+	const theme = useAtomValue(resolvedThemeAtom);
 	const virtualizer = useVirtualizer();
 	const fileDiff = useMemo(() => parsePatchFiles(patch, keyOf(patch))[0]?.files[0], [patch]);
 	const large = useMemo(

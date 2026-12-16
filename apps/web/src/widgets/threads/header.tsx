@@ -1,11 +1,4 @@
-import {
-	CaretRightIcon,
-	DotsSixVerticalIcon,
-	DotsThreeIcon,
-	PaletteIcon,
-	PencilSimpleIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { ChevronRight, GripVertical, Ellipsis, Palette, Pencil, Trash2 } from "lucide-react";
 import { useAtomSet } from "@effect/atom-react";
 import type { Grouping } from "@codeworksh/contract";
 import type { DragEvent, ReactNode } from "react";
@@ -80,7 +73,7 @@ export function SectionHeader({
 				onClick={onCollapse}
 				className="grid size-5 place-items-center rounded-md text-ink-muted hover:bg-ink/8"
 			>
-				<CaretRightIcon
+				<ChevronRight
 					className={`size-3.5 transition-transform motion-reduce:transition-none ${collapsed ? "" : "rotate-90"}`}
 					aria-hidden
 				/>
@@ -115,8 +108,8 @@ export function SectionHeader({
 			<span className="text-ink-muted tabular-nums">{section.threads.length}</span>
 			{group !== undefined && (
 				<>
-					<DotsSixVerticalIcon
-						weight="bold"
+					<GripVertical
+						strokeWidth={2.25}
 						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 group-hover/header:opacity-100"
 						aria-hidden
 					/>
@@ -125,7 +118,7 @@ export function SectionHeader({
 							aria-label={`${group.name} actions`}
 							className="grid size-5 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
 						>
-							<DotsThreeIcon className="size-3.5" aria-hidden />
+							<Ellipsis className="size-3.5" aria-hidden />
 						</MenuTrigger>
 						<MenuContent
 							align="end"
@@ -134,12 +127,12 @@ export function SectionHeader({
 							finalFocus="none"
 						>
 							<MenuItem className={MENU_ROW} onSelect={() => onRename(group.id)}>
-								<PencilSimpleIcon aria-hidden />
+								<Pencil aria-hidden />
 								Rename
 							</MenuItem>
 							<MenuChoice
 								label="Color"
-								mark={<PaletteIcon aria-hidden />}
+								mark={<Palette aria-hidden />}
 								value={group.color ?? undefined}
 								options={COLORS.map(({ name, hex }) => ({
 									value: hex,
@@ -168,7 +161,7 @@ export function SectionHeader({
 								className={MENU_ROW}
 								onSelect={() => void remove({ payload: { groupingId: group.id } }).catch(failed)}
 							>
-								<TrashIcon aria-hidden />
+								<Trash2 aria-hidden />
 								Delete
 							</MenuItem>
 						</MenuContent>

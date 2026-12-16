@@ -1,5 +1,5 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretDownIcon, SignOutIcon } from "@phosphor-icons/react";
+import { ChevronDown, LogOut } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
@@ -104,13 +104,13 @@ export function Account() {
 		<Menu>
 			<MenuTrigger className="relative flex h-7 max-w-64 touch-manipulation items-center gap-1.5 rounded-md px-2 text-2xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-out outline-none [-webkit-app-region:no-drag] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
 				<span className="truncate">{email}</span>
-				<CaretDownIcon size={11} className="shrink-0" aria-hidden />
+				<ChevronDown size={11} className="shrink-0" aria-hidden />
 			</MenuTrigger>
 			<MenuContent align="end" className="w-56">
 				<MenuGroup>
 					<MenuGroupLabel className="truncate">{email}</MenuGroupLabel>
 					<MenuItem onSelect={() => void signOut()}>
-						<SignOutIcon size={15} aria-hidden />
+						<LogOut size={15} aria-hidden />
 						Sign Out
 					</MenuItem>
 				</MenuGroup>

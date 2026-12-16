@@ -1,6 +1,6 @@
 import { useClerk } from "@clerk/electron/react";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { ArrowClockwiseIcon } from "@phosphor-icons/react";
+import { RotateCw } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -97,7 +97,7 @@ export function ConnectionStatus() {
 					}}
 					className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring disabled:text-ink-muted"
 				>
-					<ArrowClockwiseIcon
+					<RotateCw
 						size={12}
 						aria-hidden
 						className={reconnecting ? "animate-spin motion-reduce:animate-none" : ""}

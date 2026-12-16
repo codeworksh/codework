@@ -1,17 +1,28 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-skin="monochrome">
 	<head>
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>CodeWork</title>
-		<!-- Boot-paint prefs (theme and geometry vars) land synchronously before first paint. -->
+		<!-- Lock CSS cascade layer order BEFORE any Tailwind or runtime @ui-sdk style tags so
+		     @layer ui-sdk sits above Tailwind Preflight (@layer base) and below components/utilities.
+		     id="ui-sdk-*" ensures @ui-sdk's appendStyle inserts runtime rules after this declaration. -->
+		<style id="ui-sdk-layer-order">
+			@layer theme, base, ui-sdk, components, utilities;
+		</style>
+		<!-- Boot-paint prefs (color scheme, skin, and geometry vars) land synchronously before first paint. -->
 		<script>
 			try {
 				const raw = localStorage.getItem("codework-prefs-boot");
 				const prefs = raw ? JSON.parse(raw) : null;
-				const savedTheme = prefs?.theme ?? localStorage.getItem("codework-theme");
+				const savedScheme = prefs?.theme ?? localStorage.getItem("codework-theme") ?? "system";
+				const prefersDark =
+					typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+				const resolvedTheme =
+					savedScheme === "light" || savedScheme === "dark" ? savedScheme : prefersDark ? "dark" : "light";
 				const root = document.documentElement;
-				root.dataset.theme = savedTheme === "light" ? "light" : "dark";
+				root.dataset.theme = resolvedTheme;
+				root.dataset.skin = "monochrome";
 				if (prefs) {
 					if (typeof prefs.lpWidth === "number") root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
 					if (typeof prefs.titlebarHeight === "number")

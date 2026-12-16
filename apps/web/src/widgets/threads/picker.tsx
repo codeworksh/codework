@@ -9,7 +9,7 @@ import {
 	Popover,
 	PopoverContent,
 } from "@codeworksh/ui";
-import { PlusIcon } from "@phosphor-icons/react";
+import { Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { MENU_ROW, MenuCheck } from "@/components/menu";
@@ -130,7 +130,7 @@ export function Picker({
 									onSelect={create}
 									className={PICKER_ROW}
 								>
-									<PlusIcon aria-hidden />
+									<Plus aria-hidden />
 									<span className="truncate">
 										Create {onCreate.noun} <span className="text-ink-muted">“{name}”</span>
 									</span>

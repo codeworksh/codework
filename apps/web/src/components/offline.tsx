@@ -1,4 +1,4 @@
-import { WarningCircleIcon } from "@phosphor-icons/react";
+import { AlertCircle } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { Problem } from "../kernel/servers";
@@ -19,7 +19,7 @@ export function OpenMachineSettings({ problem, className }: { problem: Problem; 
 				className,
 			)}
 		>
-			<WarningCircleIcon className="size-3.5 shrink-0" weight="bold" aria-hidden />
+			<AlertCircle className="size-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
 			<span className="truncate">Open Machine Settings</span>
 		</button>
 	);

@@ -1,6 +1,6 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretDownIcon, CheckIcon, DotsThreeIcon, EnvelopeSimpleIcon, UsersIcon } from "@phosphor-icons/react";
+import { ChevronDown, Check, Ellipsis, Mail, Users } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -126,7 +126,7 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<UsersIcon size={24} />}
+					icon={<Users size={24} />}
 					title="Couldn’t load workspace"
 					description={relayFailure(me.cause)}
 				/>
@@ -139,7 +139,7 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<UsersIcon size={24} />}
+					icon={<Users size={24} />}
 					title="Personal workspace"
 					description="Personal workspaces are only for you. Create a shared workspace to invite teammates."
 					action={
@@ -362,7 +362,7 @@ function MembersView({
 									aria-label={`Show: ${FILTERS[filter]}`}
 								>
 									{FILTERS[filter]}
-									<CaretDownIcon size={11} className="text-ink-muted" aria-hidden />
+									<ChevronDown size={11} className="text-ink-muted" aria-hidden />
 								</Button>
 							</MenuTrigger>
 							<MenuContent align="end" className="min-w-0">
@@ -378,7 +378,7 @@ function MembersView({
 									>
 										<span className="flex-1">{FILTERS[option]}</span>
 										<span className="flex w-3.5 justify-end">
-											{filter === option && <CheckIcon size={13} aria-hidden />}
+											{filter === option && <Check size={13} aria-hidden />}
 										</span>
 									</MenuItem>
 								))}
@@ -391,7 +391,7 @@ function MembersView({
 					<RowsPlaceholder rows={3} />
 				) : membersFailed ? (
 					<EmptyState
-						icon={<UsersIcon size={24} />}
+						icon={<Users size={24} />}
 						title="Couldn’t load members"
 						description={relayFailure(membersResult.cause)}
 					/>
@@ -408,7 +408,7 @@ function MembersView({
 							<div
 								// As tall as the full list, up to five rows, so a view with nobody in it doesn't collapse the page.
 								style={{ minHeight: Math.min(members.length + (canManage ? invites.length : 0), 5) * 64 + 2 }}
-								className="flex flex-col items-center justify-center gap-3 rounded-[10px] border border-edge/60 px-5 py-8"
+								className="flex flex-col items-center justify-center gap-3 rounded-lg border border-edge/60 px-5 py-8"
 							>
 								<span aria-hidden className="size-18 bg-ink-muted" style={GLOBE} />
 								<p className="text-ink-muted">
@@ -651,14 +651,14 @@ function MemberRow({
 							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:pointer-events-none data-[state=open]:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
 						>
 							{ROLE_LABELS[member.role]}
-							<CaretDownIcon size={10} weight="bold" className="opacity-60" aria-hidden />
+							<ChevronDown size={10} strokeWidth={2.25} className="opacity-60" aria-hidden />
 						</MenuTrigger>
 						<MenuContent align="end" className="min-w-0">
 							{roles.map((role) => (
 								<MenuItem key={role} onSelect={() => onRole(role)} className={MENU_ITEM}>
 									<span className="flex-1">{ROLE_LABELS[role]}</span>
 									<span className="flex w-3.5 justify-end">
-										{member.role === role && <CheckIcon size={13} aria-hidden />}
+										{member.role === role && <Check size={13} aria-hidden />}
 									</span>
 								</MenuItem>
 							))}
@@ -707,7 +707,7 @@ function InviteRow({
 		<div className={`${ROW} ${busy ? "opacity-50" : ""}`}>
 			<div className="flex min-w-0 flex-1 items-center gap-3">
 				<span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-ink/6 text-ink-muted">
-					<EnvelopeSimpleIcon size={13} />
+					<Mail size={13} />
 				</span>
 				<div className="flex max-w-72 min-w-0 flex-col gap-0.5">
 					<span className="truncate text-ink-secondary" title={invite.email}>
@@ -753,7 +753,7 @@ function MoreTrigger({ label, disabled }: { readonly label: string; readonly dis
 				aria-label={label}
 				className="relative text-ink-muted before:absolute before:-inset-1.5 hover:text-ink"
 			>
-				<DotsThreeIcon size={16} weight="bold" aria-hidden />
+				<Ellipsis size={16} strokeWidth={2.25} aria-hidden />
 			</Button>
 		</MenuTrigger>
 	);

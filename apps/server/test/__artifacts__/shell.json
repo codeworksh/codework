@@ -87,6 +87,7 @@
 		"lpWidth": 250,
 		"lpOpened": true,
 		"theme": "light",
+		"skin": "monochrome",
 		"framing": "hybrid",
 		"tabStyle": "capsule",
 		"trayGap": 6,

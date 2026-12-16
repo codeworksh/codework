@@ -2,17 +2,7 @@ import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
 import { isMac, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import {
-	ArrowsDownUpIcon,
-	CaretRightIcon,
-	DotsThreeIcon,
-	FolderIcon,
-	FolderOpenIcon,
-	MagnifyingGlassIcon,
-	PlusIcon,
-	SquaresFourIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+import { ArrowUpDown, ChevronRight, Ellipsis, Folder, FolderOpen, Search, Plus, LayoutGrid, X } from "lucide-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
@@ -80,7 +70,7 @@ function savedCollapsed(): ReadonlySet<string> {
 function GroupMark({ group, expanded }: { readonly group: Group; readonly expanded: boolean }) {
 	if (group.kind === "status") return <StatusIcon status={group.status} />;
 	if (group.kind === "priority") return <PriorityIcon priority={group.priority} />;
-	return expanded ? <FolderOpenIcon size={14} aria-hidden /> : <FolderIcon size={14} aria-hidden />;
+	return expanded ? <FolderOpen size={16} aria-hidden /> : <Folder size={16} aria-hidden />;
 }
 
 export function ShellSidebar({ controller }: { readonly controller: ShellController }) {
@@ -264,15 +254,15 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								active ? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]" : "text-[var(--cw-ink)]",
 							)}
 						>
-							<Icon size={15} className="shrink-0" aria-hidden />
+							<Icon size={16} className="shrink-0" aria-hidden />
 							<span className="min-w-0 flex-1 truncate">{item.title}</span>
 							{item.badge?.()}
 						</button>
 					);
 				})}
 				<div className="relative">
-					<MagnifyingGlassIcon
-						size={14}
+					<Search
+						size={16}
 						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
 						aria-hidden
 					/>
@@ -301,7 +291,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 							}}
 							className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 						>
-							<XIcon size={12} aria-hidden />
+							<X size={12} aria-hidden />
 						</button>
 					)}
 				</div>
@@ -339,7 +329,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								active ? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]" : "text-[var(--cw-ink-muted)]",
 							)}
 						>
-							<Icon size={15} className="shrink-0" aria-hidden />
+							<Icon size={16} className="shrink-0" aria-hidden />
 							<span className="min-w-0 flex-1 truncate">{item.title}</span>
 							{item.badge?.()}
 						</button>
@@ -365,7 +355,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								<>
 									<span>No Projects Yet</span>
 									<EmptyAction
-										icon={<PlusIcon size={12} weight="bold" className="-mx-0.5 size-3" aria-hidden />}
+										icon={<Plus size={12} strokeWidth={2.25} className="-mx-0.5 size-3" aria-hidden />}
 										onClick={addProject}
 									>
 										Add project
@@ -383,7 +373,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 							<DisplayMenu align="start" side="right" triggerClassName="size-5 text-[var(--cw-ink-muted)]">
 								<MenuChoice
 									label="Grouping"
-									mark={<SquaresFourIcon aria-hidden />}
+									mark={<LayoutGrid aria-hidden />}
 									value={display.group}
 									current={GROUPS.find(({ value }) => value === display.group)?.label}
 									options={marked(GROUPS)}
@@ -391,7 +381,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								/>
 								<MenuChoice
 									label="Ordering"
-									mark={<ArrowsDownUpIcon aria-hidden />}
+									mark={<ArrowUpDown aria-hidden />}
 									value={display.order}
 									current={ORDERS.find(({ value }) => value === display.order)?.label}
 									options={marked(ORDERS)}
@@ -533,7 +523,7 @@ const GroupSection = memo(function GroupSection({
 						<span className="flex transition-opacity duration-100 group-hover/project:opacity-0">
 							<GroupMark group={group} expanded={expanded} />
 						</span>
-						<CaretRightIcon
+						<ChevronRight
 							size={12}
 							className={cn(
 								"absolute opacity-0 transition-[opacity,transform] duration-150 group-hover/project:opacity-100",
@@ -555,7 +545,7 @@ const GroupSection = memo(function GroupSection({
 						onClick={() => onStartInProject(group.project)}
 						className="absolute right-1 inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none group-hover/project:opacity-100 hover:bg-[var(--cw-selection-strong)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
 					>
-						<PlusIcon size={13} aria-hidden />
+						<Plus size={16} aria-hidden />
 					</button>
 				)}
 			</div>
@@ -666,7 +656,7 @@ const SessionRow = memo(function SessionRow({
 				}}
 				className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none group-hover/row:opacity-100 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
 			>
-				<DotsThreeIcon size={14} weight="bold" aria-hidden />
+				<Ellipsis size={16} strokeWidth={2.25} aria-hidden />
 			</button>
 		</li>
 	);

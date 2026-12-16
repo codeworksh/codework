@@ -7,10 +7,10 @@ import type {
 } from "@pierre/diffs";
 import { Fragment, memo, useEffect, useReducer, useState } from "react";
 
-import type { ThemeId } from "../../theme";
+import type { ResolvedThemeId } from "../../theme";
 
 /** Syntax colors follow the app's light or dark appearance via @pierre/diffs's bundled themes. */
-const HIGHLIGHT_THEMES: Record<ThemeId, DiffsThemeNames> = {
+const HIGHLIGHT_THEMES: Record<ResolvedThemeId, DiffsThemeNames> = {
 	light: "github-light",
 	dark: "github-dark-default",
 };
@@ -285,7 +285,7 @@ function createIncrementalRunner() {
 export function useHighlight(
 	rawCode: string,
 	lang: SupportedLanguages | undefined,
-	theme: ThemeId,
+	theme: ResolvedThemeId,
 	cached: boolean,
 ): readonly TokenLine[] | undefined {
 	const [, rerender] = useReducer((n: number) => n + 1, 0);

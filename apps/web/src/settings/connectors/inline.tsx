@@ -6,17 +6,7 @@ import type {
 	Ownership,
 	StoredAuthType,
 } from "@codeworksh/contract";
-import {
-	ArrowSquareOutIcon,
-	CheckIcon,
-	CopyIcon,
-	KeyIcon,
-	PlusIcon,
-	ShieldCheckIcon,
-	ShuffleIcon,
-	SignInIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+import { ExternalLink, Check, Copy, Key, Plus, ShieldCheck, Shuffle, LogIn, X } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -127,7 +117,7 @@ export function ConnectToggle({
 	readonly onClick: () => void;
 }) {
 	const label = action === "connect" ? "Connect" : "Sign In";
-	const Icon = action === "connect" ? PlusIcon : SignInIcon;
+	const Icon = action === "connect" ? Plus : LogIn;
 	return (
 		<Button
 			type="button"
@@ -138,7 +128,7 @@ export function ConnectToggle({
 			className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
 			onClick={onClick}
 		>
-			{open ? <XIcon size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
+			{open ? <X size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
 			<span>{open ? "Close" : label}</span>
 		</Button>
 	);
@@ -354,9 +344,9 @@ export function InlineConnectPanel({
 										className={segmentedButton(authType === method)}
 									>
 										{method === "oauth" ? (
-											<ShieldCheckIcon size={13} aria-hidden />
+											<ShieldCheck size={13} aria-hidden />
 										) : (
-											<KeyIcon size={13} aria-hidden />
+											<Key size={13} aria-hidden />
 										)}
 										<span>{method === "oauth" ? "OAuth" : "API Key"}</span>
 									</button>
@@ -379,7 +369,7 @@ export function InlineConnectPanel({
 										className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap text-xs text-ink-muted outline-none transition-colors duration-150 ease-(--ease-out) hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<span>Get Key</span>
-										<ArrowSquareOutIcon size={12} aria-hidden />
+										<ExternalLink size={12} aria-hidden />
 									</a>
 								)}
 							</div>
@@ -437,7 +427,7 @@ export function InlineConnectPanel({
 									onClick={handleRollSlug}
 									className={`relative shrink-0 ${fieldBg} before:absolute before:-inset-1.5`}
 								>
-									<ShuffleIcon size={14} aria-hidden />
+									<Shuffle size={14} aria-hidden />
 								</Button>
 							</div>
 						</div>
@@ -687,7 +677,7 @@ function OAuthBrowserStep({
 								onClick={() => openExternal(event.authorizeUrl)}
 							>
 								<span>Open Browser</span>
-								<ArrowSquareOutIcon size={13} aria-hidden />
+								<ExternalLink size={13} aria-hidden />
 							</Button>
 							<Button
 								type="button"
@@ -696,7 +686,7 @@ function OAuthBrowserStep({
 								className="bg-frame-top pr-2.5 pl-2"
 								onClick={() => void handleCopy(event.authorizeUrl)}
 							>
-								{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
+								{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
 								<span aria-live="polite">{copied ? "Copied" : "Copy Link"}</span>
 							</Button>
 						</div>
@@ -842,7 +832,7 @@ function OAuthDeviceStep({
 							className="pr-2.5 pl-2"
 							onClick={() => void copyCode()}
 						>
-							{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
+							{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
 							<span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
 						</Button>
 					</div>
@@ -855,7 +845,7 @@ function OAuthDeviceStep({
 							onClick={() => openExternal(device.verificationUri)}
 						>
 							<span>Open Verification</span>
-							<ArrowSquareOutIcon size={13} aria-hidden />
+							<ExternalLink size={13} aria-hidden />
 						</Button>
 					</div>
 				</div>

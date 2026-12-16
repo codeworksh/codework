@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
+import { Check, Copy } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
 	type ComponentProps,
@@ -17,7 +17,7 @@ import type { Components, ExtraProps, Options } from "react-markdown";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { themeAtom } from "../../theme";
+import { resolvedThemeAtom } from "../../theme";
 import { HighlightedCode, languageOf, useHighlight } from "./highlight";
 import { createBlockSplitter, incrementalMarkdown } from "./incremental";
 
@@ -53,13 +53,13 @@ function CopyButton({ text }: { readonly text: string }) {
 			className="grid size-6 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink active:scale-95"
 			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
 		>
-			<CopyIcon
+			<Copy
 				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
 					copied ? "scale-75 opacity-0 blur-[2px]" : "scale-100 opacity-100"
 				}`}
 				aria-hidden
 			/>
-			<CheckIcon
+			<Check
 				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
 					copied ? "scale-100 opacity-100" : "scale-75 opacity-0 blur-[2px]"
 				}`}
@@ -72,7 +72,7 @@ function CopyButton({ text }: { readonly text: string }) {
 /** A fenced code block: its language and a copy button above the code, highlighted for the palette. */
 function CodeBlock(props: ComponentProps<"pre"> & ExtraProps) {
 	const block = fence(props.children);
-	const theme = useAtomValue(themeAtom);
+	const theme = useAtomValue(resolvedThemeAtom);
 	const language = languageOf(block?.language);
 	const highlighted = useHighlight(block?.code ?? "", language, theme, !use(Growing));
 	if (block === undefined) return <pre className={preClass}>{props.children}</pre>;

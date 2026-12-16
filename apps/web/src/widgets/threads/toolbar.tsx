@@ -1,17 +1,17 @@
 import {
-	ArrowsDownUpIcon,
-	CheckIcon,
-	ClockIcon,
-	DotsSixVerticalIcon,
-	FlagIcon,
-	FunnelSimpleIcon,
-	MinusIcon,
-	PlusIcon,
-	PulseIcon,
-	SquaresFourIcon,
-	TagIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+	ArrowUpDown,
+	Check,
+	Clock,
+	GripVertical,
+	Flag,
+	ListFilter,
+	Minus,
+	Plus,
+	Activity,
+	LayoutGrid,
+	Tag,
+	X,
+} from "lucide-react";
 import type { Priority, ThreadStatus } from "@codeworksh/contract";
 import type { ReactNode } from "react";
 
@@ -35,21 +35,21 @@ import type { Options } from "./options";
 const GROUPS: ReadonlyArray<{
 	readonly value: Options["group"];
 	readonly label: string;
-	readonly icon: typeof PulseIcon;
+	readonly icon: typeof Activity;
 }> = [
-	{ value: "status", label: "Status", icon: PulseIcon },
-	{ value: "priority", label: "Priority", icon: FlagIcon },
-	{ value: "grouping", label: "Group", icon: TagIcon },
-	{ value: "none", label: "No Grouping", icon: MinusIcon },
+	{ value: "status", label: "Status", icon: Activity },
+	{ value: "priority", label: "Priority", icon: Flag },
+	{ value: "grouping", label: "Group", icon: Tag },
+	{ value: "none", label: "No Grouping", icon: Minus },
 ];
 const ORDERS: ReadonlyArray<{
 	readonly value: Options["order"];
 	readonly label: string;
-	readonly icon: typeof PulseIcon;
+	readonly icon: typeof Activity;
 }> = [
-	{ value: "manual", label: "Manual", icon: DotsSixVerticalIcon },
-	{ value: "updated", label: "Last Updated", icon: ClockIcon },
-	{ value: "priority", label: "Priority", icon: FlagIcon },
+	{ value: "manual", label: "Manual", icon: GripVertical },
+	{ value: "updated", label: "Last Updated", icon: Clock },
+	{ value: "priority", label: "Priority", icon: Flag },
 ];
 
 const toggled = <A,>(values: ReadonlyArray<A>, value: A) =>
@@ -76,14 +76,14 @@ export function Toolbar({
 				</span>
 				{options.group === "grouping" && (
 					<Button variant="ghost" size="xs" onClick={onNewGroup}>
-						<PlusIcon aria-hidden />
+						<Plus aria-hidden />
 						New Group
 					</Button>
 				)}
 				<Menu>
 					<MenuTrigger asChild>
 						<Button variant="ghost" size="icon-xs" aria-label="Filter" title="Filter">
-							<FunnelSimpleIcon aria-hidden />
+							<ListFilter aria-hidden />
 						</Button>
 					</MenuTrigger>
 					<MenuContent align="end" className="w-44">
@@ -138,7 +138,7 @@ export function Toolbar({
 				<DisplayMenu>
 					<MenuChoice
 						label="Grouping"
-						mark={<SquaresFourIcon aria-hidden />}
+						mark={<LayoutGrid aria-hidden />}
 						value={options.group}
 						current={GROUPS.find(({ value }) => value === options.group)?.label}
 						options={marked(GROUPS)}
@@ -146,7 +146,7 @@ export function Toolbar({
 					/>
 					<MenuChoice
 						label="Ordering"
-						mark={<ArrowsDownUpIcon aria-hidden />}
+						mark={<ArrowUpDown aria-hidden />}
 						value={options.order}
 						current={ORDERS.find(({ value }) => value === options.order)?.label}
 						options={marked(ORDERS)}
@@ -193,7 +193,7 @@ function FilterItem({
 		>
 			{mark}
 			<span className="truncate">{label}</span>
-			{checked && <CheckIcon className="ml-auto size-3.5" aria-hidden />}
+			{checked && <Check className="ml-auto size-3.5" aria-hidden />}
 		</MenuItem>
 	);
 }
@@ -239,7 +239,7 @@ function Chips({
 						onClick={() => onChange(chip.clear)}
 						className="size-5"
 					>
-						<XIcon aria-hidden />
+						<X aria-hidden />
 					</Button>
 				</span>
 			))}

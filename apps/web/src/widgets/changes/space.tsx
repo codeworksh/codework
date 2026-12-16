@@ -5,15 +5,15 @@ import { useShell } from "@codeworksh/widget/view";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
-	CaretDownIcon,
-	ChatsCircleIcon,
-	CloudIcon,
-	DesktopIcon,
-	FolderIcon,
-	GitBranchIcon,
-	GitForkIcon,
-	type Icon,
-} from "@phosphor-icons/react";
+	ChevronDown,
+	MessagesSquare,
+	Cloud,
+	Monitor,
+	Folder,
+	GitBranch,
+	GitFork,
+	type LucideIcon as Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useMachineName } from "@/components/machine";
@@ -37,11 +37,11 @@ const environmentOf = (
 ): { readonly label: string; readonly title: string; readonly icon: Icon } => {
 	if (env !== null) {
 		const label = env.driver === undefined ? "Sandbox" : `${capitalized(env.driver)} Sandbox`;
-		return { label, title: label, icon: CloudIcon };
+		return { label, title: label, icon: Cloud };
 	}
 	const on = machine ?? "This Machine";
-	if (kind === "linked") return { label: "Worktree", title: `Worktree on ${on}`, icon: GitForkIcon };
-	return { label: on, title: on, icon: DesktopIcon };
+	if (kind === "linked") return { label: "Worktree", title: `Worktree on ${on}`, icon: GitFork };
+	return { label: on, title: on, icon: Monitor };
 };
 
 const refOf = (thread: SpaceThread) =>
@@ -67,13 +67,13 @@ export function Space({ space, status }: { readonly space: string; readonly stat
 		<div className="flex h-7 shrink-0 items-center gap-3 border-b border-edge px-3 text-2xs whitespace-nowrap text-ink-muted">
 			{where !== null && (
 				<span title={where.location} className="flex shrink-0 items-center gap-1.5 font-medium text-ink">
-					<FolderIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+					<Folder className="size-3 shrink-0 text-ink-muted" aria-hidden />
 					{where.location.split(/[\\/]/).findLast((part) => part !== "") ?? where.location}
 				</span>
 			)}
 			{branch !== undefined && (
 				<span title={branch} className="flex min-w-0 items-center gap-1.5 text-ink-secondary">
-					<GitBranchIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+					<GitBranch className="size-3 shrink-0 text-ink-muted" aria-hidden />
 					<span className="flex min-w-0">
 						<span className="truncate">{branch.slice(0, cut)}</span>
 						<span className="shrink-0">{branch.slice(cut)}</span>
@@ -101,9 +101,9 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-ink">
-				<ChatsCircleIcon className="size-3 shrink-0" aria-hidden />
+				<MessagesSquare className="size-3 shrink-0" aria-hidden />
 				<span className="tabular-nums">{shared ? `Shared by ${threads.length} Threads` : "1 Thread"}</span>
-				<CaretDownIcon className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
+				<ChevronDown className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"

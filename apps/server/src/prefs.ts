@@ -13,7 +13,11 @@ export const handlers = Effect.gen(function* () {
 	return {
 		"prefs.get": () =>
 			sql<{ readonly value: string }>`SELECT value FROM prefs WHERE id = 1`.pipe(
-				Effect.flatMap((rows) => (rows.length === 0 ? Effect.succeed(null) : decodePrefs(rows[0]!.value))),
+				Effect.flatMap((rows) =>
+					rows.length === 0
+						? Effect.succeed(null)
+						: decodePrefs(rows[0]!.value).pipe(Effect.orElseSucceed(() => null)),
+				),
 				Effect.orDie,
 			),
 

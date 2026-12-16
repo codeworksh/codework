@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "@codeworksh/ui";
 import { Menu, MenuContent, MenuTrigger } from "@codeworksh/ui";
-import { SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { SlidersHorizontal } from "lucide-react";
 
 /** A view's display options: a dense menu whose choices open to the side, as an OS menu's do. */
 export function DisplayMenu({
@@ -26,7 +26,7 @@ export function DisplayMenu({
 					title="Display Options"
 					className={triggerClassName}
 				>
-					<SlidersHorizontalIcon aria-hidden />
+					<SlidersHorizontal aria-hidden />
 				</Button>
 			</MenuTrigger>
 			<MenuContent align={align} side={side} className="min-w-44">

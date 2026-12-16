@@ -1,7 +1,9 @@
 @import "@ui-sdk/core/web.css";
+@import "./skins/monochrome.css";
 
-/* Structural layout tokens backed strictly by `@ui-sdk/core/web.css` defaults (`--ui-radius: 0`,
-   monochrome `oklch` light/dark palette, system fonts). No custom visual skin here. */
+/* Base layout geometry & spacing tokens shared by every skin.
+   Each skin file (`skins/<id>.css`) defines its own structure tokens (radii, shadows, tray gap)
+   and color tokens for `[data-theme="light"]` and `[data-theme="dark"]`. */
 :root {
 	/* Layout geometry */
 	--cw-tray-gap: 0px;
@@ -12,101 +14,13 @@
 	--cw-inactive-dim: 0.14;
 	--cw-focus-strength: 1;
 
-	/* Structural spacing & UI SDK radius scale */
+	/* Structural spacing scale */
 	--cw-space-1: var(--ui-spacing);
 	--cw-space-2: calc(var(--ui-spacing) * 2);
 	--cw-space-3: calc(var(--ui-spacing) * 3);
 	--cw-space-4: calc(var(--ui-spacing) * 4);
 	--cw-space-5: calc(var(--ui-spacing) * 5);
 	--cw-space-6: calc(var(--ui-spacing) * 6);
-
-	--cw-radius-xs: var(--ui-radius);
-	--cw-radius-sm: var(--ui-radius);
-	--cw-radius-md: var(--ui-radius);
-	--cw-radius-lg: var(--ui-radius);
-	--cw-radius-xl: var(--ui-radius);
-	--cw-radius-full: var(--ui-radius);
-
-	/* Colors mapped directly to @ui-sdk/core/web.css tokens */
-	--cw-desktop: var(--ui-muted);
-	--cw-frame: var(--ui-background);
-	--cw-frame-top: var(--ui-background);
-	--cw-edge: var(--ui-border);
-	--cw-edge-focus: var(--ui-ring-border);
-	--cw-ink: var(--ui-foreground);
-	--cw-ink-secondary: var(--ui-foreground);
-	--cw-ink-muted: var(--ui-muted-foreground);
-	--cw-brand: var(--ui-primary);
-	--cw-brand-ink: var(--ui-primary-foreground);
-	--cw-ring: var(--ui-ring);
-
-	--cw-selection-subtle: color-mix(in oklch, var(--ui-foreground) 4%, transparent);
-	--cw-selection: color-mix(in oklch, var(--ui-foreground) 7%, transparent);
-	--cw-selection-strong: color-mix(in oklch, var(--ui-foreground) 10%, transparent);
-	--cw-selection-hover: color-mix(in oklch, var(--ui-foreground) 8%, transparent);
-
-	/* Status colors */
-	--cw-danger: var(--ui-destructive);
-	--cw-warning: light-dark(#d97706, #f2c94c);
-	--cw-success: light-dark(#16a34a, #4cb782);
-	--cw-info: light-dark(#2563eb, #4ea7fc);
-
-	/* Elevation from @ui-sdk/core/web.css */
-	--cw-sheet-shadow: none;
-	--cw-menu-shadow: var(--ui-shadow);
-	--cw-dialog-shadow: var(--ui-shadow);
-
-	/* Inactive split pane tint (no opacity < 1 on pane wrappers) */
-	--cw-inactive-tint: light-dark(
-		rgb(0 0 0 / calc(var(--cw-inactive-dim) * 0.25)),
-		rgb(0 0 0 / calc(var(--cw-inactive-dim) * 1.2))
-	);
-}
-
-/* Explicit light/dark switch so @ui-sdk/core/web.css `light-dark(...)` tokens follow app theme,
-   both on `:root` and on nested theme preview swatches (`data-theme="light" | "dark"`). */
-[data-theme="light"] {
-	color-scheme: light;
-	--lightningcss-light: initial;
-	--lightningcss-dark: ;
-	--ui-background: oklch(1 0 0);
-	--ui-foreground: oklch(0.145 0 0);
-	--ui-muted: oklch(0.967 0 0);
-	--ui-muted-foreground: oklch(0.528 0 0);
-	--ui-border: oklch(0.919 0 0);
-	--ui-primary: var(--ui-foreground);
-	--ui-primary-foreground: var(--ui-background);
-	--cw-desktop: var(--ui-muted);
-	--cw-frame: var(--ui-background);
-	--cw-frame-top: var(--ui-background);
-	--cw-edge: var(--ui-border);
-	--cw-ink: var(--ui-foreground);
-	--cw-ink-secondary: var(--ui-foreground);
-	--cw-ink-muted: var(--ui-muted-foreground);
-	--cw-brand: var(--ui-primary);
-	--cw-brand-ink: var(--ui-primary-foreground);
-}
-
-[data-theme="dark"] {
-	color-scheme: dark;
-	--lightningcss-light: ;
-	--lightningcss-dark: initial;
-	--ui-background: oklch(0.145 0 0);
-	--ui-foreground: oklch(0.985 0 0);
-	--ui-muted: oklch(0.226 0 0);
-	--ui-muted-foreground: oklch(0.706 0 0);
-	--ui-border: oklch(0.285 0 0);
-	--ui-primary: var(--ui-foreground);
-	--ui-primary-foreground: var(--ui-background);
-	--cw-desktop: var(--ui-muted);
-	--cw-frame: var(--ui-background);
-	--cw-frame-top: var(--ui-background);
-	--cw-edge: var(--ui-border);
-	--cw-ink: var(--ui-foreground);
-	--cw-ink-secondary: var(--ui-foreground);
-	--cw-ink-muted: var(--ui-muted-foreground);
-	--cw-brand: var(--ui-primary);
-	--cw-brand-ink: var(--ui-primary-foreground);
 }
 
 /* Electron Top Layer rule: dialogs, popovers, and backdrops must never inherit drag regions. */

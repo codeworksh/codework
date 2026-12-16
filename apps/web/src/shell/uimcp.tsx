@@ -17,7 +17,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { useContext, useEffect } from "react";
 
 import { Server } from "../kernel/rpc";
-import { themeAtom } from "../theme";
+import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
 import {
 	activeRegionAtom,
 	activeTabIdAtom,
@@ -252,8 +252,12 @@ export function UiMcpBridge({
 						const next = params.prefs as Prefs | undefined;
 						if (next !== undefined) {
 							controller.applyPrefs(next);
-							if (atomRegistry.get(themeAtom) !== next.theme) {
-								atomRegistry.set(themeAtom, next.theme);
+							if (atomRegistry.get(colorSchemeAtom) !== next.theme) {
+								atomRegistry.set(colorSchemeAtom, next.theme);
+							}
+							const nextSkin = next.skin ?? DEFAULT_SKIN;
+							if (atomRegistry.get(skinAtom) !== nextSkin) {
+								atomRegistry.set(skinAtom, nextSkin);
 							}
 						}
 						return { ok: true };

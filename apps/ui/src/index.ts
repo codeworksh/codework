@@ -7,6 +7,7 @@ export * from "./input.tsx";
 export * from "./menu.tsx";
 export * from "./popover.tsx";
 export * from "./skeleton.tsx";
+export * from "./skins/index.ts";
 export * from "./splitter.tsx";
 export * from "./switch.tsx";
 export * from "./tabs.tsx";

@@ -14,14 +14,14 @@ import {
 } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtomValue } from "@effect/atom-react";
 import {
-	ArrowsInIcon,
-	ArrowsOutIcon,
-	ArrowSquareOutIcon,
-	SidebarIcon,
-	SquareSplitHorizontalIcon,
-	SquareSplitVerticalIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+	ExternalLink,
+	Maximize2,
+	Minimize2,
+	PanelRight,
+	SquareSplitHorizontal,
+	SquareSplitVertical,
+	X,
+} from "lucide-react";
 import { createContext, type PointerEvent, useContext, useMemo, useRef } from "react";
 
 import { useResizeDrag } from "../hooks/resize";
@@ -281,7 +281,7 @@ export function PaneView({
 										onClick={() => controller.popOutPane(tabId, pane.id)}
 										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:opacity-35"
 									>
-										<ArrowSquareOutIcon size={12} aria-hidden />
+										<ExternalLink size={12} aria-hidden />
 									</button>
 									<button
 										type="button"
@@ -290,7 +290,7 @@ export function PaneView({
 										onClick={() => controller.splitPane(tabId, pane.id, "horizontal")}
 										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 									>
-										<SquareSplitHorizontalIcon size={12} aria-hidden />
+										<SquareSplitHorizontal size={12} aria-hidden />
 									</button>
 									<button
 										type="button"
@@ -299,7 +299,7 @@ export function PaneView({
 										onClick={() => controller.splitPane(tabId, pane.id, "vertical")}
 										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 									>
-										<SquareSplitVerticalIcon size={12} aria-hidden />
+										<SquareSplitVertical size={12} aria-hidden />
 									</button>
 									{hasExtras && (
 										<button
@@ -312,7 +312,7 @@ export function PaneView({
 												pane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 											)}
 										>
-											<SidebarIcon size={12} className="rotate-180" aria-hidden />
+											<PanelRight size={12} aria-hidden />
 										</button>
 									)}
 									<button
@@ -322,11 +322,7 @@ export function PaneView({
 										onClick={() => controller.toggleZoom(tabId, pane.id, "pane")}
 										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 									>
-										{isThisZoomed ? (
-											<ArrowsInIcon size={12} aria-hidden />
-										) : (
-											<ArrowsOutIcon size={12} aria-hidden />
-										)}
+										{isThisZoomed ? <Minimize2 size={12} aria-hidden /> : <Maximize2 size={12} aria-hidden />}
 									</button>
 									<button
 										type="button"
@@ -335,7 +331,7 @@ export function PaneView({
 										onClick={() => controller.closePane(tabId, pane.id)}
 										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 									>
-										<XIcon size={12} aria-hidden />
+										<X size={12} aria-hidden />
 									</button>
 								</div>
 							</div>

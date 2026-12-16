@@ -1,4 +1,4 @@
-import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
+import { ChevronRight, Loader2, Eye, Folder, X } from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
@@ -656,7 +656,7 @@ function Conversation({
 				: `${projectName} / ${title}`;
 	useViewMeta({
 		...(computedTitle === undefined ? {} : { title: computedTitle }),
-		icon: FolderIcon,
+		icon: Folder,
 	});
 
 	// Models that can't be listed first: a state that clears itself, so it can't be dismissed. Then a
@@ -732,7 +732,7 @@ function Conversation({
 					<div className="flex min-w-0 items-center gap-1.5 text-xs">
 						{projectName !== undefined && (
 							<>
-								<FolderIcon size={13} className="shrink-0 text-ink-muted" aria-hidden />
+								<Folder size={13} className="shrink-0 text-ink-muted" aria-hidden />
 								<span className="max-w-44 shrink-0 truncate text-ink-muted">{projectName}</span>
 								<span className="shrink-0 text-ink-muted/45">/</span>
 							</>
@@ -773,7 +773,7 @@ function Conversation({
 			>
 				{readOnly ? (
 					<div className="flex items-center justify-center gap-2 rounded-md border border-edge bg-frame-top px-4 py-2.5 text-xs text-ink-muted">
-						<EyeIcon size={14} aria-hidden />
+						<Eye size={14} aria-hidden />
 						<span>View-only session from a shared workspace machine</span>
 					</div>
 				) : (
@@ -1347,7 +1347,7 @@ function WorkLog({
 				}
 			/>
 			{expandable && (
-				<CaretRightIcon
+				<ChevronRight
 					className={`absolute size-3.5 text-ink-muted transition-[opacity,transform] duration-150 ease-out ${
 						open
 							? "scale-100 rotate-90 opacity-100"
@@ -1472,7 +1472,7 @@ function WorkStepDetail({ open, children }: { readonly open: boolean; readonly c
 
 function StepChevron({ open }: { readonly open: boolean }) {
 	return (
-		<CaretRightIcon
+		<ChevronRight
 			className={`size-3.5 shrink-0 text-ink-muted transition-[transform,opacity] duration-150 ease-out ${
 				open
 					? "rotate-90 opacity-100"
@@ -1586,9 +1586,9 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 						))}
 				</span>
 				{running ? (
-					<CircleNotchIcon className="size-3.5 shrink-0 animate-spin text-ink-muted" aria-hidden />
+					<Loader2 className="size-3.5 shrink-0 animate-spin text-ink-muted" aria-hidden />
 				) : (
-					failed && <XIcon className="size-3.5 shrink-0 text-destructive" weight="bold" aria-hidden />
+					failed && <X className="size-3.5 shrink-0 text-destructive" strokeWidth={2.25} aria-hidden />
 				)}
 				<StepChevron open={open} />
 			</button>
