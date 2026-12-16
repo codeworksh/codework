@@ -17,7 +17,7 @@
 	--cw-message-ink: var(--cw-ink);
 	--cw-composer: var(--cw-frame-top);
 	--cw-sidebar: var(--cw-desktop);
-	--cw-composer-shadow: var(--cw-sheet-shadow);
+	--cw-composer-shadow: 0 2px 5px rgb(0 0 0 / 0.05);
 	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
 	--cw-drop-shadow: color-mix(in oklch, var(--cw-ink) 16%, transparent);
 	--cw-panel-shadow: var(--cw-sheet-shadow);
@@ -50,7 +50,7 @@
 @theme inline {
 	--spacing-titlebar: var(--cw-titlebar-height);
 	--spacing-tab: 27px;
-	--spacing-pane: 36px;
+	--spacing-pane: var(--cw-extras-header-height);
 	--radius-xs: var(--cw-radius-xs);
 	--radius-sm: var(--cw-radius-sm);
 	--radius-md: var(--cw-radius-md);
@@ -115,7 +115,7 @@
 }
 
 @utility composer-surface {
-	border: 1px solid var(--cw-edge);
+	border: 1px solid var(--ui-input);
 	background: var(--cw-composer);
 	box-shadow: var(--cw-composer-shadow);
 }
@@ -170,6 +170,7 @@
 	}
 
 	body {
+		-webkit-font-smoothing: antialiased;
 		background: var(--ui-background);
 		color: var(--ui-foreground);
 		font-family: var(--ui-font-sans);
@@ -252,13 +253,13 @@
 	overflow: hidden;
 }
 
+.cw-column-resizer {
+	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-edge-focus;
+}
+
 .cw-pane-sheet {
 	background: var(--cw-frame);
 	overflow: hidden;
-}
-
-.cw-pane-sheet[data-focused="true"] {
-	box-shadow: inset 0 0 0 1px var(--cw-edge-focus);
 }
 
 .cw-mp-tab {
@@ -267,6 +268,74 @@
 }
 
 .cw-mp-tab[data-active="true"] {
+	box-shadow: inset 0 2px var(--cw-ink);
 	background: var(--cw-frame);
 	color: var(--cw-ink);
+}
+
+.cw-picker [data-slot="command-list"],
+.zen-phase-live,
+[data-assistant-reply] pre {
+	scrollbar-color: var(--cw-scrollbar) transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+	.cw-picker:popover-open {
+		transform-origin: var(--transform-origin);
+		animation: cw-picker-enter 150ms var(--ease-out);
+	}
+
+	:hover + .cw-picker {
+		--picker-opacity: 0;
+		--picker-scale: 0.98;
+	}
+
+	@keyframes cw-picker-enter {
+		from {
+			opacity: var(--picker-opacity, 1);
+			scale: var(--picker-scale, 1);
+		}
+	}
+
+	.zen-phase-body[data-open="true"] {
+		transition: opacity 150ms var(--ease-out);
+	}
+}
+
+.cw-tab-scroll::before {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	width: 4.5rem;
+	pointer-events: none;
+	background: linear-gradient(to right, var(--cw-desktop) 35%, transparent);
+	backdrop-filter: blur(4px);
+	mask-image: linear-gradient(to right, black 40%, transparent);
+}
+
+.cw-palette {
+	[data-slot="command-input"] {
+		@apply h-12 min-w-0 text-sm;
+	}
+
+	[data-slot="command-list"] {
+		@apply scroll-py-1.5 p-1.5;
+		scrollbar-color: var(--cw-scrollbar) transparent;
+	}
+
+	[data-slot="command-group-label"] {
+		@apply px-2.5 pt-2.5 pb-1.5 text-xs font-medium text-ink-muted;
+	}
+
+	[data-slot="command-item"] {
+		@apply min-h-9 gap-2.5 px-2.5 text-ui;
+	}
+
+	[data-slot="command-item"][data-highlighted] {
+		@apply bg-selection;
+	}
+
+	[data-slot="command-empty"]:not(:empty) {
+		@apply px-4 py-10 text-center text-ui text-ink-muted;
+	}
 }

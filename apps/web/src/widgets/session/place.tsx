@@ -42,7 +42,7 @@ export function SessionPlace({ thread, info }: { readonly thread: ThreadRef; rea
 	const cut = branch !== undefined && branch.length > TAIL * 2 ? branch.length - TAIL : branch?.length;
 	return (
 		// Always laid out, so the composer keeps its height while the machine and branch load.
-		<div className="flex h-6 min-w-0 flex-1 items-center gap-3 text-[12px] whitespace-nowrap text-ink-muted">
+		<div className="flex h-6 min-w-0 flex-1 items-center gap-3 text-xs whitespace-nowrap text-ink-muted">
 			{name !== undefined && availability !== undefined && (
 				<span
 					title={[...new Set([name, status?.host]), reason ?? "Online"].filter(Boolean).join("\n")}
@@ -52,7 +52,7 @@ export function SessionPlace({ thread, info }: { readonly thread: ThreadRef; rea
 					<span className="truncate text-ink-secondary">{name}</span>
 					<span
 						aria-hidden
-						className={`size-1.5 shrink-0 rounded-full ${reason === null ? "bg-success" : "bg-ink-muted/60"}`}
+						className={`size-1.5 shrink-0 rounded-full ${reason === null ? "bg-success" : "border border-ink-muted"}`}
 					/>
 					<span className={reason === null ? "sr-only" : "shrink-0"}>{reason ?? "Online"}</span>
 				</span>
@@ -62,7 +62,7 @@ export function SessionPlace({ thread, info }: { readonly thread: ThreadRef; rea
 					title={worktree ? `${branch}\nWorktree` : branch}
 					className="flex max-w-[45%] min-w-0 items-center gap-1.5"
 				>
-					<Branch className="size-3 shrink-0" aria-hidden />
+					<Branch className="size-3.5 shrink-0" aria-hidden />
 					{worktree && <span className="sr-only">Worktree, </span>}
 					<span className="flex min-w-0">
 						<span className="truncate">{branch.slice(0, cut)}</span>

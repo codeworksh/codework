@@ -65,6 +65,9 @@ export interface PaneViewProps {
 	readonly controller: ShellController;
 }
 
+const paneAction =
+	"inline-flex size-7 items-center justify-center text-ink-muted hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-35";
+
 export function PaneView({
 	tabId,
 	pane,
@@ -237,15 +240,13 @@ export function PaneView({
 						}}
 						className={cn(
 							"cw-pane-sheet relative flex min-h-0 min-w-0 flex-1 flex-col",
+							paneCount > 1 && "data-[focused=true]:inset-ring data-[focused=true]:inset-ring-edge-focus",
 							hiddenByZoom && "paused-animations",
 						)}
 					>
 						{/* Compact split header bar with Pop Out (`↗`), Split, RP/BP toggles, Zoom, Close */}
 						{showSplitHeader && (
-							<div
-								style={{ height: "var(--cw-extras-header-height)" }}
-								className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--cw-edge)] bg-[var(--cw-frame)] px-[var(--cw-space-2)] select-none"
-							>
+							<div className="flex h-pane shrink-0 items-center justify-between gap-2 border-b border-[var(--cw-edge)] bg-[var(--cw-frame)] px-[var(--cw-space-2)] select-none">
 								<div className="flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-[var(--cw-ink-secondary)]">
 									<span className="truncate">{displayTitle}</span>
 									{mountedSession !== undefined && (
@@ -272,47 +273,48 @@ export function PaneView({
 									)}
 								</div>
 
-								<div className="flex shrink-0 items-center gap-0.5">
+								<div className="flex shrink-0 items-center">
 									<button
 										type="button"
 										aria-label="Pop out to new tab"
 										title="Pop Out to New Tab"
 										disabled={paneCount <= 1}
 										onClick={() => controller.popOutPane(tabId, pane.id)}
-										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:opacity-35"
+										className={paneAction}
 									>
-										<ExternalLink size={12} aria-hidden />
+										<ExternalLink size={14} aria-hidden />
 									</button>
 									<button
 										type="button"
 										aria-label="Split right"
 										title="Split Right"
 										onClick={() => controller.splitPane(tabId, pane.id, "horizontal")}
-										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+										className={paneAction}
 									>
-										<SquareSplitHorizontal size={12} aria-hidden />
+										<SquareSplitHorizontal size={14} aria-hidden />
 									</button>
 									<button
 										type="button"
 										aria-label="Split down"
 										title="Split Down"
 										onClick={() => controller.splitPane(tabId, pane.id, "vertical")}
-										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+										className={paneAction}
 									>
-										<SquareSplitVertical size={12} aria-hidden />
+										<SquareSplitVertical size={14} aria-hidden />
 									</button>
 									{hasExtras && (
 										<button
 											type="button"
 											aria-label="Toggle right panel"
+											aria-pressed={pane.rp.opened}
 											title="Toggle Right Panel"
 											onClick={() => controller.toggleDock(tabId, pane.id, "rp")}
 											className={cn(
-												"inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]",
+												paneAction,
 												pane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 											)}
 										>
-											<PanelRight size={12} aria-hidden />
+											<PanelRight size={14} aria-hidden />
 										</button>
 									)}
 									<button
@@ -320,18 +322,18 @@ export function PaneView({
 										aria-label={isThisZoomed ? "Unzoom pane" : "Zoom pane"}
 										title={isThisZoomed ? "Unzoom Pane" : "Zoom Pane"}
 										onClick={() => controller.toggleZoom(tabId, pane.id, "pane")}
-										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+										className={paneAction}
 									>
-										{isThisZoomed ? <Minimize2 size={12} aria-hidden /> : <Maximize2 size={12} aria-hidden />}
+										{isThisZoomed ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
 									</button>
 									<button
 										type="button"
 										aria-label="Close pane"
 										title="Close Pane"
 										onClick={() => controller.closePane(tabId, pane.id)}
-										className="inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+										className={paneAction}
 									>
-										<X size={12} aria-hidden />
+										<X size={14} aria-hidden />
 									</button>
 								</div>
 							</div>
@@ -391,7 +393,7 @@ export function PaneView({
 												title="Drag to resize · Double-click to reset"
 												onPointerDown={onBpResizeDown}
 												onDoubleClick={() => controller.resizeDock(tabId, pane.id, "bp", BP_DEFAULT_HEIGHT)}
-												className="h-[3px] shrink-0 cursor-row-resize border-t border-[var(--cw-edge)] bg-transparent hover:bg-[color-mix(in_srgb,var(--cw-brand)_35%,transparent)]"
+												className="relative z-10 h-px shrink-0 cursor-row-resize bg-edge before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-edge-focus"
 											/>
 										)}
 										<div
@@ -430,7 +432,7 @@ export function PaneView({
 											title="Drag to resize · Double-click to reset"
 											onPointerDown={onRpResizeDown}
 											onDoubleClick={() => controller.resizeDock(tabId, pane.id, "rp", RP_DEFAULT_WIDTH)}
-											className="w-[3px] shrink-0 cursor-col-resize border-l border-[var(--cw-edge)] bg-transparent hover:bg-[color-mix(in_srgb,var(--cw-brand)_35%,transparent)]"
+											className="cw-column-resizer relative shrink-0"
 										/>
 									)}
 									<div

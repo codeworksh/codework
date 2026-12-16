@@ -69,7 +69,7 @@ export function ProviderIcon({
 				decoding="async"
 				aria-hidden
 				onError={() => setFailedUrl(iconUrl)}
-				className={`shrink-0 rounded-sm object-contain ${className}`}
+				className={`shrink-0 rounded-sm object-contain dark:bg-white dark:p-px ${className}`}
 			/>
 		);
 	}

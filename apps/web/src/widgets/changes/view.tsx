@@ -104,13 +104,19 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	) : !status.available ? (
 		<Message detail={status.message}>{unavailable[status.reason ?? "failed"]}</Message>
 	) : status.files.length === 0 ? (
-		<Message>No Changes</Message>
+		<Message detail="File edits in this space will appear here.">No changes yet</Message>
 	) : (
 		<Files space={space} instanceId={instanceId} status={status} loaded={loaded} retry={retry} where={where} />
 	);
 	return (
 		<div ref={root} className="relative h-full">
-			{!cold ? body : known && <div className="h-full animate-in duration-200 ease-out fade-in">{body}</div>}
+			{!cold
+				? body
+				: known && (
+						<div className="h-full motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-out motion-safe:fade-in">
+							{body}
+						</div>
+					)}
 			{cold && !left && <Skeleton leaving={known} />}
 		</div>
 	);
@@ -233,7 +239,7 @@ function FileNavCounter({
 				<PopoverTrigger
 					aria-label="Changed Files"
 					style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
-					className="h-6 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none transition-colors duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
+					className="h-7 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
 				>
 					{index + 1}/{files.length}
 				</PopoverTrigger>
@@ -251,7 +257,7 @@ function FileNavCounter({
 								setListed(false);
 								onGo(at);
 							}}
-							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
+							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-selection"
 						>
 							<Path file={file.file} status={file.status} />
 						</button>
@@ -397,8 +403,8 @@ function Files(props: {
 	};
 	return (
 		<div tabIndex={-1} onKeyDown={onKeyDown} className="@container flex h-full flex-col outline-none">
-			<div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden border-b border-edge px-3 text-xs">
-				<span className="min-w-0 truncate font-medium text-ink">Changes</span>
+			<div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-edge px-2 text-xs @sm:gap-3 @sm:px-3">
+				<span className="min-w-0 truncate font-medium text-ink @max-xs:hidden">Changes</span>
 				<Counts additions={additions} deletions={deletions} />
 				<FileNavCounter store={selectedStore} files={files} onGo={go} />
 				<div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -420,7 +426,12 @@ function Files(props: {
 			<Space space={space} status={status} />
 			<Problem failure={failure} retrying={loaded.waiting} onRetry={props.retry} />
 			<DiffPool scroller={scroller}>
-				<div ref={scroller} onScroll={onScroll} onClick={toggle} className="relative min-h-0 flex-1 overflow-auto">
+				<div
+					ref={scroller}
+					onScroll={onScroll}
+					onClick={toggle}
+					className="relative min-h-0 flex-1 overflow-auto [scrollbar-color:var(--cw-scrollbar)_transparent]"
+				>
 					{files.map((file) => (
 						<Entry
 							key={file.file}
@@ -503,10 +514,10 @@ const Entry = memo(function Entry(props: {
 			<button
 				type="button"
 				aria-expanded={!props.folded}
-				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame px-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
+				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame-top px-3 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
 			>
 				<ChevronRight
-					className="size-3.5 shrink-0 text-ink-muted transition-[rotate,color] duration-150 ease-out group-hover:text-ink group-aria-expanded:rotate-90"
+					className="size-3.5 shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out group-hover:text-ink group-aria-expanded:rotate-90"
 					aria-hidden
 				/>
 				<Path file={props.file} status={props.status} />
@@ -591,47 +602,29 @@ function Problem(props: {
 	readonly retrying: boolean;
 	readonly onRetry: () => void;
 }) {
-	// Kept while it closes, so the row leaves showing what it said.
-	const [last, setLast] = useState(props.failure);
-	if (
-		props.failure !== undefined &&
-		(props.failure.title !== last?.title ||
-			props.failure.detail !== last.detail ||
-			props.failure.reason !== last.reason)
-	)
-		setLast(props.failure);
-	const open = props.failure !== undefined;
+	const failure = props.failure;
+	if (failure === undefined) return null;
 	return (
 		<div
-			aria-hidden={!open}
-			inert={!open}
-			className={`shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out motion-reduce:transition-none ${
-				open ? "h-7 opacity-100" : "h-0 opacity-0"
-			}`}
+			role="status"
+			title={failure.detail}
+			className="flex h-7 shrink-0 items-center gap-1.5 border-b border-edge bg-warning/8 px-3 text-2xs whitespace-nowrap text-warning"
 		>
-			{last !== undefined && (
-				<div
-					role="status"
-					title={last.detail}
-					className="flex h-7 items-center gap-1.5 border-b border-edge bg-warning/8 px-3 text-2xs whitespace-nowrap text-warning"
+			<AlertCircle className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+			<span className="shrink-0 font-medium">Diffs Unavailable</span>
+			<span aria-hidden>·</span>
+			<span className="min-w-0 truncate">{failure.title}</span>
+			{!waitsForRun(failure.reason) && <span aria-hidden>·</span>}
+			{waitsForRun(failure.reason) ? null : props.retrying ? (
+				<span className="shrink-0">Retrying…</span>
+			) : (
+				<button
+					type="button"
+					onClick={props.onRetry}
+					className="relative shrink-0 rounded-sm font-medium underline-offset-2 outline-none before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<AlertCircle className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
-					<span className="shrink-0 font-medium">Diffs Unavailable</span>
-					<span aria-hidden>·</span>
-					<span className="min-w-0 truncate">{last.title}</span>
-					{!waitsForRun(last.reason) && <span aria-hidden>·</span>}
-					{waitsForRun(last.reason) ? null : props.retrying ? (
-						<span className="shrink-0">Retrying…</span>
-					) : (
-						<button
-							type="button"
-							onClick={props.onRetry}
-							className="relative shrink-0 rounded-sm font-medium underline-offset-2 outline-none before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-						>
-							Retry
-						</button>
-					)}
-				</div>
+					Retry
+				</button>
 			)}
 		</div>
 	);
@@ -681,7 +674,7 @@ function Path({ file, status }: { readonly file: string; readonly status: Change
 			>
 				{letter[status]}
 			</span>
-			<span className={`shrink-0 font-medium ${statusColor[status]}`}>{name}</span>
+			<span className={`truncate font-medium ${statusColor[status]}`}>{name}</span>
 			<span className="sr-only">{status}</span>
 			{directory !== "" && (
 				// The embedding marks keep the path reading left to right inside the right-to-left cut.
@@ -715,7 +708,7 @@ function IconButton(props: {
 			title={props.label}
 			disabled={props.disabled}
 			onClick={props.onClick}
-			className="relative grid size-6 place-items-center rounded-md before:absolute before:-inset-y-1.5 before:content-[''] text-ink-muted outline-none transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-ink/8 aria-pressed:text-ink"
+			className="relative grid size-8 place-items-center rounded-md before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-[''] text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-ink/8 aria-pressed:text-ink"
 		>
 			{props.children}
 		</button>
@@ -726,7 +719,7 @@ function IconButton(props: {
 function Message({ children, detail }: { readonly children: ReactNode; readonly detail?: string | undefined }) {
 	return (
 		<div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-xs">
-			<p className="text-ink-secondary">{children}</p>
+			<p className="text-ui font-medium text-ink">{children}</p>
 			{detail !== undefined && <p className="max-w-md wrap-break-word text-ink-muted">{detail}</p>}
 		</div>
 	);

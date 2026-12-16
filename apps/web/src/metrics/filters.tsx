@@ -163,7 +163,7 @@ export function ProjectSelect({
 						spellCheck={false}
 						className="h-9 pr-6 text-[13px]"
 					/>
-					<kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-[4px] border border-edge px-1 font-sans text-3xs text-ink-muted">
+					<kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-sm border border-edge px-1 font-sans text-3xs text-ink-muted">
 						P
 					</kbd>
 				</div>

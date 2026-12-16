@@ -97,11 +97,7 @@ export function ConnectionStatus() {
 					}}
 					className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring disabled:text-ink-muted"
 				>
-					<RotateCw
-						size={12}
-						aria-hidden
-						className={reconnecting ? "animate-spin motion-reduce:animate-none" : ""}
-					/>
+					<RotateCw size={12} aria-hidden />
 					{reconnecting ? "Reconnecting…" : "Reconnect"}
 				</button>
 			)}

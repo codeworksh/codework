@@ -71,12 +71,9 @@ export function SectionHeader({
 				aria-label={collapsed ? `Expand ${name}` : `Collapse ${name}`}
 				aria-expanded={!collapsed}
 				onClick={onCollapse}
-				className="grid size-5 place-items-center rounded-md text-ink-muted hover:bg-ink/8"
+				className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-ink/8"
 			>
-				<ChevronRight
-					className={`size-3.5 transition-transform motion-reduce:transition-none ${collapsed ? "" : "rotate-90"}`}
-					aria-hidden
-				/>
+				<ChevronRight className={`size-3.5 ${collapsed ? "" : "rotate-90"}`} aria-hidden />
 			</button>
 			{mark}
 			{group !== undefined && renaming === group.id ? (
@@ -105,7 +102,7 @@ export function SectionHeader({
 					{name}
 				</span>
 			)}
-			<span className="text-ink-muted tabular-nums">{section.threads.length}</span>
+			<span className="bg-selection px-1.5 text-2xs text-ink-muted tabular-nums">{section.threads.length}</span>
 			{group !== undefined && (
 				<>
 					<GripVertical
@@ -116,7 +113,7 @@ export function SectionHeader({
 					<Menu>
 						<MenuTrigger
 							aria-label={`${group.name} actions`}
-							className="grid size-5 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
+							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
 						>
 							<Ellipsis className="size-3.5" aria-hidden />
 						</MenuTrigger>

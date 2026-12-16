@@ -73,10 +73,16 @@ export function EmptyState({
 	readonly muted?: boolean;
 }) {
 	return (
-		<div className="flex flex-col items-center gap-2 rounded-lg border border-edge/60 px-5 py-8 text-center">
-			{icon !== undefined && <div className="mb-1 text-ink-muted">{icon}</div>}
+		<div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-edge bg-frame-top px-5 py-7 text-center">
+			{icon !== undefined && (
+				<div className="pointer-events-none mb-1.5 grid size-10 place-items-center rounded-md bg-selection-subtle text-ink-muted">
+					{icon}
+				</div>
+			)}
 			<p className={`font-medium ${muted ? "text-ink-muted" : "text-ink"}`}>{title}</p>
-			{description !== undefined && <p className="max-w-sm text-xs text-ink-muted">{description}</p>}
+			{description !== undefined && (
+				<p className="max-w-sm text-xs leading-relaxed text-balance wrap-anywhere text-ink-muted">{description}</p>
+			)}
 			{action !== undefined && <div className="mt-2">{action}</div>}
 		</div>
 	);
@@ -94,7 +100,7 @@ export function SearchField({
 	onChange,
 	label,
 	placeholder,
-	className = "h-8",
+	className = "h-9",
 }: {
 	readonly value: string;
 	readonly onChange: (next: string) => void;
@@ -134,7 +140,7 @@ export function SearchField({
 						onChange("");
 						input.current?.focus();
 					}}
-					className="absolute top-1/2 right-1.5 grid size-5 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+					className="absolute top-1/2 right-0 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<X className="size-3.5" aria-hidden />
 				</button>

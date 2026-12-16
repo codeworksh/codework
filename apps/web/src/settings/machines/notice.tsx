@@ -102,15 +102,9 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 					</Button>
 				)}
 			</div>
-			{canPair && (
-				// Grows open with the rows trick, so the card expands instead of jumping.
-				<div
-					inert={!open}
-					className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-				>
-					<div className="overflow-hidden">
-						<div className="border-t border-edge/60">{open && <PairAgain server={server} autoFocus />}</div>
-					</div>
+			{canPair && open && (
+				<div className="border-t border-edge motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-out motion-safe:fade-in">
+					<PairAgain server={server} autoFocus />
 				</div>
 			)}
 		</div>

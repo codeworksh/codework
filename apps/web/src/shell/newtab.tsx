@@ -9,6 +9,7 @@ import { NoticeSlot } from "@/components/banner";
 import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
+import { cn } from "@/lib/utils";
 import { machineAtom, placeAtom, placeLabel } from "../landing/place";
 import { sessionAddress } from "../widgets/session/address";
 import { useSent } from "../widgets/session/display";
@@ -153,22 +154,16 @@ export function NewTabView({
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-none px-[var(--cw-space-4)] py-[var(--cw-space-6)] select-none">
 			<div className="mx-auto flex w-full max-w-conversation flex-1 flex-col justify-center gap-4">
-				<div className="px-1">
-					<h1
-						className={
-							compact
-								? "text-[16px] font-medium text-[var(--cw-ink)]"
-								: "text-[20px] font-medium text-[var(--cw-ink)]"
-						}
-					>
-						What should we work on?
-					</h1>
-				</div>
+				<h1
+					className={cn("px-3 font-medium tracking-tight text-balance text-ink", compact ? "text-lg" : "text-2xl")}
+				>
+					What should we work on?
+				</h1>
 
 				{/* Machine & Project selector row */}
-				<div className="flex h-7 min-w-0 items-center gap-1 px-0.5">
+				<div className="flex min-h-8 min-w-0 items-center gap-1 px-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&>button]:text-ink">
 					{machine === undefined ? (
-						<div className="h-7 w-32" aria-hidden />
+						<div className="h-8 w-32" aria-hidden />
 					) : (
 						<MachinePicker
 							machines={machines}
@@ -181,6 +176,7 @@ export function NewTabView({
 					)}
 					<button
 						type="button"
+						aria-haspopup="dialog"
 						title={place.kind === "folder" ? place.path : undefined}
 						onClick={addProject}
 						className={headerTrigger}

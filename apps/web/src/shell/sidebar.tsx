@@ -54,7 +54,7 @@ import {
 import { WorkspaceSwitcher } from "./workspace";
 
 const NAV_ROW =
-	"flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-[13px] font-medium outline-none hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]";
+	"flex h-8 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-[13px] font-medium outline-none hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 const collapsedKey = "codework.sidebar.collapsed";
 const decodeCollapsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -233,7 +233,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 			aria-label="Sidebar"
 			onPointerDown={() => controller.setActiveRegion("lp")}
 			style={{ width: "var(--cw-lp-width)" }}
-			className="relative flex h-full shrink-0 flex-col overflow-hidden border-r border-edge bg-[var(--cw-desktop)] select-none"
+			className="relative flex h-full shrink-0 flex-col bg-[var(--cw-desktop)] pr-px select-none"
 		>
 			{/* Top: Workspace Switcher, Primary & Views Nav, Search */}
 			<div className="flex shrink-0 flex-col gap-1 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
@@ -279,7 +279,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								setQuery("");
 							}
 						}}
-						className="h-7 w-full rounded-[var(--cw-radius-md)] border-0 bg-transparent pr-7 pl-8 text-[13px] text-[var(--cw-ink)] placeholder:text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:bg-[var(--cw-selection-subtle)] focus-visible:ring-1 focus-visible:ring-[var(--cw-edge)] [&::-webkit-search-cancel-button]:appearance-none"
+						className="h-8 w-full rounded-[var(--cw-radius-md)] border-0 bg-frame/60 pr-7 pl-8 text-[13px] text-[var(--cw-ink)] placeholder:text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:bg-[var(--cw-selection-subtle)] focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
 					/>
 					{query !== "" && (
 						<button
@@ -289,7 +289,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								setQuery("");
 								searchRef.current?.focus();
 							}}
-							className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+							className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 						>
 							<X size={12} aria-hidden />
 						</button>
@@ -348,7 +348,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 					<p className="px-2 py-2 text-[12px] text-[var(--cw-ink-muted)]">Could Not Load Sessions</p>
 				) : AsyncResult.isSuccess(result) && groups.length === 0 ? (
 					needle !== "" ? (
-						<p className="px-2 py-2 text-[12px] text-[var(--cw-ink-muted)]">No Sessions Match “{query}”</p>
+						<p className="px-2 py-3 text-xs wrap-anywhere text-ink-muted">No sessions match “{query}”</p>
 					) : (
 						<Empty>
 							{place.kind === "none" && result.value.length === 0 ? (
@@ -368,7 +368,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 					)
 				) : (
 					<div aria-label="Sessions" className="flex flex-col gap-1">
-						<div className="flex h-6 items-center justify-between pr-1 pl-2">
+						<div className="mt-1 flex h-8 items-center justify-between border-t border-edge pr-1 pl-2 pt-1">
 							<span className="text-[11px] font-medium text-[var(--cw-ink-muted)]">Sessions</span>
 							<DisplayMenu align="start" side="right" triggerClassName="size-5 text-[var(--cw-ink-muted)]">
 								<MenuChoice
@@ -425,7 +425,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 				title="Drag to resize · Double-click to reset"
 				onPointerDown={onResizePointerDown}
 				onDoubleClick={onResizeDoubleClick}
-				className="absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize hover:bg-[var(--ui-foreground)]/20"
+				className="cw-column-resizer absolute inset-y-0 right-0"
 			/>
 		</aside>
 	);
@@ -507,28 +507,25 @@ const GroupSection = memo(function GroupSection({
 
 	return (
 		<section className="flex flex-col">
-			<div className="group/project relative flex h-[26px] items-center">
+			<div className="group/project relative flex h-7 items-center">
 				<button
 					type="button"
 					aria-expanded={expanded}
 					title={isProject ? `${group.project.path} on ${group.project.machine.name}` : undefined}
 					onClick={() => onToggleGroup(group.key)}
 					className={cn(
-						"group/toggle flex h-[26px] w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-[12px] text-[var(--cw-ink-muted)] outline-none",
+						"group/toggle flex h-7 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-ui font-medium text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 						"group-hover/project:bg-[var(--cw-selection-subtle)] group-hover/project:text-[var(--cw-ink)]",
 						!isProject ? "pr-2" : "pr-7",
 					)}
 				>
-					<span className="relative flex size-[15px] shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
-						<span className="flex transition-opacity duration-100 group-hover/project:opacity-0">
+					<span className="relative flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
+						<span className="flex group-hover/project:opacity-0">
 							<GroupMark group={group} expanded={expanded} />
 						</span>
 						<ChevronRight
 							size={12}
-							className={cn(
-								"absolute opacity-0 transition-[opacity,transform] duration-150 group-hover/project:opacity-100",
-								expanded && "rotate-90",
-							)}
+							className={cn("absolute opacity-0 group-hover/project:opacity-100", expanded && "rotate-90")}
 							aria-hidden
 						/>
 					</span>
@@ -543,7 +540,7 @@ const GroupSection = memo(function GroupSection({
 						aria-label={`New session in ${label}`}
 						title={`New session in ${label}`}
 						onClick={() => onStartInProject(group.project)}
-						className="absolute right-1 inline-flex size-5 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none group-hover/project:opacity-100 hover:bg-[var(--cw-selection-strong)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
+						className="absolute right-0 inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/project:opacity-100 hover:bg-[var(--cw-selection-strong)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
 					>
 						<Plus size={16} aria-hidden />
 					</button>
@@ -584,7 +581,7 @@ const SessionRow = memo(function SessionRow({
 	const display = useRunDisplay([{ key: session.id, runState: session.runState }]);
 	const fullLabel = `${projectName} / ${session.title}`;
 	return (
-		<li className="group/row relative [contain-intrinsic-block-size:28px] [content-visibility:auto]">
+		<li className="group/row relative [contain-intrinsic-block-size:32px] [content-visibility:auto]">
 			<button
 				type="button"
 				title={`${fullLabel}\n${session.path} on ${machineName}\nShift-click splits right · ${isMac ? "⌘" : "Ctrl"}-click opens in new tab`}
@@ -600,9 +597,10 @@ const SessionRow = memo(function SessionRow({
 					onMenu(session.id, { x: event.clientX, y: event.clientY });
 				}}
 				className={cn(
-					"relative flex h-[26px] w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] text-[var(--cw-ink-muted)] outline-none",
-					"hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
-					state === "current" && "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]",
+					"relative flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-ui text-ink/75 outline-none",
+					"hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					state === "current" &&
+						"bg-selection-hover text-ink before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink",
 					state === "shown" && "text-[var(--cw-ink)]",
 				)}
 			>
@@ -615,7 +613,7 @@ const SessionRow = memo(function SessionRow({
 						}}
 					/>
 				)}
-				<span className="flex size-[15px] shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
+				<span className="flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
 					{badgeState === "blocked" ? (
 						<span className="size-2 rounded-full bg-[var(--cw-warning)]" aria-label="Blocked" />
 					) : badgeState === "error" ? (
@@ -635,13 +633,13 @@ const SessionRow = memo(function SessionRow({
 					)}
 					<span className="truncate">{session.title}</span>
 				</span>
-				<span className="relative flex shrink-0 items-center justify-end pl-1 text-[11px] tabular-nums text-[var(--cw-ink-muted)]/75 group-hover/row:opacity-0">
+				<span className="relative flex shrink-0 items-center justify-end min-w-9 text-2xs tabular-nums text-ink-muted group-hover/row:opacity-0 group-has-[button:last-child:focus-visible]/row:opacity-0">
 					<Ago time={session.updated} />
 				</span>
 				{session.model !== undefined && (
 					<span
 						title={session.model.id}
-						className="pointer-events-none absolute right-6 flex items-center text-[var(--cw-ink-muted)] opacity-0 group-hover/row:opacity-75"
+						className="pointer-events-none absolute right-7 flex items-center text-[var(--cw-ink-muted)] opacity-0 group-hover/row:opacity-75"
 					>
 						<ProviderIcon id={session.model.provider} name={session.model.provider} className="size-3 shrink-0" />
 					</span>
@@ -654,7 +652,7 @@ const SessionRow = memo(function SessionRow({
 					event.stopPropagation();
 					onMenu(session.id, event.currentTarget);
 				}}
-				className="absolute top-1/2 right-1 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none group-hover/row:opacity-100 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
+				className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
 			>
 				<Ellipsis size={16} strokeWidth={2.25} aria-hidden />
 			</button>

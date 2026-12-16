@@ -111,6 +111,11 @@ const unsafeCSS = `
 	--diffs-font-size: 12px;
 	--diffs-line-height: ${LINE}px;
 }
+[data-code] {
+ font-variant-numeric: tabular-nums;
+ scrollbar-width: thin;
+ scrollbar-color: color-mix(in oklch, var(--cw-ink) 36%, transparent) transparent;
+}
 `;
 
 /** The worker pool caches highlights by key, so the key changes with the patch. */
@@ -170,7 +175,7 @@ export const Diff = memo(function Diff({ patch, style }: { readonly patch: strin
 				diffStyle: style,
 				diffIndicators: "bars",
 				lineDiffType: "word-line",
-				overflow: "wrap",
+				overflow: "scroll",
 				disableFileHeader: true,
 				hunkSeparators: "line-info-basic",
 				unsafeCSS,

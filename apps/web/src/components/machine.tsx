@@ -247,7 +247,7 @@ function MachineIcon({
 
 /** A quiet selector above the composer: no fill until hovered or open. */
 export const headerTrigger =
-	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] data-[state=open]:bg-selection data-[state=open]:text-ink";
+	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-selection data-open:text-ink";
 
 const panel = "border-edge bg-popover p-0";
 const heading =
@@ -280,6 +280,7 @@ function MachineItem({
 	return (
 		<CommandItem
 			value={itemValue}
+			aria-current={current}
 			label={machine.name}
 			disabled={!ready && fix === null}
 			onSelect={onSelect}
@@ -296,7 +297,7 @@ function MachineItem({
 					{machine.rtt} ms
 				</span>
 			)}
-			{current && <Check strokeWidth={2.25} className="size-3 shrink-0 text-ink-muted" aria-hidden />}
+			{current && <Check strokeWidth={2.25} className="size-3.5 shrink-0 text-ink" aria-hidden />}
 		</CommandItem>
 	);
 }
@@ -423,18 +424,18 @@ export function MachinePicker({
 	];
 
 	const button =
-		"flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-muted transition-colors duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
+		"flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]";
 
 	return (
 		<Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
 			<PopoverTrigger className={headerTrigger} title={value.host ?? value.name}>
 				<MachineIcon machine={value} />
 				<span className="truncate">{value.name}</span>
-				<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
-				<ChevronDown
-					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-out group-data-[state=open]:rotate-180"
+				<span
 					aria-hidden
+					className={`size-1.5 shrink-0 rounded-full ${isReady(value) ? "bg-[var(--machine-ready,var(--cw-ink-muted))]" : "bg-ink-muted"}`}
 				/>
+				<ChevronDown className="size-3 shrink-0 text-ink-muted group-data-open:rotate-180" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				ref={content}
@@ -447,7 +448,7 @@ export function MachinePicker({
 					event.stopPropagation();
 					back();
 				}}
-				className={`${panel} w-60 overflow-visible`}
+				className={`${panel} cw-picker w-60 overflow-visible`}
 			>
 				<Command
 					filter={false}
@@ -465,12 +466,13 @@ export function MachinePicker({
 					}}
 					className="flex flex-col"
 				>
-					<div className="flex h-8 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
+					<div className="flex h-9 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
 						<Search className="size-3.5 shrink-0" aria-hidden />
 						<CommandInput
 							ref={search}
-							placeholder="Search machines"
-							className="min-w-0 flex-1 border-none bg-transparent p-0 text-[12px] text-ink outline-none placeholder:text-ink-muted/70"
+							aria-label="Search machines"
+							placeholder="Search machines…"
+							className="h-full min-w-0 flex-1 border-none bg-transparent p-0 text-[12px] text-ink outline-none placeholder:text-ink-muted"
 						/>
 					</div>
 					<CommandList className="max-h-80 overflow-y-auto p-1 scrollbar-thin">

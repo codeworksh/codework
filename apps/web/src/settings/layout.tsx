@@ -3,7 +3,7 @@ import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
-import { useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { workspaceAtom } from "../kernel/relay";
 import { navHistoryAtom } from "../shell/store";
@@ -41,6 +41,10 @@ function parseSettingsAddress(address: string): {
 	};
 }
 
+const navigationRow =
+	"relative flex h-9 w-full items-center gap-2.5 px-2.5 text-left text-ui font-medium text-ink/75 outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:bg-ink";
+const sidebarWidth = "clamp(13rem, 22vw, 18rem)";
+
 function SettingsSidebar({
 	activeSection,
 	onSelect,
@@ -72,10 +76,10 @@ function SettingsSidebar({
 	return (
 		<aside
 			aria-label="Settings sections"
-			style={{ width: "var(--cw-lp-width)" }}
+			style={{ width: sidebarWidth }}
 			className="flex h-full shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] select-none"
 		>
-			<div className="flex shrink-0 flex-col gap-1 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
+			<div className="flex shrink-0 flex-col gap-2 px-3 pt-2 pb-4">
 				<button
 					type="button"
 					onClick={onClose}
@@ -104,17 +108,14 @@ function SettingsSidebar({
 								setQuery("");
 							}
 						}}
-						className="h-7 w-full rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-frame)] pr-2 pl-7 text-[13px] text-[var(--cw-ink)] outline-none placeholder:text-[var(--cw-ink-muted)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
+						className="h-9 w-full rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-frame)] pr-2 pl-8 text-[13px] text-[var(--cw-ink)] outline-none placeholder:text-[var(--cw-ink-muted)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
 					/>
 				</div>
 			</div>
-			<nav
-				aria-label="Settings navigation"
-				className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-[var(--cw-space-2)] pb-3"
-			>
+			<nav aria-label="Settings navigation" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
 				{groups.map((group) => (
 					<div key={group} className="flex flex-col gap-0.5">
-						<div className="px-2 py-1 text-[11px] font-medium text-[var(--cw-ink-muted)]">{group}</div>
+						<div className="px-2.5 py-1 text-xs font-medium text-[var(--cw-ink-muted)]">{group}</div>
 						{matches
 							.filter((section) => section.group === group)
 							.map(({ id, address, label, icon: Icon }) => {
@@ -126,9 +127,9 @@ function SettingsSidebar({
 										aria-current={active ? "page" : undefined}
 										data-active={active || undefined}
 										onClick={() => onSelect(address)}
-										className="flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)] data-[active=true]:bg-[var(--cw-selection)] data-[active=true]:text-[var(--cw-ink)]"
+										className={navigationRow}
 									>
-										<Icon size={16} className="shrink-0" aria-hidden />
+										<Icon size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
 										<span className="truncate">{label}</span>
 									</button>
 								);
@@ -137,7 +138,7 @@ function SettingsSidebar({
 				))}
 				{pluginMatches.length > 0 && (
 					<div className="flex flex-col gap-0.5">
-						<div className="px-2 py-1 text-[11px] font-medium text-[var(--cw-ink-muted)]">Extensions</div>
+						<div className="px-2.5 py-1 text-xs font-medium text-[var(--cw-ink-muted)]">Extensions</div>
 						{pluginMatches.map((section) => {
 							const active = activeSection === section.id;
 							return (
@@ -147,7 +148,7 @@ function SettingsSidebar({
 									aria-current={active ? "page" : undefined}
 									data-active={active || undefined}
 									onClick={() => onSelect(`codework://settings/${section.id}`)}
-									className="flex h-7 w-full items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-[13px] font-medium text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)] data-[active=true]:bg-[var(--cw-selection)] data-[active=true]:text-[var(--cw-ink)]"
+									className={navigationRow}
 								>
 									<span className="truncate">{section.title}</span>
 								</button>
@@ -156,7 +157,7 @@ function SettingsSidebar({
 					</div>
 				)}
 				{matches.length === 0 && pluginMatches.length === 0 && (
-					<p className="px-2 py-2 text-xs text-[var(--cw-ink-muted)]">No Settings Match “{query}”</p>
+					<p className="px-2 py-2 text-xs wrap-anywhere text-ink-muted">No settings match “{query}”</p>
 				)}
 			</nav>
 		</aside>
@@ -189,6 +190,9 @@ export function SettingsScreen({
 	const viewport = useRef<HTMLElement>(null);
 
 	const { section, rest, searchParams } = parseSettingsAddress(address);
+	useLayoutEffect(() => {
+		viewport.current?.scrollTo({ top: 0 });
+	}, [section, rest]);
 	const pluginSection = registry.settingsSections().find((s) => s.id === section);
 	const navValue = useMemo<SettingsNavigation>(() => ({ address, navigate: onNavigate }), [address, onNavigate]);
 
@@ -202,7 +206,7 @@ export function SettingsScreen({
 			<ConnectorsPage
 				kind="provider"
 				title="Providers"
-				description="Connect LLM providers via OAuth, API keys, or host environment variables."
+				description="Connect model providers using OAuth, API keys, or environment variables on your machine."
 				emptyTitle="No Providers Available"
 				emptyDescription="Refresh the catalog to load available LLM providers."
 			/>
@@ -230,8 +234,8 @@ export function SettingsScreen({
 				kind="integration"
 				title="Integrations"
 				description="Connect apps and CLI integrations to your workspace."
-				emptyTitle="App and CLI Integrations Coming Next"
-				emptyDescription="This catalog group will host services like Gmail, GitHub, and Slack on the same local credential vault."
+				emptyTitle="No integrations available yet"
+				emptyDescription="Apps and command-line tools will appear here as they become available."
 			/>
 		);
 	} else if (section === "connect") {
@@ -255,10 +259,10 @@ export function SettingsScreen({
 			<div data-slot="settings-screen" className="cw-shell">
 				<header
 					style={{ height: "var(--cw-titlebar-height)" }}
-					className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
+					className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none [-webkit-app-region:drag]"
 				>
 					<div
-						style={{ width: "var(--cw-lp-width)" }}
+						style={{ width: sidebarWidth }}
 						className={`flex h-full shrink-0 items-center justify-end gap-0.5 border-r border-edge pr-[var(--cw-space-2)] ${isMacElectron ? "pl-[88px]" : "pl-[var(--cw-space-3)]"}`}
 					>
 						<button
@@ -267,7 +271,7 @@ export function SettingsScreen({
 							title="Back"
 							disabled={!canGoBack}
 							onClick={onBack}
-							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
 							<ChevronLeft size={16} aria-hidden />
 						</button>
@@ -277,7 +281,7 @@ export function SettingsScreen({
 							title="Forward"
 							disabled={!canGoForward}
 							onClick={onForward}
-							className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
 						>
 							<ChevronRight size={16} aria-hidden />
 						</button>
@@ -288,7 +292,7 @@ export function SettingsScreen({
 						aria-label="Close settings"
 						title="Close Settings"
 						onClick={onClose}
-						className="inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+						className="inline-flex size-8 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
 					>
 						<X size={16} aria-hidden />
 					</button>
@@ -296,7 +300,10 @@ export function SettingsScreen({
 				<div className="cw-workspace-body">
 					<SettingsSidebar activeSection={section} onSelect={onNavigate} onClose={onClose} />
 					<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-						<main ref={viewport} className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-auto">
+						<main
+							ref={viewport}
+							className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
+						>
 							<div className="flex min-h-full flex-col">{content}</div>
 						</main>
 					</div>

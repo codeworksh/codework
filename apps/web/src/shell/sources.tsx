@@ -1,5 +1,15 @@
 import { ProviderIcon } from "@/components/provider";
-import { CornerDownLeft, CornerLeftUp, ArrowLeft, Folder, FolderOpen, FolderPlus, GitBranch, Link } from "lucide-react";
+import {
+	ChevronRight,
+	CornerDownLeft,
+	CornerLeftUp,
+	ArrowLeft,
+	Folder,
+	FolderOpen,
+	FolderPlus,
+	GitBranch,
+	Link,
+} from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -175,15 +185,19 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 		<>
 			<Input
 				value={step.query}
-				onValueChange={setQuery}
-				placeholder="Add a project from…"
+				onValueChange={(next) => {
+					const path = pastedPath(step.query, next);
+					if (isBrowseQuery(path)) push({ kind: "browse" }, path);
+					else setQuery(next);
+				}}
+				placeholder="Search projects or enter a folder path…"
 				icon={<FolderPlus />}
 				pop={pop}
 			/>
 			<CommandList className={PALETTE_LIST}>
-				<CommandEmpty>No Sources Match</CommandEmpty>
+				<CommandEmpty>No matching projects or actions</CommandEmpty>
 				{shown.length > 0 && (
-					<CommandGroup heading="Recent">
+					<CommandGroup heading="Recent projects">
 						{shown.map((project) => (
 							<Row
 								key={project.id}
@@ -197,47 +211,42 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 						))}
 					</CommandGroup>
 				)}
-				<CommandGroup heading="Sources">
+				<CommandGroup heading="Add project">
 					{pick !== undefined && bridge !== undefined && (
 						<Row
 							value="source:finder"
 							keywords={["finder", "folder", "open", "dialog", "files"]}
 							icon={<FolderOpen />}
-							title={`Open ${fileManager}`}
-							detail={`Choose a folder in ${fileManager}`}
+							title={`Choose folder in ${fileManager}…`}
 							onSelect={() => pick(bridge.home)}
 						/>
 					)}
 					<Row
-						value="source:new"
-						keywords={["new project", "create", "empty", "repository", "git init"]}
-						icon={<FolderPlus />}
-						title="New Project"
-						detail="Start a new Git repository from a name"
-						onSelect={() => push({ kind: "create" })}
-					/>
-					<Row
 						value="source:local"
 						keywords={["local", "folder", "directory", "browse"]}
 						icon={<Folder />}
-						title="Local Folder"
-						detail="Browse a folder on disk"
+						title="Browse folders by path"
 						onSelect={() => push({ kind: "browse" }, BROWSE_START)}
+					/>
+					<Row
+						value="source:new"
+						keywords={["new project", "create", "empty", "repository", "git init"]}
+						icon={<FolderPlus />}
+						title="Create a new Git project"
+						onSelect={() => push({ kind: "create" })}
 					/>
 					<Row
 						value="source:url"
 						keywords={["clone", "remote", "repository", "repo", "git", "url"]}
 						icon={<Link />}
-						title="Git URL"
-						detail="Clone from a remote URL"
+						title="Clone from Git URL"
 						onSelect={() => push({ kind: "remote", source: "url" })}
 					/>
 					<Row
 						value="source:github"
 						keywords={["clone", "remote", "repository", "repo", "git", "github"]}
 						icon={<ProviderIcon id="github" name="GitHub" className="size-4" />}
-						title="GitHub Repository"
-						detail="Clone GitHub owner/repo"
+						title="Clone from GitHub"
 						disabled={status?.ready === false}
 						trailing={
 							// Its slot is held from the start, so the badge fades in without moving the row.
@@ -377,9 +386,14 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 			/>
 			<CommandList className={listClass(picked)}>
 				{folders.browsing && (folders.up !== null || folders.visible.length > 0) && (
-					<CommandGroup heading="Directories">
+					<CommandGroup heading="Folders">
 						{folders.up !== null && (
-							<Row value=".." icon={<CornerLeftUp />} title=".." onSelect={() => enter(folders.up ?? query)} />
+							<Row
+								value=".."
+								icon={<CornerLeftUp />}
+								title="Parent folder"
+								onSelect={() => enter(folders.up ?? query)}
+							/>
 						)}
 						{folders.visible.map((entry) => (
 							<Row
@@ -411,7 +425,7 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 				failed={error !== undefined || (folders.leaf === "" && folders.failure !== undefined)}
 				start={
 					pick !== undefined && (
-						<Button variant="ghost" size="xs" onClick={() => pick(folders.resolved ?? bridge?.home ?? "")}>
+						<Button variant="ghost" size="sm" onClick={() => pick(folders.resolved ?? bridge?.home ?? "")}>
 							<FolderOpen />
 							Open in {fileManager}
 						</Button>
@@ -419,7 +433,7 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 				}
 				action={
 					<Action disabled={!folders.browsing || pending || isFile} onClick={submit}>
-						{pending ? "Adding…" : missing ? "Create & Add" : "Add"}
+						{pending ? "Adding…" : missing ? "Create & Add" : "Add folder"}
 					</Action>
 				}
 			/>
@@ -573,18 +587,13 @@ function Remote({ step, setQuery, push, pop, source }: Nav & { source: "url" | "
 				pop={pop}
 				onKeyDown={onKeyDown}
 			/>
-			<CommandList className={PALETTE_LIST} />
+			<CommandList className="hidden" />
 			<Footer
-				note={
-					error ??
-					(github
-						? "Enter a repository path and press Enter to look it up."
-						: "Enter a Git clone URL and press Enter to continue.")
-				}
+				note={error ?? (github ? "Use the owner/repository format." : "Use an HTTPS or SSH repository URL.")}
 				failed={error !== undefined}
 				action={
 					<Action disabled={input.trim() === "" || pending} onClick={submit}>
-						{github ? (pending ? "Looking up…" : "Lookup") : "Continue"}
+						{github ? (pending ? "Looking up…" : "Look up") : "Continue"}
 					</Action>
 				}
 			/>
@@ -653,7 +662,7 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 							<Row
 								value=".."
 								icon={<CornerLeftUp />}
-								title=".."
+								title="Parent folder"
 								onSelect={() => enter(cloneTarget(folders.up ?? query, target.name))}
 							/>
 						)}
@@ -695,7 +704,7 @@ const listClass = (picked: boolean) =>
 
 function Input({
 	value,
-	onValueChange: _onValueChange,
+	onValueChange,
 	placeholder,
 	icon,
 	pop,
@@ -716,6 +725,8 @@ function Input({
 		<CommandInput
 			autoFocus
 			placeholder={placeholder}
+			aria-label={placeholder}
+			onChange={(event) => onValueChange(event.currentTarget.value)}
 			disabled={disabled ?? false}
 			start={
 				<span className="flex shrink-0 items-center gap-1.5 text-ink-muted [&_svg]:size-4">
@@ -724,7 +735,7 @@ function Input({
 						aria-label="Back"
 						title="Back"
 						onClick={pop}
-						className="-ml-1 grid size-6 place-items-center rounded-md hover:bg-selection-subtle hover:text-ink"
+						className="-ml-1.5 grid size-8 place-items-center rounded-md hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<ArrowLeft />
 					</button>
@@ -769,12 +780,20 @@ function Row({
 			disabled={disabled ?? false}
 			onSelect={onSelect}
 		>
-			{icon}
-			<span className="flex min-w-0 flex-col">
-				<span className="truncate">{title}</span>
-				{detail !== undefined && <span className="truncate text-xs text-ink-muted">{detail}</span>}
+			<span aria-hidden className="grid size-5 shrink-0 place-items-center text-ink-muted [&_svg]:size-4">
+				{icon}
 			</span>
-			{trailing}
+			<span className="min-w-0 truncate">{title}</span>
+			{detail !== undefined && (
+				<span title={detail} className="ml-auto max-w-3/5 truncate text-xs text-ink-muted">
+					{detail}
+				</span>
+			)}
+			{disabled
+				? trailing
+				: (value.startsWith("dir:") || (value.startsWith("source:") && value !== "source:finder")) && (
+						<ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-ink-muted" />
+					)}
 		</CommandItem>
 	);
 }
@@ -801,11 +820,13 @@ function Footer({
 	action?: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-10 items-center gap-2 border-t px-2 py-1.5">
+		<div className="flex min-h-12 shrink-0 items-center gap-2 border-t border-edge bg-muted/40 px-3 py-2">
 			{start}
 			<span
+				role="status"
+				title={note}
 				data-shown={note !== undefined}
-				className={`min-w-0 flex-1 truncate px-1 text-xs transition-opacity duration-150 ease-out data-[shown=false]:opacity-0 motion-reduce:transition-none ${failed ? "text-destructive" : "text-ink-muted"}`}
+				className={`min-w-0 flex-1 wrap-anywhere px-1 text-xs transition-opacity duration-150 ease-out data-[shown=false]:opacity-0 motion-reduce:transition-none ${failed ? "text-destructive" : "text-ink-muted"}`}
 			>
 				{note}
 			</span>
@@ -816,7 +837,7 @@ function Footer({
 
 function Action({ disabled, onClick, children }: { disabled: boolean; onClick: () => void; children: ReactNode }) {
 	return (
-		<Button size="xs" disabled={disabled} onClick={onClick}>
+		<Button size="sm" variant="primary" disabled={disabled} onClick={onClick}>
 			{children}
 			<CornerDownLeft aria-hidden />
 		</Button>

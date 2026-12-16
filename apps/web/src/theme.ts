@@ -6,8 +6,8 @@ export { DEFAULT_SKIN, isSkin, SKINS, type SkinId };
 /** Color scheme options, saved per device and applied before first paint by index.html. */
 export const COLOR_SCHEMES = [
 	{ id: "system", name: "System" },
-	{ id: "dark", name: "Dark" },
 	{ id: "light", name: "Light" },
+	{ id: "dark", name: "Dark" },
 ] as const;
 
 export type ColorSchemeId = (typeof COLOR_SCHEMES)[number]["id"];

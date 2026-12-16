@@ -158,12 +158,14 @@ function ConnectorRow({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-15 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
+		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
 			<div className="flex min-w-0 flex-1 items-center gap-3">
 				{mark}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="font-medium">{title}</span>
-					{description !== undefined && <span className="text-xs font-book text-ink-muted">{description}</span>}
+					{description !== undefined && (
+						<span className="text-xs leading-relaxed text-ink-muted">{description}</span>
+					)}
 				</div>
 			</div>
 			{children}
@@ -343,6 +345,7 @@ export function ConnectorsPage({
 			? ""
 			: (removeShown.label ?? catalogById.get(removeShown.connectorId)?.name ?? removeShown.connectorId);
 	const useDirectory = kind !== "provider";
+	const emptyDirectory = useDirectory && catalog?.connectors.length === 0 && connections?.length === 0;
 
 	if (useDirectory && drill !== null && catalog !== undefined) {
 		return (
@@ -371,7 +374,7 @@ export function ConnectorsPage({
 			title={title}
 			description={description}
 			actions={
-				<div className="flex items-center gap-2">
+				<div className="flex max-w-full items-center gap-2 [--machine-ready:var(--cw-success)] [&>button:first-child]:shrink">
 					{machine !== undefined && (
 						<MachinePicker
 							machines={machines}
@@ -404,12 +407,14 @@ export function ConnectorsPage({
 			{loadError && <Failure>{loadError}</Failure>}
 
 			<Section
-				title="Connected"
+				title={emptyDirectory ? "Catalog" : "Connected"}
 				count={connections?.length}
 				description={
-					machine !== undefined
-						? `Stored on ${machine.name}. Secrets never leave that machine.`
-						: "Stored on this machine. Secrets never leave your machine."
+					emptyDirectory
+						? undefined
+						: machine !== undefined
+							? `Stored on ${machine.name}. Secrets never leave that machine.`
+							: "Stored on this machine. Secrets never leave your machine."
 				}
 			>
 				{connections === undefined ? (
@@ -419,8 +424,12 @@ export function ConnectorsPage({
 						{connections.length === 0 ? (
 							<EmptyState
 								icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
-								title={emptyConnectedTitle(kind)}
-								description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
+								title={emptyDirectory ? emptyTitle : emptyConnectedTitle(kind)}
+								description={
+									emptyDirectory
+										? emptyDescription
+										: `Choose a ${oneOf(kind)} below to connect it to this machine.`
+								}
 							/>
 						) : (
 							<Group>
@@ -462,7 +471,7 @@ export function ConnectorsPage({
 														<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
 														{modelSummary !== undefined && (
 															<code
-																className="max-w-full truncate font-mono text-2xs text-ink-muted/80 tabular-nums"
+																className="max-w-full truncate font-mono text-2xs text-ink-muted tabular-nums"
 																title={modelSummary.title}
 															>
 																{modelSummary.label}
@@ -671,7 +680,7 @@ export function ConnectorsPage({
 											</div>
 										}
 										title="Add Custom Provider"
-										description="A base URL, a protocol, and the model the endpoint serves."
+										description="Enter the endpoint URL, protocol, and model name."
 									>
 										<CustomAddToggle
 											open={expanded?.kind === "custom-add"}
@@ -710,7 +719,7 @@ export function ConnectorsPage({
 				)}
 			</Section>
 
-			{useDirectory ? (
+			{emptyDirectory ? null : useDirectory ? (
 				catalog === undefined ? (
 					<Placeholder rows={3} />
 				) : catalog.connectors.length === 0 ? (
@@ -810,7 +819,7 @@ export function ConnectorsPage({
 													description={
 														<span className="flex flex-col gap-1">
 															<span className="text-pretty">{spec.description}</span>
-															<span className="text-2xs text-ink-muted/80">
+															<span className="text-2xs text-ink-muted">
 																{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 															</span>
 														</span>

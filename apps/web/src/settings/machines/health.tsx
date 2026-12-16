@@ -31,7 +31,7 @@ export function CheckAgain() {
 			onClick={() => runCheck({ payload: undefined })}
 		>
 			<RotateCw className={`size-3.5 ${checking ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden />
-			<span className="hidden @min-[640px]:inline">
+			<span className="hidden tabular-nums @min-[560px]:inline">
 				{checking ? "Checking…" : <Checked at={AsyncResult.isSuccess(servers) ? servers.value : undefined} />}
 			</span>
 		</Button>
@@ -76,18 +76,18 @@ export function HealthInterval() {
 					</Button>
 				</span>
 			}
-			description={error ?? "Refreshes CLI versions and response times; 0 turns it off"}
+			description={error ?? "Checks CLI versions and response times. Set to 0 to turn off checks."}
 		>
 			{interval !== undefined && (
 				<div className="flex shrink-0 items-center gap-2">
 					{/* One control: the buttons share the field's border, so − 300 + reads as a single stepper. */}
-					<div className="flex h-8 items-stretch rounded-lg border border-edge transition-[color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50">
+					<div className="flex h-9 items-stretch rounded-lg border border-edge transition-[color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50">
 						<Button
 							size="icon"
 							variant="ghost"
 							aria-label="Decrease health check interval"
 							disabled={interval === 0}
-							className="h-full w-8 rounded-none rounded-l-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
+							className="h-full w-8 rounded-none rounded-l-md text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(Math.max(0, interval - STEP))}
 						>
 							<Minus />
@@ -102,7 +102,7 @@ export function HealthInterval() {
 							size="icon"
 							variant="ghost"
 							aria-label="Increase health check interval"
-							className="h-full w-8 rounded-none rounded-r-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
+							className="h-full w-8 rounded-none rounded-r-md text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(interval + STEP)}
 						>
 							<Plus />

@@ -348,8 +348,8 @@ function MembersView({
 				title="People"
 				count={membersLoading ? undefined : shownMembers.length + shownInvites.length}
 				action={
-					<div className="flex items-center gap-2">
-						<div className="w-52">
+					<div className="flex max-w-full flex-wrap items-center gap-2">
+						<div className="min-w-32 flex-1 basis-52">
 							<SearchField value={query} onChange={setQuery} label="Search people" placeholder="Search" />
 						</div>
 						<Menu>
@@ -358,7 +358,7 @@ function MembersView({
 									variant="outline"
 									size="sm"
 									// Wide enough for the longest view, so picking one never moves the search beside it.
-									className="h-8 w-34 justify-between gap-1.5 border-edge bg-frame-top pr-2 pl-2.5 shadow-none"
+									className="h-9 w-34 justify-between gap-1.5 border-edge bg-frame-top pr-2 pl-2.5 shadow-none"
 									aria-label={`Show: ${FILTERS[filter]}`}
 								>
 									{FILTERS[filter]}
@@ -541,7 +541,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 			<label htmlFor="invite-emails" className="text-xs font-medium text-ink-secondary">
 				Invite by Email
 			</label>
-			<div className="flex gap-2">
+			<div className="flex flex-wrap gap-2">
 				<Input
 					ref={field}
 					id="invite-emails"
@@ -648,7 +648,7 @@ function MemberRow({
 							disabled={locked}
 							style={ink}
 							// The pill is 24px; its click target bleeds to 40px tall without reaching the row's other controls.
-							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:pointer-events-none data-[state=open]:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
+							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] disabled:pointer-events-none data-[state=open]:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
 						>
 							{ROLE_LABELS[member.role]}
 							<ChevronDown size={10} strokeWidth={2.25} className="opacity-60" aria-hidden />

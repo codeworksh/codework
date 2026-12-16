@@ -44,19 +44,25 @@ export function Toasts() {
 		<>
 			<Toaster
 				position="bottom-right"
+				gap={10}
+				offset={16}
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "gap-2.5! rounded-lg! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
-						title: "font-medium!",
-						description: "text-xs! text-ink-muted!",
+						toast: "gap-3! rounded-lg! tabular-nums! [overflow-wrap:anywhere]! border! border-edge! bg-popover! px-4! py-3.5! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-200! ease-(--ease-out)! motion-reduce:transition-none!",
+						title: "font-medium! leading-5! text-pretty!",
+						content: "min-w-0! gap-0.5!",
+						icon: "shrink-0!",
+						description: "text-xs! leading-relaxed! text-ink-muted!",
 						// The app's own extra-small buttons, primary and quiet.
-						actionButton: "h-6! rounded-md! bg-primary! px-2! text-xs! font-medium! text-primary-foreground!",
-						cancelButton: "h-6! rounded-md! bg-ink/6! px-2! text-xs! font-medium! text-ink!",
+						actionButton:
+							"h-8! shrink-0! rounded-md! bg-primary! px-2.5! hover:bg-primary/85! text-xs! font-medium! text-primary-foreground!",
+						cancelButton:
+							"h-8! shrink-0! rounded-md! bg-selection! px-2.5! hover:bg-selection-hover! text-xs! font-medium! text-ink!",
 						success: "[&_[data-icon]]:text-success",
 						error: "[&_[data-icon]]:text-destructive",
 						warning: "[&_[data-icon]]:text-warning",
-						info: "[&_[data-icon]]:text-ink-muted",
+						info: "[&_[data-icon]]:text-info",
 					},
 				}}
 			/>
@@ -252,11 +258,11 @@ function UpdatePromptToast({
 	readonly onDismiss: () => void;
 }) {
 	return (
-		<div className="flex w-full items-start gap-2.5 text-ui font-normal text-ink">
+		<div className="flex w-full items-start gap-3 text-ui font-normal text-ink">
 			{tone === "error" ? (
 				<AlertCircle size={16} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
 			) : (
-				<Info size={16} className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
+				<Info size={16} className="mt-0.5 shrink-0 text-info" aria-hidden />
 			)}
 			<div className="min-w-0 flex-1">
 				<div className="flex items-start justify-between gap-2">
@@ -266,7 +272,7 @@ function UpdatePromptToast({
 						aria-label="Dismiss"
 						onPointerDown={(event) => event.stopPropagation()}
 						onClick={onDismiss}
-						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink motion-safe:active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<X size={13} className="pointer-events-none" aria-hidden />
 					</button>
@@ -276,7 +282,7 @@ function UpdatePromptToast({
 					type="button"
 					onPointerDown={(event) => event.stopPropagation()}
 					onClick={onAction}
-					className="relative mt-2.5 inline-flex h-7 items-center rounded-full border border-edge bg-ink/5 px-3 text-xs font-medium text-ink outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-ink/10 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+					className="relative mt-2.5 inline-flex h-8 items-center rounded-md border border-edge bg-ink/5 px-3 text-xs font-medium text-ink outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-ink/10 motion-safe:active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					{actionLabel}
 				</button>

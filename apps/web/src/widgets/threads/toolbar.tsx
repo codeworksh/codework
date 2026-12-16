@@ -71,7 +71,7 @@ export function Toolbar({
 	return (
 		<div className="flex shrink-0 flex-col border-b border-edge">
 			<div className="flex h-10 items-center gap-1.5 px-3">
-				<span className="mr-auto text-xs text-ink-muted tabular-nums">
+				<span className="mr-auto text-ui font-medium text-ink tabular-nums">
 					{count} {count === 1 ? "thread" : "threads"}
 				</span>
 				{options.group === "grouping" && (

@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
+import { TabStrip } from "./tabstrip";
 import { buildExtrasMenu } from "./menus";
 import { MAX_DOCK_PANES, parseDockTabId, type ShellController } from "./store";
 
@@ -102,6 +103,9 @@ export function ExtrasDock({
 	);
 }
 
+const panelButton =
+	"inline-flex size-7 shrink-0 items-center justify-center text-ink-muted hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+
 function DockPaneView({
 	tabId,
 	paneId,
@@ -163,14 +167,10 @@ function DockPaneView({
 			)}
 		>
 			{/* Extras header tab strip (`--cw-extras-header-height`, default 30px) */}
-			<div
-				style={{ height: "var(--cw-extras-header-height)" }}
-				className="flex shrink-0 items-center justify-between gap-1 border-b border-[var(--cw-edge)] bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none"
-			>
-				<div
-					role="tablist"
-					aria-label={side === "rp" ? "Right panel tabs" : "Bottom panel tabs"}
-					className="flex h-full min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+			<div className="flex h-pane shrink-0 items-center justify-between gap-1 bg-[var(--cw-desktop)] pr-3 shadow-[inset_0_-1px_var(--cw-edge)] select-none">
+				<TabStrip
+					label={side === "rp" ? "Right panel tabs" : "Bottom panel tabs"}
+					active={showingLauncher ? null : activeId}
 				>
 					{dockPane.tabs.map((tabKey) => {
 						const { viewId, instance } = parseDockTabId(tabKey);
@@ -201,6 +201,7 @@ function DockPaneView({
 									onContext(tabKey, { x: event.clientX, y: event.clientY });
 								}}
 								onKeyDown={(event) => {
+									if (event.target !== event.currentTarget) return;
 									if (event.key === "Enter" || event.key === " ") {
 										event.preventDefault();
 										setBrowsing(false);
@@ -210,11 +211,11 @@ function DockPaneView({
 									handleTablistKeyDown(event);
 								}}
 								className={cn(
-									"cw-mp-tab group flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12px] text-[var(--cw-ink-muted)] outline-none",
-									"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
+									"cw-mp-tab group flex h-full shrink-0 cursor-pointer items-center gap-1.5 pl-2.5 pr-0.5 text-xs tabular-nums text-[var(--cw-ink-muted)] outline-none",
+									"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 								)}
 							>
-								<Icon size={16} className="shrink-0" aria-hidden />
+								<Icon size={16} strokeWidth={2.5} className="shrink-0" aria-hidden />
 								<span className="max-w-[140px] truncate font-medium">{tabTitle}</span>
 								<button
 									type="button"
@@ -224,9 +225,9 @@ function DockPaneView({
 										setBrowsing(false);
 										controller.closeDockTab(tabId, paneId, side, dockPaneIdx, tabKey);
 									}}
-									className="inline-flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+									className={panelButton}
 								>
-									<X size={12} aria-hidden />
+									<X size={14} aria-hidden />
 								</button>
 							</div>
 						);
@@ -246,29 +247,29 @@ function DockPaneView({
 								}
 							}}
 							className={cn(
-								"inline-flex h-full w-7 shrink-0 items-center justify-center text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
+								"inline-flex h-full w-7 shrink-0 items-center justify-center text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 								browsing && dockPane.tabs.length > 0 && "bg-[var(--cw-frame)] text-[var(--cw-ink)]",
 							)}
 						>
-							<Plus size={16} aria-hidden />
+							<Plus size={16} strokeWidth={2.5} aria-hidden />
 						</button>
 					)}
-				</div>
+				</TabStrip>
 
 				{/* Dock controls: Move RP↔BP, Maximize, Hide panel */}
-				<div className="flex shrink-0 items-center gap-0.5">
+				<div className="flex shrink-0 items-center gap-1 [&>button]:w-8">
 					{activeId !== undefined && !showingLauncher && (
 						<button
 							type="button"
 							aria-label={otherSide === "bp" ? "Move to bottom panel" : "Move to right panel"}
 							title={otherSide === "bp" ? "Move to Bottom Panel" : "Move to Right Panel"}
 							onClick={() => controller.moveExtraTab(tabId, paneId, side, otherSide, activeId)}
-							className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+							className={panelButton}
 						>
 							{otherSide === "bp" ? (
-								<ArrowDownToLine size={16} aria-hidden />
+								<ArrowDownToLine size={16} strokeWidth={2.5} aria-hidden />
 							) : (
-								<ArrowRightToLine size={16} aria-hidden />
+								<ArrowRightToLine size={16} strokeWidth={2.5} aria-hidden />
 							)}
 						</button>
 					)}
@@ -279,18 +280,26 @@ function DockPaneView({
 								aria-label={isMaximized ? "Restore panel" : "Maximize in pane"}
 								title={isMaximized ? "Restore Panel" : "Maximize in Pane"}
 								onClick={() => controller.toggleMaximize(tabId, paneId, side)}
-								className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+								className={panelButton}
 							>
-								{isMaximized ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+								{isMaximized ? (
+									<Minimize2 size={16} strokeWidth={2.5} aria-hidden />
+								) : (
+									<Maximize2 size={16} strokeWidth={2.5} aria-hidden />
+								)}
 							</button>
 							<button
 								type="button"
 								aria-label={side === "rp" ? "Hide right panel" : "Hide bottom panel"}
 								title={side === "rp" ? "Hide Right Panel" : "Hide Bottom Panel"}
 								onClick={() => controller.toggleDock(tabId, paneId, side)}
-								className="inline-flex size-6 items-center justify-center text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+								className={panelButton}
 							>
-								{side === "rp" ? <PanelRight size={16} aria-hidden /> : <PanelBottom size={16} aria-hidden />}
+								{side === "rp" ? (
+									<PanelRight size={16} strokeWidth={2.5} aria-hidden />
+								) : (
+									<PanelBottom size={16} strokeWidth={2.5} aria-hidden />
+								)}
 							</button>
 						</>
 					)}
@@ -300,8 +309,9 @@ function DockPaneView({
 			{/* Extras view body or empty-state available widgets launcher */}
 			<div className="min-h-0 flex-1 overflow-hidden">
 				{showingLauncher ? (
-					<div className="flex h-full items-start justify-center overflow-y-auto px-6 pt-10 pb-6 select-none">
+					<div className="flex h-full items-start justify-center overflow-y-auto p-6 select-none">
 						<div className="flex w-full max-w-md flex-col gap-2">
+							<h2 className="text-xs font-medium text-ink-muted">Available widgets</h2>
 							{available.map((view, index) => {
 								const Icon = view.icon;
 								const openCount = openCountByView.get(view.id) ?? 0;
@@ -317,14 +327,19 @@ function DockPaneView({
 											setBrowsing(false);
 											controller.openExtraInPane(tabId, paneId, view.id, side === "bp" ? "bottom" : "right");
 										}}
-										className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
+										className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 									>
 										<span className="flex min-w-0 items-center gap-2.5">
-											<Icon size={16} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+											<Icon
+												size={16}
+												strokeWidth={2.5}
+												className="shrink-0 text-[var(--cw-ink-muted)]"
+												aria-hidden
+											/>
 											<span className="truncate font-medium">{view.title}</span>
 										</span>
 										{openCount > 0 && (
-											<span className="shrink-0 text-[11px] text-[var(--cw-ink-muted)]">
+											<span className="shrink-0 text-2xs tabular-nums text-[var(--cw-ink-muted)]">
 												{view.multiple ? `${openCount} open` : "Open"}
 											</span>
 										)}

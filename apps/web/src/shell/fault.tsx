@@ -131,7 +131,7 @@ function Crashed({
 				{open && (
 					<div className="relative w-full rounded-lg border border-edge bg-desktop/60 text-left">
 						<CopyButton value={reportOf(trace)} label="Copy Details" className="absolute top-1.5 right-1.5" />
-						<div className="max-h-80 overflow-auto p-3 pr-10">
+						<div className="max-h-80 overflow-auto p-3 pr-10 tabular-nums [scrollbar-color:var(--cw-scrollbar)_transparent]">
 							<TraceLines trace={trace} />
 						</div>
 					</div>
@@ -241,7 +241,7 @@ function Folded({ frames }: { readonly frames: ReadonlyArray<Frame> }) {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="rounded-sm text-ink-muted/60 outline-none hover:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring"
+				className="rounded-sm text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				… {frames.length} library {frames.length === 1 ? "frame" : "frames"}
 			</button>

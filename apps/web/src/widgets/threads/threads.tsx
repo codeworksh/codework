@@ -312,9 +312,14 @@ function List({
 		!sections.some((section) => section.list?._tag === "Grouping")
 	)
 		return (
-			<p className="p-6 text-center text-xs text-ink-muted">
-				{filtering(options) ? "No Threads Match the Filters" : "No Threads Yet"}
-			</p>
+			<div className="m-auto flex flex-col items-center gap-1 p-6 text-center text-ui">
+				<p className="font-medium text-ink">{filtering(options) ? "No matching threads" : "No threads yet"}</p>
+				<p className="text-ink-muted">
+					{filtering(options)
+						? "Change the filters to see more threads."
+						: "Start a new session to see its threads here."}
+				</p>
+			</div>
 		);
 
 	return (
@@ -326,7 +331,7 @@ function List({
 			aria-label="Threads"
 			aria-activedescendant={selected === undefined ? undefined : `thread-${selected}`}
 			onKeyDown={keyDown}
-			className="min-h-0 flex-1 overflow-auto pb-3 outline-none"
+			className="min-h-0 flex-1 overflow-auto scroll-pt-9 pb-3 outline-none group/list focus-visible:[&:not(:has([aria-selected=true]))]:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
 		>
 			{sections.map((section) => {
 				const key = section.key;

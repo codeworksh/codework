@@ -9,7 +9,7 @@ function clockTime(epochMs: number) {
 	});
 }
 
-function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
+export function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
 		if (!copied) return;
@@ -22,17 +22,17 @@ function CopyButton({ text, label }: { readonly text: string; readonly label: st
 			title={copied ? "Copied" : label}
 			aria-label={copied ? "Copied" : label}
 			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-			className="-ml-1 grid place-items-center rounded-md p-1 text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink active:scale-95"
+			className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
 		>
 			<Copy
-				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
-					copied ? "scale-75 opacity-0 blur-[2px]" : "scale-100 opacity-100"
+				className={`col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out ${
+					copied ? "scale-95 opacity-0" : "scale-100 opacity-100"
 				}`}
 				aria-hidden
 			/>
 			<Check
-				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
-					copied ? "scale-100 opacity-100" : "scale-75 opacity-0 blur-[2px]"
+				className={`col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out ${
+					copied ? "scale-100 opacity-100" : "scale-95 opacity-0"
 				}`}
 				aria-hidden
 			/>
@@ -47,7 +47,7 @@ function ForkButton({ onFork }: { readonly onFork: () => void }) {
 			title="Fork from here"
 			aria-label="Fork from here"
 			onClick={onFork}
-			className="-ml-1 rounded-md p-1 text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink active:scale-95"
+			className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
 		>
 			<GitFork className="size-3.5" aria-hidden />
 		</button>
@@ -82,21 +82,21 @@ export function Message({
 			<article
 				aria-label="Your message"
 				data-prompt-anchor={promptId}
-				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-5 pl-14"
+				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-7 pl-14"
 			>
 				<div className="user-message-hover-zone flex w-fit max-w-full min-w-0 flex-col items-end">
-					<div className="w-fit max-w-full min-w-0 rounded-xl bg-message px-3 py-2 text-body text-message-ink transition-colors duration-200 sm:max-w-xl">
+					<div className="w-fit max-w-full min-w-0 rounded-xl bg-message px-3 py-2.5 text-sm leading-relaxed text-message-ink sm:max-w-xl">
 						{children}
 					</div>
 					{(hasCopy || onFork !== undefined || at !== undefined) && (
-						<div className="user-message-actions flex items-center gap-1 px-3 pt-1">
+						<div className="user-message-actions flex items-center gap-0.5 px-3">
 							{hasCopy && <CopyButton text={copyText} label="Copy message" />}
 							{onFork !== undefined && <ForkButton onFork={onFork} />}
 							{at !== undefined && (
 								<time
 									dateTime={new Date(at).toISOString()}
 									title={new Date(at).toLocaleString()}
-									className="ml-1 text-xs text-ink-muted"
+									className="ml-1 text-xs text-ink-muted tabular-nums"
 								>
 									{clockTime(at)}
 								</time>
@@ -109,30 +109,29 @@ export function Message({
 	}
 
 	const hasCopy = copyText !== undefined && copyText !== "";
+	const hasActions = hasCopy || onFork !== undefined;
 	return (
 		<article
 			aria-label="Assistant message"
 			data-assistant-reply=""
-			className="flex min-w-0 flex-col text-body wrap-anywhere"
+			className="flex min-w-0 flex-col text-sm leading-relaxed wrap-anywhere"
 		>
 			{children}
 			{ended !== undefined && (
 				<div className="flex w-full min-w-0 items-center gap-2.5 px-4 pt-1 pb-3 text-body text-ink-muted">
-					<span className="flex shrink-0 items-center gap-1">
-						{hasCopy ? (
-							<CopyButton text={copyText} label="Copy response" />
-						) : (
-							<Check className="size-3.5 text-ink-muted" aria-hidden />
-						)}
-						{onFork !== undefined && <ForkButton onFork={onFork} />}
-					</span>
+					{hasActions && (
+						<span className="-ml-1.5 flex shrink-0 items-center gap-0.5">
+							{hasCopy && <CopyButton text={copyText} label="Copy response" />}
+							{onFork !== undefined && <ForkButton onFork={onFork} />}
+						</span>
+					)}
 					{ended > 0 && (
 						<span className="flex shrink-0 items-center gap-2.5">
-							<span aria-hidden className="size-1 shrink-0 rounded-full bg-ink/25" />
+							{hasActions && <span aria-hidden className="size-1 shrink-0 rounded-full bg-ink/25" />}
 							<time
 								dateTime={new Date(ended).toISOString()}
 								title={new Date(ended).toLocaleString()}
-								className="shrink-0 text-xs text-ink-muted"
+								className="shrink-0 text-xs text-ink-muted tabular-nums"
 							>
 								{clockTime(ended)}
 							</time>

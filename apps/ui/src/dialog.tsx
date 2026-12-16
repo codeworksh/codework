@@ -75,29 +75,47 @@ export function DialogContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkDialogContent>, "className"> & { readonly className?: string }) {
-	return <SdkDialogContent {...props} className={cn("m-auto [-webkit-app-region:no-drag]", className)} />;
+	return (
+		<SdkDialogContent
+			{...props}
+			className={cn(
+				"m-auto max-w-[calc(100vw-2rem)] shadow-(--cw-dialog-shadow) [-webkit-app-region:no-drag]",
+				className,
+			)}
+		/>
+	);
 }
 
 export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex flex-col gap-1", className)} />;
+	return <div {...props} className={cn("flex min-w-0 flex-col gap-2", className)} />;
 }
 
 export function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex items-center justify-end gap-2", className)} />;
+	return <div {...props} className={cn("flex flex-wrap items-center justify-end gap-2", className)} />;
 }
 
 export function DialogTitle({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkDialogTitle>, "className"> & { readonly className?: string }) {
-	return <SdkDialogTitle {...props} className={cn(className)} />;
+	return (
+		<SdkDialogTitle
+			{...props}
+			className={cn("text-base font-semibold tracking-tight text-balance wrap-anywhere", className)}
+		/>
+	);
 }
 
 export function DialogDescription({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkDialogDescription>, "className"> & { readonly className?: string }) {
-	return <SdkDialogDescription {...props} className={cn(className)} />;
+	return (
+		<SdkDialogDescription
+			{...props}
+			className={cn("m-0 text-ui leading-relaxed text-pretty wrap-anywhere text-ink-muted", className)}
+		/>
+	);
 }
 
 export function AlertDialogBackdrop({
@@ -114,31 +132,47 @@ export function AlertDialogContent({
 	return (
 		<>
 			<AlertDialogBackdrop />
-			<SdkAlertDialogContent {...props} className={cn("m-auto [-webkit-app-region:no-drag]", className)} />
+			<SdkAlertDialogContent
+				{...props}
+				className={cn(
+					"m-auto gap-5 p-5 max-w-[calc(100vw-2rem)] shadow-(--cw-dialog-shadow) [-webkit-app-region:no-drag]",
+					className,
+				)}
+			/>
 		</>
 	);
 }
 
 export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex flex-col gap-1", className)} />;
+	return <div {...props} className={cn("flex min-w-0 flex-col gap-2", className)} />;
 }
 
 export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex items-center justify-end gap-2", className)} />;
+	return <div {...props} className={cn("flex flex-wrap items-center justify-end gap-2", className)} />;
 }
 
 export function AlertDialogTitle({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkAlertDialogTitle>, "className"> & { readonly className?: string }) {
-	return <SdkAlertDialogTitle {...props} className={cn(className)} />;
+	return (
+		<SdkAlertDialogTitle
+			{...props}
+			className={cn("text-base font-semibold tracking-tight text-balance wrap-anywhere", className)}
+		/>
+	);
 }
 
 export function AlertDialogDescription({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkAlertDialogDescription>, "className"> & { readonly className?: string }) {
-	return <SdkAlertDialogDescription {...props} className={cn(className)} />;
+	return (
+		<SdkAlertDialogDescription
+			{...props}
+			className={cn("m-0 text-ui leading-relaxed text-pretty wrap-anywhere text-ink-muted", className)}
+		/>
+	);
 }
 
 export function AlertDialogAction({ variant = "primary", ...props }: ButtonProps) {

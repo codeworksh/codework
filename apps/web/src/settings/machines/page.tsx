@@ -37,7 +37,7 @@ import {
 } from "./shared";
 
 const THIS_TITLE = "This Machine";
-const THIS_DESCRIPTION = "The computer this application runs on";
+const THIS_DESCRIPTION = "The computer running CodeWork.";
 
 /** This machine and the ones paired to it, then the machines on your account, then those shared with you. */
 export function MachinesSettings({ register = false }: { readonly register?: boolean }) {
@@ -46,7 +46,11 @@ export function MachinesSettings({ register = false }: { readonly register?: boo
 	const account = useAccountMachines(workspace);
 	const machines = listedOf(account);
 	return (
-		<Page title="Machines" actions={<CheckAgain />} description="Pair or register machines to run on them from here">
+		<Page
+			title="Machines"
+			actions={<CheckAgain />}
+			description="Manage where your sessions run and how this desktop connects."
+		>
 			<ThisMachine workspace={workspace}>
 				<Paired listed={machines === "loading" || machines === "unavailable" ? undefined : machines} />
 			</ThisMachine>
@@ -151,7 +155,11 @@ function Paired({ listed }: { readonly listed: Listed | undefined }) {
 					<Placeholder rows={1} />
 				)
 			) : list.length === 0 && !pairing ? (
-				<EmptyState icon={<MonitorSmartphone size={22} aria-hidden />} title="No Paired Machines" />
+				<EmptyState
+					icon={<MonitorSmartphone size={22} aria-hidden />}
+					title="No paired machines"
+					description="Use Pair to connect another machine to this desktop."
+				/>
 			) : (
 				<FormList
 					open={pairing}
@@ -314,7 +322,12 @@ function SharedWithYou({
 		return (
 			<div aria-disabled className="text-ink-muted">
 				<Section title={title} description={description}>
-					<EmptyState icon={icon} title="No Shared Machines" muted />
+					<EmptyState
+						icon={icon}
+						title="No shared machines"
+						description="Machines shared by workspace members will appear here."
+						muted
+					/>
 				</Section>
 			</div>
 		);

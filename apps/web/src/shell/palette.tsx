@@ -10,6 +10,7 @@ import {
 	Dialog,
 	DialogBackdrop,
 	DialogContent,
+	DialogTitle,
 	Input,
 } from "@codeworksh/ui";
 import { useRegistry, useShell } from "@codeworksh/widget/view";
@@ -59,7 +60,7 @@ export function useAddProject() {
 	return () => setPalette({ open: true, stack: [{ view: { kind: "sources" }, query: "" }], machine });
 }
 
-const VIRTUAL_ROW_HEIGHT = 36;
+const VIRTUAL_ROW_HEIGHT = 48;
 const VIRTUAL_VIEWPORT_HEIGHT = 288;
 const VIRTUAL_OVERSCAN = 6;
 
@@ -155,29 +156,34 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 			}}
 		>
 			<DialogBackdrop />
-			<DialogContent className="w-full max-w-lg p-0 overflow-hidden">
-				<div className="border-b border-[var(--cw-edge)] px-[var(--cw-space-4)] py-[var(--cw-space-3)]">
-					<h2 className="text-[14px] font-semibold text-[var(--cw-ink)]">{prompt.options.title}</h2>
+			<DialogContent className="w-full max-w-lg gap-0 overflow-y-auto p-0 tabular-nums">
+				<div className="flex flex-col gap-2 px-5 pt-5">
+					<DialogTitle className="text-base font-semibold tracking-tight text-balance wrap-anywhere">
+						{prompt.options.title}
+					</DialogTitle>
 					{prompt.kind === "confirm" && prompt.options.description && (
-						<p className="mt-1 text-[12.5px] text-[var(--cw-ink-muted)]">{prompt.options.description}</p>
+						<p className="text-ui leading-relaxed text-pretty wrap-anywhere text-ink-muted">
+							{prompt.options.description}
+						</p>
 					)}
 				</div>
 
 				{prompt.kind === "input" && (
 					<form
-						className="flex flex-col gap-3 p-[var(--cw-space-4)]"
+						className="flex flex-col gap-4 px-5 pt-3 pb-5"
 						onSubmit={(e) => {
 							e.preventDefault();
 							prompt.resolve({ ok: true, value: text });
 						}}
 					>
 						<Input
+							aria-label={prompt.options.title}
 							autoFocus
 							value={text}
 							placeholder={prompt.options.placeholder}
 							onValueChange={(next) => setText(next)}
 						/>
-						<div className="flex items-center justify-between gap-2">
+						<div className="flex flex-wrap items-center justify-between gap-2">
 							<div>
 								{prompt.options.restoreDefault && (
 									<Button
@@ -195,7 +201,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 									Cancel
 								</Button>
 								<Button type="submit" size="sm" variant="primary">
-									{prompt.options.confirm ?? (text ? `Use “${text}”` : "Confirm")}
+									{prompt.options.confirm ?? "Confirm"}
 								</Button>
 							</div>
 						</div>
@@ -203,12 +209,12 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 				)}
 
 				{prompt.kind === "confirm" && (
-					<div className="flex items-center justify-end gap-2 p-[var(--cw-space-4)]">
+					<div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-edge bg-muted/40 px-5 py-3">
 						<button
 							ref={cancelRef}
 							type="button"
 							onClick={() => prompt.resolve({ ok: true, value: false })}
-							className="h-8 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-3 text-[13px] font-medium text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
+							className="h-9 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-3 text-[13px] font-medium text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
 						>
 							{prompt.options.cancel ?? "Cancel"}
 						</button>
@@ -225,8 +231,9 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 
 				{prompt.kind === "pick" && (
 					<div className="flex flex-col">
-						<div className="border-b border-[var(--cw-edge)] p-[var(--cw-space-2)]">
+						<div className="border-b border-edge px-5 pt-3 pb-4">
 							<Input
+								aria-label={prompt.options.title}
 								autoFocus
 								value={text}
 								placeholder={prompt.options.placeholder ?? "Filter options…"}
@@ -266,6 +273,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 									Math.max(VIRTUAL_ROW_HEIGHT * 2, normalizedItems.length * VIRTUAL_ROW_HEIGHT + 8),
 								),
 							}}
+							aria-label={prompt.options.title}
 							className="relative overflow-y-auto p-1"
 						>
 							{normalizedItems.length === 0 ? (
@@ -313,7 +321,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														}
 													}}
 													className={cn(
-														"flex items-center justify-between gap-2 rounded-[var(--cw-radius-sm)] px-2.5 text-left text-[13px]",
+														"flex flex-wrap items-center justify-between gap-2 rounded-[var(--cw-radius-sm)] px-2.5 text-left text-[13px]",
 														idx === activeIdx
 															? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]"
 															: "text-[var(--cw-ink-secondary)]",
@@ -322,9 +330,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 													<div className="min-w-0 flex-1">
 														<div className="truncate font-medium">{item.title}</div>
 														{item.subtitle && (
-															<div className="truncate text-[11px] text-[var(--cw-ink-muted)]">
-																{item.subtitle}
-															</div>
+															<div className="truncate text-xs text-ink-muted">{item.subtitle}</div>
 														)}
 													</div>
 													{prompt.options.multiple && checked && (
@@ -442,6 +448,7 @@ function CommandPaletteDialog() {
 		});
 
 	const run = (action: () => void) => {
+		setRootQuery("");
 		setPalette({ open: false, stack: [] });
 		action();
 	};
@@ -450,13 +457,16 @@ function CommandPaletteDialog() {
 		<CommandDialog
 			open={open}
 			onOpenChange={show}
-			className="flex h-[min(440px,70vh)] flex-col sm:max-w-xl"
+			title={step === undefined ? "Command Palette" : "Add Project"}
+			className={cn(
+				"cw-palette max-h-[min(500px,80dvh)] tabular-nums",
+				step?.view.kind !== "create" && step?.view.kind !== "remote" && "h-[min(500px,80dvh)]",
+			)}
 			command={{
 				value,
 				query: step === undefined ? rootQuery : step.query,
 				onQueryChange: (next) => {
 					if (step === undefined) setRootQuery(next);
-					else setQuery(next);
 				},
 				filter: step === undefined || step.view.kind === "sources" ? "fuzzy" : false,
 				onValueChange: (next) => {
@@ -492,11 +502,12 @@ function CommandPaletteDialog() {
 				<>
 					<CommandInput
 						autoFocus
-						start={<Search size={14} className="shrink-0 text-ink-muted" aria-hidden />}
-						placeholder="Type a command or search…"
+						start={<Search size={16} className="shrink-0 text-ink-muted" aria-hidden />}
+						aria-label="Search commands"
+						placeholder="Search commands…"
 					/>
 					<CommandList className={PALETTE_LIST}>
-						<CommandEmpty>No Results</CommandEmpty>
+						<CommandEmpty>No matching commands</CommandEmpty>
 						{groups.map(([heading, items]) => (
 							<CommandGroup key={heading} heading={heading}>
 								{items.map((cmd) => {
@@ -509,13 +520,13 @@ function CommandPaletteDialog() {
 											onSelect={() => run(() => void cmd.run())}
 										>
 											{Icon !== undefined && (
-												<Icon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+												<Icon size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
 											)}
 											<span className="min-w-0 flex-1 truncate">{cmd.title}</span>
 											{cmd.shortcut !== undefined && (
-												<span className="ml-auto font-mono text-[11px] text-ink-muted">
+												<kbd className="ml-auto shrink-0 font-sans text-xs text-ink-muted">
 													{formatShortcut(cmd.shortcut)}
-												</span>
+												</kbd>
 											)}
 										</CommandItem>
 									);
@@ -527,6 +538,8 @@ function CommandPaletteDialog() {
 								value={ADD_PROJECT}
 								keywords={[
 									"add project",
+									"open project",
+									"open folder",
 									"new project",
 									"folder",
 									"directory",
@@ -537,7 +550,7 @@ function CommandPaletteDialog() {
 								]}
 								onSelect={() => push({ kind: "sources" })}
 							>
-								<FolderPlus size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<FolderPlus size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
 								Add Project…
 							</CommandItem>
 						</CommandGroup>
@@ -547,7 +560,7 @@ function CommandPaletteDialog() {
 								keywords={["appearance", "change theme", "colors", "skin", "settings"]}
 								onSelect={() => run(() => shell.open("codework://settings/appearance", { focus: true }))}
 							>
-								<PaletteIcon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<PaletteIcon size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
 								Appearance Settings…
 							</CommandItem>
 							{SKINS.map((skin) => (

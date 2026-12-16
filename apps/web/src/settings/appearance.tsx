@@ -14,11 +14,7 @@ import {
 } from "../theme";
 import { Keys, Page, Section } from "./blocks";
 
-const SCHEME_META: Record<ColorSchemeId, { readonly icon: typeof Monitor; readonly detail: string }> = {
-	system: { icon: Monitor, detail: "Match OS appearance" },
-	dark: { icon: Moon, detail: "Dark surfaces" },
-	light: { icon: Sun, detail: "Light surfaces" },
-};
+const SCHEME_ICONS = { system: Monitor, light: Sun, dark: Moon } satisfies Record<ColorSchemeId, typeof Monitor>;
 
 /** Miniature workspace preview rendered strictly under the candidate skin + active color scheme. */
 function SkinPreview({ skin, theme }: { readonly skin: SkinId; readonly theme: ResolvedThemeId }) {
@@ -27,7 +23,7 @@ function SkinPreview({ skin, theme }: { readonly skin: SkinId; readonly theme: R
 			data-skin={skin}
 			data-theme={theme}
 			aria-hidden="true"
-			className="flex aspect-16/10 w-full flex-col overflow-hidden bg-[var(--cw-desktop)] text-[var(--cw-ink)]"
+			className="flex pointer-events-none aspect-16/10 w-full flex-col overflow-hidden bg-[var(--cw-desktop)] text-[var(--cw-ink)]"
 		>
 			{/* Titlebar + tabs */}
 			<span className="flex h-6 shrink-0 items-center gap-1 border-b border-[var(--cw-edge)] bg-[var(--cw-desktop)] px-2">
@@ -114,12 +110,16 @@ export function AppearanceSettings() {
 	const resolvedTheme = useAtomValue(resolvedThemeAtom);
 
 	return (
-		<Page title="Appearance" description="Choose how CodeWork looks on this device">
-			<Section title="Color Scheme" description="Follow your system appearance or lock light or dark mode.">
-				<div role="radiogroup" aria-label="Color Scheme" className="grid max-w-xl grid-cols-3 gap-2.5">
+		<Page title="Appearance" description="Choose how CodeWork looks on this device.">
+			<Section title="Color Scheme">
+				<div
+					role="radiogroup"
+					aria-label="Color Scheme"
+					className="grid grid-cols-1 gap-3 @min-[440px]:grid-cols-3"
+				>
 					{COLOR_SCHEMES.map((option) => {
 						const selected = option.id === scheme;
-						const Icon = SCHEME_META[option.id].icon;
+						const Icon = SCHEME_ICONS[option.id];
 						return (
 							<label key={option.id} className="group relative cursor-pointer">
 								<input
@@ -131,16 +131,10 @@ export function AppearanceSettings() {
 									aria-label={option.name}
 									className="peer sr-only"
 								/>
-								<span className="flex items-center gap-2.5 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-frame-top)] px-3 py-2.5 text-ui font-medium text-[var(--cw-ink)] transition-colors duration-100 group-hover:border-[var(--cw-edge-focus)] peer-checked:border-[var(--cw-brand)] peer-checked:bg-[color-mix(in_srgb,var(--cw-brand)_10%,transparent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--cw-ring)]">
-									<Icon
-										size={15}
-										className={
-											selected ? "shrink-0 text-[var(--cw-brand)]" : "shrink-0 text-[var(--cw-ink-muted)]"
-										}
-										aria-hidden
-									/>
-									<span className="min-w-0 flex-1 truncate">{option.name}</span>
-									{selected && <Check size={14} className="shrink-0 text-[var(--cw-brand)]" aria-hidden />}
+								<span className="flex min-h-11 items-center gap-2.5 rounded-md border border-edge bg-frame-top px-3 py-3 group-hover:border-edge-focus peer-checked:border-ink peer-checked:bg-selection-subtle peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-safe:transition-[background-color,border-color] motion-safe:duration-150 motion-safe:ease-out">
+									<Icon size={17} className="shrink-0 text-ink-secondary" aria-hidden />
+									<span className="min-w-0 flex-1 font-medium">{option.name}</span>
+									<Check size={15} className={selected ? "shrink-0" : "invisible shrink-0"} aria-hidden />
 								</span>
 							</label>
 						);
@@ -148,8 +142,8 @@ export function AppearanceSettings() {
 				</div>
 			</Section>
 
-			<Section title="Themes" description="Select a design system theme. More themes and customization coming soon.">
-				<fieldset className="flex max-w-2xl flex-col gap-3">
+			<Section title="Themes">
+				<fieldset className="flex flex-col gap-3">
 					<legend className="sr-only">Themes</legend>
 					<div className="grid grid-cols-1 gap-4 @min-[480px]:grid-cols-2">
 						{SKINS.map((skin) => {
@@ -165,14 +159,11 @@ export function AppearanceSettings() {
 										aria-label={skin.name}
 										className="peer sr-only"
 									/>
-									<span className="flex overflow-hidden rounded-[var(--cw-radius-lg)] border border-[var(--cw-edge)] group-hover:border-[var(--cw-edge-focus)] peer-checked:border-[var(--cw-brand)] peer-checked:ring-1 peer-checked:ring-[var(--cw-brand)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--cw-ring)]">
+									<span className="flex overflow-hidden rounded-[var(--cw-radius-lg)] border border-[var(--cw-edge)] group-hover:border-[var(--cw-edge-focus)] peer-checked:border-[var(--cw-brand)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--cw-ring)]">
 										<SkinPreview skin={skin.id} theme={resolvedTheme} />
 									</span>
 									<span className="mt-2.5 flex items-start justify-between gap-3 px-0.5">
-										<span className="flex min-w-0 flex-col gap-0.5">
-											<span className="text-ui font-medium text-[var(--cw-ink)]">{skin.name}</span>
-											<span className="text-xs text-[var(--cw-ink-muted)]">{skin.description}</span>
-										</span>
+										<span className="text-ui font-medium text-ink">{skin.name}</span>
 										<span
 											aria-hidden="true"
 											className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--cw-edge)] group-has-checked:border-transparent group-has-checked:text-[var(--cw-brand)]"
@@ -187,7 +178,7 @@ export function AppearanceSettings() {
 				</fieldset>
 			</Section>
 
-			<p className="flex max-w-2xl flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-[var(--cw-edge)] pt-4 text-xs text-[var(--cw-ink-muted)]">
+			<p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-[var(--cw-edge)] pt-4 text-xs text-[var(--cw-ink-muted)]">
 				Saved on this device. Switch anytime with <Keys>{isMac ? "⌘K" : "Ctrl+K"}</Keys>
 			</p>
 		</Page>

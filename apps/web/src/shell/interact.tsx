@@ -251,17 +251,28 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 	}, [prompt?.id]);
 
 	if (prompt === undefined) return null;
+	const items =
+		prompt.kind === "pick"
+			? prompt.options.items
+					.map((raw) => (typeof raw === "string" ? { id: raw, title: raw } : raw))
+					.filter((item) => {
+						const q = text.trim().toLowerCase();
+						if (q === "") return true;
+						return (
+							(item.title ?? item.id).toLowerCase().includes(q) ||
+							item.id.toLowerCase().includes(q) ||
+							(item.subtitle?.toLowerCase().includes(q) ?? false)
+						);
+					})
+			: [];
 
 	return (
 		<div
 			data-slot="session-prompt-seat"
-			className="mb-2 rounded-[var(--cw-radius-lg)] border border-[color-mix(in_srgb,var(--cw-warning)_40%,var(--cw-edge))] bg-[var(--cw-frame-top)] p-[var(--cw-space-3)] shadow-xs"
+			className="mb-2 border border-edge bg-frame-top p-3 tabular-nums [overflow-wrap:anywhere]"
 		>
 			<div className="mb-2 flex items-center justify-between gap-2">
-				<div className="flex items-center gap-2 text-[13px] font-medium text-[var(--cw-ink)]">
-					<span className="size-2 shrink-0 rounded-full bg-[var(--cw-warning)]" aria-hidden />
-					<span>{prompt.options.title}</span>
-				</div>
+				<h2 className="text-ui font-medium text-ink">{prompt.options.title}</h2>
 				<Button size="xs" variant="ghost" onClick={() => prompt.resolve({ ok: false, why: "cancelled" })}>
 					Dismiss
 				</Button>
@@ -301,6 +312,7 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 					}}
 				>
 					<Input
+						aria-label={prompt.options.title}
 						autoFocus
 						value={text}
 						placeholder={prompt.options.placeholder}
@@ -328,6 +340,7 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 				<div className="flex flex-col gap-2">
 					{(prompt.options.items.length > 6 || prompt.options.allowOther || prompt.options.placeholder) && (
 						<Input
+							aria-label={prompt.options.title}
 							autoFocus
 							value={text}
 							placeholder={
@@ -337,45 +350,40 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 							onValueChange={(next) => setText(next)}
 						/>
 					)}
-					<div className="max-h-48 overflow-y-auto rounded-[var(--cw-radius-sm)] border border-[var(--cw-edge)] p-1">
-						{prompt.options.items
-							.map((raw) => (typeof raw === "string" ? { id: raw, title: raw } : raw))
-							.filter((item) => {
-								const q = text.trim().toLowerCase();
-								if (q === "") return true;
-								return (
-									(item.title ?? item.id).toLowerCase().includes(q) ||
-									item.id.toLowerCase().includes(q) ||
-									(item.subtitle?.toLowerCase().includes(q) ?? false)
-								);
-							})
-							.map((item) => {
-								const checked = selected.has(item.id);
-								return (
-									<button
-										key={item.id}
-										type="button"
-										onClick={() => {
-											if (prompt.options.multiple) {
-												setSelected((prev) => {
-													const next = new Set(prev);
-													if (next.has(item.id)) next.delete(item.id);
-													else next.add(item.id);
-													return next;
-												});
-											} else {
-												prompt.resolve({ ok: true, value: item.id });
-											}
-										}}
-										className="flex w-full items-center justify-between gap-2 rounded-[var(--cw-radius-xs)] px-2 py-1.5 text-left text-[12.5px] text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)]"
-									>
-										<span className="truncate">{item.title ?? item.id}</span>
-										{prompt.options.multiple && (
-											<span className="text-[11px] text-[var(--cw-brand)]">{checked ? "Selected" : ""}</span>
-										)}
-									</button>
-								);
-							})}
+					<div className="max-h-48 overflow-y-auto [scrollbar-color:var(--cw-scrollbar)_transparent] border border-edge p-1">
+						{items.length === 0 && (
+							<p role="status" className="p-3 text-center text-xs text-ink-muted">
+								No matches
+							</p>
+						)}
+						{items.map((item) => {
+							const checked = selected.has(item.id);
+							return (
+								<button
+									key={item.id}
+									aria-pressed={prompt.options.multiple ? checked : undefined}
+									type="button"
+									onClick={() => {
+										if (prompt.options.multiple) {
+											setSelected((prev) => {
+												const next = new Set(prev);
+												if (next.has(item.id)) next.delete(item.id);
+												else next.add(item.id);
+												return next;
+											});
+										} else {
+											prompt.resolve({ ok: true, value: item.id });
+										}
+									}}
+									className="flex min-h-8 w-full items-center justify-between gap-2 px-2 text-left text-ui text-ink hover:bg-selection-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-selection"
+								>
+									<span className="truncate">{item.title ?? item.id}</span>
+									{prompt.options.multiple && (
+										<span className="shrink-0 text-2xs text-ink-muted">{checked ? "Selected" : ""}</span>
+									)}
+								</button>
+							);
+						})}
 					</div>
 					{prompt.options.allowOther && text.trim() !== "" && (
 						<div className="flex justify-end">

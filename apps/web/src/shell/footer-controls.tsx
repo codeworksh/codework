@@ -8,7 +8,7 @@ import { settingsAddressAtom, workspaceViewAtom } from "./store";
 import { SidebarUpdateButton } from "./update-pill";
 
 const FOOTER_ICON_LINK =
-	"relative grid size-7 shrink-0 place-items-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none before:absolute before:-inset-y-1.5 hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)] data-[active=true]:bg-[var(--cw-selection-hover)] data-[active=true]:text-[var(--cw-ink)]";
+	"relative grid size-7 shrink-0 place-items-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none before:absolute before:-inset-y-1.5 hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)] data-[active=true]:bg-[var(--cw-selection-hover)] data-[active=true]:text-[var(--cw-ink)]";
 
 /**
  * Predictable utility row at the bottom of LP: Settings, Usage, and the update control.

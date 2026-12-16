@@ -127,7 +127,7 @@ export function InvitesPage() {
 						{loading ? (
 							<div
 								aria-hidden
-								className="flex min-h-[156px] flex-col justify-between gap-3.5 rounded-xl bg-frame-top p-4 shadow-(--cw-card-shadow)"
+								className="flex min-h-[156px] flex-col justify-between gap-3.5 rounded-xl border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)"
 							>
 								<div className="flex items-center gap-3.5">
 									<Skeleton className="size-10 shrink-0 rounded-lg" />
@@ -146,7 +146,7 @@ export function InvitesPage() {
 								</div>
 							</div>
 						) : !hasInvites ? (
-							<div className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-xl bg-frame-top px-6 py-9 text-center shadow-(--cw-card-shadow)">
+							<div className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-xl border border-edge bg-frame-top px-6 py-9 text-center shadow-(--cw-card-shadow)">
 								<div className="pointer-events-none grid size-10 place-items-center rounded-lg bg-selection-subtle text-ink-muted select-none">
 									<Users size={18} aria-hidden />
 								</div>
@@ -182,7 +182,7 @@ export function InvitesPage() {
 								return (
 									<article
 										key={invite.id}
-										className="flex flex-col gap-3.5 rounded-xl bg-frame-top p-4 shadow-(--cw-card-shadow)"
+										className="flex flex-col gap-3.5 rounded-xl border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)"
 									>
 										<div className="flex items-start gap-3.5">
 											<Monogram

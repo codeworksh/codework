@@ -1,5 +1,5 @@
 import { useAtomSet } from "@effect/atom-react";
-import { RefreshCw, ExternalLink, ArrowUp, Check, Download, AlertCircle } from "lucide-react";
+import { Hourglass, RefreshCw, ExternalLink, ArrowUp, Check, Download, AlertCircle } from "lucide-react";
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -258,13 +258,14 @@ export function SidebarUpdateButton() {
 			type="button"
 			aria-label={tooltipLabel}
 			aria-disabled={!canInteract}
+			aria-busy={pending || isChecking || desktopDownloading}
 			onClick={() => void onClick()}
 			onMouseEnter={showReleaseNotes ? openNotes : undefined}
 			onMouseLeave={showReleaseNotes ? scheduleCloseNotes : undefined}
 			onFocus={showReleaseNotes ? openNotes : undefined}
 			onBlur={showReleaseNotes ? handleTriggerBlur : undefined}
 			className={cn(
-				"relative grid size-7 shrink-0 place-items-center rounded-full outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default",
+				"relative grid size-7 shrink-0 place-items-center rounded-md outline-none transition-[background-color,color,scale] duration-150 ease-out before:absolute before:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default",
 				canInteract && "active:scale-[0.96]",
 				highlighted
 					? cn(
@@ -303,11 +304,7 @@ export function SidebarUpdateButton() {
 				</span>
 			) : iconState === "downloaded" ? (
 				<>
-					<RefreshCw
-						size={15}
-						className={`text-ink ${pending ? "animate-spin motion-reduce:animate-none" : ""}`}
-						aria-hidden
-					/>
+					<RefreshCw size={15} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
 						className={`pointer-events-none absolute right-0 bottom-0 grid size-3 place-items-center rounded-full text-white ring-[1.5px] ring-sidebar ${
@@ -339,12 +336,10 @@ export function SidebarUpdateButton() {
 				</>
 			) : iconState === "up-to-date" ? (
 				<Check size={15} className="text-success" aria-hidden />
+			) : iconState === "checking" ? (
+				<Hourglass size={15} aria-hidden />
 			) : (
-				<RefreshCw
-					size={15}
-					className={iconState === "checking" ? "animate-spin motion-reduce:animate-none" : undefined}
-					aria-hidden
-				/>
+				<RefreshCw size={15} aria-hidden />
 			)}
 		</button>
 	);

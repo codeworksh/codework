@@ -103,7 +103,7 @@ function Missing() {
 	return (
 		<div className="relative">
 			<Back />
-			<div className="mx-auto flex w-full max-w-settings flex-col px-5 pt-16 pb-16 text-ui sm:px-8">
+			<div className="mx-auto flex w-full max-w-3xl flex-col px-5 pt-12 pb-16 text-ui sm:px-8">
 				<h1 className="sr-only">Machine Not Found</h1>
 				<EmptyState
 					icon={<Unlink size={22} aria-hidden />}

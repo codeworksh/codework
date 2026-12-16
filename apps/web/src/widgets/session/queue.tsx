@@ -165,7 +165,7 @@ export const Queue = memo(function Queue({
 											clipPath: `inset(0 0 ${ROW - PEEK}px 0)`,
 										}),
 							}}
-							className={`group relative flex h-8 min-w-0 items-center ${trayCard} border-ink/10 bg-(--cw-composer) transition-[margin,opacity,border-radius,background-color,clip-path] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none ${spread && index > 0 ? "rounded-t-none" : "rounded-t-lg"} ${spread && behind && last ? "rounded-b-lg border-b" : ""} ${hidden ? "opacity-0" : ""} ${pending ? "text-ink-muted" : ""}`}
+							className={`group relative flex h-8 min-w-0 items-center ${trayCard} border-ink/10 bg-(--cw-composer) transition-[translate,opacity] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none ${spread && index > 0 ? "rounded-t-none" : "rounded-t-lg"} ${spread && behind && last ? "rounded-b-lg border-b" : ""} ${hidden ? "opacity-0" : ""} ${pending ? "text-ink-muted" : ""}`}
 						>
 							<div
 								className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-200 ease-out ${spread || depth === 0 ? "" : "opacity-0"}`}
@@ -176,7 +176,7 @@ export const Queue = memo(function Queue({
 										role="img"
 										aria-label="Parked: runs with your next message"
 										title="Runs with your next message"
-										className="size-1.5 shrink-0 animate-pulse rounded-full bg-ink-muted motion-reduce:animate-none"
+										className="size-1.5 shrink-0 bg-ink-muted"
 									/>
 								)}
 								{draft !== undefined ? (

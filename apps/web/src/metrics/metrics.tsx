@@ -191,14 +191,14 @@ function Stats({ metrics, period }: { readonly metrics: Metrics; readonly period
 		<div className="grid grid-cols-1 gap-4 @lg:grid-cols-3">
 			{tiles.map((tile) => (
 				<section key={tile.key} className="flex min-w-0 flex-col gap-1 rounded-lg border border-edge p-4">
-					<h2 className="text-2xs text-ink-muted">{tile.label}</h2>
+					<h2 className="text-xs font-medium text-ink-secondary">{tile.label}</h2>
 					<div className="flex items-baseline justify-between gap-2">
-						<span className="truncate text-[22px] leading-7 font-semibold tracking-tight text-ink tabular-nums">
+						<span className="truncate text-2xl leading-7 font-semibold tracking-tight text-ink tabular-nums">
 							{tile.value}
 						</span>
 						<Delta ratio={change(totals[tile.key], previous?.[tile.key])} period={period} />
 					</div>
-					<span className="h-4 truncate text-2xs text-ink-muted tabular-nums">{tile.hint}</span>
+					<span className="h-4 truncate text-xs text-ink-muted tabular-nums">{tile.hint}</span>
 					<Spark values={trend(metrics, tile.key)} className="mt-2 h-8 w-full" />
 				</section>
 			))}
@@ -868,7 +868,7 @@ function Cache({ metrics }: { readonly metrics: Metrics }) {
 				<div className="flex flex-col gap-1">
 					<span className="text-2xs text-ink-muted">Cache Hit Rate</span>
 					<div className="flex items-baseline justify-between gap-2">
-						<span className="text-[22px] leading-7 font-semibold tracking-tight text-ink tabular-nums">
+						<span className="text-2xl leading-7 font-semibold tracking-tight text-ink tabular-nums">
 							{hit === null ? "–" : formatPercent(hit)}
 						</span>
 						<Delta

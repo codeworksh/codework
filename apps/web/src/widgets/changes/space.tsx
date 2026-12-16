@@ -64,11 +64,13 @@ export function Space({ space, status }: { readonly space: string; readonly stat
 	const environment = where === null ? undefined : environmentOf(where, machine);
 	return (
 		// Narrow, the freshness goes first, then the environment's name; the branch is cut; the folder stays.
-		<div className="flex h-7 shrink-0 items-center gap-3 border-b border-edge px-3 text-2xs whitespace-nowrap text-ink-muted">
+		<div className="flex h-7 shrink-0 items-center gap-2 border-b border-edge px-2 @sm:gap-3 @sm:px-3 text-2xs whitespace-nowrap text-ink-muted">
 			{where !== null && (
-				<span title={where.location} className="flex shrink-0 items-center gap-1.5 font-medium text-ink">
+				<span title={where.location} className="flex min-w-0 max-w-1/3 items-center gap-1.5 font-medium text-ink">
 					<Folder className="size-3 shrink-0 text-ink-muted" aria-hidden />
-					{where.location.split(/[\\/]/).findLast((part) => part !== "") ?? where.location}
+					<span className="truncate">
+						{where.location.split(/[\\/]/).findLast((part) => part !== "") ?? where.location}
+					</span>
 				</span>
 			)}
 			{branch !== undefined && (
@@ -81,7 +83,7 @@ export function Space({ space, status }: { readonly space: string; readonly stat
 				</span>
 			)}
 			{environment !== undefined && (
-				<span title={environment.title} className="flex shrink-0 items-center gap-1.5">
+				<span title={environment.title} className="flex shrink-0 items-center gap-1.5 @max-xs:hidden">
 					<environment.icon className="size-3 shrink-0" aria-hidden />
 					<span className="@max-lg:sr-only">{environment.label}</span>
 				</span>
@@ -100,7 +102,7 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 	const shared = threads.length > 1;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-ink">
+			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-ink">
 				<MessagesSquare className="size-3 shrink-0" aria-hidden />
 				<span className="tabular-nums">{shared ? `Shared by ${threads.length} Threads` : "1 Thread"}</span>
 				<ChevronDown className="size-2.5 shrink-0 text-ink-muted" aria-hidden />

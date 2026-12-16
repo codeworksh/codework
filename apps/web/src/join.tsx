@@ -51,7 +51,7 @@ export function Join() {
 				>
 					<div className="flex flex-col items-center gap-2 text-center">
 						<h1 className="text-xl font-semibold tracking-tight text-balance">Create a Workspace</h1>
-						<p className="text-ui text-ink-muted text-balance">Start a Workspace for your Team &amp; Projects</p>
+						<p className="text-ui text-ink-muted text-balance">Bring your team and projects together.</p>
 					</div>
 					<div className="flex flex-col gap-6">
 						<div className="flex flex-col gap-2">
@@ -60,7 +60,7 @@ export function Join() {
 							</label>
 							<Input
 								id="workspace-name"
-								className="h-9"
+								className="h-10"
 								value={name}
 								onChange={(event) => {
 									setName(event.target.value);
@@ -84,7 +84,7 @@ export function Join() {
 								</p>
 							)}
 						</div>
-						<Button type="submit" size="lg" disabled={pending}>
+						<Button type="submit" variant="primary" size="lg" className="h-10" disabled={pending}>
 							{pending ? "Creating…" : "Create Workspace"}
 						</Button>
 					</div>

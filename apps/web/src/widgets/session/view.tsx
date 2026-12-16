@@ -1,4 +1,4 @@
-import { ChevronRight, Loader2, Eye, Folder, X } from "lucide-react";
+import { ChevronRight, Clock, Eye, Folder, X } from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
@@ -728,7 +728,7 @@ function Conversation({
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
 			{!compact && (
-				<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-edge px-3 select-none">
+				<div className="flex h-pane shrink-0 items-center justify-between gap-2 border-b border-edge px-3 select-none">
 					<div className="flex min-w-0 items-center gap-1.5 text-xs">
 						{projectName !== undefined && (
 							<>
@@ -855,7 +855,7 @@ function Loading({ prompt }: { readonly prompt: HistoryEntry | undefined }) {
  * (see `.loading-caret`). It runs only while on screen and its window is shown.
  */
 function LoadingCaret() {
-	return <span role="status" aria-label="Loading messages" className="block h-4 w-2 animate-pulse bg-ink" />;
+	return <span role="status" aria-label="Loading messages" className="block h-4 w-2 bg-ink-muted" />;
 }
 
 const turnKey = (turn: Turn) => turn.user?.id ?? turn.replies[0]?.id ?? "empty";
@@ -1072,7 +1072,11 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 					{last?.error !== undefined ? (
 						<p className="px-4 py-1 text-xs text-destructive">{last.error}</p>
 					) : (
-						interrupted && <p className="px-4 py-1 text-xs text-ink-muted">Interrupted</p>
+						interrupted && (
+							<p className="flex items-center gap-1.5 px-4 py-1 text-xs text-ink-muted before:size-1.5 before:rounded-full before:bg-warning">
+								Interrupted
+							</p>
+						)
 					)}
 				</Message>
 			)}
@@ -1134,9 +1138,11 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 			{provenance !== undefined && (
 				<div
 					data-slot="handoff-provenance"
-					className="mb-1 inline-flex items-center gap-1.5 rounded-sm border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--cw-ink-muted)]"
+					className="mb-1 flex w-fit max-w-full items-center border border-edge bg-frame px-1.5 py-0.5 text-2xs font-medium text-ink-muted"
 				>
-					<span>From {provenance.fromTitle}</span>
+					<span className="truncate" title={provenance.fromTitle}>
+						From {provenance.fromTitle}
+					</span>
 				</div>
 			)}
 			{text !== "" && (
@@ -1340,7 +1346,7 @@ function WorkLog({
 			<Logo
 				className={
 					expandable
-						? `transition-[opacity,transform] duration-150 ease-out group-hover:scale-90 group-hover:opacity-0 group-focus-visible:scale-90 group-focus-visible:opacity-0 ${
+						? `transition-[opacity,scale,rotate] duration-150 ease-out group-hover:scale-90 group-hover:opacity-0 group-focus-visible:scale-90 group-focus-visible:opacity-0 ${
 								open ? "scale-90 opacity-0" : ""
 							}`
 						: ""
@@ -1348,7 +1354,7 @@ function WorkLog({
 			/>
 			{expandable && (
 				<ChevronRight
-					className={`absolute size-3.5 text-ink-muted transition-[opacity,transform] duration-150 ease-out ${
+					className={`absolute size-3.5 text-ink-muted transition-[opacity,scale,rotate] duration-150 ease-out ${
 						open
 							? "scale-100 rotate-90 opacity-100"
 							: "scale-90 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100"
@@ -1359,10 +1365,10 @@ function WorkLog({
 		</span>
 	);
 	const text = live ? (
-		<span className="min-w-0 truncate text-body text-ink-muted">{label}</span>
+		<span className="min-w-0 truncate text-body text-ink-muted tabular-nums">{label}</span>
 	) : (
 		<span
-			className={`min-w-0 flex-1 truncate text-body text-ink-muted ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
+			className={`min-w-0 flex-1 truncate text-body text-ink-muted tabular-nums ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
 		>
 			{label}
 		</span>
@@ -1382,7 +1388,7 @@ function WorkLog({
 				aria-expanded={open}
 				aria-label={open ? "Hide the work" : "Show the work"}
 				onClick={() => setOverride(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				className="group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				{icon}
 				{text}
@@ -1453,27 +1459,13 @@ const WorkRow = memo(function WorkRow({ part, reply, at, live = false }: Step & 
 });
 
 function WorkStepDetail({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
-	const [rendered, setRendered] = useState(open);
-	if (open && !rendered) setRendered(true);
-	if (!rendered) return null;
-	return (
-		<div
-			inert={!open || undefined}
-			className={`grid transition-[grid-template-rows,opacity] duration-180 ease-out ${
-				open
-					? "grid-rows-[1fr] opacity-100 starting:grid-rows-[0fr] starting:opacity-0"
-					: "grid-rows-[0fr] opacity-0"
-			}`}
-		>
-			<div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
-		</div>
-	);
+	return open ? <div className="min-w-0">{children}</div> : null;
 }
 
 function StepChevron({ open }: { readonly open: boolean }) {
 	return (
 		<ChevronRight
-			className={`size-3.5 shrink-0 text-ink-muted transition-[transform,opacity] duration-150 ease-out ${
+			className={`size-3.5 shrink-0 text-ink-muted transition-[rotate,opacity] duration-150 ease-out ${
 				open
 					? "rotate-90 opacity-100"
 					: "pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:opacity-100"
@@ -1501,7 +1493,7 @@ function ThinkingWorkRow({
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="min-w-0 flex-1 truncate text-body text-ink-muted group-hover:text-ink-secondary">
 					{open ? "Thinking" : summary}
@@ -1526,7 +1518,7 @@ function NoteWorkRow({ text }: { readonly text: string }) {
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="min-w-0 flex-1 truncate text-body text-ink-secondary transition-colors duration-150 ease-out group-hover:text-ink">
 					{summary}
@@ -1558,7 +1550,7 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-code">
 					<span className={`shrink-0 font-sans text-body ${failed ? "text-destructive" : "text-ink-muted"}`}>
@@ -1586,14 +1578,14 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 						))}
 				</span>
 				{running ? (
-					<Loader2 className="size-3.5 shrink-0 animate-spin text-ink-muted" aria-hidden />
+					<Clock className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 				) : (
 					failed && <X className="size-3.5 shrink-0 text-destructive" strokeWidth={2.25} aria-hidden />
 				)}
 				<StepChevron open={open} />
 			</button>
 			<WorkStepDetail open={open}>
-				<div className="flex flex-col gap-2 py-1.5 font-mono text-xs">
+				<div className="flex flex-col gap-2 py-1.5 font-mono text-code">
 					<pre className="overflow-x-auto whitespace-pre-wrap text-ink-muted">
 						{JSON.stringify(call.arguments, null, 2)}
 					</pre>

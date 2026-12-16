@@ -1,4 +1,4 @@
-import { Check, Copy } from "lucide-react";
+import { CopyButton } from "./message";
 import { useAtomValue } from "@effect/atom-react";
 import {
 	type ComponentProps,
@@ -9,7 +9,6 @@ import {
 	memo,
 	type ReactNode,
 	use,
-	useEffect,
 	useMemo,
 	useState,
 } from "react";
@@ -38,37 +37,6 @@ function fence(children: ReactNode) {
 	return { language: /language-(\S+)/.exec(className)?.[1], code: text.replace(/\n$/, "") };
 }
 
-function CopyButton({ text }: { readonly text: string }) {
-	const [copied, setCopied] = useState(false);
-	useEffect(() => {
-		if (!copied) return;
-		const timer = setTimeout(() => setCopied(false), 1500);
-		return () => clearTimeout(timer);
-	}, [copied]);
-	return (
-		<button
-			type="button"
-			aria-label={copied ? "Copied" : "Copy code"}
-			title={copied ? "Copied" : "Copy code"}
-			className="grid size-6 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink active:scale-95"
-			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-		>
-			<Copy
-				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
-					copied ? "scale-75 opacity-0 blur-[2px]" : "scale-100 opacity-100"
-				}`}
-				aria-hidden
-			/>
-			<Check
-				className={`col-start-1 row-start-1 size-3.5 transition-[transform,opacity,filter] duration-150 ease-out ${
-					copied ? "scale-100 opacity-100" : "scale-75 opacity-0 blur-[2px]"
-				}`}
-				aria-hidden
-			/>
-		</button>
-	);
-}
-
 /** A fenced code block: its language and a copy button above the code, highlighted for the palette. */
 function CodeBlock(props: ComponentProps<"pre"> & ExtraProps) {
 	const block = fence(props.children);
@@ -78,9 +46,9 @@ function CodeBlock(props: ComponentProps<"pre"> & ExtraProps) {
 	if (block === undefined) return <pre className={preClass}>{props.children}</pre>;
 	return (
 		<div className="my-4 overflow-hidden rounded-lg border border-ink/10 bg-muted first:mt-0 last:mb-0">
-			<div className="flex min-h-9 items-center justify-between border-b border-ink/10 pr-2 pl-3 font-mono text-xs font-medium text-ink-muted select-none">
+			<div className="flex min-h-9 items-center justify-between border-b border-edge bg-frame-top pr-1 pl-3 font-mono text-xs font-medium text-ink-muted select-none">
 				<span className="truncate lowercase">{block.language ?? "text"}</span>
-				<CopyButton text={block.code} />
+				<CopyButton label="Copy code" text={block.code} />
 			</div>
 			<pre className={preClass}>
 				{highlighted === undefined ? <code>{block.code}</code> : <HighlightedCode lines={highlighted} />}
@@ -89,7 +57,7 @@ function CodeBlock(props: ComponentProps<"pre"> & ExtraProps) {
 	);
 }
 
-const preClass = "overflow-x-auto px-3 py-2.5 font-mono text-xs leading-5 text-ink";
+const preClass = "overflow-x-auto px-3 py-2.5 font-mono text-code text-ink";
 const Table = styled("table", "w-full border-collapse text-xs");
 
 const components: Components = {
@@ -97,14 +65,14 @@ const components: Components = {
 	ul: styled("ul", "my-2 list-disc pl-6"),
 	ol: styled("ol", "my-2 list-decimal pl-6"),
 	li: styled("li", "my-0.5"),
-	h1: styled("h1", "mt-5 mb-2 text-xl font-semibold tracking-tight text-ink first:mt-0"),
-	h2: styled("h2", "mt-4 mb-2 text-lg font-semibold tracking-tight text-ink first:mt-0"),
-	h3: styled("h3", "mt-3 mb-1.5 text-2xs font-semibold tracking-wider text-ink uppercase first:mt-0"),
+	h1: styled("h1", "mt-5 mb-2 text-xl font-semibold tracking-tight text-balance text-ink first:mt-0"),
+	h2: styled("h2", "mt-4 mb-2 text-lg font-semibold tracking-tight text-balance text-ink first:mt-0"),
+	h3: styled("h3", "mt-3 mb-1.5 text-sm font-semibold text-balance text-ink first:mt-0"),
 	strong: styled("strong", "font-semibold text-ink"),
 	blockquote: styled("blockquote", "my-3 border-l-4 border-ink/20 pl-4 text-ink-muted"),
 	hr: styled("hr", "my-5 border-0 border-t border-ink/10"),
 	pre: CodeBlock,
-	code: styled("code", "rounded-sm bg-ink/8 px-1.5 py-0.5 font-mono text-xs text-ink"),
+	code: styled("code", "rounded-sm bg-ink/8 px-1 py-px font-mono text-xs text-ink"),
 	th: styled("th", "border-b border-ink/10 px-2.5 py-2 text-left font-semibold text-ink"),
 	td: styled("td", "border-t border-ink/5 px-2.5 py-2 align-top"),
 	a: (props) => {
@@ -112,7 +80,7 @@ const components: Components = {
 		delete rest.node;
 		return createElement("a", {
 			...rest,
-			className: "text-link hover:underline",
+			className: "text-link underline decoration-ink/35 underline-offset-3 hover:decoration-current",
 			target: "_blank",
 			rel: "noreferrer",
 		});

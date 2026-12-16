@@ -56,7 +56,7 @@ function machineDescription(machine: UiMcpMachineStatus, masterEnabled: boolean)
 		return machine.id === LOCAL_SERVER ? "Enabled by default once Desktop Connect is on." : "Off by default.";
 	}
 	if (machine.id === LOCAL_SERVER) {
-		return "Local CodeWork server on this computer. Direct UI tools over Host RPC.";
+		return "Local CodeWork server on this computer.";
 	}
 	return machine.accessMode === "owner"
 		? "Owned remote machine over Relay. Mutations are pinned to this machine."
@@ -96,24 +96,24 @@ export function DesktopConnectSettings() {
 	return (
 		<Page
 			title="Desktop Connect"
-			description="Let agents running on your local or remote CodeWork machines interact with this desktop UI over a reverse MCP bridge."
+			description="Choose which machines and local tools can control this desktop through MCP."
 		>
 			{status === null ? (
-				<Section title="Desktop Connect">
+				<Section title="Desktop access">
 					<Placeholder rows={3} />
 				</Section>
 			) : (
 				<>
-					<Section title="Desktop Connect">
+					<Section title="Desktop access">
 						<Group>
 							<Row
 								title="Enable Desktop Connect"
 								description={
 									status.enabled
 										? status.clientConnected
-											? "Desktop UI bridge is active for enabled machines."
-											: "Enabled · waiting for desktop window."
-										: "Off by default. Exposes desktop UI tools and resources (ui://*) directly to enabled machines."
+											? "Enabled machines can control this desktop."
+											: "Waiting for the desktop window…"
+										: "Turn on access to desktop tools and resources for the machines below."
 								}
 							>
 								<Switch
@@ -132,8 +132,8 @@ export function DesktopConnectSettings() {
 					</Section>
 
 					<Section
-						title="Machines (Host RPC Bridge)"
-						description="This Machine is on by default when Desktop Connect is enabled. Remote paired and owned machines are off by default and strictly pinned to their own sessions."
+						title="Machine access"
+						description="This machine has access by default. Remote machines need permission and can only control their own sessions."
 					>
 						<Group>
 							{status.machines.map((machine) => {
@@ -143,7 +143,7 @@ export function DesktopConnectSettings() {
 									<Row
 										key={machine.id}
 										title={
-											<span className="flex items-center gap-2">
+											<span className="flex flex-wrap items-center gap-2">
 												<span>{machine.id === LOCAL_SERVER ? "This Machine" : machine.name}</span>
 												<StatusDot tone={badge.tone}>{badge.label}</StatusDot>
 											</span>
@@ -167,8 +167,8 @@ export function DesktopConnectSettings() {
 					</Section>
 
 					<Section
-						title="External Local Clients (Loopback HTTP)"
-						description="Optional 127.0.0.1 MCP endpoint for external local tools outside CodeWork. Off by default."
+						title="Local MCP clients"
+						description="Allow tools outside CodeWork to connect over HTTP on 127.0.0.1. This is off by default."
 					>
 						<Group>
 							<Row
@@ -204,7 +204,7 @@ export function DesktopConnectSettings() {
 							{status.running && status.token !== null && (
 								<Row
 									title="Bearer Token"
-									description="Dedicated token for external loopback MCP clients (separate from the app server RPC credential)."
+									description="Use this token only with local MCP clients. Keep it private."
 								>
 									<div className="flex items-center gap-2" data-agent-secret="true">
 										<Button

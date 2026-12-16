@@ -70,7 +70,7 @@ export function SidebarUpdateCapsule({
 			<div
 				ref={setAnchorEl}
 				className={cn(
-					"flex h-7 min-w-0 items-center gap-1 rounded-full border text-2xs font-medium",
+					"flex h-7 min-w-0 items-center gap-1 rounded-md border text-2xs font-medium",
 					hasInlineAction && "pr-1",
 					failed
 						? "border-destructive/35 bg-destructive/10 text-destructive"
@@ -84,8 +84,9 @@ export function SidebarUpdateCapsule({
 								render={
 									<button
 										type="button"
+										aria-busy={busy}
 										className={cn(
-											"relative flex h-full min-w-0 items-center gap-1.5 rounded-full pl-2 outline-none before:absolute before:-inset-y-[7px] before:inset-x-0 focus-visible:ring-2 focus-visible:ring-ring",
+											"relative flex h-full min-w-0 items-center gap-1.5 rounded-md pl-2 outline-none before:absolute before:-inset-y-[7px] before:inset-x-0 focus-visible:ring-2 focus-visible:ring-ring",
 											hasInlineAction ? "pr-1" : "pr-2.5",
 											failed ? "hover:bg-destructive/15" : "hover:bg-selection-hover",
 										)}
@@ -93,14 +94,7 @@ export function SidebarUpdateCapsule({
 										{failed ? (
 											<AlertCircle size={13} className="shrink-0 text-destructive" aria-hidden />
 										) : (
-											<RefreshCw
-												size={13}
-												className={cn(
-													"shrink-0",
-													busy ? "animate-spin text-brand motion-reduce:animate-none" : "text-ink",
-												)}
-												aria-hidden
-											/>
+											<RefreshCw size={13} className="shrink-0 text-ink" aria-hidden />
 										)}
 										<span className="truncate tabular-nums">{summary}</span>
 									</button>
@@ -116,7 +110,7 @@ export function SidebarUpdateCapsule({
 					<button
 						type="button"
 						onClick={postponeUpdateRestart}
-						className="relative shrink-0 rounded-full bg-ink/8 px-2 py-0.5 text-2xs font-medium text-ink outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-ink/14 focus-visible:ring-2 focus-visible:ring-ring"
+						className="relative shrink-0 rounded-md bg-ink/8 px-2 py-0.5 text-2xs font-medium text-ink outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-ink/14 focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						Later
 					</button>
@@ -125,7 +119,7 @@ export function SidebarUpdateCapsule({
 					<button
 						type="button"
 						onClick={retryFailedUpdateRun}
-						className="relative shrink-0 rounded-full bg-destructive/15 px-2 py-0.5 text-2xs font-medium text-destructive outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-destructive/25 focus-visible:ring-2 focus-visible:ring-ring"
+						className="relative shrink-0 rounded-md bg-destructive/15 px-2 py-0.5 text-2xs font-medium text-destructive outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-destructive/25 focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						Retry
 					</button>

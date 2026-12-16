@@ -51,10 +51,12 @@ function ShelfHeader({
 }) {
 	return (
 		<div className="flex items-center justify-between gap-3">
-			<h2 className="flex items-center text-section font-medium">
+			<h2 className="flex items-center text-section font-semibold tracking-tight">
 				<span>{title}</span>
 				{count !== undefined && count > 0 && (
-					<span className="whitespace-pre text-ink-muted tabular-nums"> · {count}</span>
+					<span className="ml-2 bg-selection px-1.5 py-0.5 text-xs font-medium tracking-normal text-ink-muted tabular-nums">
+						{count}
+					</span>
 				)}
 			</h2>
 			{onAction !== undefined && (
@@ -66,7 +68,7 @@ function ShelfHeader({
 					<span>{actionLabel}</span>
 					<ChevronRight
 						size={12}
-						className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
+						className="transition-transform duration-150 ease-(--ease-out) motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
 						aria-hidden
 					/>
 				</button>
@@ -136,13 +138,13 @@ function TwoColShelfGrid({
 							<DirectoryMark spec={spec} />
 							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span className="truncate text-ui font-medium text-ink">{spec.name}</span>
-								<span className="truncate text-xs font-book text-ink-muted">{spec.description}</span>
+								<span className="line-clamp-2 text-xs leading-relaxed text-ink-muted">{spec.description}</span>
 							</div>
 							<Button
 								type="button"
 								variant="outline"
 								size="xs"
-								className="h-7 w-[4.75rem] shrink-0 justify-center rounded-lg text-xs"
+								className="h-8 w-[4.75rem] shrink-0 justify-center rounded-lg text-xs"
 								aria-label={`${isOpen ? "Close" : "Connect"} ${spec.name}`}
 								aria-expanded={isOpen}
 								onClick={() => onToggle(isOpen ? null : key)}
@@ -155,7 +157,7 @@ function TwoColShelfGrid({
 
 				return (
 					<div key={left.id} data-connector className="border-b border-edge/50 py-1">
-						<div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+						<div className={right ? "grid grid-cols-1 gap-x-6 gap-y-1 @min-[560px]:grid-cols-2" : undefined}>
 							{renderCell(left, leftKey)}
 							{right !== undefined && rightKey !== null && renderCell(right, rightKey)}
 						</div>
@@ -325,7 +327,7 @@ export function ConnectorsDirectory({
 								</span>
 								<span className="flex flex-col gap-0.5 text-xs font-book text-ink-muted">
 									<span className="line-clamp-1 text-pretty">{spec.description}</span>
-									<span className="text-2xs text-ink-muted/80">
+									<span className="text-2xs text-ink-muted">
 										{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 									</span>
 								</span>
@@ -367,21 +369,21 @@ export function ConnectorsDirectory({
 				{pairs.map(([left, right]) => (
 					<div
 						key={left.id}
-						className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-edge/50 py-1 sm:grid-cols-2"
+						className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-edge/50 py-1 @min-[560px]:grid-cols-2"
 					>
 						{[left, ...(right ? [right] : [])].map((cat) => (
 							<button
 								key={cat.id}
 								type="button"
 								onClick={() => openDrill({ kind: "category", categoryId: cat.id })}
-								className="group -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-[background-color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+								className="group -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-[background-color,scale] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96]"
 							>
 								<span className="truncate font-medium text-ink">{cat.name}</span>
 								<div className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
 									<span className="tabular-nums">{categoryCounts.get(cat.id) ?? 0}</span>
 									<ChevronRight
 										size={12}
-										className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
+										className="transition-transform duration-150 ease-(--ease-out) motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
 										aria-hidden
 									/>
 								</div>

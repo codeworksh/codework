@@ -49,7 +49,7 @@ export function Composer({
 		<div className="w-full">
 			<form
 				className={cn(
-					"composer-surface relative z-10 flex flex-col transition-colors duration-120 focus-within:border-edge-focus",
+					"composer-surface relative z-10 flex flex-col focus-within:border-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-out",
 					className,
 				)}
 				onSubmit={(event) => {
@@ -84,22 +84,25 @@ export function Composer({
 						placeholder={placeholder}
 						aria-label="Prompt"
 						// Grows with its text, from two lines (one when compact) up to about seven, then scrolls.
-						className={`block max-h-40 w-full resize-none bg-transparent text-sm leading-5.5 text-ink outline-none [field-sizing:content] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-ink-muted/70 ${compact ? "min-h-5.5" : "min-h-11"}`}
+						className={`block max-h-40 w-full resize-none bg-transparent text-sm leading-5.5 text-ink outline-none [field-sizing:content] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-ink-muted ${compact ? "min-h-5.5" : "min-h-11"}`}
 					/>
 				</div>
-				<div className="flex items-center gap-1 px-2 pb-2.5">
+				<div className="flex items-center gap-2 px-3 pb-3">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-2xs text-ink">{controls}</div>
 					<div className="flex shrink-0 items-center gap-1">{actions}</div>
 				</div>
 			</form>
 			{tray !== undefined && (
-				<div className="flex min-w-0 items-center gap-2.5 overflow-hidden px-[15px] pt-1.5 text-ui text-ink-muted">
+				<div className="flex min-w-0 items-center gap-2.5 overflow-hidden px-3 pt-1.5 text-ui text-ink-muted">
 					{tray}
 				</div>
 			)}
 		</div>
 	);
 }
+
+const actionClass =
+	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.96] disabled:bg-selection-strong disabled:text-ink-muted";
 
 export function ComposerSubmit({
 	label,
@@ -115,15 +118,15 @@ export function ComposerSubmit({
 			type="submit"
 			aria-label={label}
 			disabled={disabled}
-			className="grid size-6.5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground transition-[transform,background-color,color,opacity] duration-150 ease-out outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-frame enabled:active:scale-95 disabled:pointer-events-none disabled:bg-primary/30 disabled:text-primary-foreground/40"
+			className={actionClass}
 			title={title ?? `${label} (Enter)`}
 		>
-			<ArrowUp className="size-3.5" strokeWidth={2.25} aria-hidden />
+			<ArrowUp className="size-4" strokeWidth={2.25} aria-hidden />
 		</button>
 	);
 }
 
-/** The round primary action at the composer's corner. */
+/** The primary action at the composer's corner. */
 export function ComposerButton({
 	label,
 	disabled,
@@ -143,7 +146,7 @@ export function ComposerButton({
 			title={label}
 			disabled={disabled}
 			onClick={onClick}
-			className="grid size-6.5 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground transition-[transform,background-color,color,opacity] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring enabled:hover:bg-primary/90 enabled:active:scale-95 disabled:bg-primary/30 disabled:text-primary-foreground/40 starting:scale-95 starting:opacity-0"
+			className={actionClass}
 		>
 			{children}
 		</button>

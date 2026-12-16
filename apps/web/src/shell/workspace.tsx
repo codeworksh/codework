@@ -37,7 +37,7 @@ export function WorkspaceSwitcher() {
 	const personal = workspace === undefined || Relay.isPersonalWorkspace(workspace);
 	return (
 		<Menu onOpenChange={(open) => open && refreshInvites()}>
-			<MenuTrigger className="flex h-8 max-w-full items-center gap-2 self-start rounded-md px-1.5 text-left text-ui text-ink outline-none transition-colors duration-150 ease-out hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
+			<MenuTrigger className="flex h-8 max-w-full items-center gap-2 self-start rounded-md pr-1.5 pl-2 text-left text-ui text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-selection">
 				<Monogram id={id} name={name} />
 				<span className="min-w-0 truncate font-medium">{name}</span>
 				{inviteCount > 0 && (

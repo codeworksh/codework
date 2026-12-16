@@ -174,9 +174,9 @@ export function MachineRow({
 	const settingsNavigate = useSettingsNavigate();
 	return (
 		<div
-			className={`relative flex min-h-15 items-center gap-4 px-4 py-3 ring-ring ring-inset first:rounded-t-[10px] last:rounded-b-[10px] has-[button:focus-visible]:ring-2 ${open === undefined ? "" : "hover:bg-ink/3"} ${className}`}
+			className={`relative flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 ring-ring ring-inset first:rounded-t-lg last:rounded-b-lg has-[button:focus-visible]:ring-2 ${open === undefined ? "" : "hover:bg-ink/3"} ${className}`}
 		>
-			<span className="flex min-w-0 flex-1 flex-col gap-1">
+			<span className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
 				<span className="flex min-w-0 items-center gap-2">
 					{open === undefined ? (
 						<span className="truncate font-medium" title={name}>
@@ -200,11 +200,11 @@ export function MachineRow({
 			</span>
 			{/* A column of its own, centred in the row like the status, so the ids line up down the list. */}
 			{id !== undefined && (
-				<span className="flex w-36 shrink-0 items-center gap-1 text-xs font-book text-ink-muted">
+				<span className="flex w-36 shrink-0 items-center gap-1 font-mono text-xs text-ink-muted">
 					<span className="truncate tabular-nums" title={id}>
 						{shortId(id)}
 					</span>
-					<CopyButton value={id} label={`Copy ID of ${name}`} className="size-5 shrink-0 before:-inset-2.5" />
+					<CopyButton value={id} label={`Copy ID of ${name}`} className="size-7 shrink-0 before:-inset-1.5" />
 				</span>
 			)}
 			<span className="w-32 shrink-0">{status}</span>
@@ -299,7 +299,7 @@ export function FormList({
 /** Content that replaces a placeholder fades in where it stood, instead of cutting over. */
 export function Loaded({ children }: { readonly children: ReactNode }) {
 	return (
-		<div className="flex animate-in flex-col duration-200 ease-out fade-in-0 motion-reduce:animate-none">
+		<div className="flex animate-in flex-col duration-150 ease-out fade-in-0 motion-reduce:animate-none">
 			{children}
 		</div>
 	);

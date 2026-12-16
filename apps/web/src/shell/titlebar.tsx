@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, PanelBottom, PanelLeft, PanelRight, Pin, Plu
 import { type DragEvent, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
+import { TabStrip } from "./tabstrip";
 import { buildTabMenu } from "./menus";
 import {
 	activeTabIdAtom,
@@ -41,9 +42,7 @@ function StatusDot({ state }: { readonly state: ScopedStatus["state"] }) {
 		case "error":
 			return <span aria-label="Error" className="size-1.5 shrink-0 rounded-full bg-[var(--cw-danger)]" />;
 		case "working":
-			return (
-				<span aria-label="Running" className="size-1.5 shrink-0 animate-pulse rounded-full bg-[var(--cw-brand)]" />
-			);
+			return <span aria-label="Running" className="size-1.5 shrink-0 rounded-full bg-[var(--cw-brand)]" />;
 		case "done":
 			return (
 				<span aria-label="Unread completion" className="size-1.5 shrink-0 rounded-full bg-[var(--cw-success)]" />
@@ -52,6 +51,9 @@ function StatusDot({ state }: { readonly state: ScopedStatus["state"] }) {
 			return null;
 	}
 }
+
+const titlebarAction =
+	"inline-flex size-8 shrink-0 items-center justify-center text-ink-muted [-webkit-app-region:no-drag] hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-35";
 
 /** Isolated nav buttons so history index updates never re-render the tab strip. */
 function NavButtons({ controller }: { readonly controller: ShellController }) {
@@ -64,9 +66,9 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					aria-label="Back"
 					disabled={!canGoBack}
 					onClick={() => controller.navBack()}
-					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+					className={titlebarAction}
 				>
-					<ChevronLeft size={16} aria-hidden />
+					<ChevronLeft size={16} strokeWidth={2.5} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Back ({isMac ? "⌘[" : "Alt+←"})</TooltipContent>
 			</Tooltip>
@@ -75,9 +77,9 @@ function NavButtons({ controller }: { readonly controller: ShellController }) {
 					aria-label="Forward"
 					disabled={!canGoForward}
 					onClick={() => controller.navForward()}
-					className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+					className={titlebarAction}
 				>
-					<ChevronRight size={16} aria-hidden />
+					<ChevronRight size={16} strokeWidth={2.5} aria-hidden />
 				</TooltipTrigger>
 				<TooltipContent>Forward ({isMac ? "⌘]" : "Alt+→"})</TooltipContent>
 			</Tooltip>
@@ -153,7 +155,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		<header
 			data-slot="titlebar"
 			style={{ height: "var(--cw-titlebar-height)" }}
-			className="box-content flex w-full shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-[var(--cw-space-2)] select-none [-webkit-app-region:drag]"
+			className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none [-webkit-app-region:drag]"
 		>
 			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div
@@ -168,13 +170,9 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					<TooltipTrigger
 						aria-label={lpOpened ? "Hide sidebar" : "Show sidebar"}
 						onClick={() => controller.toggleLp()}
-						className={cn(
-							"inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag]",
-							"hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
-							lpOpened && "text-[var(--cw-ink-secondary)]",
-						)}
+						className={cn(titlebarAction, lpOpened && "text-[var(--cw-ink-secondary)]")}
 					>
-						<PanelLeft size={16} aria-hidden />
+						<PanelLeft size={16} strokeWidth={2.5} aria-hidden />
 					</TooltipTrigger>
 					<TooltipContent>
 						{lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
@@ -184,11 +182,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 			</div>
 
 			{/* Chrome-style MP Tabs */}
-			<div
-				role="tablist"
-				aria-label="Workspace tabs"
-				className="flex h-full min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-			>
+			<TabStrip label="Workspace tabs" active={workspaceView === null ? activeTabId : null}>
 				{tabs.map((tab) => {
 					const isActive = workspaceView === null && tab.id === activeTabId;
 					const focusedPane = findPane(tab.layout, tab.focused) ?? listPanes(tab.layout)[0];
@@ -268,6 +262,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 								);
 							}}
 							onKeyDown={(event) => {
+								if (event.target !== event.currentTarget) return;
 								if (event.key === "Enter" || event.key === " ") {
 									event.preventDefault();
 									controller.focusTab(tab.id);
@@ -277,8 +272,8 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							}}
 							title={displayRaw}
 							className={cn(
-								"cw-mp-tab group relative flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[12px] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag]",
-								"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink-secondary)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]",
+								"cw-mp-tab group relative flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[12px] text-[var(--cw-ink-muted)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [-webkit-app-region:no-drag]",
+								"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink-secondary)]",
 								tab.pinned ? "max-w-[148px] min-w-[36px] px-2" : "max-w-[260px] min-w-[116px]",
 								dropIndicator === "before" && "shadow-[inset_2px_0_0_var(--cw-brand)]",
 								dropIndicator === "after" && "shadow-[inset_-2px_0_0_var(--cw-brand)]",
@@ -311,9 +306,9 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 										controller.closeTab(tab.id);
 									}}
 									className={cn(
-										"ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 outline-none",
-										"group-hover:opacity-75 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] hover:opacity-100!",
-										isActive && "opacity-70",
+										"relative -mr-1 inline-flex size-6 before:absolute before:-inset-y-2 before:-inset-x-1 shrink-0 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+										"group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]",
+										isActive && "opacity-100",
 									)}
 								>
 									<X size={12} aria-hidden />
@@ -322,19 +317,19 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 						</div>
 					);
 				})}
+			</TabStrip>
 
-				{/* New Session `+` button */}
-				<Tooltip>
-					<TooltipTrigger
-						aria-label="New session"
-						onClick={() => controller.newTab()}
-						className="ml-0.5 inline-flex size-7 shrink-0 self-center items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
-					>
-						<Plus size={16} aria-hidden />
-					</TooltipTrigger>
-					<TooltipContent>New Session ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
-				</Tooltip>
-			</div>
+			{/* New Session `+` button */}
+			<Tooltip>
+				<TooltipTrigger
+					aria-label="New session"
+					onClick={() => controller.newTab()}
+					className={cn(titlebarAction, "ml-0.5 shrink-0 self-center")}
+				>
+					<Plus size={16} strokeWidth={2.5} aria-hidden />
+				</TooltipTrigger>
+				<TooltipContent>New Session ({isMac ? "⌘T" : "Ctrl+T"})</TooltipContent>
+			</Tooltip>
 
 			{/* Non-shrinking window drag gutter after `+` (spec §2) */}
 			<div aria-hidden className="h-full min-w-10 flex-1 [-webkit-app-region:drag]" />
@@ -350,11 +345,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 								aria-pressed={activePane.rp.opened}
 								onClick={() => controller.toggleDock(activeTab.id, activePane.id, "rp")}
 								className={cn(
-									"inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]",
+									titlebarAction,
 									activePane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<PanelRight size={16} aria-hidden />
+								<PanelRight size={16} strokeWidth={2.5} aria-hidden />
 							</TooltipTrigger>
 							<TooltipContent>Toggle Right Panel ({isMac ? "⌥⌘B" : "Alt+Ctrl+B"})</TooltipContent>
 						</Tooltip>
@@ -364,11 +359,11 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 								aria-pressed={activePane.bp.opened}
 								onClick={() => controller.toggleDock(activeTab.id, activePane.id, "bp")}
 								className={cn(
-									"inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]",
+									titlebarAction,
 									activePane.bp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								<PanelBottom size={16} aria-hidden />
+								<PanelBottom size={16} strokeWidth={2.5} aria-hidden />
 							</TooltipTrigger>
 							<TooltipContent>Toggle Bottom Panel ({isMac ? "⌘J" : "Ctrl+J"})</TooltipContent>
 						</Tooltip>

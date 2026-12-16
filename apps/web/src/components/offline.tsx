@@ -15,7 +15,7 @@ export function OpenMachineSettings({ problem, className }: { problem: Problem; 
 			title={`${problem.title}: ${problem.line}`}
 			onClick={() => openInShell("codework://settings/machines/localhost", { smart: true, focus: true })}
 			className={cn(
-				"flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-warning outline-none transition-colors hover:bg-warning/10 focus-visible:bg-warning/10",
+				"flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-ink transition-colors hover:bg-selection focus-visible:outline-2 focus-visible:outline-ring",
 				className,
 			)}
 		>

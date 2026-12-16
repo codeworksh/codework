@@ -100,7 +100,7 @@ export function useModelsNotice(hostDir: string | undefined, machineId?: string)
 
 // The composer toolbar pills share `bg-selection` and its hover.
 const trigger =
-	"group flex h-6.5 min-w-0 shrink-0 items-center gap-1 rounded-md bg-selection px-1.5 text-2xs text-ink transition-[transform,background-color,color] duration-150 ease-(--ease-out) outline-none hover:bg-selection-hover focus-visible:ring-2 focus-visible:ring-ring enabled:active:scale-[0.96] data-[state=open]:bg-selection-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-selection";
+	"group flex h-8 min-w-0 items-center gap-1.5 rounded-md bg-selection-subtle px-2 text-xs text-ink transition-[scale,background-color,color] duration-150 ease-(--ease-out) outline-none hover:bg-selection-hover focus-visible:ring-2 focus-visible:ring-ring enabled:active:scale-[0.96] data-open:bg-selection-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-selection";
 
 /** A model's name and its provider's, when the list has it. */
 const lookup = <P extends ModelProvider>(providers: ReadonlyArray<P>, ref: ModelRef) => {
@@ -179,7 +179,7 @@ export function ModelPicker(props: ModelPickerProps) {
 	return problem === undefined || props.machineId !== undefined ? (
 		<Models {...props} />
 	) : (
-		<OpenMachineSettings problem={problem} className="h-6.5 shrink-0 rounded-md bg-selection px-1.5 text-2xs" />
+		<OpenMachineSettings problem={problem} className="h-7 shrink-0 rounded-md bg-selection px-2 text-xs" />
 	);
 }
 
@@ -253,7 +253,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 						? undefined
 						: `${current.provider}/${current.id}${unavailable ? " — no credentials on this server" : ""}`
 				}
-				className={`${trigger} max-w-56`}
+				className={`${trigger} max-w-[min(100%,20rem)]`}
 			>
 				{current !== undefined && !failed && !none && (
 					<ProviderIcon
@@ -264,10 +264,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 					/>
 				)}
 				<span className={`truncate ${unavailable ? "text-ink-muted/60" : ""}`}>{label}</span>
-				<ChevronDown
-					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-(--ease-out) group-data-[state=open]:rotate-180 motion-reduce:transition-none"
-					aria-hidden
-				/>
+				<ChevronDown className="size-3 shrink-0 text-ink-muted group-data-open:rotate-180" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
@@ -275,9 +272,9 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 				sideOffset={4}
 				collisionPadding={5}
 				initialFocus={() => search.current}
-				className="w-64 overflow-hidden p-0"
+				className="cw-picker w-88 max-w-[calc(100vw-1rem)] overflow-hidden p-0"
 			>
-				<div className="flex max-h-56 min-h-0 flex-row">
+				<div className="flex max-h-64 min-h-0 flex-row">
 					<div
 						role="toolbar"
 						aria-label="Providers"
@@ -300,7 +297,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 										setQuery("");
 										search.current?.focus();
 									}}
-									className={`grid size-7 shrink-0 place-items-center rounded-md transition-[transform,background-color,color] duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${selected ? "bg-selection-strong text-ink" : "text-ink-muted hover:bg-selection-subtle hover:text-ink"} ${provider.available ? "" : "opacity-50"}`}
+									className={`grid size-7 shrink-0 place-items-center rounded-md transition-[scale,background-color,color] duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${selected ? "bg-selection-strong text-ink" : "text-ink-muted hover:bg-selection-subtle hover:text-ink"} ${provider.available ? "" : "opacity-50"}`}
 								>
 									<ProviderIcon
 										id={provider.id}
@@ -319,14 +316,15 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 						onQueryChange={setQuery}
 						// Opens on the current model, as the highlighted row.
 						{...(current === undefined ? {} : { defaultValue: `${current.provider}/${current.id}` })}
-						className="flex min-w-0 flex-1 flex-col"
+						className="flex min-w-0 flex-1 flex-col border-0"
 					>
-						<div className="flex shrink-0 items-center gap-1.5 border-b border-edge px-2 py-1.5 text-ink-muted">
-							<Search className="size-3 shrink-0" aria-hidden />
+						<div className="flex h-9 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
+							<Search className="size-3.5 shrink-0" aria-hidden />
 							<CommandInput
 								ref={search}
+								aria-label="Search models"
 								placeholder="Search models…"
-								className="min-w-0 flex-1 border-none bg-transparent p-0 text-xs text-ink outline-none placeholder:text-ink-muted/70"
+								className="h-full min-w-0 flex-1 border-none bg-transparent p-0 text-xs text-ink outline-none placeholder:text-ink-muted"
 							/>
 						</div>
 						<CommandList className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1 scrollbar-thin">
@@ -338,6 +336,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 										<CommandItem
 											key={`${provider.id}/${model.id}`}
 											value={`${provider.id}/${model.id}`}
+											aria-current={isCurrent}
 											label={`${model.name} ${provider.name}`}
 											// Shown so the default stays in view, but a session on it would fail.
 											disabled={!provider.available}
@@ -359,7 +358,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 												</span>
 											)}
 											{isCurrent && (
-												<Check className="size-3 shrink-0 text-ink-muted" strokeWidth={2.25} aria-hidden />
+												<Check className="size-3.5 shrink-0 text-ink" strokeWidth={2.25} aria-hidden />
 											)}
 										</CommandItem>
 									);
@@ -452,9 +451,15 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 			>
 				<Brain className="size-3.5 shrink-0" aria-hidden />
 				<span className="truncate">{choosable ? levelLabels[shown] : "Reasoning"}</span>
-				<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
+				<ChevronDown className="size-3 shrink-0 text-ink-muted group-data-open:rotate-180" aria-hidden />
 			</MenuTrigger>
-			<MenuContent align="start" side="bottom" sideOffset={4} collisionPadding={5} className="min-w-36 p-1">
+			<MenuContent
+				align="start"
+				side="bottom"
+				sideOffset={4}
+				collisionPadding={5}
+				className="cw-picker min-w-36 p-1"
+			>
 				{levels.map((level) => (
 					<MenuItem
 						key={level}
@@ -465,9 +470,7 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 						className="flex h-7 items-center justify-between gap-1.5 px-2 text-xs"
 					>
 						<span className="min-w-0 flex-1 truncate">{levelLabels[level]}</span>
-						{level === shown && (
-							<Check className="size-3 shrink-0 text-ink-muted" strokeWidth={2.25} aria-hidden />
-						)}
+						{level === shown && <Check className="size-3.5 shrink-0 text-ink" strokeWidth={2.25} aria-hidden />}
 					</MenuItem>
 				))}
 			</MenuContent>

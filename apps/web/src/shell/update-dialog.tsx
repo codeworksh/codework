@@ -55,7 +55,7 @@ export function UpdateConfirmDialog({
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 
-				<div className="px-5 pb-4">
+				<div className="min-w-0">
 					<div className="divide-y divide-edge overflow-hidden rounded-lg border border-edge bg-desktop/60 text-xs dark:bg-frame-top/40">
 						{desktopHasUpdate && desktop !== null && (
 							<div className="px-3.5 py-2.5">

@@ -20,16 +20,16 @@ export interface NoticeAction {
 }
 
 const tones: Record<Notice["tone"], { readonly icon: Icon; readonly text: string; readonly surface: string }> = {
-	// A faint tint and border of the tone's color over the composer's tray surface.
+	// Icons distinguish severity without relying on color.
 	error: {
 		icon: AlertCircle,
-		text: "text-destructive",
-		surface: "border-destructive/30 bg-[color-mix(in_oklab,var(--color-destructive)_8%,var(--color-frame))]",
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 	warning: {
 		icon: AlertTriangle,
-		text: "text-warning",
-		surface: "border-warning/30 bg-[color-mix(in_oklab,var(--color-warning)_8%,var(--color-frame))]",
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 	info: {
 		icon: Download,
@@ -38,12 +38,12 @@ const tones: Record<Notice["tone"], { readonly icon: Icon; readonly text: string
 	},
 	expired: {
 		icon: Clock,
-		text: "text-warning",
-		surface: "border-warning/30 bg-[color-mix(in_oklab,var(--color-warning)_8%,var(--color-frame))]",
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 };
 
-/** The tone's tint and border, for a notice set on a surface of its own. */
+/** The tone's surface and border, for a notice set on a surface of its own. */
 export const noticeSurface = (tone: Notice["tone"]) => tones[tone].surface;
 
 /**
@@ -61,7 +61,7 @@ function NoticeCard({
 	return (
 		<div
 			role="alert"
-			className={`flex items-start gap-2 rounded-xl border ${surface} px-3 py-2 transition-[transform,opacity] duration-180 ease-out starting:translate-y-1 starting:opacity-0`}
+			className={`flex items-start gap-2 rounded-xl border ${surface} px-3 py-2 transition-[translate,opacity] duration-180 ease-out starting:translate-y-1 starting:opacity-0`}
 		>
 			{/* Centered on the title's line, so a two-line description does not pull it down. */}
 			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} strokeWidth={2.25} aria-hidden />
@@ -79,7 +79,7 @@ function NoticeCard({
 					type="button"
 					disabled={action.disabled}
 					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-md border border-edge px-2 py-0.5 text-xs font-medium text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 enabled:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+					className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-md border border-edge px-2 py-0.5 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
 				>
 					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
 					{action.label}
@@ -90,7 +90,7 @@ function NoticeCard({
 					type="button"
 					aria-label="Dismiss"
 					onClick={onDismiss}
-					className="-mr-1 grid size-5 shrink-0 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink active:scale-95"
+					className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
 				>
 					<X className="size-3.5" aria-hidden />
 				</button>
@@ -127,7 +127,7 @@ export function NoticeLine({
 					type="button"
 					disabled={action.disabled}
 					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 enabled:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+					className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
 				>
 					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
 					{action.label}
@@ -138,7 +138,7 @@ export function NoticeLine({
 					type="button"
 					aria-label="Dismiss"
 					onClick={onDismiss}
-					className="grid size-5 shrink-0 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color,opacity] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 active:scale-95 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
+					className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color,opacity] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 motion-safe:enabled:active:scale-[0.96] pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
 				>
 					<X className="size-3.5" aria-hidden />
 				</button>

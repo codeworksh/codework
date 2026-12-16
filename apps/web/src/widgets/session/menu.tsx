@@ -71,11 +71,11 @@ export function SessionHeaderSlot({
 			<Menu open={menuOpen} onOpenChange={setMenuOpen}>
 				<MenuTrigger
 					aria-label="Session menu"
-					className="inline-flex size-6 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink"
+					className="inline-flex size-7 items-center justify-center rounded-md text-ink-muted hover:bg-selection hover:text-ink data-open:bg-selection data-open:text-ink"
 				>
 					<Ellipsis size={15} strokeWidth={2.25} aria-hidden />
 				</MenuTrigger>
-				<MenuContent align="end" className="w-52">
+				<MenuContent align="end" className="cw-picker w-52">
 					{menuOpen && (
 						<ThreadMenu
 							address={address}
