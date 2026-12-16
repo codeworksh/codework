@@ -1,14 +1,15 @@
 import { ProviderIcon } from "@/components/provider";
 import {
+	ArrowLeft,
 	ChevronRight,
 	CornerDownLeft,
 	CornerLeftUp,
-	ArrowLeft,
 	Folder,
 	FolderOpen,
 	FolderPlus,
 	GitBranch,
 	Link,
+	Search,
 } from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Predicate } from "effect";
@@ -183,90 +184,111 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 	const shown = step.query.trim() === "" ? recent.slice(0, RECENT) : recent;
 	return (
 		<>
-			<Input
+			<StepHeader
+				crumbs={["Add Project"]}
+				pop={pop}
+				end={machine !== undefined && <span className="truncate text-2xs text-ink-muted">{machine.name}</span>}
+			/>
+			<StepInput
 				value={step.query}
 				onValueChange={(next) => {
 					const path = pastedPath(step.query, next);
 					if (isBrowseQuery(path)) push({ kind: "browse" }, path);
 					else setQuery(next);
 				}}
-				placeholder="Search projects or enter a folder path…"
-				icon={<FolderPlus />}
+				placeholder="Search projects or paste a folder path…"
+				icon={<Search size={15} />}
 				pop={pop}
 			/>
 			<CommandList className={PALETTE_LIST}>
 				<CommandEmpty>No matching projects or actions</CommandEmpty>
 				{shown.length > 0 && (
-					<CommandGroup heading="Recent projects">
+					<CommandGroup heading="Recent Projects">
 						{shown.map((project) => (
 							<Row
 								key={project.id}
 								value={`recent:${project.id}`}
 								keywords={[project.path]}
-								icon={<Folder />}
+								icon={<Folder size={14} />}
 								title={project.name}
 								detail={tilde(project.path, home)}
+								monoDetail
 								onSelect={() => finish(project.path, project.name)}
 							/>
 						))}
 					</CommandGroup>
 				)}
-				<CommandGroup heading="Add project">
+				<CommandGroup heading="Open Local">
 					{pick !== undefined && bridge !== undefined && (
 						<Row
 							value="source:finder"
-							keywords={["finder", "folder", "open", "dialog", "files"]}
-							icon={<FolderOpen />}
-							title={`Choose folder in ${fileManager}…`}
+							keywords={["finder", "folder", "open", "dialog", "files", "native"]}
+							icon={<FolderOpen size={14} />}
+							title={`Choose Folder in ${fileManager}…`}
+							detail="System dialog"
 							onSelect={() => pick(bridge.home)}
 						/>
 					)}
 					<Row
 						value="source:local"
-						keywords={["local", "folder", "directory", "browse"]}
-						icon={<Folder />}
-						title="Browse folders by path"
+						keywords={["local", "folder", "directory", "browse", "path"]}
+						icon={<Folder size={14} />}
+						title="Browse Folders by Path"
+						detail="Navigate directories"
+						drill
 						onSelect={() => push({ kind: "browse" }, BROWSE_START)}
 					/>
+				</CommandGroup>
+				<CommandGroup heading="Create or Clone">
 					<Row
 						value="source:new"
 						keywords={["new project", "create", "empty", "repository", "git init"]}
-						icon={<FolderPlus />}
-						title="Create a new Git project"
+						icon={<FolderPlus size={14} />}
+						title="New Git Project"
+						detail="Initialize empty repo"
+						drill
 						onSelect={() => push({ kind: "create" })}
 					/>
 					<Row
 						value="source:url"
 						keywords={["clone", "remote", "repository", "repo", "git", "url"]}
-						icon={<Link />}
+						icon={<Link size={14} />}
 						title="Clone from Git URL"
+						detail="HTTPS or SSH"
+						drill
 						onSelect={() => push({ kind: "remote", source: "url" })}
 					/>
 					<Row
 						value="source:github"
 						keywords={["clone", "remote", "repository", "repo", "git", "github"]}
-						icon={<ProviderIcon id="github" name="GitHub" className="size-4" />}
+						icon={<ProviderIcon id="github" name="GitHub" className="size-3.5" />}
 						title="Clone from GitHub"
+						detail={status?.ready === false ? undefined : "owner/repo"}
+						drill={status?.ready !== false}
 						disabled={status?.ready === false}
 						trailing={
-							// Its slot is held from the start, so the badge fades in without moving the row.
-							<span
-								title={status?.hint}
-								aria-hidden={status?.ready !== false}
-								data-shown={status?.ready === false}
-								className="ml-auto shrink-0 rounded-sm border border-edge px-1.5 py-0.5 text-2xs text-ink-muted opacity-0 transition-opacity duration-150 ease-out data-[shown=true]:opacity-100 motion-reduce:transition-none"
-							>
-								Setup Required
-							</span>
+							status?.ready === false ? (
+								<span
+									title={status.hint}
+									className="ml-auto shrink-0 border border-edge bg-muted/60 px-1.5 py-0.5 text-2xs text-ink-muted"
+								>
+									Setup Required
+								</span>
+							) : undefined
 						}
 						onSelect={() => push({ kind: "remote", source: "github" })}
 					/>
 				</CommandGroup>
 			</CommandList>
-			{/* Always there, so the palette keeps its height while gh is asked: the machine, else gh's hint. */}
 			<Footer
-				note={
-					status?.ready === false ? status.hint : machine === undefined ? undefined : `Adding to ${machine.name}`
+				note={status?.ready === false ? status.hint : "Paste a folder path to browse directly."}
+				end={
+					<KeyHints
+						items={[
+							{ keys: "↵", label: "Select" },
+							{ keys: "Esc", label: "Close" },
+						]}
+					/>
 				}
 			/>
 		</>
@@ -373,25 +395,55 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 		}
 	};
 
+	const canComplete = folders.browsing && complete(folders.visible, folders.leaf) !== null;
+
 	return (
 		<>
-			<Input
+			<StepHeader
+				crumbs={["Add Project", "Browse"]}
+				pop={pop}
+				end={
+					pick !== undefined && (
+						<Button
+							type="button"
+							variant="ghost"
+							size="xs"
+							className="text-ink-muted hover:text-ink"
+							onClick={() => pick(folders.resolved ?? bridge?.home ?? "")}
+						>
+							<FolderOpen size={13} aria-hidden />
+							Open in {fileManager}
+						</Button>
+					)
+				}
+			/>
+			<StepInput
 				value={query}
 				onValueChange={(next) => (next === "" ? pop() : type(pastedPath(query, next)))}
 				placeholder="Enter path (e.g. ~/projects/my-app)"
-				icon={<Folder />}
+				icon={<Folder size={15} />}
+				mono
+				end={
+					canComplete && (
+						<kbd className="shrink-0 border-edge bg-muted/60 px-1.5 py-0.5 font-sans text-2xs leading-none text-ink-muted">
+							Tab
+						</kbd>
+					)
+				}
 				pop={pop}
 				onKeyDown={onKeyDown}
 				onPick={() => setPicked(true)}
 			/>
 			<CommandList className={listClass(picked)}>
-				{folders.browsing && (folders.up !== null || folders.visible.length > 0) && (
+				{folders.browsing && (folders.up !== null || folders.visible.length > 0) ? (
 					<CommandGroup heading="Folders">
 						{folders.up !== null && (
 							<Row
 								value=".."
-								icon={<CornerLeftUp />}
+								icon={<CornerLeftUp size={14} />}
 								title="Parent folder"
+								detail=".."
+								monoDetail
 								onSelect={() => enter(folders.up ?? query)}
 							/>
 						)}
@@ -399,12 +451,26 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 							<Row
 								key={entry.path}
 								value={`dir:${entry.name}`}
-								icon={<Folder />}
+								icon={<Folder size={14} />}
 								title={entry.name}
+								drill
+								subtleDrill
 								onSelect={() => enter(`${folders.directory}${entry.name}/`)}
 							/>
 						))}
 					</CommandGroup>
+				) : (
+					!folders.loading && (
+						<div className="px-4 py-10 text-center text-ui text-ink-muted">
+							{!folders.browsing
+								? "Start a path with / or ~/"
+								: !folders.readable
+									? "Subfolders aren’t readable here"
+									: missing
+										? "Folder doesn’t exist yet — press Enter to create it"
+										: "No subfolders"}
+						</div>
+					)
 				)}
 			</CommandList>
 			<Footer
@@ -419,21 +485,13 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 								: !folders.readable
 									? "This folder can’t be read here, so its folders aren’t shown."
 									: missing
-										? "Press Enter to create this folder and add it as a project."
-										: undefined)
+										? "Press Enter to create this folder and add it."
+										: "Click a folder to step in, or press Enter to add.")
 				}
 				failed={error !== undefined || (folders.leaf === "" && folders.failure !== undefined)}
-				start={
-					pick !== undefined && (
-						<Button variant="ghost" size="sm" onClick={() => pick(folders.resolved ?? bridge?.home ?? "")}>
-							<FolderOpen />
-							Open in {fileManager}
-						</Button>
-					)
-				}
 				action={
 					<Action disabled={!folders.browsing || pending || isFile} onClick={submit}>
-						{pending ? "Adding…" : missing ? "Create & Add" : "Add folder"}
+						{pending ? "Adding…" : missing ? "Create & Add" : "Add Folder"}
 					</Action>
 				}
 			/>
@@ -443,13 +501,12 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 
 function Create({ step, setQuery, pop, close }: Nav) {
 	const name = step.query;
-	const { machineId } = useAddMachine();
+	const { machine, machineId } = useAddMachine();
 	const info = useAtomValue(infoAtom(machineId ?? ""));
 	const home = AsyncResult.isSuccess(info) ? info.value.home : undefined;
 	const root = AsyncResult.isSuccess(info) ? tilde(info.value.projects, home) : undefined;
 	const finish = useFinish(close);
 	const create = useAtomSet(createAtom, { mode: "promise" });
-	const [picked, setPicked] = useState(false);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
 	// A project made without its first commit still opens, once that is read.
@@ -478,55 +535,51 @@ function Create({ step, setQuery, pop, close }: Nav) {
 			});
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-		if (event.key === "Enter" && !event.nativeEvent.isComposing && (!picked || event.metaKey || event.ctrlKey)) {
+		if (event.key === "Enter" && !event.nativeEvent.isComposing) {
 			event.preventDefault();
 			submit();
 		}
 	};
 
+	const trimmed = name.trim();
+	const targetPath =
+		root === undefined ? undefined : trimmed === "" ? `${root}/` : `${root}/${projectFolder(trimmed)}`;
+
 	return (
 		<>
-			<Input
+			<StepHeader
+				crumbs={["Add Project", "New Git Project"]}
+				pop={pop}
+				end={machine !== undefined && <span className="truncate text-2xs text-ink-muted">{machine.name}</span>}
+			/>
+			<StepInput
 				value={name}
 				onValueChange={(next) => {
-					setPicked(false);
 					setError(undefined);
 					setQuery(next);
 				}}
-				placeholder="Project name"
-				icon={<FolderPlus />}
+				placeholder="Project name (e.g. my-app)"
+				icon={<FolderPlus size={15} />}
 				pop={pop}
 				onKeyDown={onKeyDown}
-				onPick={() => setPicked(true)}
 				disabled={made !== undefined}
 			/>
-			<Summary
-				title={name.trim() === "" ? "New Project" : name.trim()}
-				detail={
-					root === undefined
-						? undefined
-						: name.trim() === ""
-							? `Goes in ${root}`
-							: `Creates ${root}/${projectFolder(name)}`
-				}
-			/>
-			<CommandList className={listClass(picked)}>
-				<CommandGroup>
-					<Row
-						value="create:existing"
-						icon={<FolderPlus />}
-						title="Add existing project"
-						detail="Open a folder or clone a repository"
-						onSelect={pop}
-					/>
-				</CommandGroup>
-			</CommandList>
+			<CommandList className="hidden" />
+			<div className="flex flex-col gap-1.5 px-4 py-3.5">
+				<div className="flex items-center justify-between gap-2 text-2xs text-ink-muted">
+					<span className="font-medium tracking-wide uppercase">Destination</span>
+					<span>Initializes Git</span>
+				</div>
+				<div className="truncate font-mono text-xs text-ink">
+					{targetPath ?? (trimmed === "" ? "Enter a project name…" : projectFolder(trimmed))}
+				</div>
+			</div>
 			<Footer
-				note={made?.warning ?? error}
+				note={made?.warning ?? error ?? "Creates the directory and an initial Git repository."}
 				failed={error !== undefined}
 				action={
-					<Action disabled={(name.trim() === "" && made === undefined) || pending} onClick={submit}>
-						{made !== undefined ? "Open" : pending ? "Creating…" : "Create"}
+					<Action disabled={(trimmed === "" && made === undefined) || pending} onClick={submit}>
+						{made !== undefined ? "Open Project" : pending ? "Creating…" : "Create Project"}
 					</Action>
 				}
 			/>
@@ -537,7 +590,7 @@ function Create({ step, setQuery, pop, close }: Nav) {
 function Remote({ step, setQuery, push, pop, source }: Nav & { source: "url" | "github" }) {
 	const input = step.query;
 	const lookup = useAtomSet(lookupAtom, { mode: "promise" });
-	const { machineId } = useAddMachine();
+	const { machine, machineId } = useAddMachine();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
 	const github = source === "github";
@@ -576,24 +629,33 @@ function Remote({ step, setQuery, push, pop, source }: Nav & { source: "url" | "
 
 	return (
 		<>
-			<Input
+			<StepHeader
+				crumbs={["Add Project", github ? "Clone from GitHub" : "Clone from Git URL"]}
+				pop={pop}
+				end={machine !== undefined && <span className="truncate text-2xs text-ink-muted">{machine.name}</span>}
+			/>
+			<StepInput
 				value={input}
 				onValueChange={(next) => {
 					setError(undefined);
 					setQuery(next);
 				}}
-				placeholder={github ? "Enter GitHub repository (owner/repo)" : "Enter Git clone URL"}
-				icon={github ? <ProviderIcon id="github" name="GitHub" className="size-4" /> : <Link />}
+				placeholder={github ? "owner/repository" : "https://github.com/org/repo.git"}
+				icon={github ? <ProviderIcon id="github" name="GitHub" className="size-3.5" /> : <Link size={15} />}
+				mono
 				pop={pop}
 				onKeyDown={onKeyDown}
 			/>
 			<CommandList className="hidden" />
 			<Footer
-				note={error ?? (github ? "Use the owner/repository format." : "Use an HTTPS or SSH repository URL.")}
+				note={
+					error ??
+					(github ? "Enter a GitHub repository in owner/repo format." : "Supports HTTPS and SSH Git URLs.")
+				}
 				failed={error !== undefined}
 				action={
 					<Action disabled={input.trim() === "" || pending} onClick={submit}>
-						{github ? (pending ? "Looking up…" : "Look up") : "Continue"}
+						{github ? (pending ? "Looking up…" : "Look Up") : "Continue"}
 					</Action>
 				}
 			/>
@@ -606,7 +668,7 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 	const folders = useFolders(query, target.name);
 	const finish = useFinish(close);
 	const clone = useAtomSet(cloneAtom, { mode: "promise" });
-	const { machineId } = useAddMachine();
+	const { machine, machineId } = useAddMachine();
 	const watch = useWatchClones();
 	const [picked, setPicked] = useState(false);
 	const [pending, setPending] = useState(false);
@@ -644,25 +706,38 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 
 	return (
 		<>
-			<Input
+			<StepHeader
+				crumbs={["Add Project", "Destination"]}
+				pop={pop}
+				end={machine !== undefined && <span className="truncate text-2xs text-ink-muted">{machine.name}</span>}
+			/>
+			<StepInput
 				value={query}
 				onValueChange={(next) => (next === "" ? pop() : type(pastedPath(query, next)))}
 				placeholder="Where to clone"
-				icon={<GitBranch />}
+				icon={<GitBranch size={15} />}
+				mono
 				pop={pop}
 				onKeyDown={onKeyDown}
 				onPick={() => setPicked(true)}
 				disabled={pending}
 			/>
-			<Summary label="Repository" title={target.title} detail={target.detail} />
+			<div className="flex min-w-0 items-center gap-2 border-b border-edge bg-muted/25 px-3.5 py-2 text-xs">
+				<span className="shrink-0 font-medium text-ink">{target.title}</span>
+				<span className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-muted" title={target.detail}>
+					{target.detail}
+				</span>
+			</div>
 			<CommandList className={listClass(picked)}>
 				{folders.browsing && (folders.up !== null || folders.visible.length > 0) && (
-					<CommandGroup heading="Select where to clone">
+					<CommandGroup heading="Clone Into">
 						{folders.up !== null && (
 							<Row
 								value=".."
-								icon={<CornerLeftUp />}
+								icon={<CornerLeftUp size={14} />}
 								title="Parent folder"
+								detail=".."
+								monoDetail
 								onSelect={() => enter(cloneTarget(folders.up ?? query, target.name))}
 							/>
 						)}
@@ -670,8 +745,10 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 							<Row
 								key={entry.path}
 								value={`dir:${entry.name}`}
-								icon={<Folder />}
+								icon={<Folder size={14} />}
 								title={entry.name}
+								drill
+								subtleDrill
 								onSelect={() => enter(into(folders.directory, entry.name))}
 							/>
 						))}
@@ -685,7 +762,7 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 						? `Cloning ${target.title}…`
 						: !folders.browsing
 							? "Paths start with / or ~/."
-							: "Choose a destination path and press Enter to clone.")
+							: "Choose a destination folder and press Enter to clone.")
 				}
 				failed={error !== undefined}
 				action={
@@ -702,11 +779,51 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 const listClass = (picked: boolean) =>
 	`${PALETTE_LIST} ${picked ? "" : "[&_[data-slot=command-item][data-highlighted]]:bg-transparent"}`;
 
-function Input({
+function StepHeader({
+	crumbs,
+	pop,
+	end,
+}: {
+	readonly crumbs: readonly string[];
+	readonly pop: () => void;
+	readonly end?: ReactNode;
+}) {
+	return (
+		<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-edge bg-muted/30 px-2.5 text-xs">
+			<div className="flex min-w-0 items-center gap-1">
+				<button
+					type="button"
+					aria-label="Back"
+					title="Back"
+					onClick={pop}
+					className="relative grid size-6 shrink-0 place-items-center text-ink-muted transition-[background-color,color,transform] duration-100 ease-out before:absolute before:-inset-1 hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:outline-ring motion-safe:active:scale-[0.95]"
+				>
+					<ArrowLeft size={13} aria-hidden />
+				</button>
+				<div className="flex min-w-0 items-center gap-1 text-ink-muted">
+					{crumbs.map((crumb, idx) => {
+						const isLast = idx === crumbs.length - 1;
+						return (
+							<span key={crumb} className="flex min-w-0 items-center gap-1">
+								{idx > 0 && <ChevronRight size={11} className="shrink-0 opacity-60" aria-hidden />}
+								<span className={isLast ? "truncate font-medium text-ink" : "truncate"}>{crumb}</span>
+							</span>
+						);
+					})}
+				</div>
+			</div>
+			{end !== undefined && end !== false && <div className="flex shrink-0 items-center gap-1.5">{end}</div>}
+		</div>
+	);
+}
+
+function StepInput({
 	value,
 	onValueChange,
 	placeholder,
 	icon,
+	mono = false,
+	end,
 	pop,
 	onKeyDown,
 	onPick,
@@ -716,6 +833,8 @@ function Input({
 	onValueChange: (value: string) => void;
 	placeholder: string;
 	icon: ReactNode;
+	mono?: boolean;
+	end?: ReactNode;
 	pop: () => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 	onPick?: () => void;
@@ -726,22 +845,15 @@ function Input({
 			autoFocus
 			placeholder={placeholder}
 			aria-label={placeholder}
+			className={mono ? "font-mono text-[13px]" : undefined}
 			onChange={(event) => onValueChange(event.currentTarget.value)}
 			disabled={disabled ?? false}
 			start={
-				<span className="flex shrink-0 items-center gap-1.5 text-ink-muted [&_svg]:size-4">
-					<button
-						type="button"
-						aria-label="Back"
-						title="Back"
-						onClick={pop}
-						className="-ml-1.5 grid size-8 place-items-center rounded-md hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
-					>
-						<ArrowLeft />
-					</button>
+				<span aria-hidden className="grid size-4 shrink-0 place-items-center text-ink-muted">
 					{icon}
 				</span>
 			}
+			end={end}
 			onKeyDown={(event) => {
 				if (event.key === "Backspace" && value === "") {
 					event.preventDefault();
@@ -760,17 +872,23 @@ function Row({
 	icon,
 	title,
 	detail,
+	monoDetail = false,
+	drill = false,
+	subtleDrill = false,
 	trailing,
 	disabled,
 	onSelect,
 }: {
 	value: string;
-	keywords?: string[];
+	keywords?: string[] | undefined;
 	icon: ReactNode;
 	title: string;
-	detail?: string;
-	trailing?: ReactNode;
-	disabled?: boolean;
+	detail?: string | undefined;
+	monoDetail?: boolean | undefined;
+	drill?: boolean | undefined;
+	subtleDrill?: boolean | undefined;
+	trailing?: ReactNode | undefined;
+	disabled?: boolean | undefined;
 	onSelect: () => void;
 }) {
 	return (
@@ -779,58 +897,70 @@ function Row({
 			keywords={keywords === undefined ? [title] : [title, ...keywords]}
 			disabled={disabled ?? false}
 			onSelect={onSelect}
+			className="group/row"
 		>
-			<span aria-hidden className="grid size-5 shrink-0 place-items-center text-ink-muted [&_svg]:size-4">
+			<span aria-hidden className="grid size-4 shrink-0 place-items-center text-ink-muted">
 				{icon}
 			</span>
 			<span className="min-w-0 truncate">{title}</span>
 			{detail !== undefined && (
-				<span title={detail} className="ml-auto max-w-3/5 truncate text-xs text-ink-muted">
+				<span
+					title={detail}
+					className={`ml-auto max-w-[55%] truncate text-ink-muted ${monoDetail ? "font-mono text-2xs" : "text-xs"}`}
+				>
 					{detail}
 				</span>
 			)}
-			{disabled
-				? trailing
-				: (value.startsWith("dir:") || (value.startsWith("source:") && value !== "source:finder")) && (
-						<ChevronRight aria-hidden className="ml-auto size-3.5 shrink-0 text-ink-muted" />
-					)}
+			{trailing}
+			{!disabled && drill && (
+				<ChevronRight
+					size={13}
+					aria-hidden
+					className={`${detail !== undefined || trailing !== undefined ? "ml-1" : "ml-auto"} shrink-0 text-ink-muted transition-opacity duration-100 ${subtleDrill ? "opacity-35 group-hover/row:opacity-100 [[data-highlighted]_&]:opacity-100" : "opacity-65"}`}
+				/>
+			)}
 		</CommandItem>
-	);
-}
-
-function Summary({ label, title, detail }: { label?: string; title: string; detail?: string | undefined }) {
-	return (
-		<div className="flex min-w-0 flex-col border-b px-4 py-2.5">
-			{label !== undefined && <span className="text-2xs font-medium text-ink-muted">{label}</span>}
-			<span className="truncate text-sm text-ink">{title}</span>
-			{detail !== undefined && <span className="truncate text-xs text-ink-muted">{detail}</span>}
-		</div>
 	);
 }
 
 function Footer({
 	note,
 	failed = false,
-	start,
+	end,
 	action,
 }: {
 	note?: string | undefined;
 	failed?: boolean;
-	start?: ReactNode;
+	end?: ReactNode;
 	action?: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-12 shrink-0 items-center gap-2 border-t border-edge bg-muted/40 px-3 py-2">
-			{start}
+		<div className="flex min-h-10 shrink-0 items-center justify-between gap-3 border-t border-edge bg-muted/35 px-3.5 py-2">
 			<span
 				role="status"
 				title={note}
 				data-shown={note !== undefined}
-				className={`min-w-0 flex-1 wrap-anywhere px-1 text-xs transition-opacity duration-150 ease-out data-[shown=false]:opacity-0 motion-reduce:transition-none ${failed ? "text-destructive" : "text-ink-muted"}`}
+				className={`min-w-0 flex-1 truncate text-2xs transition-opacity duration-150 ease-out data-[shown=false]:opacity-0 motion-reduce:transition-none ${failed ? "text-destructive" : "text-ink-muted"}`}
 			>
 				{note}
 			</span>
+			{end}
 			{action}
+		</div>
+	);
+}
+
+function KeyHints({ items }: { readonly items: ReadonlyArray<{ readonly keys: string; readonly label: string }> }) {
+	return (
+		<div className="flex shrink-0 items-center gap-3 text-2xs text-ink-muted">
+			{items.map((item) => (
+				<span key={item.label} className="inline-flex items-center gap-1">
+					<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
+						{item.keys}
+					</kbd>
+					<span>{item.label}</span>
+				</span>
+			))}
 		</div>
 	);
 }
@@ -838,8 +968,8 @@ function Footer({
 function Action({ disabled, onClick, children }: { disabled: boolean; onClick: () => void; children: ReactNode }) {
 	return (
 		<Button size="sm" variant="primary" disabled={disabled} onClick={onClick}>
-			{children}
-			<CornerDownLeft aria-hidden />
+			<span>{children}</span>
+			<CornerDownLeft size={12} className="opacity-75" aria-hidden />
 		</Button>
 	);
 }

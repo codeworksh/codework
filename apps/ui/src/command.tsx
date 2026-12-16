@@ -49,8 +49,11 @@ export function CommandDialog({
 }) {
 	return (
 		<Dialog {...props}>
-			<DialogBackdrop />
-			<DialogContent className={cn("w-full max-w-xl overflow-hidden p-0", className)}>
+			<DialogBackdrop data-instant="" />
+			<DialogContent
+				data-instant=""
+				className={cn("mt-[min(14vh,112px)] mb-auto w-full max-w-xl overflow-hidden p-0", className)}
+			>
 				<DialogTitle className="sr-only">{title}</DialogTitle>
 				<DialogDescription className="sr-only">{description}</DialogDescription>
 				<Command {...command} className={cn("h-full w-full", command?.className)}>
@@ -64,18 +67,24 @@ export function CommandDialog({
 export function CommandInput({
 	className,
 	start,
+	end,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandInput>, "className"> & {
-	readonly className?: string;
-	readonly start?: ReactNode;
+	readonly className?: string | undefined;
+	readonly start?: ReactNode | undefined;
+	readonly end?: ReactNode | undefined;
 }) {
-	if (start === undefined) {
+	if (start === undefined && end === undefined) {
 		return <SdkCommandInput {...props} className={cn(className)} />;
 	}
 	return (
-		<div className="flex items-center gap-2 border-b border-[var(--ui-border)] px-3">
+		<div
+			data-slot="command-input-wrap"
+			className="flex shrink-0 items-center gap-2.5 border-b border-[var(--ui-border)] px-3.5"
+		>
 			{start}
-			<SdkCommandInput {...props} className={cn("flex-1 border-b-0 px-0", className)} />
+			<SdkCommandInput {...props} className={cn("min-w-0 flex-1 border-b-0 px-0", className)} />
+			{end}
 		</div>
 	);
 }

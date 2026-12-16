@@ -315,7 +315,7 @@
 
 .cw-palette {
 	[data-slot="command-input"] {
-		@apply h-12 min-w-0 text-sm;
+		@apply h-11 min-w-0 text-ui;
 	}
 
 	[data-slot="command-list"] {
@@ -323,16 +323,21 @@
 		scrollbar-color: var(--cw-scrollbar) transparent;
 	}
 
+	[data-slot="command-group"] + [data-slot="command-group"] {
+		@apply mt-1 border-t border-edge/60 pt-1;
+	}
+
 	[data-slot="command-group-label"] {
-		@apply px-2.5 pt-2.5 pb-1.5 text-xs font-medium text-ink-muted;
+		@apply px-2.5 pt-2 pb-1 text-2xs font-medium tracking-wide text-ink-muted uppercase;
 	}
 
 	[data-slot="command-item"] {
-		@apply min-h-9 gap-2.5 px-2.5 text-ui;
+		@apply min-h-8.5 gap-2.5 px-2.5 py-1.5 text-ui transition-colors duration-75;
 	}
 
 	[data-slot="command-item"][data-highlighted] {
-		@apply bg-selection;
+		@apply bg-selection text-ink;
+		outline: none;
 	}
 
 	[data-slot="command-empty"]:not(:empty) {

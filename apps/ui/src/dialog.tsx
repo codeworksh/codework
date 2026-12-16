@@ -101,7 +101,7 @@ export function DialogTitle({
 	return (
 		<SdkDialogTitle
 			{...props}
-			className={cn("text-base font-semibold tracking-tight text-balance wrap-anywhere", className)}
+			className={cn("text-[15px] leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
 		/>
 	);
 }
@@ -135,7 +135,7 @@ export function AlertDialogContent({
 			<SdkAlertDialogContent
 				{...props}
 				className={cn(
-					"m-auto gap-5 p-5 max-w-[calc(100vw-2rem)] shadow-(--cw-dialog-shadow) [-webkit-app-region:no-drag]",
+					"m-auto w-[min(28rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0 shadow-(--cw-dialog-shadow) tabular-nums [-webkit-app-region:no-drag]",
 					className,
 				)}
 			/>
@@ -144,11 +144,19 @@ export function AlertDialogContent({
 }
 
 export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex min-w-0 flex-col gap-2", className)} />;
+	return <div {...props} className={cn("flex min-w-0 flex-col gap-1.5 px-5 pt-5 pb-4", className)} />;
 }
 
 export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex flex-wrap items-center justify-end gap-2", className)} />;
+	return (
+		<div
+			{...props}
+			className={cn(
+				"flex flex-wrap items-center justify-end gap-2 border-t border-edge bg-muted/35 px-5 py-3",
+				className,
+			)}
+		/>
+	);
 }
 
 export function AlertDialogTitle({
@@ -158,7 +166,7 @@ export function AlertDialogTitle({
 	return (
 		<SdkAlertDialogTitle
 			{...props}
-			className={cn("text-base font-semibold tracking-tight text-balance wrap-anywhere", className)}
+			className={cn("text-[15px] leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
 		/>
 	);
 }
@@ -175,10 +183,10 @@ export function AlertDialogDescription({
 	);
 }
 
-export function AlertDialogAction({ variant = "primary", ...props }: ButtonProps) {
-	return <SdkAlertDialogClose render={<Button variant={variant} {...props} />} />;
+export function AlertDialogAction({ variant = "primary", size = "sm", ...props }: ButtonProps) {
+	return <SdkAlertDialogClose render={<Button variant={variant} size={size} {...props} />} />;
 }
 
-export function AlertDialogCancel({ variant = "outline", ...props }: ButtonProps) {
-	return <SdkAlertDialogClose render={<Button variant={variant} {...props} />} />;
+export function AlertDialogCancel({ variant = "outline", size = "sm", ...props }: ButtonProps) {
+	return <SdkAlertDialogClose render={<Button variant={variant} size={size} {...props} />} />;
 }

@@ -58,8 +58,7 @@ function swapWithoutTransitions(apply: (root: HTMLElement) => void) {
 	requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transitions")));
 }
 
-/** Shows a color scheme without saving it, e.g. while browsing the Command Palette. */
-export function previewColorScheme(id: ColorSchemeId) {
+function applyColorScheme(id: ColorSchemeId) {
 	const resolved = resolveColorScheme(id);
 	if (typeof document === "undefined" || document.documentElement.dataset.theme === resolved) return;
 	swapWithoutTransitions((root) => {
@@ -67,8 +66,7 @@ export function previewColorScheme(id: ColorSchemeId) {
 	});
 }
 
-/** Shows a skin without saving it, e.g. while browsing the Command Palette. */
-export function previewSkin(id: SkinId) {
+function applySkin(id: SkinId) {
 	if (typeof document === "undefined" || document.documentElement.dataset.skin === id) return;
 	swapWithoutTransitions((root) => {
 		root.dataset.skin = id;
@@ -80,7 +78,7 @@ const systemDarkAtom = Atom.make((get) => {
 	const onChange = (event: MediaQueryListEvent) => {
 		get.setSelf(event.matches);
 		if (savedColorScheme() === "system") {
-			previewColorScheme("system");
+			applyColorScheme("system");
 		}
 	};
 	prefersDarkMedia.addEventListener("change", onChange);
@@ -90,7 +88,7 @@ const systemDarkAtom = Atom.make((get) => {
 
 /** The saved color scheme (`system`, `dark`, or `light`). */
 export const colorSchemeAtom = Atom.writable<ColorSchemeId, ColorSchemeId>(savedColorScheme, (ctx, id) => {
-	previewColorScheme(id);
+	applyColorScheme(id);
 	try {
 		localStorage.setItem(THEME_STORAGE_KEY, id);
 	} catch {
@@ -99,9 +97,9 @@ export const colorSchemeAtom = Atom.writable<ColorSchemeId, ColorSchemeId>(saved
 	ctx.setSelf(id);
 }).pipe(Atom.keepAlive);
 
-/** The saved design-system skin (`monochrome`, `spectrum`, ...). */
+/** The saved design-system skin (`monochrome`, ...). */
 export const skinAtom = Atom.writable<SkinId, SkinId>(savedSkin, (ctx, id) => {
-	previewSkin(id);
+	applySkin(id);
 	try {
 		localStorage.setItem(SKIN_STORAGE_KEY, id);
 	} catch {

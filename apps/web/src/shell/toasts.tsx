@@ -1,6 +1,7 @@
-import { Info, AlertCircle, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
+import { Button } from "@codeworksh/ui";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
@@ -44,25 +45,30 @@ export function Toasts() {
 		<>
 			<Toaster
 				position="bottom-right"
-				gap={10}
+				gap={8}
 				offset={16}
+				icons={{
+					success: <CheckCircle2 size={15} className="text-success" aria-hidden />,
+					error: <AlertCircle size={15} className="text-destructive" aria-hidden />,
+					warning: <AlertTriangle size={15} className="text-warning" aria-hidden />,
+					info: <Info size={15} className="text-info" aria-hidden />,
+					loading: (
+						<Loader2 size={15} className="animate-spin text-ink-muted motion-reduce:animate-none" aria-hidden />
+					),
+				}}
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "gap-3! rounded-lg! tabular-nums! [overflow-wrap:anywhere]! border! border-edge! bg-popover! px-4! py-3.5! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-200! ease-(--ease-out)! motion-reduce:transition-none!",
-						title: "font-medium! leading-5! text-pretty!",
-						content: "min-w-0! gap-0.5!",
-						icon: "shrink-0!",
-						description: "text-xs! leading-relaxed! text-ink-muted!",
-						// The app's own extra-small buttons, primary and quiet.
+						toast: "items-start! gap-2.5! rounded-lg! tabular-nums! [overflow-wrap:anywhere]! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-200! ease-(--ease-out)! motion-reduce:transition-none!",
+						title: "font-medium! leading-snug! text-pretty! text-ink!",
+						content: "min-w-0! flex-1! gap-0.5!",
+						icon: "mt-0.5! m-0! size-4! shrink-0! items-center! justify-center!",
+						description: "text-xs! leading-relaxed! text-pretty! text-ink-muted!",
+						// The app's own small buttons, primary and outline.
 						actionButton:
-							"h-8! shrink-0! rounded-md! bg-primary! px-2.5! hover:bg-primary/85! text-xs! font-medium! text-primary-foreground!",
+							"h-7! shrink-0! self-center! rounded-md! bg-primary! px-2.5! text-xs! font-medium! text-primary-foreground! transition-[background-color,transform]! duration-100! hover:bg-primary/85! motion-safe:active:scale-[0.97]!",
 						cancelButton:
-							"h-8! shrink-0! rounded-md! bg-selection! px-2.5! hover:bg-selection-hover! text-xs! font-medium! text-ink!",
-						success: "[&_[data-icon]]:text-success",
-						error: "[&_[data-icon]]:text-destructive",
-						warning: "[&_[data-icon]]:text-warning",
-						info: "[&_[data-icon]]:text-info",
+							"h-7! shrink-0! self-center! rounded-md! border! border-edge! bg-transparent! px-2.5! text-xs! font-medium! text-ink! transition-[background-color,transform]! duration-100! hover:bg-selection! motion-safe:active:scale-[0.97]!",
 					},
 				}}
 			/>
@@ -258,34 +264,39 @@ function UpdatePromptToast({
 	readonly onDismiss: () => void;
 }) {
 	return (
-		<div className="flex w-full items-start gap-3 text-ui font-normal text-ink">
+		<div className="flex w-full items-start gap-2.5 text-ui font-normal text-ink">
 			{tone === "error" ? (
-				<AlertCircle size={16} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+				<AlertCircle size={15} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
 			) : (
-				<Info size={16} className="mt-0.5 shrink-0 text-info" aria-hidden />
+				<Info size={15} className="mt-0.5 shrink-0 text-info" aria-hidden />
 			)}
 			<div className="min-w-0 flex-1">
 				<div className="flex items-start justify-between gap-2">
-					<p className="font-medium text-ink">{title}</p>
+					<p className="leading-snug font-medium text-pretty text-ink">{title}</p>
 					<button
 						type="button"
 						aria-label="Dismiss"
 						onPointerDown={(event) => event.stopPropagation()}
 						onClick={onDismiss}
-						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink motion-safe:active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+						className="relative -mt-0.5 -mr-1 grid size-6 shrink-0 place-items-center text-ink-muted outline-none transition-[background-color,color,transform] duration-100 ease-out before:absolute before:-inset-2 hover:bg-selection hover:text-ink motion-safe:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
 					>
 						<X size={13} className="pointer-events-none" aria-hidden />
 					</button>
 				</div>
-				<p className="mt-0.5 text-xs leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{description}</p>
-				<button
-					type="button"
-					onPointerDown={(event) => event.stopPropagation()}
-					onClick={onAction}
-					className="relative mt-2.5 inline-flex h-8 items-center rounded-md border border-edge bg-ink/5 px-3 text-xs font-medium text-ink outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-ink/10 motion-safe:active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					{actionLabel}
-				</button>
+				<p className="mt-0.5 text-xs leading-relaxed text-pretty text-ink-muted [overflow-wrap:anywhere]">
+					{description}
+				</p>
+				<div className="mt-2.5 flex items-center gap-2">
+					<Button
+						type="button"
+						size="sm"
+						variant="primary"
+						onPointerDown={(event) => event.stopPropagation()}
+						onClick={onAction}
+					>
+						{actionLabel}
+					</Button>
+				</div>
 			</div>
 		</div>
 	);

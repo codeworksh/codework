@@ -21,18 +21,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState }
 
 import { type MachineEntry, useStartMachine } from "@/components/machine";
 import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
-import {
-	COLOR_SCHEMES,
-	colorSchemeAtom,
-	isColorScheme,
-	isSkin,
-	previewColorScheme,
-	previewSkin,
-	resolveColorScheme,
-	resolvedThemeAtom,
-	SKINS,
-	skinAtom,
-} from "../theme";
+import { COLOR_SCHEMES, colorSchemeAtom, resolveColorScheme, resolvedThemeAtom, SKINS, skinAtom } from "../theme";
 import { appPromptAtom, type PendingPrompt } from "./interact";
 import { formatShortcut } from "./shortcuts";
 import type { View } from "./sources";
@@ -156,9 +145,9 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 			}}
 		>
 			<DialogBackdrop />
-			<DialogContent className="w-full max-w-lg gap-0 overflow-y-auto p-0 tabular-nums">
-				<div className="flex flex-col gap-2 px-5 pt-5">
-					<DialogTitle className="text-base font-semibold tracking-tight text-balance wrap-anywhere">
+			<DialogContent className="w-full max-w-md gap-0 overflow-hidden p-0 tabular-nums">
+				<div className="flex flex-col gap-1.5 px-5 pt-5 pb-3.5">
+					<DialogTitle className="text-[15px] leading-snug font-semibold tracking-tight text-balance wrap-anywhere">
 						{prompt.options.title}
 					</DialogTitle>
 					{prompt.kind === "confirm" && prompt.options.description && (
@@ -170,20 +159,22 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 
 				{prompt.kind === "input" && (
 					<form
-						className="flex flex-col gap-4 px-5 pt-3 pb-5"
+						className="flex flex-col"
 						onSubmit={(e) => {
 							e.preventDefault();
 							prompt.resolve({ ok: true, value: text });
 						}}
 					>
-						<Input
-							aria-label={prompt.options.title}
-							autoFocus
-							value={text}
-							placeholder={prompt.options.placeholder}
-							onValueChange={(next) => setText(next)}
-						/>
-						<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="px-5 pb-4">
+							<Input
+								aria-label={prompt.options.title}
+								autoFocus
+								value={text}
+								placeholder={prompt.options.placeholder}
+								onValueChange={(next) => setText(next)}
+							/>
+						</div>
+						<div className="flex flex-wrap items-center justify-between gap-2 border-t border-edge bg-muted/35 px-5 py-3">
 							<div>
 								{prompt.options.restoreDefault && (
 									<Button
@@ -197,7 +188,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 								)}
 							</div>
 							<div className="flex items-center gap-2">
-								<Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+								<Button type="button" size="sm" variant="outline" onClick={dismiss}>
 									Cancel
 								</Button>
 								<Button type="submit" size="sm" variant="primary">
@@ -209,17 +200,19 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 				)}
 
 				{prompt.kind === "confirm" && (
-					<div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-edge bg-muted/40 px-5 py-3">
-						<button
+					<div className="flex flex-wrap items-center justify-end gap-2 border-t border-edge bg-muted/35 px-5 py-3">
+						<Button
 							ref={cancelRef}
 							type="button"
+							size="sm"
+							variant="outline"
 							onClick={() => prompt.resolve({ ok: true, value: false })}
-							className="h-9 rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-3 text-[13px] font-medium text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)] focus-visible:outline-2 focus-visible:outline-[var(--cw-brand)]"
 						>
 							{prompt.options.cancel ?? "Cancel"}
-						</button>
+						</Button>
 						<Button
-							size="default"
+							type="button"
+							size="sm"
 							variant={prompt.options.danger ? "destructive" : "primary"}
 							autoFocus={!prompt.options.danger}
 							onClick={() => prompt.resolve({ ok: true, value: true })}
@@ -231,34 +224,38 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 
 				{prompt.kind === "pick" && (
 					<div className="flex flex-col">
-						<div className="border-b border-edge px-5 pt-3 pb-4">
-							<Input
-								aria-label={prompt.options.title}
-								autoFocus
-								value={text}
-								placeholder={prompt.options.placeholder ?? "Filter options…"}
-								onValueChange={(next) => {
-									setText(next);
-									setActiveIdx(0);
-								}}
-								onKeyDown={(e) => {
-									if (e.key === "ArrowDown") {
-										e.preventDefault();
-										setActiveIdx((i) => Math.min(Math.max(0, normalizedItems.length - 1), i + 1));
-									} else if (e.key === "ArrowUp") {
-										e.preventDefault();
-										setActiveIdx((i) => Math.max(0, i - 1));
-									} else if (e.key === "Enter") {
-										e.preventDefault();
-										const hit = normalizedItems[activeIdx];
-										if (hit !== undefined && !prompt.options.multiple) {
-											prompt.resolve({ ok: true, value: hit.id });
-										} else if (prompt.options.allowOther && text.trim() !== "") {
-											prompt.resolve({ ok: true, value: { text: text.trim() } });
+						<div className="border-y border-edge px-3.5">
+							<div className="flex items-center gap-2.5">
+								<Search size={14} className="shrink-0 text-ink-muted" aria-hidden />
+								<input
+									aria-label={prompt.options.title}
+									autoFocus
+									value={text}
+									placeholder={prompt.options.placeholder ?? "Filter options…"}
+									onChange={(e) => {
+										setText(e.currentTarget.value);
+										setActiveIdx(0);
+									}}
+									onKeyDown={(e) => {
+										if (e.key === "ArrowDown") {
+											e.preventDefault();
+											setActiveIdx((i) => Math.min(Math.max(0, normalizedItems.length - 1), i + 1));
+										} else if (e.key === "ArrowUp") {
+											e.preventDefault();
+											setActiveIdx((i) => Math.max(0, i - 1));
+										} else if (e.key === "Enter") {
+											e.preventDefault();
+											const hit = normalizedItems[activeIdx];
+											if (hit !== undefined && !prompt.options.multiple) {
+												prompt.resolve({ ok: true, value: hit.id });
+											} else if (prompt.options.allowOther && text.trim() !== "") {
+												prompt.resolve({ ok: true, value: { text: text.trim() } });
+											}
 										}
-									}
-								}}
-							/>
+									}}
+									className="h-10 min-w-0 flex-1 border-0 bg-transparent text-ui text-ink outline-none placeholder:text-ink-muted"
+								/>
+							</div>
 						</div>
 
 						{/* Virtualized viewport (supports up to 2,000 items cleanly) */}
@@ -270,14 +267,14 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 							style={{
 								height: Math.min(
 									VIRTUAL_VIEWPORT_HEIGHT,
-									Math.max(VIRTUAL_ROW_HEIGHT * 2, normalizedItems.length * VIRTUAL_ROW_HEIGHT + 8),
+									Math.max(VIRTUAL_ROW_HEIGHT * 2, normalizedItems.length * VIRTUAL_ROW_HEIGHT + 12),
 								),
 							}}
 							aria-label={prompt.options.title}
-							className="relative overflow-y-auto p-1"
+							className="relative overflow-y-auto overscroll-contain p-1.5"
 						>
 							{normalizedItems.length === 0 ? (
-								<div className="flex h-full items-center justify-center text-[12.5px] text-[var(--cw-ink-muted)]">
+								<div className="flex h-full items-center justify-center px-4 text-center text-ui text-ink-muted">
 									{prompt.options.allowOther && text.trim() !== ""
 										? `Press Enter to use “${text.trim()}”`
 										: "No matching items"}
@@ -321,10 +318,8 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														}
 													}}
 													className={cn(
-														"flex flex-wrap items-center justify-between gap-2 rounded-[var(--cw-radius-sm)] px-2.5 text-left text-[13px]",
-														idx === activeIdx
-															? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]"
-															: "text-[var(--cw-ink-secondary)]",
+														"flex items-center justify-between gap-3 px-3 text-left text-ui transition-colors duration-75 outline-none",
+														idx === activeIdx ? "bg-selection text-ink" : "text-ink-secondary",
 													)}
 												>
 													<div className="min-w-0 flex-1">
@@ -333,8 +328,23 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 															<div className="truncate text-xs text-ink-muted">{item.subtitle}</div>
 														)}
 													</div>
-													{prompt.options.multiple && checked && (
-														<Check size={14} className="shrink-0 text-[var(--cw-brand)]" aria-hidden />
+													{item.detail && (
+														<span className="shrink-0 font-mono text-2xs text-ink-muted">
+															{item.detail}
+														</span>
+													)}
+													{prompt.options.multiple && (
+														<span
+															aria-hidden
+															className={cn(
+																"grid size-4 shrink-0 place-items-center border",
+																checked
+																	? "border-primary bg-primary text-primary-foreground"
+																	: "border-edge bg-transparent",
+															)}
+														>
+															{checked && <Check size={11} strokeWidth={2.5} />}
+														</span>
 													)}
 												</button>
 											);
@@ -344,8 +354,11 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 							)}
 						</div>
 
-						{(prompt.options.multiple || prompt.options.allowOther) && (
-							<div className="flex items-center justify-end gap-2 border-t border-[var(--cw-edge)] p-[var(--cw-space-2)]">
+						<div className="flex flex-wrap items-center justify-between gap-2 border-t border-edge bg-muted/35 px-4 py-2.5">
+							<span className="text-2xs text-ink-muted">
+								{prompt.options.multiple ? `${selected.size} selected` : "↑↓ Navigate · ↵ Select"}
+							</span>
+							<div className="flex items-center gap-2">
 								{prompt.options.allowOther && text.trim() !== "" && (
 									<Button
 										size="sm"
@@ -355,7 +368,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 										Use “{text.trim()}”
 									</Button>
 								)}
-								<Button size="sm" variant="ghost" onClick={dismiss}>
+								<Button size="sm" variant="outline" onClick={dismiss}>
 									Cancel
 								</Button>
 								{prompt.options.multiple && (
@@ -373,7 +386,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 									</Button>
 								)}
 							</div>
-						)}
+						</div>
 					</div>
 				)}
 			</DialogContent>
@@ -424,8 +437,6 @@ function CommandPaletteDialog() {
 
 	const show = (next: boolean) => {
 		if (!next) {
-			previewColorScheme(savedScheme);
-			previewSkin(savedSkin);
 			setRootQuery("");
 		}
 		setPalette({ open: next, stack: [] });
@@ -453,15 +464,14 @@ function CommandPaletteDialog() {
 		action();
 	};
 
+	const fixedHeight = step === undefined || step.view.kind === "browse" || step.view.kind === "destination";
+
 	return (
 		<CommandDialog
 			open={open}
 			onOpenChange={show}
 			title={step === undefined ? "Command Palette" : "Add Project"}
-			className={cn(
-				"cw-palette max-h-[min(500px,80dvh)] tabular-nums",
-				step?.view.kind !== "create" && step?.view.kind !== "remote" && "h-[min(500px,80dvh)]",
-			)}
+			className={cn("cw-palette max-h-[min(480px,76dvh)] tabular-nums", fixedHeight && "h-[min(480px,76dvh)]")}
 			command={{
 				value,
 				query: step === undefined ? rootQuery : step.query,
@@ -469,21 +479,7 @@ function CommandPaletteDialog() {
 					if (step === undefined) setRootQuery(next);
 				},
 				filter: step === undefined || step.view.kind === "sources" ? "fuzzy" : false,
-				onValueChange: (next) => {
-					setValue(next);
-					if (next !== null && next.startsWith("scheme:")) {
-						const id = next.slice("scheme:".length);
-						previewColorScheme(isColorScheme(id) ? id : savedScheme);
-						previewSkin(savedSkin);
-					} else if (next !== null && next.startsWith("skin:")) {
-						const id = next.slice("skin:".length);
-						previewColorScheme(savedScheme);
-						previewSkin(isSkin(id) ? id : savedSkin);
-					} else {
-						previewColorScheme(savedScheme);
-						previewSkin(savedSkin);
-					}
-				},
+				onValueChange: setValue,
 			}}
 		>
 			{step !== undefined ? (
@@ -502,7 +498,7 @@ function CommandPaletteDialog() {
 				<>
 					<CommandInput
 						autoFocus
-						start={<Search size={16} className="shrink-0 text-ink-muted" aria-hidden />}
+						start={<Search size={15} className="shrink-0 text-ink-muted" aria-hidden />}
 						aria-label="Search commands"
 						placeholder="Search commands…"
 					/>
@@ -520,11 +516,11 @@ function CommandPaletteDialog() {
 											onSelect={() => run(() => void cmd.run())}
 										>
 											{Icon !== undefined && (
-												<Icon size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
+												<Icon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 											)}
 											<span className="min-w-0 flex-1 truncate">{cmd.title}</span>
 											{cmd.shortcut !== undefined && (
-												<kbd className="ml-auto shrink-0 font-sans text-xs text-ink-muted">
+												<kbd className="ml-auto shrink-0 border-edge bg-muted/60 px-1.5 py-0.5 font-sans text-2xs leading-none tracking-wide text-ink-muted">
 													{formatShortcut(cmd.shortcut)}
 												</kbd>
 											)}
@@ -550,8 +546,9 @@ function CommandPaletteDialog() {
 								]}
 								onSelect={() => push({ kind: "sources" })}
 							>
-								<FolderPlus size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
-								Add Project…
+								<FolderPlus size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<span className="min-w-0 flex-1 truncate">Add Project…</span>
+								<ChevronRight size={13} className="ml-auto shrink-0 text-ink-muted opacity-65" aria-hidden />
 							</CommandItem>
 						</CommandGroup>
 						<CommandGroup heading="Appearance">
@@ -560,8 +557,8 @@ function CommandPaletteDialog() {
 								keywords={["appearance", "change theme", "colors", "skin", "settings"]}
 								onSelect={() => run(() => shell.open("codework://settings/appearance", { focus: true }))}
 							>
-								<PaletteIcon size={16} className="size-4 shrink-0 text-ink-muted" aria-hidden />
-								Appearance Settings…
+								<PaletteIcon size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<span className="min-w-0 flex-1 truncate">Appearance Settings…</span>
 							</CommandItem>
 							{SKINS.map((skin) => (
 								<CommandItem
@@ -572,10 +569,10 @@ function CommandPaletteDialog() {
 								>
 									<Swatch theme={resolvedTheme} skin={skin.id} />
 									<span className="text-ink-muted">Theme</span>
-									<ChevronRight className="-mx-1 size-3.5! text-ink-muted" aria-hidden />
-									{skin.name}
+									<ChevronRight size={12} className="-mx-1 shrink-0 text-ink-muted opacity-65" aria-hidden />
+									<span>{skin.name}</span>
 									{skin.id === savedSkin && (
-										<Check className="ml-auto text-ink-muted" aria-label="Current theme" />
+										<Check size={14} className="ml-auto shrink-0 text-ink" aria-label="Current theme" />
 									)}
 								</CommandItem>
 							))}
@@ -588,15 +585,41 @@ function CommandPaletteDialog() {
 								>
 									<Swatch theme={resolveColorScheme(scheme.id)} skin={savedSkin} />
 									<span className="text-ink-muted">Color scheme</span>
-									<ChevronRight className="-mx-1 size-3.5! text-ink-muted" aria-hidden />
-									{scheme.name}
+									<ChevronRight size={12} className="-mx-1 shrink-0 text-ink-muted opacity-65" aria-hidden />
+									<span>{scheme.name}</span>
 									{scheme.id === savedScheme && (
-										<Check className="ml-auto text-ink-muted" aria-label="Current color scheme" />
+										<Check
+											size={14}
+											className="ml-auto shrink-0 text-ink"
+											aria-label="Current color scheme"
+										/>
 									)}
 								</CommandItem>
 							))}
 						</CommandGroup>
 					</CommandList>
+					<div className="flex shrink-0 items-center justify-between gap-3 border-t border-edge bg-muted/35 px-3.5 py-2 text-2xs text-ink-muted">
+						<div className="flex items-center gap-3">
+							<span className="inline-flex items-center gap-1">
+								<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
+									↑↓
+								</kbd>
+								<span>Navigate</span>
+							</span>
+							<span className="inline-flex items-center gap-1">
+								<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
+									↵
+								</kbd>
+								<span>Run</span>
+							</span>
+						</div>
+						<span className="inline-flex items-center gap-1">
+							<kbd className="border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted">
+								Esc
+							</kbd>
+							<span>Close</span>
+						</span>
+					</div>
 				</>
 			)}
 		</CommandDialog>

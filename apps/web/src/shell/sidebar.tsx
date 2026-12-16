@@ -54,7 +54,7 @@ import {
 import { WorkspaceSwitcher } from "./workspace";
 
 const NAV_ROW =
-	"flex h-8 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-[13px] font-medium outline-none hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+	"group/nav flex h-8 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-ui font-medium outline-none transition-colors duration-75 hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 const collapsedKey = "codework.sidebar.collapsed";
 const decodeCollapsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -70,7 +70,7 @@ function savedCollapsed(): ReadonlySet<string> {
 function GroupMark({ group, expanded }: { readonly group: Group; readonly expanded: boolean }) {
 	if (group.kind === "status") return <StatusIcon status={group.status} />;
 	if (group.kind === "priority") return <PriorityIcon priority={group.priority} />;
-	return expanded ? <FolderOpen size={16} aria-hidden /> : <Folder size={16} aria-hidden />;
+	return expanded ? <FolderOpen size={14} aria-hidden /> : <Folder size={14} aria-hidden />;
 }
 
 export function ShellSidebar({ controller }: { readonly controller: ShellController }) {
@@ -235,9 +235,11 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 			style={{ width: "var(--cw-lp-width)" }}
 			className="relative flex h-full shrink-0 flex-col bg-[var(--cw-desktop)] pr-px select-none"
 		>
-			{/* Top: Workspace Switcher, Primary & Views Nav, Search */}
-			<div className="flex shrink-0 flex-col gap-1 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
-				<WorkspaceSwitcher />
+			{/* Top: Workspace Switcher & Primary/View Navigation */}
+			<div className="flex shrink-0 flex-col gap-0.5 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
+				<div className="pb-1">
+					<WorkspaceSwitcher />
+				</div>
 				{primaryNav.map((item) => {
 					const Icon = item.icon;
 					const active = item.opens !== undefined && focusedAddress === item.opens;
@@ -245,56 +247,26 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 						<button
 							key={item.id}
 							type="button"
+							aria-current={active ? "page" : undefined}
 							onClick={() => {
 								if (item.onSelect) item.onSelect();
 								else if (item.opens) controller.openAddress(item.opens, { where: "tab", focus: true });
 							}}
-							className={cn(
-								NAV_ROW,
-								active ? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]" : "text-[var(--cw-ink)]",
-							)}
+							className={cn(NAV_ROW, active ? "bg-selection-hover text-ink" : "text-ink/85")}
 						>
-							<Icon size={16} className="shrink-0" aria-hidden />
+							<span
+								className={cn(
+									"flex size-4 shrink-0 items-center justify-center transition-colors duration-75",
+									active ? "text-ink" : "text-ink-muted group-hover/nav:text-ink",
+								)}
+							>
+								<Icon size={14} aria-hidden />
+							</span>
 							<span className="min-w-0 flex-1 truncate">{item.title}</span>
 							{item.badge?.()}
 						</button>
 					);
 				})}
-				<div className="relative">
-					<Search
-						size={16}
-						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
-						aria-hidden
-					/>
-					<input
-						ref={searchRef}
-						type="search"
-						placeholder="Search"
-						aria-label="Search sessions"
-						value={query}
-						onChange={(event) => setQuery(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Escape" && query !== "") {
-								event.preventDefault();
-								setQuery("");
-							}
-						}}
-						className="h-8 w-full rounded-[var(--cw-radius-md)] border-0 bg-frame/60 pr-7 pl-8 text-[13px] text-[var(--cw-ink)] placeholder:text-[var(--cw-ink-muted)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:bg-[var(--cw-selection-subtle)] focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-search-cancel-button]:appearance-none"
-					/>
-					{query !== "" && (
-						<button
-							type="button"
-							aria-label="Clear search"
-							onClick={() => {
-								setQuery("");
-								searchRef.current?.focus();
-							}}
-							className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
-						>
-							<X size={12} aria-hidden />
-						</button>
-					)}
-				</div>
 				{viewNav.map((item) => {
 					const Icon = item.icon;
 					const active = item.opens !== undefined && focusedAddress === item.opens;
@@ -302,6 +274,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 						<button
 							key={item.id}
 							type="button"
+							aria-current={active ? "page" : undefined}
 							onPointerEnter={() => {
 								if (item.opens === "codework://threads") void import("../widgets/threads/threads");
 							}}
@@ -324,28 +297,95 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 									controller.openAddress(item.opens, { where: "tab", focus: true });
 								}
 							}}
-							className={cn(
-								NAV_ROW,
-								active ? "bg-[var(--cw-selection-hover)] text-[var(--cw-ink)]" : "text-[var(--cw-ink-muted)]",
-							)}
+							className={cn(NAV_ROW, active ? "bg-selection-hover text-ink" : "text-ink/85")}
 						>
-							<Icon size={16} className="shrink-0" aria-hidden />
+							<span
+								className={cn(
+									"flex size-4 shrink-0 items-center justify-center transition-colors duration-75",
+									active ? "text-ink" : "text-ink-muted group-hover/nav:text-ink",
+								)}
+							>
+								<Icon size={14} aria-hidden />
+							</span>
 							<span className="min-w-0 flex-1 truncate">{item.title}</span>
 							{item.badge?.()}
 						</button>
 					);
 				})}
+				<div className="relative mt-1.5">
+					<span
+						aria-hidden
+						className="pointer-events-none absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center text-ink-muted"
+					>
+						<Search size={14} />
+					</span>
+					<input
+						ref={searchRef}
+						type="search"
+						placeholder="Search sessions…"
+						aria-label="Search sessions"
+						value={query}
+						onChange={(event) => setQuery(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Escape" && query !== "") {
+								event.preventDefault();
+								setQuery("");
+							}
+						}}
+						className="h-8 w-full rounded-[var(--cw-radius-md)] border border-edge/80 bg-frame-top/80 pr-7 pl-8 text-ui text-ink transition-[border-color,background-color] duration-100 outline-none placeholder:text-ink-muted hover:border-edge-focus focus-visible:border-edge-focus focus-visible:bg-frame-top focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:appearance-none"
+					/>
+					{query !== "" && (
+						<button
+							type="button"
+							aria-label="Clear search"
+							onClick={() => {
+								setQuery("");
+								searchRef.current?.focus();
+							}}
+							className="absolute top-1/2 right-0.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted transition-colors duration-75 hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+						>
+							<X size={12} aria-hidden />
+						</button>
+					)}
+				</div>
 			</div>
 
+			{/* Sessions Header (pinned above scrollable list) */}
+			{problem === undefined &&
+				!AsyncResult.isFailure(result) &&
+				(!AsyncResult.isSuccess(result) || groups.length > 0) && (
+					<div className="flex h-8 shrink-0 items-center justify-between border-t border-edge/70 pr-2.5 pl-4">
+						<span className="text-2xs font-medium tracking-wide text-ink-muted uppercase">Sessions</span>
+						<DisplayMenu align="start" side="right" triggerClassName="size-6 text-ink-muted hover:text-ink">
+							<MenuChoice
+								label="Grouping"
+								mark={<LayoutGrid aria-hidden />}
+								value={display.group}
+								current={GROUPS.find(({ value }) => value === display.group)?.label}
+								options={marked(GROUPS)}
+								onChange={(group) => changeDisplay({ group })}
+							/>
+							<MenuChoice
+								label="Ordering"
+								mark={<ArrowUpDown aria-hidden />}
+								value={display.order}
+								current={ORDERS.find(({ value }) => value === display.order)?.label}
+								options={marked(ORDERS)}
+								onChange={(order) => changeDisplay({ order })}
+							/>
+						</DisplayMenu>
+					</div>
+				)}
+
 			{/* Scrollable Sessions List */}
-			<div className="min-h-0 flex-1 overflow-y-auto px-[var(--cw-space-2)] pb-[var(--cw-space-2)]">
+			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--cw-space-2)] pb-[var(--cw-space-2)]">
 				{problem !== undefined ? (
 					<OpenMachineSettings
 						problem={problem}
-						className="w-full font-normal text-[var(--cw-ink-muted)] hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)]"
+						className="w-full font-normal text-ink-muted hover:bg-selection-subtle hover:text-ink"
 					/>
 				) : AsyncResult.isFailure(result) ? (
-					<p className="px-2 py-2 text-[12px] text-[var(--cw-ink-muted)]">Could Not Load Sessions</p>
+					<p className="px-2 py-2 text-xs text-ink-muted">Could Not Load Sessions</p>
 				) : AsyncResult.isSuccess(result) && groups.length === 0 ? (
 					needle !== "" ? (
 						<p className="px-2 py-3 text-xs wrap-anywhere text-ink-muted">No sessions match “{query}”</p>
@@ -367,28 +407,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 						</Empty>
 					)
 				) : (
-					<div aria-label="Sessions" className="flex flex-col gap-1">
-						<div className="mt-1 flex h-8 items-center justify-between border-t border-edge pr-1 pl-2 pt-1">
-							<span className="text-[11px] font-medium text-[var(--cw-ink-muted)]">Sessions</span>
-							<DisplayMenu align="start" side="right" triggerClassName="size-5 text-[var(--cw-ink-muted)]">
-								<MenuChoice
-									label="Grouping"
-									mark={<LayoutGrid aria-hidden />}
-									value={display.group}
-									current={GROUPS.find(({ value }) => value === display.group)?.label}
-									options={marked(GROUPS)}
-									onChange={(group) => changeDisplay({ group })}
-								/>
-								<MenuChoice
-									label="Ordering"
-									mark={<ArrowUpDown aria-hidden />}
-									value={display.order}
-									current={ORDERS.find(({ value }) => value === display.order)?.label}
-									options={marked(ORDERS)}
-									onChange={(order) => changeDisplay({ order })}
-								/>
-							</DisplayMenu>
-						</div>
+					<div aria-label="Sessions" className="flex flex-col gap-1.5">
 						{groups.map((group) => {
 							const expanded = needle !== "" || !collapsed.has(group.key);
 							const omitProjectPrefix = group.kind === "project" && expanded;
@@ -514,25 +533,26 @@ const GroupSection = memo(function GroupSection({
 					title={isProject ? `${group.project.path} on ${group.project.machine.name}` : undefined}
 					onClick={() => onToggleGroup(group.key)}
 					className={cn(
-						"group/toggle flex h-7 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-ui font-medium text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-						"group-hover/project:bg-[var(--cw-selection-subtle)] group-hover/project:text-[var(--cw-ink)]",
+						"group/toggle flex h-7 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-ui font-medium text-ink transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+						"group-hover/project:bg-selection-subtle group-hover/project:text-ink",
 						!isProject ? "pr-2" : "pr-7",
 					)}
 				>
-					<span className="relative flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
-						<span className="flex group-hover/project:opacity-0">
+					<span className="relative flex size-4 shrink-0 items-center justify-center text-ink-muted">
+						<span className="flex transition-opacity duration-100 group-hover/project:opacity-0">
 							<GroupMark group={group} expanded={expanded} />
 						</span>
 						<ChevronRight
 							size={12}
-							className={cn("absolute opacity-0 group-hover/project:opacity-100", expanded && "rotate-90")}
+							className={cn(
+								"absolute opacity-0 transition-[opacity,transform] duration-150 ease-(--ease-out) motion-reduce:transition-none group-hover/project:opacity-100",
+								expanded && "rotate-90",
+							)}
 							aria-hidden
 						/>
 					</span>
 					<span className="min-w-0 truncate">{label}</span>
-					{!isProject && (
-						<span className="text-[11px] tabular-nums text-[var(--cw-ink-muted)]">{group.entries.length}</span>
-					)}
+					{!isProject && <span className="text-2xs tabular-nums text-ink-muted">{group.entries.length}</span>}
 				</button>
 				{isProject && (
 					<button
@@ -540,9 +560,9 @@ const GroupSection = memo(function GroupSection({
 						aria-label={`New session in ${label}`}
 						title={`New session in ${label}`}
 						onClick={() => onStartInProject(group.project)}
-						className="absolute right-0 inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/project:opacity-100 hover:bg-[var(--cw-selection-strong)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
+						className="absolute right-0 inline-flex size-7 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/project:opacity-100 hover:bg-selection-strong hover:text-ink [@media(hover:none)]:opacity-100"
 					>
-						<Plus size={16} aria-hidden />
+						<Plus size={14} aria-hidden />
 					</button>
 				)}
 			</div>
@@ -597,11 +617,11 @@ const SessionRow = memo(function SessionRow({
 					onMenu(session.id, { x: event.clientX, y: event.clientY });
 				}}
 				className={cn(
-					"relative flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-ui text-ink/75 outline-none",
-					"hover:bg-[var(--cw-selection-subtle)] hover:text-[var(--cw-ink)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					"relative flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-ui text-ink/75 transition-colors duration-75 outline-none",
+					"hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 					state === "current" &&
 						"bg-selection-hover text-ink before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink",
-					state === "shown" && "text-[var(--cw-ink)]",
+					state === "shown" && "text-ink",
 				)}
 			>
 				{session.color !== null && (
@@ -652,9 +672,9 @@ const SessionRow = memo(function SessionRow({
 					event.stopPropagation();
 					onMenu(session.id, event.currentTarget);
 				}}
-				className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-[var(--cw-ink-muted)] opacity-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] focus-visible:opacity-100"
+				className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-hover hover:text-ink [@media(hover:none)]:opacity-100"
 			>
-				<Ellipsis size={16} strokeWidth={2.25} aria-hidden />
+				<Ellipsis size={15} strokeWidth={2} aria-hidden />
 			</button>
 		</li>
 	);

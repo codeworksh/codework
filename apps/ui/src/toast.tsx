@@ -7,6 +7,7 @@ export function Toaster({ theme = "system", ...props }: ToasterProps) {
 		<SonnerToaster
 			theme={theme}
 			position="bottom-right"
+			gap={8}
 			offset={16}
 			toastOptions={{
 				style: {
@@ -15,7 +16,7 @@ export function Toaster({ theme = "system", ...props }: ToasterProps) {
 					border: "1px solid var(--cw-edge)",
 					borderRadius: "var(--cw-radius-lg)",
 					boxShadow: "var(--cw-menu-shadow)",
-					fontSize: "12.5px",
+					fontSize: "13px",
 				},
 			}}
 			{...props}
