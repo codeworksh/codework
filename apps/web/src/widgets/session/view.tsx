@@ -1046,12 +1046,7 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 			data-prompt-pending={pending || undefined}
 			className={`${contentWidth} flex flex-col pt-2 pb-2 text-body`}
 		>
-			{user !== undefined && (
-				<UserMessage
-					entry={user}
-					onFork={forkAt !== undefined && forkable(user) ? () => forkAt(user) : undefined}
-				/>
-			)}
+			{user !== undefined && <UserMessage entry={user} />}
 			{(work.length > 0 || working || answer || interrupted || failed) && (
 				<Message
 					role="assistant"
@@ -1093,7 +1088,7 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 	);
 }
 
-function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly onFork: (() => void) | undefined }) {
+function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const kv = useKv();
 	const liveProvenance = useAtomValue(handoffProvenanceAtom).get(entry.id);
 	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
@@ -1134,7 +1129,7 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 		return observeResize(element, measure);
 	}, [text, expanded]);
 	return (
-		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text} onFork={onFork}>
+		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text}>
 			{provenance !== undefined && (
 				<div
 					data-slot="handoff-provenance"
@@ -1192,12 +1187,12 @@ function formatElapsed(elapsedMs: number | undefined): string | undefined {
 function formatWorkingDuration(elapsedMs: number | undefined, modelName: string | undefined, done: boolean): string {
 	const who = modelName?.trim();
 	const elapsed = formatElapsed(elapsedMs);
-	const verb = done ? (who ? "worked" : "Worked") : who ? "working" : "Working";
-	if (elapsed === undefined) {
-		if (done) return who ? `${who} ${verb}` : verb;
-		return who ? `${who} ${verb}…` : `${verb}…`;
+	if (who) {
+		if (elapsed === undefined) return done ? who : `${who}…`;
+		return `${who} · ${elapsed}`;
 	}
-	return who ? `${who} ${verb} for ${elapsed}` : `${verb} for ${elapsed}`;
+	if (elapsed === undefined) return done ? "Worked" : "Working…";
+	return done ? elapsed : `Working · ${elapsed}`;
 }
 
 function WorkLabel({
@@ -1365,9 +1360,12 @@ function WorkLog({
 		</span>
 	);
 	const text = live ? (
-		<span className="min-w-0 truncate text-body text-ink-muted tabular-nums">{label}</span>
+		<span data-work-label="" className="min-w-0 truncate text-body text-ink-muted tabular-nums">
+			{label}
+		</span>
 	) : (
 		<span
+			data-work-label=""
 			className={`min-w-0 flex-1 truncate text-body text-ink-muted tabular-nums ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
 		>
 			{label}

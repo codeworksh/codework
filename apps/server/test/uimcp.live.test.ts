@@ -524,15 +524,15 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 		// Also verify DOM renders BOTH distinct model labels in the conversation (Turn 1 kept Model A, Turn 2 shows Model B!).
 		const workLabels = await waitFor("two assistant work labels in DOM", () =>
 			evalJs<string[] | null>(`(() => {
-				const buttons = [...document.querySelectorAll('section button')]
-					.map(b => b.textContent?.trim() ?? '')
-					.filter(t => t.includes('worked for'));
-				return buttons.length >= 2 ? buttons : null;
+				const labels = [...document.querySelectorAll('[data-work-label]')]
+					.map(el => el.textContent?.trim() ?? '')
+					.filter(t => t.includes(' · '));
+				return labels.length >= 2 ? labels : null;
 			})()`),
 		);
 		expect(workLabels.length).toBeGreaterThanOrEqual(2);
-		const turn1Label = workLabels[0]!.split(" worked for")[0]!.trim();
-		const turn2Label = workLabels.at(-1)!.split(" worked for")[0]!.trim();
+		const turn1Label = workLabels[0]!.split(" · ")[0]!.trim();
+		const turn2Label = workLabels.at(-1)!.split(" · ")[0]!.trim();
 		if (chosenModelB.id !== MODEL_A.id) {
 			expect(turn1Label).not.toBe(turn2Label);
 		}

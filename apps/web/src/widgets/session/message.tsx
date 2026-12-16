@@ -1,12 +1,22 @@
 import { Check, Copy, GitFork } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-/** Wall-clock stamp for a message or finished turn, in the reader's own locale. */
-function clockTime(epochMs: number) {
-	return new Date(epochMs).toLocaleTimeString(undefined, {
-		hour: "numeric",
-		minute: "2-digit",
-	});
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/**
+ * Wall-clock stamp for a message or finished turn:
+ * same day → `HH:mm`, same year → `DD/MM HH:mm`, different year → `DD/MM/YY HH:mm`.
+ */
+function clockTime(epochMs: number, now = new Date()) {
+	const d = new Date(epochMs);
+	const hhmm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+	const sameYear = d.getFullYear() === now.getFullYear();
+	if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+		return hhmm;
+	}
+	const ddmm = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`;
+	if (sameYear) return `${ddmm} ${hhmm}`;
+	return `${ddmm}/${pad2(d.getFullYear() % 100)} ${hhmm}`;
 }
 
 export function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
@@ -82,21 +92,23 @@ export function Message({
 			<article
 				aria-label="Your message"
 				data-prompt-anchor={promptId}
-				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-7 pl-14"
+				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-8 pl-14"
 			>
 				<div className="user-message-hover-zone flex w-fit max-w-full min-w-0 flex-col items-end">
 					<div className="w-fit max-w-full min-w-0 rounded-xl bg-message px-3 py-2.5 text-sm leading-relaxed text-message-ink sm:max-w-xl">
 						{children}
 					</div>
-					{(hasCopy || onFork !== undefined || at !== undefined) && (
-						<div className="user-message-actions flex items-center gap-0.5 px-3">
+					{(hasCopy || at !== undefined) && (
+						<div className="user-message-actions flex items-center gap-2 pt-1 pr-0.5">
 							{hasCopy && <CopyButton text={copyText} label="Copy message" />}
-							{onFork !== undefined && <ForkButton onFork={onFork} />}
+							{hasCopy && at !== undefined && (
+								<span aria-hidden className="size-1 shrink-0 rounded-full bg-ink/25" />
+							)}
 							{at !== undefined && (
 								<time
 									dateTime={new Date(at).toISOString()}
 									title={new Date(at).toLocaleString()}
-									className="ml-1 text-xs text-ink-muted tabular-nums"
+									className="text-xs text-ink-muted tabular-nums"
 								>
 									{clockTime(at)}
 								</time>

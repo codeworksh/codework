@@ -307,7 +307,6 @@ function DockPaneView({
 				{showingLauncher ? (
 					<div className="flex h-full items-start justify-center overflow-y-auto p-6 select-none">
 						<div className="flex w-full max-w-md flex-col gap-2">
-							<h2 className="text-xs font-medium text-ink-muted">Available widgets</h2>
 							{available.map((view, index) => {
 								const Icon = view.icon;
 								const openCount = openCountByView.get(view.id) ?? 0;
