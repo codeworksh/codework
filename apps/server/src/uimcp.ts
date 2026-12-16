@@ -9,6 +9,7 @@ import {
 	type UiMcpStatus,
 	uiMcpTopics,
 } from "@codeworksh/contract";
+import { type HistoryEntry } from "@codeworksh/schema/host/records";
 import { AbsolutePath } from "@codeworksh/schema/common";
 import { Door } from "@codeworksh/schema/door";
 import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
@@ -58,7 +59,23 @@ const MCP_PROTOCOL_VERSION = "2025-03-26";
 const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
 const DEFAULT_PROMPT_TIMEOUT_SEC = 300;
 const MAX_PROMPT_TIMEOUT_SEC = 3600;
+const DEFAULT_WAIT_TIMEOUT_SEC = 120;
+const MAX_WAIT_TIMEOUT_SEC = 600;
+const DEFAULT_READ_LIMIT = 5;
+const MAX_READ_LIMIT = 50;
+const MAX_MESSAGE_CHARS = 8_000;
+const MAX_REPLY_CHARS = 16_000;
 const MAX_HANDOFF_HOPS = 5;
+const MAX_MCP_SESSIONS = 128;
+const MCP_SESSION_TTL_MS = 60 * 60 * 1000;
+const MAX_SESSION_TOKENS = 256;
+
+type HandoffRecord = {
+	readonly fromSessionId: string;
+	readonly fromThreadId?: string;
+	readonly fromTitle: string;
+	readonly hop: number;
+};
 
 const PrefsText = Schema.fromJsonString(PrefsSchema);
 const decodePrefs = Schema.decodeUnknownEffect(PrefsText);
@@ -81,6 +98,7 @@ interface CallerIdentity {
 interface McpSessionRecord {
 	readonly id: string;
 	readonly caller: CallerIdentity;
+	lastSeen: number;
 }
 
 interface JsonRpcRequest {
@@ -174,6 +192,50 @@ const findPaneBySession = (node: LayoutNode, sessionId: string): PaneNode | unde
 	return undefined;
 };
 
+const decodeHandoffRecord = (raw: unknown): HandoffRecord | undefined => {
+	if (!isRecord(raw)) return undefined;
+	const fromSessionId = asString(raw.fromSessionId);
+	const fromTitle = asString(raw.fromTitle);
+	const hop = asNumber(raw.hop);
+	if (fromSessionId === undefined || fromTitle === undefined || hop === undefined) return undefined;
+	const fromThreadId = asString(raw.fromThreadId);
+	return {
+		fromSessionId,
+		...(fromThreadId === undefined ? {} : { fromThreadId }),
+		fromTitle,
+		hop,
+	};
+};
+
+const truncateText = (text: string, maxChars: number): string =>
+	text.length <= maxChars ? text : `${text.slice(0, maxChars)}\n… (truncated ${text.length - maxChars} chars)`;
+
+const entryText = (entry: HistoryEntry): string =>
+	entry.parts.flatMap((part) => (part.type === "text" && part.text.trim() !== "" ? [part.text] : [])).join("\n\n");
+
+const summarizeEntry = (entry: HistoryEntry) => {
+	const toolCalls = entry.parts.flatMap((part) =>
+		part.type === "toolCall" ? [{ name: part.name, status: part.status }] : [],
+	);
+	return {
+		id: entry.id,
+		role: entry.role,
+		state: entry.state,
+		createdAt: entry.createdAt,
+		updatedAt: entry.updatedAt,
+		...(entry.model === undefined ? {} : { model: entry.model }),
+		...(entry.error === undefined ? {} : { error: entry.error }),
+		text: truncateText(entryText(entry), MAX_MESSAGE_CHARS),
+		...(toolCalls.length === 0 ? {} : { toolCalls }),
+	};
+};
+
+const clampWaitTimeout = (raw: unknown): number =>
+	Math.min(Math.max(asNumber(raw) ?? DEFAULT_WAIT_TIMEOUT_SEC, 1), MAX_WAIT_TIMEOUT_SEC);
+
+const clampReadLimit = (raw: unknown): number =>
+	Math.min(Math.max(Math.floor(asNumber(raw) ?? DEFAULT_READ_LIMIT), 1), MAX_READ_LIMIT);
+
 const HOST_COMMANDS = [
 	{
 		id: "models.list",
@@ -212,6 +274,8 @@ const HOST_COMMANDS = [
 			title: "string (optional title)",
 			where: '"background" | "tab" | "split-right" | "split-down" (default "background")',
 			focus: "boolean (default false)",
+			wait: "boolean (optional; when prompt is set, wait for the turn to settle and return the reply)",
+			timeout: "number (optional wait timeout in seconds, default 120, max 600)",
 		},
 	},
 	{
@@ -224,6 +288,30 @@ const HOST_COMMANDS = [
 			threadId: "string (optional)",
 			text: "string (required)",
 			delivery: '"steer" | "followUp" (optional)',
+			wait: "boolean (optional; wait for the turn to settle and return the reply)",
+			timeout: "number (optional wait timeout in seconds, default 120, max 600)",
+		},
+	},
+	{
+		id: "session.read",
+		title: "Read Session Status and Recent Messages",
+		group: "Sessions",
+		risk: "read",
+		args: {
+			sessionId: "string (required)",
+			threadId: "string (optional)",
+			limit: "number (optional max recent messages, default 5, max 50)",
+		},
+	},
+	{
+		id: "session.wait",
+		title: "Wait for Session Turn to Settle",
+		group: "Sessions",
+		risk: "read",
+		args: {
+			sessionId: "string (required)",
+			threadId: "string (optional)",
+			timeout: "number (optional timeout in seconds, default 120, max 600)",
 		},
 	},
 	{
@@ -264,43 +352,46 @@ const HOST_COMMANDS = [
 
 const MCP_RESOURCES = [
 	{
-		uri: "ui://self",
+		uri: "desktop://self",
 		name: "Caller Self Identity",
 		description:
-			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly } even when running in a background tab.",
+			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly, handoff } even when running in a background tab; handoff holds { sessionId, threadId, title, hop } when another session started or prompted this one.",
 		mimeType: "application/json",
 	},
 	{
-		uri: "ui://workspace",
+		uri: "desktop://workspace",
 		name: "Workspace Layout",
 		description: "Open MP tabs, split tree, focused pane, open RP/BP tabs, and sidebar state.",
 		mimeType: "application/json",
 	},
 	{
-		uri: "ui://pane/focused",
+		uri: "desktop://pane/focused",
 		name: "Focused Pane Context",
 		description: "Focused MP pane title, address, session context, and attached RP/BP dock tabs.",
 		mimeType: "application/json",
 	},
 	{
-		uri: "ui://controls",
+		uri: "desktop://controls",
 		name: "Visible UI Controls",
 		description: "Bounded @ui-sdk snapshot of up to 100 live mounted controls.",
 		mimeType: "application/json",
 	},
 	{
-		uri: "ui://commands",
+		uri: "desktop://commands",
 		name: "Registered Commands",
 		description: "Registered shell Command Palette commands and host-client session commands.",
 		mimeType: "application/json",
 	},
 	{
-		uri: "ui://prefs",
+		uri: "desktop://prefs",
 		name: "Tier 1 Skin & Layout Prefs",
 		description: "Current desktop visual, framing, tab style, geometry, shortcut, and dock preferences.",
 		mimeType: "application/json",
 	},
 ] as const;
+
+const normalizeResourceUri = (uri: string): string =>
+	uri.startsWith("ui://") ? `desktop://${uri.slice("ui://".length)}` : uri;
 
 const MCP_TOOLS = [
 	{
@@ -420,12 +511,11 @@ const MCP_TOOLS = [
 	},
 	{
 		name: "command",
-		description:
-			"Run any registered shell command or host-client command (session.create, session.prompt, session.draft, session.stop, thread.fork) by id.",
+		description: `Run any registered shell command or host-client command (${HOST_COMMANDS.map((cmd) => cmd.id).join(", ")}) by id.`,
 		inputSchema: {
 			type: "object",
 			properties: {
-				id: { type: "string", description: "Command id from ui://commands." },
+				id: { type: "string", description: "Command id from desktop://commands." },
 				args: { type: "object", description: "Optional structured command arguments." },
 			},
 			required: ["id"],
@@ -677,7 +767,29 @@ export const layer = Layer.effect(
 		const sessionTokens = new Map<string, { readonly sessionId: string; readonly threadId?: string | undefined }>();
 		const mcpSessions = new Map<string, McpSessionRecord>();
 		const pending = new Map<string, Deferred.Deferred<unknown>>();
-		const handoffHops = new Map<string, number>();
+
+		const pruneMcpSessions = (now: number) => {
+			for (const [id, rec] of mcpSessions.entries()) {
+				if (now - rec.lastSeen > MCP_SESSION_TTL_MS) mcpSessions.delete(id);
+			}
+			while (mcpSessions.size >= MAX_MCP_SESSIONS) {
+				const oldest = mcpSessions.keys().next().value;
+				if (oldest === undefined) break;
+				mcpSessions.delete(oldest);
+			}
+		};
+
+		const registerSessionToken = (
+			token: string,
+			info: { readonly sessionId: string; readonly threadId?: string | undefined },
+		) => {
+			while (sessionTokens.size >= MAX_SESSION_TOKENS) {
+				const oldest = sessionTokens.keys().next().value;
+				if (oldest === undefined) break;
+				sessionTokens.delete(oldest);
+			}
+			sessionTokens.set(token, info);
+		};
 
 		const persistConfig = (next: DesktopConnectConfig) =>
 			Effect.gen(function* () {
@@ -766,6 +878,8 @@ export const layer = Layer.effect(
 			sql<{
 				readonly sessionId: string;
 				readonly machineId: string;
+				readonly dir: string;
+				readonly hostdir: string | null;
 				readonly mainThreadId: string | null;
 				readonly title: string | null;
 				readonly kind: string;
@@ -774,6 +888,8 @@ export const layer = Layer.effect(
 				SELECT
 					session.id AS session_id,
 					session.machine_id,
+					session.dir,
+					session.hostdir,
 					(SELECT thread.id FROM thread WHERE thread.session_id = session.id AND thread.origin_kind = 'main' AND thread.deleted_at IS NULL LIMIT 1) AS main_thread_id,
 					(SELECT thread.title FROM thread WHERE thread.session_id = session.id AND thread.origin_kind = 'main' AND thread.deleted_at IS NULL LIMIT 1) AS title,
 					machine.kind,
@@ -889,6 +1005,20 @@ export const layer = Layer.effect(
 			Effect.forkScoped,
 		);
 
+		const checkSessionPin = (caller: CallerIdentity, targetSessionId: string, action: string) =>
+			Effect.gen(function* () {
+				if (caller.machineId === undefined) return null;
+				const targetMachine = yield* resolveSessionMachine(targetSessionId);
+				if (targetMachine === undefined) {
+					return {
+						ok: false,
+						why: "unsupported",
+						detail: `Cannot verify machine ownership for session '${targetSessionId}'.`,
+					} satisfies BridgeError;
+				}
+				return checkMachinePin(caller.machineId, targetMachine, action);
+			});
+
 		const checkMutationAllowed = (caller: CallerIdentity, targetSessionId?: string, action = "mutation") =>
 			Effect.gen(function* () {
 				const checkId = targetSessionId ?? caller.sessionId;
@@ -899,25 +1029,146 @@ export const layer = Layer.effect(
 						detail: "Read-only member sessions cannot mutate the desktop UI.",
 					} satisfies BridgeError;
 				}
-				if (caller.machineId !== undefined && targetSessionId !== undefined) {
-					const targetMachine = yield* resolveSessionMachine(targetSessionId);
-					if (targetMachine === undefined) {
-						return {
-							ok: false,
-							why: "unsupported",
-							detail: `Cannot verify machine ownership for session '${targetSessionId}'.`,
-						} satisfies BridgeError;
-					}
-					const pinError = checkMachinePin(caller.machineId, targetMachine, action);
-					if (pinError !== null) return pinError;
+				if (targetSessionId !== undefined) {
+					return yield* checkSessionPin(caller, targetSessionId, action);
 				}
 				return null;
 			});
 
+		/**
+		 * Resolves the active handoff into a session/thread:
+		 * - Checks the thread's latest `user` entry on the host (falling back to mirrored `app.db`
+		 *   entries when offline): if it carries `handoff/<entryId>`, that is the active handoff;
+		 *   if it doesn't, a human prompted last so handoff clears and `hop` resets to 0.
+		 * - Before any user entry exists (e.g. a freshly created empty session), falls back to
+		 *   `handoff/session/<sessionId>`.
+		 */
+		const resolveActiveHandoff = (sessionId: string, threadId?: string | null, callerMachineId?: string) =>
+			Effect.gen(function* () {
+				const targetThread = threadId ?? (yield* sessionMeta(sessionId))?.mainThreadId ?? null;
+				const latestUserId = yield* Effect.gen(function* () {
+					const machineId = callerMachineId ?? (yield* resolveSessionMachine(sessionId));
+					const client = yield* clientForMachine(machineId);
+					const history = yield* client("thread.history", {
+						sessionId: SessionID.make(sessionId),
+						...(targetThread === null ? {} : { threadId: ThreadID.make(targetThread) }),
+					});
+					return history.entries.findLast((entry) => entry.role === "user")?.id;
+				}).pipe(
+					Effect.catch(() =>
+						targetThread === null
+							? Effect.succeed(undefined)
+							: sql<{ readonly id: string }>`
+									SELECT id FROM entry
+									WHERE thread_id = ${targetThread} AND type = 'user'
+									ORDER BY seq DESC
+									LIMIT 1
+								`.pipe(
+									Effect.map((rows) => rows[0]?.id),
+									Effect.orDie,
+								),
+					),
+				);
+				if (latestUserId !== undefined) {
+					const entryHandoff = yield* kv.get("codework", `handoff/${latestUserId}`);
+					return Option.isSome(entryHandoff) ? decodeHandoffRecord(entryHandoff.value) : undefined;
+				}
+				const sessionHandoff = yield* kv.get("codework", `handoff/session/${sessionId}`);
+				return Option.isSome(sessionHandoff) ? decodeHandoffRecord(sessionHandoff.value) : undefined;
+			});
+
+		const resolveCallerHop = (caller: CallerIdentity) =>
+			Effect.gen(function* () {
+				if (caller.sessionId === undefined) return 0;
+				const active = yield* resolveActiveHandoff(caller.sessionId, caller.threadId, caller.machineId);
+				return active?.hop ?? 0;
+			});
+
+		const readSessionSnapshot = (
+			client: Effect.Success<ReturnType<typeof clientForSession>>,
+			sessionId: string,
+			threadId: string | undefined,
+			limit: number,
+		) =>
+			Effect.gen(function* () {
+				const ref = {
+					sessionId: SessionID.make(sessionId),
+					...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
+				};
+				const [info, history] = yield* Effect.all([client("thread.info", ref), client("thread.history", ref)]).pipe(
+					Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
+				);
+				const lastAssistant = history.entries.findLast((entry) => entry.role === "assistant");
+				const messages = history.entries.slice(-limit).map(summarizeEntry);
+				const error =
+					lastAssistant?.error !== undefined
+						? lastAssistant.error
+						: info.lastRun?.error !== undefined
+							? info.lastRun.error
+							: undefined;
+				return {
+					ok: true as const,
+					sessionId,
+					threadId: info.id,
+					...(info.title === undefined ? {} : { title: info.title }),
+					runState: info.runState,
+					...(info.lastRun?.outcome === undefined ? {} : { outcome: info.lastRun.outcome }),
+					...(error === undefined ? {} : { error }),
+					lastReply: lastAssistant === undefined ? null : truncateText(entryText(lastAssistant), MAX_REPLY_CHARS),
+					messages,
+				};
+			});
+
+		const waitForSession = (
+			client: Effect.Success<ReturnType<typeof clientForSession>>,
+			sessionId: string,
+			threadId: string | undefined,
+			timeoutSec: number,
+		) =>
+			Effect.gen(function* () {
+				const ref = {
+					sessionId: SessionID.make(sessionId),
+					...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
+				};
+				const settled = yield* client("thread.wait", ref).pipe(
+					Effect.as(true),
+					Effect.timeoutOption(Duration.seconds(timeoutSec)),
+					Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
+				);
+				const info = yield* client("thread.info", ref).pipe(
+					Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
+				);
+				if (Option.isNone(settled)) {
+					return {
+						settled: false as const,
+						threadId: info.id,
+						runState: info.runState,
+					};
+				}
+				const history = yield* client("thread.history", ref).pipe(
+					Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
+				);
+				const lastAssistant = history.entries.findLast((entry) => entry.role === "assistant");
+				const error =
+					lastAssistant?.error !== undefined
+						? lastAssistant.error
+						: info.lastRun?.error !== undefined
+							? info.lastRun.error
+							: undefined;
+				return {
+					settled: true as const,
+					threadId: info.id,
+					runState: info.runState,
+					...(info.lastRun?.outcome === undefined ? {} : { outcome: info.lastRun.outcome }),
+					...(error === undefined ? {} : { error }),
+					reply: lastAssistant === undefined ? null : truncateText(entryText(lastAssistant), MAX_REPLY_CHARS),
+				};
+			});
+
 		const readResource = (uri: string, caller: CallerIdentity): Effect.Effect<unknown> =>
 			Effect.gen(function* () {
-				switch (uri) {
-					case "ui://self": {
+				switch (normalizeResourceUri(uri)) {
+					case "desktop://self": {
 						const sessionId = caller.sessionId ?? null;
 						const meta = sessionId === null ? undefined : yield* sessionMeta(sessionId);
 						const threadId = caller.threadId ?? meta?.mainThreadId ?? null;
@@ -934,6 +1185,10 @@ export const layer = Layer.effect(
 								}
 							}
 						}
+						const activeHandoff =
+							sessionId === null
+								? undefined
+								: yield* resolveActiveHandoff(sessionId, threadId, caller.machineId);
 						return {
 							sessionId,
 							threadId,
@@ -941,9 +1196,18 @@ export const layer = Layer.effect(
 							tabId,
 							machineId: meta?.machineId ?? caller.machineId ?? null,
 							readOnly: meta !== undefined && meta.kind === "remote" && meta.accessMode === "member",
+							handoff:
+								activeHandoff === undefined
+									? null
+									: {
+											sessionId: activeHandoff.fromSessionId,
+											threadId: activeHandoff.fromThreadId ?? null,
+											title: activeHandoff.fromTitle,
+											hop: activeHandoff.hop,
+										},
 						};
 					}
-					case "ui://workspace": {
+					case "desktop://workspace": {
 						if (clientCount > 0) {
 							const live = yield* callBridge("workspace.read", {});
 							if (isRecord(live) && live.ok === true && "value" in live) return live.value;
@@ -959,7 +1223,7 @@ export const layer = Layer.effect(
 							tabs,
 						};
 					}
-					case "ui://pane/focused": {
+					case "desktop://pane/focused": {
 						if (clientCount > 0) {
 							const live = yield* callBridge("pane.focused", {});
 							if (isRecord(live) && live.ok === true && "value" in live) return live.value;
@@ -981,12 +1245,12 @@ export const layer = Layer.effect(
 									bp: pane.bp,
 								};
 					}
-					case "ui://controls": {
+					case "desktop://controls": {
 						const reply = yield* callBridge("snapshot", {});
 						if (isRecord(reply) && reply.ok === true && "value" in reply) return reply.value;
 						return reply;
 					}
-					case "ui://commands": {
+					case "desktop://commands": {
 						const uiCommands =
 							clientCount > 0
 								? yield* callBridge("commands.list", {}).pipe(
@@ -997,7 +1261,7 @@ export const layer = Layer.effect(
 								: [];
 						return [...HOST_COMMANDS, ...uiCommands];
 					}
-					case "ui://prefs":
+					case "desktop://prefs":
 						return yield* readPrefs;
 					default:
 						return { error: `Unknown resource URI: ${uri}` };
@@ -1089,13 +1353,22 @@ export const layer = Layer.effect(
 						const requestedMachine = asString(args.machineId);
 						const pinError = checkMachinePin(caller.machineId, requestedMachine, "session.create");
 						if (pinError !== null) return pinError;
+						const nextHop = caller.sessionId === undefined ? 0 : (yield* resolveCallerHop(caller)) + 1;
+						if (nextHop > MAX_HANDOFF_HOPS) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: `Agent handoff hop cap (${MAX_HANDOFF_HOPS}) exceeded.`,
+							};
+						}
 						const machineId = requestedMachine ?? caller.machineId;
 						const title = asString(args.title);
-						const promptText = asString(args.prompt);
+						const promptText = asString(args.prompt) ?? asString(args.text);
 						const where = asString(args.where) ?? "background";
 						const focus = asBoolean(args.focus) ?? false;
-						const directoryArg = asString(args.directory);
+						const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
 						const projectIdArg = asString(args.projectId);
+						const wantMemory = asBoolean(args.memory) === true;
 						const thinkingLevel = asString(args.thinkingLevel);
 						const modelArg = isRecord(args.model)
 							? { provider: asString(args.model.provider), id: asString(args.model.id) }
@@ -1129,6 +1402,12 @@ export const layer = Layer.effect(
 								LIMIT 1
 							`.pipe(Effect.orDie);
 							directory = rows[0]?.location;
+						}
+						if (directory === undefined && !wantMemory && caller.sessionId !== undefined) {
+							const callerMeta = yield* sessionMeta(caller.sessionId);
+							if (callerMeta?.hostdir !== null && callerMeta?.hostdir !== undefined) {
+								directory = callerMeta.hostdir;
+							}
 						}
 
 						const place =
@@ -1164,27 +1443,28 @@ export const layer = Layer.effect(
 
 						const sessionId = created.session.id;
 						const threadId = created.id;
+						const shouldWait = asBoolean(args.wait) === true;
+						const waitTimeoutSec = clampWaitTimeout(args.timeout);
 						yield* sync.claim(sessionId, machineId);
 						yield* sync.settle(sessionId);
 
-						if (promptText !== undefined && promptText.trim() !== "") {
+						let provenance: HandoffRecord | undefined;
+						if (caller.sessionId !== undefined) {
+							const fromMeta = yield* sessionMeta(caller.sessionId);
+							const fromThreadId = caller.threadId ?? fromMeta?.mainThreadId ?? undefined;
+							provenance = {
+								fromSessionId: caller.sessionId,
+								...(fromThreadId === undefined ? {} : { fromThreadId }),
+								fromTitle: fromMeta?.title ?? caller.sessionId,
+								hop: nextHop,
+							};
+							yield* kv.set("codework", `handoff/session/${sessionId}`, provenance);
+						}
+
+						const hasPrompt = promptText !== undefined && promptText.trim() !== "";
+						if (hasPrompt) {
 							const messageId = MessageID.make(crypto.randomUUID());
-							const nextHop = caller.sessionId === undefined ? 0 : (handoffHops.get(caller.sessionId) ?? 0) + 1;
-							if (nextHop > MAX_HANDOFF_HOPS) {
-								return {
-									ok: false,
-									why: "failed",
-									detail: `Agent handoff hop cap (${MAX_HANDOFF_HOPS}) exceeded.`,
-								};
-							}
-							if (caller.sessionId !== undefined) {
-								const fromMeta = yield* sessionMeta(caller.sessionId);
-								handoffHops.set(sessionId, nextHop);
-								const provenance = {
-									fromSessionId: caller.sessionId,
-									fromTitle: fromMeta?.title ?? caller.sessionId,
-									hop: nextHop,
-								};
+							if (provenance !== undefined) {
 								yield* kv.set("codework", `handoff/${messageId}`, provenance);
 								yield* events.publish({
 									topic: uiMcpTopics.handoff,
@@ -1212,6 +1492,28 @@ export const layer = Layer.effect(
 							});
 						}
 
+						if (hasPrompt && shouldWait) {
+							const waited = yield* waitForSession(client, sessionId, threadId, waitTimeoutSec);
+							return {
+								ok: true,
+								sessionId,
+								threadId: waited.threadId,
+								address: `codework://session/${sessionId}`,
+								where,
+								...(waited.settled
+									? {
+											runState: waited.runState,
+											...(waited.outcome === undefined ? {} : { outcome: waited.outcome }),
+											...(waited.error === undefined ? {} : { error: waited.error }),
+											reply: waited.reply,
+										}
+									: {
+											timedOut: true,
+											runState: waited.runState,
+										}),
+							};
+						}
+
 						return {
 							ok: true,
 							sessionId,
@@ -1224,8 +1526,10 @@ export const layer = Layer.effect(
 					case "session.prompt": {
 						const sessionId = asString(args.sessionId);
 						const threadId = asString(args.threadId);
-						const text = asString(args.text);
+						const text = asString(args.text) ?? asString(args.prompt);
 						const delivery = asString(args.delivery);
+						const shouldWait = asBoolean(args.wait) === true;
+						const waitTimeoutSec = clampWaitTimeout(args.timeout);
 						if (sessionId === undefined || text === undefined || text.trim() === "") {
 							return {
 								ok: false,
@@ -1236,7 +1540,7 @@ export const layer = Layer.effect(
 						const denied = yield* checkMutationAllowed(caller, sessionId, "session.prompt");
 						if (denied !== null) return denied;
 
-						const nextHop = caller.sessionId === undefined ? 0 : (handoffHops.get(caller.sessionId) ?? 0) + 1;
+						const nextHop = caller.sessionId === undefined ? 0 : (yield* resolveCallerHop(caller)) + 1;
 						if (nextHop > MAX_HANDOFF_HOPS) {
 							return {
 								ok: false,
@@ -1246,18 +1550,18 @@ export const layer = Layer.effect(
 						}
 
 						const messageId = MessageID.make(crypto.randomUUID());
-						let provenance:
-							| { readonly fromSessionId: string; readonly fromTitle: string; readonly hop: number }
-							| undefined;
+						let provenance: HandoffRecord | undefined;
 						if (caller.sessionId !== undefined) {
 							const fromMeta = yield* sessionMeta(caller.sessionId);
-							handoffHops.set(sessionId, nextHop);
+							const fromThreadId = caller.threadId ?? fromMeta?.mainThreadId ?? undefined;
 							provenance = {
 								fromSessionId: caller.sessionId,
+								...(fromThreadId === undefined ? {} : { fromThreadId }),
 								fromTitle: fromMeta?.title ?? caller.sessionId,
 								hop: nextHop,
 							};
 							yield* kv.set("codework", `handoff/${messageId}`, provenance);
+							yield* kv.set("codework", `handoff/session/${sessionId}`, provenance);
 							yield* events.publish({
 								topic: uiMcpTopics.handoff,
 								source: "ui-mcp",
@@ -1282,6 +1586,28 @@ export const layer = Layer.effect(
 							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
 						);
 
+						if (shouldWait) {
+							const waited = yield* waitForSession(client, sessionId, threadId, waitTimeoutSec);
+							return {
+								ok: true,
+								sessionId,
+								threadId: waited.threadId,
+								messageId,
+								...(provenance === undefined ? {} : { provenance }),
+								...(waited.settled
+									? {
+											runState: waited.runState,
+											...(waited.outcome === undefined ? {} : { outcome: waited.outcome }),
+											...(waited.error === undefined ? {} : { error: waited.error }),
+											reply: waited.reply,
+										}
+									: {
+											timedOut: true,
+											runState: waited.runState,
+										}),
+							};
+						}
+
 						return {
 							ok: true,
 							sessionId,
@@ -1291,10 +1617,55 @@ export const layer = Layer.effect(
 						};
 					}
 
+					case "session.read": {
+						const sessionId = asString(args.sessionId);
+						const threadId = asString(args.threadId);
+						const limit = clampReadLimit(args.limit);
+						if (sessionId === undefined) {
+							return { ok: false, why: "failed", detail: "session.read requires sessionId." };
+						}
+						const pinError = yield* checkSessionPin(caller, sessionId, "session.read");
+						if (pinError !== null) return pinError;
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
+						return yield* readSessionSnapshot(client, sessionId, threadId, limit);
+					}
+
+					case "session.wait": {
+						const sessionId = asString(args.sessionId);
+						const threadId = asString(args.threadId);
+						const timeoutSec = clampWaitTimeout(args.timeout);
+						if (sessionId === undefined) {
+							return { ok: false, why: "failed", detail: "session.wait requires sessionId." };
+						}
+						const pinError = yield* checkSessionPin(caller, sessionId, "session.wait");
+						if (pinError !== null) return pinError;
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
+						const waited = yield* waitForSession(client, sessionId, threadId, timeoutSec);
+						if (!waited.settled) {
+							return {
+								ok: false,
+								why: "timeout",
+								sessionId,
+								threadId: waited.threadId,
+								runState: waited.runState,
+								detail: `Timed out after ${timeoutSec}s waiting for session '${sessionId}' to settle.`,
+							};
+						}
+						return {
+							ok: true,
+							sessionId,
+							threadId: waited.threadId,
+							runState: waited.runState,
+							...(waited.outcome === undefined ? {} : { outcome: waited.outcome }),
+							...(waited.error === undefined ? {} : { error: waited.error }),
+							reply: waited.reply,
+						};
+					}
+
 					case "session.draft": {
 						const sessionId = asString(args.sessionId);
 						const threadId = asString(args.threadId);
-						const text = asString(args.text);
+						const text = asString(args.text) ?? asString(args.prompt);
 						if (sessionId === undefined || text === undefined) {
 							return { ok: false, why: "failed", detail: "session.draft requires sessionId and text." };
 						}
@@ -1673,7 +2044,7 @@ export const layer = Layer.effect(
 								},
 								serverInfo: { name: "codework-ui", version: "1.0.0" },
 								instructions:
-									"CodeWork Desktop UI MCP server. Use ui://* resources to inspect workspace state and controls, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
+									"CodeWork Desktop UI MCP server. Use desktop://* resources (desktop://self, desktop://commands, desktop://workspace, desktop://pane/focused, desktop://controls, desktop://prefs) to inspect workspace state and handoff identity, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
 							},
 						} satisfies JsonRpcResponse;
 					}
@@ -1697,11 +2068,12 @@ export const layer = Layer.effect(
 							} satisfies JsonRpcResponse;
 						}
 						const data = yield* readResource(uri, caller);
+						const normalizedUri = normalizeResourceUri(uri);
 						if (
 							isRecord(data) &&
 							typeof data.error === "string" &&
-							uri.startsWith("ui://") &&
-							!MCP_RESOURCES.some((r) => r.uri === uri)
+							(uri.startsWith("ui://") || uri.startsWith("desktop://")) &&
+							!MCP_RESOURCES.some((r) => r.uri === normalizedUri)
 						) {
 							return {
 								jsonrpc: "2.0",
@@ -1809,10 +2181,20 @@ export const layer = Layer.effect(
 
 			const carriedSession =
 				typeof request.headers["mcp-session-id"] === "string" ? request.headers["mcp-session-id"] : undefined;
+			const now = Date.now();
+			if (carriedSession !== undefined) {
+				const existing = mcpSessions.get(carriedSession);
+				if (existing !== undefined) {
+					existing.lastSeen = now;
+					mcpSessions.delete(carriedSession);
+					mcpSessions.set(carriedSession, existing);
+				}
+			}
 			let sessionHeader = carriedSession;
 			if (rpc.method === "initialize" && reply.error === undefined) {
+				pruneMcpSessions(now);
 				sessionHeader = `uimcp_${crypto.randomUUID()}`;
-				mcpSessions.set(sessionHeader, { id: sessionHeader, caller });
+				mcpSessions.set(sessionHeader, { id: sessionHeader, caller, lastSeen: now });
 			}
 			writeJson(response, 200, reply, sessionHeader === undefined ? undefined : { "mcp-session-id": sessionHeader });
 		};
@@ -2041,7 +2423,7 @@ export const layer = Layer.effect(
 				Effect.gen(function* () {
 					if (!shouldRunHttp(config) || httpServer === null || port === null) return null;
 					const token = yield* Door.make;
-					sessionTokens.set(token, { sessionId, threadId });
+					registerSessionToken(token, { sessionId, threadId });
 					return {
 						url: `http://127.0.0.1:${port}/mcp`,
 						token,
