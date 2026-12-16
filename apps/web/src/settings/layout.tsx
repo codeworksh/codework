@@ -19,6 +19,7 @@ import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
 import { ThemesSettings } from "./themes";
+import { DesktopUiMcpSection } from "./uimcp";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
 
@@ -214,11 +215,14 @@ export function SettingsScreen({
 				emptyTitle="No MCP Connectors Available"
 				emptyDescription="Refresh the catalog to load available MCP connectors."
 				advanced={(machineId) => (
-					<Section title="Advanced">
-						<Group>
-							<UserMcpFile machineId={machineId} />
-						</Group>
-					</Section>
+					<>
+						<DesktopUiMcpSection />
+						<Section title="Advanced">
+							<Group>
+								<UserMcpFile machineId={machineId} />
+							</Group>
+						</Section>
+					</>
 				)}
 			/>
 		);

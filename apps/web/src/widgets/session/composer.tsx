@@ -7,6 +7,7 @@ import { Composer, ComposerButton, ComposerSubmit, type Submit } from "@/compone
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
 import { registerPaneComposer } from "../../shell/store";
+import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -112,6 +113,17 @@ export const SessionComposer = memo(function SessionComposer({
 			active = false;
 		};
 	}, [kv, key]);
+
+	useEffect(() => {
+		const onDraftSync = (event: Event) => {
+			const detail = (event as CustomEvent<{ readonly key?: string; readonly text?: string }>).detail;
+			if (detail?.key === key && typeof detail.text === "string") {
+				setText(detail.text);
+			}
+		};
+		window.addEventListener(DRAFT_SYNC_EVENT, onDraftSync);
+		return () => window.removeEventListener(DRAFT_SYNC_EVENT, onDraftSync);
+	}, [key]);
 
 	useEffect(() => {
 		if (restored === undefined) return;

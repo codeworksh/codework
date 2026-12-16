@@ -173,6 +173,18 @@ const runtimeInput = (runtime: RuntimeConfig | undefined): Session.RuntimeInput 
 	...(runtime?.foundation == null ? {} : { foundation: runtime.foundation }),
 });
 
+// Assistant entry envelopes carry the provider and model that produced the reply.
+const decodeReplyModel = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			provider: Schema.Struct({ id: Schema.String }),
+			model: Schema.String,
+		}),
+	),
+);
+const replyModel = (data: string) =>
+	Option.map(decodeReplyModel(data), (reply) => ({ provider: reply.provider.id, id: reply.model }));
+
 // A failed reply's envelope keeps the provider's reason; it reads as the live failure does.
 const decodeFailedReply = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -202,6 +214,10 @@ const toHistoryEntries = ({ entry, parts, size }: ThreadStore.HydratedEntry): Re
 					// A part this schema does not render (a future aikit type) is skipped, not fatal.
 					parts: parts.flatMap((part) => Option.toArray(MessagePart.decode(part.data))),
 					size,
+					...Option.match(entry.type === "assistant" ? replyModel(entry.data) : Option.none(), {
+						onNone: () => ({}),
+						onSome: (model) => ({ model }),
+					}),
 					...Option.match(entry.type === "assistant" ? replyError(entry.data) : Option.none(), {
 						onNone: () => ({}),
 						onSome: (error) => ({ error }),

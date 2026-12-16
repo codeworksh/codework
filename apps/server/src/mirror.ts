@@ -296,6 +296,8 @@ export const entries = (list: ReadonlyArray<Codework.HistoryEntry>, changes: Cha
 				seq: entry.seq,
 				type: entry.role,
 				state: entry.state,
+				modelProvider: entry.model?.provider ?? null,
+				modelId: entry.model?.id ?? null,
 				error: entry.error ?? null,
 				size: entry.size,
 				createdAt: entry.createdAt,

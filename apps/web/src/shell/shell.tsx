@@ -51,6 +51,7 @@ import {
 	workspaceViewAtom,
 } from "./store";
 import { Titlebar } from "./titlebar";
+import { UiMcpBridge } from "./uimcp";
 
 // Initialize the @ui-sdk agent bridge once before components mount so all controls register.
 if (typeof window !== "undefined") {
@@ -321,6 +322,102 @@ export function Shell() {
 						const region = atomRegistry.get(activeRegionAtom);
 						const target = region === "rp" ? "rp" : region === "bp" ? "bp" : "pane";
 						ctrl.toggleZoom(tab.id, tab.focused, target);
+					},
+				},
+				{
+					id: "tab.pin",
+					title: "Pin Active Tab",
+					group: "Tabs",
+					risk: "ui",
+					run: (args) => {
+						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
+						if (id !== undefined) ctrl.pinTab(id, true);
+					},
+				},
+				{
+					id: "tab.unpin",
+					title: "Unpin Active Tab",
+					group: "Tabs",
+					risk: "ui",
+					run: (args) => {
+						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
+						if (id !== undefined) ctrl.pinTab(id, false);
+					},
+				},
+				{
+					id: "tab.rename",
+					title: "Rename Active Tab",
+					group: "Tabs",
+					risk: "ui",
+					run: (args) => {
+						const id = typeof args?.tabId === "string" ? args.tabId : atomRegistry.get(activeTabIdAtom);
+						if (id === undefined) return;
+						if (typeof args?.label === "string") {
+							ctrl.renameTab(id, args.label);
+							return;
+						}
+						if (args?.label === null) {
+							ctrl.renameTab(id, undefined);
+							return;
+						}
+						const tab = atomRegistry.get(tabsListAtom).find((t) => t.id === id);
+						void inter
+							.input({
+								title: "Rename Tab",
+								placeholder: "Tab name",
+								value: tab?.label ?? "",
+								confirm: "Save Name",
+								restoreDefault: { label: "Restore Default Title", value: "" },
+							})
+							.then((res) => {
+								if (res.ok) ctrl.renameTab(id, res.value.trim() === "" ? undefined : res.value);
+							});
+					},
+				},
+				{
+					id: "pane.popout",
+					title: "Pop Focused Pane to New Tab",
+					group: "Layout",
+					risk: "ui",
+					run: () => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab !== undefined) ctrl.popOutPane(tab.id, tab.focused);
+					},
+				},
+				{
+					id: "rp.maximize",
+					title: "Maximize Right Panel in Pane",
+					group: "Layout",
+					risk: "ui",
+					run: () => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab !== undefined) ctrl.toggleMaximize(tab.id, tab.focused, "rp");
+					},
+				},
+				{
+					id: "bp.maximize",
+					title: "Maximize Bottom Panel in Pane",
+					group: "Layout",
+					risk: "ui",
+					run: () => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab !== undefined) ctrl.toggleMaximize(tab.id, tab.focused, "bp");
+					},
+				},
+				{
+					id: "changes.open",
+					title: "Open Changes Panel",
+					group: "Workspace",
+					risk: "ui",
+					run: (args) => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab === undefined) return;
+						const side = args?.side === "bottom" ? "bottom" : "right";
+						ctrl.openExtraInPane(tab.id, tab.focused, "changes:main", side);
 					},
 				},
 			],
@@ -610,6 +707,7 @@ export function Shell() {
 				<InteractContext.Provider value={interact}>
 					<ThemeSync controller={controller} />
 					<UnreadTracker controller={controller} />
+					<UiMcpBridge controller={controller} interact={interact} registry={registry} />
 					<div
 						data-slot="shell"
 						hidden={settingsOpen}

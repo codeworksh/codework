@@ -28,6 +28,7 @@ import { Kv } from "../src/kv.ts";
 import { Migrator } from "../src/migrator.ts";
 import { Servers } from "../src/servers.ts";
 import { Sync } from "../src/sync.ts";
+import { UiMcp } from "../src/uimcp.ts";
 
 process.env.CODEWORK_MODELS_FILE ??= fileURLToPath(new URL("../../../models.gen.json", import.meta.url));
 
@@ -100,7 +101,7 @@ const appLayer = (
 			}),
 		),
 	);
-	const core = Health.layer.pipe(
+	const core = Layer.merge(Health.layer, UiMcp.layer).pipe(
 		Layer.provideMerge(Sync.layer),
 		Layer.provideMerge(Migrator.layer()),
 		Layer.provideMerge(Layer.mergeAll(Event.layer, Kv.layer, Codework.layer)),

@@ -38,6 +38,7 @@ import { Servers } from "./servers.ts";
 import { Sync } from "./sync.ts";
 import { Tabs } from "./tabs.ts";
 import { Tracking } from "./tracking.ts";
+import { UiMcp } from "./uimcp.ts";
 
 type SettingsRefusal =
 	| Mirror.SettingsError
@@ -85,6 +86,7 @@ export const layer = Contract.Api.toLayer(
 		const health = yield* Health.Service;
 		const migrator = yield* Migrator.Service;
 		const sync = yield* Sync.Service;
+		const uiMcp = yield* UiMcp.Service;
 		const sql = yield* SqlClient.SqlClient;
 		// A failed call is the first sign the default server went down.
 		const call = <A, E>(use: Parameters<typeof Codework.call<A, E>>[0], options?: Codework.CallOptions) =>
@@ -262,6 +264,10 @@ export const layer = Contract.Api.toLayer(
 			...dock,
 			...prefs,
 			...tracking,
+			"uiMcp.status": () => uiMcp.status,
+			"uiMcp.setEnabled": ({ enabled }) => uiMcp.setEnabled(enabled),
+			"uiMcp.rotateToken": () => uiMcp.rotateToken,
+			"uiMcp.mintSessionToken": (input) => uiMcp.mintSessionToken(input),
 			"sessions.setColor": (input) =>
 				migrator.ensureSession(input.sessionId).pipe(Effect.andThen(tracking["sessions.setColor"](input))),
 

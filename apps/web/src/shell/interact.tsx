@@ -182,6 +182,14 @@ export function createInteract(
 						},
 					}),
 		};
+		if (
+			typeof document !== "undefined" &&
+			document.hidden &&
+			typeof Notification !== "undefined" &&
+			Notification.permission === "granted"
+		) {
+			new Notification(options.title, options.body === undefined ? undefined : { body: options.body });
+		}
 		switch (options.tone ?? "info") {
 			case "success":
 				toast.success(options.title, payload);
@@ -318,36 +326,68 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 
 			{prompt.kind === "pick" && (
 				<div className="flex flex-col gap-2">
+					{(prompt.options.items.length > 6 || prompt.options.allowOther || prompt.options.placeholder) && (
+						<Input
+							autoFocus
+							value={text}
+							placeholder={
+								prompt.options.placeholder ??
+								(prompt.options.allowOther ? "Filter or type custom value…" : "Filter…")
+							}
+							onValueChange={(next) => setText(next)}
+						/>
+					)}
 					<div className="max-h-48 overflow-y-auto rounded-[var(--cw-radius-sm)] border border-[var(--cw-edge)] p-1">
-						{prompt.options.items.map((raw) => {
-							const item = typeof raw === "string" ? { id: raw, title: raw } : raw;
-							const checked = selected.has(item.id);
-							return (
-								<button
-									key={item.id}
-									type="button"
-									onClick={() => {
-										if (prompt.options.multiple) {
-											setSelected((prev) => {
-												const next = new Set(prev);
-												if (next.has(item.id)) next.delete(item.id);
-												else next.add(item.id);
-												return next;
-											});
-										} else {
-											prompt.resolve({ ok: true, value: item.id });
-										}
-									}}
-									className="flex w-full items-center justify-between gap-2 rounded-[var(--cw-radius-xs)] px-2 py-1.5 text-left text-[12.5px] text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)]"
-								>
-									<span className="truncate">{item.title ?? item.id}</span>
-									{prompt.options.multiple && (
-										<span className="text-[11px] text-[var(--cw-brand)]">{checked ? "Selected" : ""}</span>
-									)}
-								</button>
-							);
-						})}
+						{prompt.options.items
+							.map((raw) => (typeof raw === "string" ? { id: raw, title: raw } : raw))
+							.filter((item) => {
+								const q = text.trim().toLowerCase();
+								if (q === "") return true;
+								return (
+									(item.title ?? item.id).toLowerCase().includes(q) ||
+									item.id.toLowerCase().includes(q) ||
+									(item.subtitle?.toLowerCase().includes(q) ?? false)
+								);
+							})
+							.map((item) => {
+								const checked = selected.has(item.id);
+								return (
+									<button
+										key={item.id}
+										type="button"
+										onClick={() => {
+											if (prompt.options.multiple) {
+												setSelected((prev) => {
+													const next = new Set(prev);
+													if (next.has(item.id)) next.delete(item.id);
+													else next.add(item.id);
+													return next;
+												});
+											} else {
+												prompt.resolve({ ok: true, value: item.id });
+											}
+										}}
+										className="flex w-full items-center justify-between gap-2 rounded-[var(--cw-radius-xs)] px-2 py-1.5 text-left text-[12.5px] text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)]"
+									>
+										<span className="truncate">{item.title ?? item.id}</span>
+										{prompt.options.multiple && (
+											<span className="text-[11px] text-[var(--cw-brand)]">{checked ? "Selected" : ""}</span>
+										)}
+									</button>
+								);
+							})}
 					</div>
+					{prompt.options.allowOther && text.trim() !== "" && (
+						<div className="flex justify-end">
+							<Button
+								size="sm"
+								variant="primary"
+								onClick={() => prompt.resolve({ ok: true, value: { text: text.trim() } })}
+							>
+								{prompt.options.confirm ?? `Use “${text.trim()}”`}
+							</Button>
+						</div>
+					)}
 					{prompt.options.multiple && (
 						<div className="flex justify-end">
 							<Button

@@ -303,6 +303,8 @@ interface EntryRow {
 	readonly seq: number;
 	readonly type: string;
 	readonly state: string;
+	readonly modelProvider: string | null;
+	readonly modelId: string | null;
 	readonly error: string | null;
 	readonly size: number;
 	readonly createdAt: number;
@@ -310,7 +312,7 @@ interface EntryRow {
 }
 
 const ENTRY_COLUMNS =
-	"entry.id, entry.thread_id, entry.seq, entry.type, entry.state, entry.error, entry.size, entry.created_at, entry.updated_at";
+	"entry.id, entry.thread_id, entry.seq, entry.type, entry.state, entry.model_provider, entry.model_id, entry.error, entry.size, entry.created_at, entry.updated_at";
 
 /** Entry rows as the wire's entries, with their parts. */
 const withParts = (rows: ReadonlyArray<EntryRow>) =>
@@ -327,11 +329,14 @@ const withParts = (rows: ReadonlyArray<EntryRow>) =>
 			list.push(yield* decodePart(part.data));
 			byEntry.set(part.entryId, list);
 		}
-		return yield* Effect.forEach(rows, ({ type, error, ...row }) =>
+		return yield* Effect.forEach(rows, ({ type, modelProvider, modelId, error, ...row }) =>
 			decodeEntry({
 				...row,
 				role: type,
 				parts: byEntry.get(row.id) ?? [],
+				...(typeof modelProvider === "string" && typeof modelId === "string"
+					? { model: { provider: modelProvider, id: modelId } }
+					: {}),
 				...(error === null ? {} : { error }),
 			}),
 		);
@@ -406,7 +411,7 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 			limit <= 0
 				? []
 				: yield* sql<EntryRow>`
-					SELECT id, thread_id, seq, type, state, error, size, created_at, updated_at FROM (
+					SELECT id, thread_id, seq, type, state, model_provider, model_id, error, size, created_at, updated_at FROM (
 						SELECT *, SUM(size) OVER newest AS total, ROW_NUMBER() OVER newest AS n FROM (
 							${lineOf}
 							SELECT ${sql.literal(ENTRY_COLUMNS)}

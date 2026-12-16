@@ -30,7 +30,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import { Server } from "../kernel/rpc";
 
-const MAX_SPLIT_PANES = 4;
+export const MAX_SPLIT_PANES = 4;
 export const MAX_DOCK_PANES = 2;
 export const LP_MIN_WIDTH = 180;
 export const LP_MAX_WIDTH = 420;
@@ -368,9 +368,15 @@ function applyBootPrefs(prefs: Prefs): void {
 	if (typeof document === "undefined") return;
 	const root = document.documentElement;
 	root.dataset.theme = prefs.theme;
+	root.dataset.framing = prefs.framing;
+	root.dataset.tabStyle = prefs.tabStyle;
 	root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
+	root.style.setProperty("--cw-tray-gap", `${prefs.trayGap}px`);
+	root.style.setProperty("--cw-sheet-radius", `${prefs.sheetRadius}px`);
 	root.style.setProperty("--cw-titlebar-height", `${prefs.titlebarHeight}px`);
 	root.style.setProperty("--cw-extras-header-height", `${prefs.extrasHeaderHeight}px`);
+	root.style.setProperty("--cw-inactive-dim", `${prefs.inactiveDim}%`);
+	root.style.setProperty("--cw-focus-strength", `${prefs.focusStrength}%`);
 	window.desktopBridge?.setTitlebarHeight?.(prefs.titlebarHeight);
 	try {
 		localStorage.setItem("codework-theme", prefs.theme);
@@ -378,9 +384,15 @@ function applyBootPrefs(prefs: Prefs): void {
 			BOOT_PREFS_KEY,
 			JSON.stringify({
 				theme: prefs.theme,
+				framing: prefs.framing,
+				tabStyle: prefs.tabStyle,
 				lpWidth: prefs.lpWidth,
+				trayGap: prefs.trayGap,
+				sheetRadius: prefs.sheetRadius,
 				titlebarHeight: prefs.titlebarHeight,
 				extrasHeaderHeight: prefs.extrasHeaderHeight,
+				inactiveDim: prefs.inactiveDim,
+				focusStrength: prefs.focusStrength,
 			}),
 		);
 	} catch {
@@ -590,6 +602,7 @@ export interface ShellController {
 	toggleLp(): void;
 	setLpWidth(width: number): void;
 	updatePrefs(patch: Partial<Prefs>): void;
+	applyPrefs(next: Prefs): void;
 	closeSettings(): void;
 	navBack(): void;
 	navForward(): void;
@@ -899,6 +912,12 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		atomRegistry.set(prefsAtom, next);
 		applyBootPrefs(next);
 		schedulePrefsPut(next);
+	};
+
+	const applyPrefs = (next: Prefs) => {
+		pendingPrefs = next;
+		atomRegistry.set(prefsAtom, next);
+		applyBootPrefs(next);
 	};
 
 	const newTab = (
@@ -1218,15 +1237,17 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 			recordNav({ kind: "view", address });
 			return;
 		}
-		// Opening any session/newtab leaves full-page Settings and workspace overviews so the tab is visible.
-		if (atomRegistry.get(settingsAddressAtom) !== null) {
-			atomRegistry.set(settingsAddressAtom, null);
-		}
-		if (atomRegistry.get(workspaceViewAtom) !== null) {
-			atomRegistry.set(workspaceViewAtom, null);
-		}
 		const where = options?.where;
 		const focus = options?.focus ?? true;
+		// Opening any session/newtab leaves full-page Settings and workspace overviews when focusing.
+		if (focus) {
+			if (atomRegistry.get(settingsAddressAtom) !== null) {
+				atomRegistry.set(settingsAddressAtom, null);
+			}
+			if (atomRegistry.get(workspaceViewAtom) !== null) {
+				atomRegistry.set(workspaceViewAtom, null);
+			}
+		}
 		const tabs = getTabs();
 		const activeTab = tabs.find((t) => t.id === getActiveTabId()) ?? tabs[0];
 
@@ -1474,11 +1495,15 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		cleanupClosedResources(new Set(), new Set([paneId]));
 		const remainingPanes = listPanes(nextLayout);
 		const nextFocused = remainingPanes.some((p) => p.id === tab.focused) ? tab.focused : remainingPanes[0]!.id;
+		const nextZoomed = tab.zoomed?.paneId === paneId ? undefined : tab.zoomed;
 		const updated: Tab = {
-			...tab,
+			id: tab.id,
+			pos: tab.pos,
+			pinned: tab.pinned,
+			...(tab.label === undefined ? {} : { label: tab.label }),
 			layout: nextLayout,
 			focused: nextFocused,
-			zoomed: tab.zoomed?.paneId === paneId ? undefined : tab.zoomed,
+			...(nextZoomed === undefined ? {} : { zoomed: nextZoomed }),
 		};
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
 		scheduleTabPut(updated);
@@ -2114,6 +2139,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		toggleLp,
 		setLpWidth,
 		updatePrefs,
+		applyPrefs,
 		closeSettings,
 		navBack,
 		navForward,

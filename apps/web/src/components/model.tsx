@@ -115,30 +115,41 @@ const lookup = <P extends ModelProvider>(providers: ReadonlyArray<P>, ref: Model
 	return provider === undefined || model === undefined ? undefined : { provider, model };
 };
 
-/** Display name of `value` (or the settings default when `value` is absent), once `models.list` has loaded. */
-export function useModelName(
+/** Strips redundant provider prefixes (e.g. OpenRouter's `DeepSeek: DeepSeek V4.1` or `deepseek/...`). */
+function modelOnlyName(raw: string): string {
+	const afterColon = raw.replace(/^[^:]+:\s+/, "").trim();
+	if (afterColon !== "") {
+		const slash = afterColon.indexOf("/");
+		return slash === -1 ? afterColon : afterColon.slice(slash + 1);
+	}
+	return raw;
+}
+
+/** Resolves any `ModelRef` (or the settings default when absent) to its model-only display name (no provider prefix). */
+export function useModelNameResolver(
 	hostDir: string | undefined,
-	value: ModelRef | undefined,
 	machineId?: string,
-): string | undefined {
+): (value: ModelRef | undefined) => string | undefined {
 	const result = useAtomValue(modelsOf(hostDir, machineId));
 	const list = AsyncResult.isSuccess(result) ? result.value : undefined;
-	const current = value ?? list?.default;
-	if (current === undefined) return undefined;
-	if (list !== undefined) {
-		const found = lookup(list.providers, current);
-		if (found !== undefined) return found.model.name;
-		const fallback = list.default;
-		if (
-			fallback !== undefined &&
-			current.provider === fallback.provider &&
-			current.id === fallback.id &&
-			fallback.name !== undefined
-		) {
-			return fallback.name;
+	return (value: ModelRef | undefined) => {
+		const current = value ?? list?.default;
+		if (current === undefined) return undefined;
+		if (list !== undefined) {
+			const found = lookup(list.providers, current);
+			if (found !== undefined) return modelOnlyName(found.model.name);
+			const fallback = list.default;
+			if (
+				fallback !== undefined &&
+				current.provider === fallback.provider &&
+				current.id === fallback.id &&
+				fallback.name !== undefined
+			) {
+				return modelOnlyName(fallback.name);
+			}
 		}
-	}
-	return current.id;
+		return modelOnlyName(current.id);
+	};
 }
 
 /**
@@ -241,6 +252,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 			}}
 		>
 			<PopoverTrigger
+				aria-label="Model"
 				disabled={failed || none}
 				title={
 					current === undefined || failed || none
@@ -433,6 +445,7 @@ function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPicker
 			}}
 		>
 			<MenuTrigger
+				aria-label="Thinking level"
 				disabled={!choosable}
 				className={`${trigger} max-w-28`}
 				title={

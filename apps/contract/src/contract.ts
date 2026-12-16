@@ -452,8 +452,33 @@ export const Prefs = Schema.Struct({
 	focusStrength: Schema.Finite,
 	shortcuts: Schema.Record(Schema.String, Schema.String),
 	dockOverrides: Schema.Record(Schema.String, Schema.Literals(["right", "bottom"])),
+	/** Opt-in local loopback UI-as-MCP server (disabled by default). */
+	uiMcpEnabled: optional(Schema.Boolean),
 });
 export type Prefs = typeof Prefs.Type;
+
+export const UiMcpStatus = Schema.Struct({
+	enabled: Schema.Boolean,
+	running: Schema.Boolean,
+	url: Schema.NullOr(Schema.String),
+	token: Schema.NullOr(Schema.String),
+	clientConnected: Schema.Boolean,
+});
+export type UiMcpStatus = typeof UiMcpStatus.Type;
+
+export const UiMcpSessionToken = Schema.Struct({
+	url: Schema.String,
+	token: Schema.String,
+	sessionId: Schema.String,
+	threadId: optional(Schema.String),
+});
+export type UiMcpSessionToken = typeof UiMcpSessionToken.Type;
+
+export const uiMcpTopics = {
+	bridge: "ui-mcp/bridge",
+	reply: "ui-mcp/reply",
+	handoff: "ui-mcp/handoff",
+} as const;
 
 export const DEFAULT_PREFS: Prefs = {
 	lpWidth: 236,
@@ -1246,6 +1271,24 @@ export const Api = RpcGroup.make(
 	Rpc.make("prefs.put", {
 		payload: Prefs,
 		success: Schema.Void,
+	}),
+	/** Status and loopback connection details for the opt-in Desktop UI-as-MCP server. */
+	Rpc.make("uiMcp.status", {
+		success: UiMcpStatus,
+	}),
+	/** Starts or stops the opt-in loopback UI-as-MCP server and persists `prefs.uiMcpEnabled`. */
+	Rpc.make("uiMcp.setEnabled", {
+		payload: { enabled: Schema.Boolean },
+		success: UiMcpStatus,
+	}),
+	/** Rotates the dedicated loopback UI-as-MCP bearer token without touching Door's admin RPC token. */
+	Rpc.make("uiMcp.rotateToken", {
+		success: UiMcpStatus,
+	}),
+	/** Mints a session-bound bearer token for a local session to authenticate to the UI-as-MCP server. */
+	Rpc.make("uiMcp.mintSessionToken", {
+		payload: { sessionId: Schema.String, threadId: optional(Schema.String) },
+		success: Schema.NullOr(UiMcpSessionToken),
 	}),
 	/**
 	 * Every server, the built-in one first, then in the order added: as last checked, then again each

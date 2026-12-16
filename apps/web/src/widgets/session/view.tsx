@@ -1,7 +1,7 @@
 import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
-import { Slot, useBus, useEvents, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
+import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
@@ -22,7 +22,7 @@ import {
 
 import { Logo } from "@/components/logo";
 import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
-import { useModelName, useModelsNotice } from "@/components/model";
+import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
@@ -40,6 +40,7 @@ import { observeResize } from "../../lib/observers";
 import { makeHost } from "../../kernel/host";
 import { machineReadOnlyAtom } from "../../kernel/servers";
 import { SessionPromptSeat } from "../../shell/interact";
+import { handoffProvenanceAtom, type HandoffProvenance } from "../../shell/uimcp";
 import { useTabActive } from "../../shell/pane";
 import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
@@ -471,8 +472,23 @@ function useConversation(thread: ThreadRef) {
 		const update = decodeUpdate(item.payload);
 		if (Option.isNone(update)) return;
 		pending.current.push(update.value);
-		// Hidden tabs stay completely idle (0 rAF, 0 React renders) while buffering every update.
-		if (!tabActiveRef.current || document.hidden) return;
+		// Inactive background tabs stay completely idle (0 rAF, 0 React renders) while buffering every update.
+		if (!tabActiveRef.current) return;
+		// When the OS window is occluded/hidden, skip high-frequency text deltas (0 streaming GPU/CPU work),
+		// but still commit low-frequency durable updates (`Message`, `Info`, `Queue`, `Removed`) via timer.
+		if (document.hidden) {
+			if (update.value._tag === "Delta") return;
+			if (scheduled.current !== undefined) return;
+			const timer = setTimeout(() => {
+				scheduled.current = undefined;
+				const batch = pending.current;
+				if (batch.length === 0) return;
+				pending.current = [];
+				setState((current) => batch.reduce(apply, current));
+			}, 0);
+			scheduled.current = () => clearTimeout(timer);
+			return;
+		}
 		if (scheduled.current !== undefined) return;
 		const frame = requestAnimationFrame(() => {
 			scheduled.current = undefined;
@@ -877,7 +893,8 @@ function Transcript({
 	/** The composer overlay's height. */
 	readonly inset: number;
 }) {
-	const modelName = useModelName(state.info.hostDir, state.info.model, state.info.machineId);
+	const resolveModelName = useModelNameResolver(state.info.hostDir, state.info.machineId);
+	const fallbackModelName = resolveModelName(state.info.model);
 	const turns = useTurns(state.messages);
 	const lastUser = turns.at(-1)?.user;
 	// oxlint-disable-next-line react/purity -- useFollow reads what this decides on mount only.
@@ -891,7 +908,7 @@ function Transcript({
 		inset,
 		anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
 	});
-	const extraData = useMemo(() => ({ phase, modelName, pending }), [phase, modelName, pending]);
+	const extraData = useMemo(() => ({ phase, fallbackModelName, pending }), [phase, fallbackModelName, pending]);
 
 	if (turns.length === 0)
 		return (
@@ -899,14 +916,18 @@ function Transcript({
 				<p className="text-center text-body text-ink-muted">Send a message to start the conversation.</p>
 			</div>
 		);
-	const renderItem = ({ item, index }: LegendListRenderItemProps<Turn>) => (
-		<TurnView
-			turn={item}
-			phase={index === turns.length - 1 ? phase : "idle"}
-			pending={item.user !== undefined && item.user.id === pending}
-			modelName={modelName}
-		/>
-	);
+	const renderItem = ({ item, index }: LegendListRenderItemProps<Turn>) => {
+		const turnModel = item.replies.find((reply) => reply.model !== undefined)?.model;
+		const turnModelName = turnModel !== undefined ? resolveModelName(turnModel) : fallbackModelName;
+		return (
+			<TurnView
+				turn={item}
+				phase={index === turns.length - 1 ? phase : "idle"}
+				pending={item.user !== undefined && item.user.id === pending}
+				modelName={turnModelName}
+			/>
+		);
+	};
 	return (
 		<LegendList<Turn>
 			ref={ref}
@@ -1069,11 +1090,33 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 }
 
 function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly onFork: (() => void) | undefined }) {
+	const kv = useKv();
+	const liveProvenance = useAtomValue(handoffProvenanceAtom).get(entry.id);
+	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
 	const [expanded, setExpanded] = useState(false);
 	const [overflows, setOverflows] = useState(false);
 	const textRef = useRef<HTMLParagraphElement>(null);
 	const text = entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
 	const images = entry.parts.filter((part) => part.type === "image").length;
+	useEffect(() => {
+		if (liveProvenance !== undefined) return;
+		let active = true;
+		void kv.get(`handoff/${entry.id}`).then((raw) => {
+			if (!active || raw === undefined || typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
+			const rec = raw as Record<string, unknown>;
+			if (typeof rec.fromSessionId === "string" && typeof rec.fromTitle === "string") {
+				setStoredProvenance({
+					fromSessionId: rec.fromSessionId,
+					fromTitle: rec.fromTitle,
+					hop: typeof rec.hop === "number" ? rec.hop : 1,
+				});
+			}
+		});
+		return () => {
+			active = false;
+		};
+	}, [kv, entry.id, liveProvenance]);
+	const provenance = liveProvenance ?? storedProvenance;
 	useEffect(() => {
 		const element = textRef.current;
 		if (element === null || text === "") {
@@ -1088,6 +1131,14 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 	}, [text, expanded]);
 	return (
 		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text} onFork={onFork}>
+			{provenance !== undefined && (
+				<div
+					data-slot="handoff-provenance"
+					className="mb-1 inline-flex items-center gap-1.5 rounded-sm border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--cw-ink-muted)]"
+				>
+					<span>From {provenance.fromTitle}</span>
+				</div>
+			)}
 			{text !== "" && (
 				<p
 					ref={textRef}

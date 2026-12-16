@@ -452,6 +452,11 @@ export const migrations: MigrationRecord = {
 		`;
 		yield* sql`DELETE FROM kv WHERE key LIKE 'widget/%'`;
 	}),
+	"3_entry_model": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE entry ADD COLUMN model_provider TEXT`;
+		yield* sql`ALTER TABLE entry ADD COLUMN model_id TEXT`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

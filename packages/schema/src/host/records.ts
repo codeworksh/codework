@@ -278,6 +278,8 @@ export const HistoryEntry = Schema.Struct({
 	parts: Schema.Array(Part),
 	/** Bytes of its parts as the harness stores them; `thread.sync`'s budget counts it. */
 	size: Schema.Int,
+	/** Model that generated this assistant reply; absent on user entries and legacy records. */
+	model: optional(Schema.Struct({ provider: Schema.String, id: Schema.String })),
 	/** Why a reply failed, as `provider/model: reason`; absent for one that ended normally or was stopped. */
 	error: optional(Schema.String),
 });
