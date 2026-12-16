@@ -19,13 +19,14 @@ import { createContext, type KeyboardEvent, type ReactNode, useContext, useRef, 
 import { Button, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@codeworksh/ui";
 import { useLast } from "@/hooks/last";
 import { messageOf } from "@/lib/utils";
-import { isMac } from "@codeworksh/widget/view";
+import { isMac, useShell } from "@codeworksh/widget/view";
 import type { SidebarProject } from "@codeworksh/contract";
 import { type MachineEntry, useRowId } from "@/components/machine";
 import { infoAtom } from "../kernel/host-info";
 import { runQuery, Server } from "../kernel/rpc";
-import { machineAtom, placeAtom } from "../landing/place";
+import { machineAtom, type Place, placeAtom } from "../landing/place";
 import { useWatchClones } from "./clones";
+import { NEWTAB_ADDRESS } from "./store";
 import { projectsAtom } from "../widgets/session/projects";
 import {
 	cloneName,
@@ -98,8 +99,11 @@ const reasonOf = <A, E>(result: AsyncResult.AsyncResult<A, E>) => {
 		: undefined;
 };
 
+type FolderPlace = Extract<Place, { kind: "folder" }>;
+
 /** The machine Add Project adds to: the start page's when it opened, none being the default one. */
 const AddMachine = createContext<MachineEntry | undefined>(undefined);
+const OnProjectPicked = createContext<((place: FolderPlace) => void) | undefined>(undefined);
 
 /** The flow's machine, and what host calls name it by: none for the default machine. */
 function useAddMachine() {
@@ -108,8 +112,19 @@ function useAddMachine() {
 }
 
 /** The palette's Add Project steps: pick a source, then browse, name, or clone into a folder. */
-export function AddProject({ machine, ...nav }: Nav & { readonly machine: MachineEntry | undefined }) {
-	return <AddMachine.Provider value={machine}>{step(nav)}</AddMachine.Provider>;
+export function AddProject({
+	machine,
+	onProjectPicked,
+	...nav
+}: Nav & {
+	readonly machine: MachineEntry | undefined;
+	readonly onProjectPicked?: ((place: FolderPlace) => void) | undefined;
+}) {
+	return (
+		<AddMachine.Provider value={machine}>
+			<OnProjectPicked.Provider value={onProjectPicked}>{step(nav)}</OnProjectPicked.Provider>
+		</AddMachine.Provider>
+	);
 }
 
 function step(nav: Nav) {
@@ -127,16 +142,24 @@ function step(nav: Nav) {
 	}
 }
 
-/** The step's folder becomes the start page's project, on the flow's machine, and the palette closes there. */
+/** Applies the chosen folder to the invoking New Session pane, or opens a New Session tab for it. */
 function useFinish(close: () => void) {
 	const setPlace = useAtomSet(placeAtom);
 	const setMachine = useAtomSet(machineAtom);
+	const shell = useShell();
+	const onProjectPicked = useContext(OnProjectPicked);
 	const { machineId } = useAddMachine();
 	const rowId = useRowId(machineId);
 	return (path: string, name?: string) => {
 		if (rowId !== undefined) {
+			const next: FolderPlace = { kind: "folder", path, machineId: rowId, ...(name === undefined ? {} : { name }) };
 			setMachine(machineId);
-			setPlace({ kind: "folder", path, machineId: rowId, ...(name === undefined ? {} : { name }) });
+			setPlace(next);
+			if (onProjectPicked !== undefined) {
+				onProjectPicked(next);
+			} else {
+				shell.open(`${NEWTAB_ADDRESS}?project=${encodeURIComponent(path)}`, { where: "tab", focus: true });
+			}
 		}
 		close();
 	};
@@ -225,7 +248,6 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 							keywords={["finder", "folder", "open", "dialog", "files", "native"]}
 							icon={<FolderOpen size={14} />}
 							title={`Choose Folder in ${fileManager}…`}
-							detail="System dialog"
 							onSelect={() => pick(bridge.home)}
 						/>
 					)}
@@ -234,7 +256,6 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 						keywords={["local", "folder", "directory", "browse", "path"]}
 						icon={<Folder size={14} />}
 						title="Browse Folders by Path"
-						detail="Navigate directories"
 						drill
 						onSelect={() => push({ kind: "browse" }, BROWSE_START)}
 					/>
@@ -245,7 +266,6 @@ function Sources({ step, setQuery, push, pop, close }: Nav) {
 						keywords={["new project", "create", "empty", "repository", "git init"]}
 						icon={<FolderGit2 size={14} />}
 						title="New Git Project"
-						detail="Initialize empty repo"
 						drill
 						onSelect={() => push({ kind: "create" })}
 					/>

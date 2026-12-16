@@ -22,11 +22,11 @@ import {
 	Check,
 	ChevronRight,
 	Folder,
-	FolderPlus,
 	MessageSquare,
 	Monitor,
 	Moon,
 	Palette as PaletteIcon,
+	Plus,
 	Search,
 	Sun,
 } from "lucide-react";
@@ -36,7 +36,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import { type MachineEntry, useStartMachine } from "@/components/machine";
 import { workspaceAtom } from "../kernel/relay";
 import { defaultMachineIdAtom } from "../kernel/servers";
-import { machineAtom, placeAtom } from "../landing/place";
+import { machineAtom, type Place, placeAtom } from "../landing/place";
 import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
 import { search as searchSettings } from "../settings/sections";
 import {
@@ -66,20 +66,29 @@ const RECENT_PROJECT_LIMIT = 3;
 
 type PaletteView = View | { readonly kind: "appearance" };
 
+type FolderPlace = Extract<Place, { kind: "folder" }>;
+
 export const paletteAtom = Atom.make<{
 	readonly open: boolean;
 	readonly stack: ReadonlyArray<{ readonly view: PaletteView; readonly query: string }>;
 	readonly machine?: MachineEntry | undefined;
+	readonly onProjectPicked?: ((place: FolderPlace) => void) | undefined;
 }>({
 	open: false,
 	stack: [],
 }).pipe(Atom.keepAlive);
 
 /** Opens the palette directly at Add Project's sources step. */
-export function useAddProject() {
+export function useAddProject(onProjectPicked?: (place: FolderPlace) => void) {
 	const setPalette = useAtomSet(paletteAtom);
 	const { machine } = useStartMachine();
-	return () => setPalette({ open: true, stack: [{ view: { kind: "sources" }, query: "" }], machine });
+	return () =>
+		setPalette({
+			open: true,
+			stack: [{ view: { kind: "sources" }, query: "" }],
+			machine,
+			onProjectPicked,
+		});
 }
 
 const VIRTUAL_ROW_HEIGHT = 48;
@@ -488,7 +497,7 @@ function PaletteFooter({
 function CommandPaletteDialog() {
 	const shell = useShell();
 	const registry = useRegistry();
-	const [{ open, stack, machine }, setPalette] = useAtom(paletteAtom);
+	const [{ open, stack, machine, onProjectPicked }, setPalette] = useAtom(paletteAtom);
 	const start = useStartMachine().machine;
 	const step = stack.at(-1);
 	const [savedScheme, setScheme] = useAtom(colorSchemeAtom);
@@ -583,16 +592,22 @@ function CommandPaletteDialog() {
 	const close = () => show(false);
 
 	const push = (view: PaletteView, query = "") => {
-		setPalette({ open, stack: [...stack, { view, query }], machine: stack.length === 0 ? start : machine });
+		setPalette({
+			open,
+			stack: [...stack, { view, query }],
+			machine: stack.length === 0 ? start : machine,
+			onProjectPicked,
+		});
 	};
 	const pop = () => {
-		setPalette({ open, stack: stack.slice(0, -1), machine });
+		setPalette({ open, stack: stack.slice(0, -1), machine, onProjectPicked });
 	};
 	const setQuery = (query: string) =>
 		setPalette({
 			open,
 			stack: stack.map((entry, index) => (index === stack.length - 1 ? { ...entry, query } : entry)),
 			machine,
+			onProjectPicked,
 		});
 
 	const run = (action: () => void) => {
@@ -625,6 +640,7 @@ function CommandPaletteDialog() {
 				<AddProject
 					key={stack.length}
 					machine={machine}
+					onProjectPicked={onProjectPicked}
 					step={{ view: step.view as View, query: step.query }}
 					setQuery={setQuery}
 					push={push}
@@ -784,7 +800,7 @@ function CommandPaletteDialog() {
 								]}
 								onSelect={() => push({ kind: "sources" })}
 							>
-								<FolderPlus size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<Plus size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 								<span className="min-w-0 flex-1 truncate">Add Project…</span>
 								<ChevronRight size={13} className="ml-auto shrink-0 text-ink-muted opacity-65" aria-hidden />
 							</CommandItem>

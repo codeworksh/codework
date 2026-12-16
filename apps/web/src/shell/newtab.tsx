@@ -1,6 +1,6 @@
 import { useBus, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
-import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { ChevronDown, Folder, Plus } from "lucide-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { ChevronDown, Folder, Plus, X } from "lucide-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
@@ -10,7 +10,7 @@ import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
 import { cn } from "@/lib/utils";
-import { machineAtom, placeAtom, placeLabel } from "../landing/place";
+import { machineAtom, type Place, placeAtom, placeLabel } from "../landing/place";
 import { sessionAddress } from "../widgets/session/address";
 import { useSent } from "../widgets/session/display";
 import { handoffs } from "../widgets/session/handoff";
@@ -47,26 +47,32 @@ export function NewTabView({
 	const qs = useMemo(() => parseQuery(address), [address]);
 	const [query, setQuery] = useState(() => qs.get("prompt") ?? "");
 	const setPicked = useAtomSet(machineAtom);
-	const [chosen, setPlace] = useAtom(placeAtom);
+	const setGlobalPlace = useAtomSet(placeAtom);
 	const { machines, machine, machineId } = useStartMachine();
+	const [localPlace, setLocalPlace] = useState<Place>({ kind: "none" });
 	const [choice, setChoice] = useChoice();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
-	const addProject = useAddProject();
+	const addProject = useAddProject((next) => {
+		setLocalPlace(next);
+	});
 
-	// Apply pre-fill query params once on mount if provided.
+	// Apply explicit pre-fill query params (`?project=…`, `?model=…`, `?thinking=…`) when present;
+	// a plain `New Session` tab intentionally starts with no project attached.
 	useEffect(() => {
 		const projectParam = qs.get("project");
 		if (projectParam && machine !== undefined) {
 			const projects = AsyncResult.isSuccess(projectsResult) ? projectsResult.value : [];
 			const found = projects.find((p) => p.path === projectParam || p.name === projectParam);
 			const resolvedName = found?.name ?? projectParam.split("/").filter(Boolean).at(-1);
-			setPlace({
+			const next: Place = {
 				kind: "folder",
 				path: found?.path ?? projectParam,
 				...(resolvedName !== undefined ? { name: resolvedName } : {}),
 				machineId: found?.machine.id ?? machine.id,
-			});
+			};
+			setLocalPlace(next);
+			setGlobalPlace(next);
 		}
 		const modelParam = qs.get("model");
 		if (modelParam && modelParam.includes("/")) {
@@ -84,7 +90,7 @@ export function NewTabView({
 		) {
 			setChoice({ ...choice, thinkingLevel: thinkingParam });
 		}
-	}, [qs]);
+	}, [qs, machine?.id]);
 
 	// Mark this pane's owning tab dirty while composer has unsaved text so LRU never evicts it (even after switching tabs).
 	useEffect(() => {
@@ -92,23 +98,10 @@ export function NewTabView({
 		return () => controller.markPaneDirty(paneId, false);
 	}, [paneId, controller, query]);
 
-	// Default to the first available project on this machine if no folder is picked yet.
-	const projects = AsyncResult.isSuccess(projectsResult) ? projectsResult.value : [];
-	const fallbackProject = useMemo(
-		() => projects.find((p) => p.onHost && (machine === undefined || p.machine.id === machine.id)),
-		[projects, machine],
-	);
-	const place =
-		chosen.kind === "folder" && machine !== undefined && chosen.machineId === machine.id
-			? chosen
-			: fallbackProject !== undefined
-				? ({
-						kind: "folder",
-						path: fallbackProject.path,
-						name: fallbackProject.name,
-						machineId: fallbackProject.machine.id,
-					} as const)
-				: ({ kind: "none" } as const);
+	const place: Place =
+		localPlace.kind === "folder" && machine !== undefined && localPlace.machineId === machine.id
+			? localPlace
+			: { kind: "none" };
 
 	const { thinkingLevel: thinking } = choice;
 	const hostDir = place.kind === "folder" ? place.path : undefined;
@@ -169,25 +162,46 @@ export function NewTabView({
 								value={machine}
 								onChange={(next) => {
 									setPicked(next.isDefault ? undefined : next.id);
-									if (next.id !== machine.id) setPlace({ kind: "none" });
+									if (next.id !== machine.id) {
+										setLocalPlace({ kind: "none" });
+										setGlobalPlace({ kind: "none" });
+									}
 								}}
 							/>
 						)}
-						<button
-							type="button"
-							aria-haspopup="dialog"
-							title={place.kind === "folder" ? place.path : undefined}
-							onClick={addProject}
-							className={headerTrigger}
-						>
-							<Folder className="size-3.5 shrink-0" aria-hidden />
-							<span className="truncate">{placeLabel(place)}</span>
-							{place.kind === "none" ? (
-								<Plus className="size-3 shrink-0 text-ink-muted" aria-hidden />
-							) : (
-								<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
+						<div className="flex min-w-0 items-center">
+							<button
+								type="button"
+								aria-haspopup="dialog"
+								title={place.kind === "folder" ? place.path : undefined}
+								onClick={addProject}
+								className={cn(headerTrigger, "h-8 shrink text-ink")}
+							>
+								{place.kind === "none" ? (
+									<Plus className="size-3.5 shrink-0" aria-hidden />
+								) : (
+									<Folder className="size-3.5 shrink-0" aria-hidden />
+								)}
+								<span className="truncate">{placeLabel(place)}</span>
+								{place.kind !== "none" && (
+									<ChevronDown className="size-3 shrink-0 text-ink-muted" aria-hidden />
+								)}
+							</button>
+							{place.kind === "folder" && (
+								<button
+									type="button"
+									aria-label={`Detach ${placeLabel(place)}`}
+									title="Detach project"
+									onClick={() => {
+										setLocalPlace({ kind: "none" });
+										setGlobalPlace({ kind: "none" });
+									}}
+									className="inline-flex size-6 shrink-0 items-center justify-center text-ink-muted hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+								>
+									<X size={12} aria-hidden />
+								</button>
 							)}
-						</button>
+						</div>
 						{error !== undefined && <span className="ml-auto truncate text-2xs text-destructive">{error}</span>}
 					</div>
 				</div>

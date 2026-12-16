@@ -629,8 +629,7 @@ const SessionRow = memo(function SessionRow({
 				className={cn(
 					"relative flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-ui text-ink/75 transition-colors duration-75 outline-none",
 					"hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-					state === "current" &&
-						"bg-selection-hover text-ink before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink",
+					state === "current" && "bg-selection-hover text-ink",
 					state === "shown" && "text-ink",
 				)}
 			>
