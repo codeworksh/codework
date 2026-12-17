@@ -43,7 +43,7 @@ function parseSettingsAddress(address: string): {
 }
 
 const navigationRow =
-	"relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui font-medium text-ink/75 outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-ink";
+	"flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui font-medium text-ink/75 outline-none transition-colors duration-75 hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink";
 
 function SettingsSidebar({
 	activeSection,
@@ -77,13 +77,13 @@ function SettingsSidebar({
 		<aside
 			aria-label="Settings sections"
 			style={{ width: "var(--cw-lp-width)" }}
-			className="flex h-full shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] select-none"
+			className="flex h-full shrink-0 flex-col border-r border-edge bg-desktop select-none"
 		>
 			<div className="flex shrink-0 flex-col gap-2 px-3 pt-2 pb-4">
 				<button
 					type="button"
 					onClick={onClose}
-					className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-ui font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring"
+					className="flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui font-medium text-ink outline-none transition-colors duration-75 hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<ArrowLeft size={16} className="shrink-0 text-ink-muted" aria-hidden />
 					<span className="truncate">Back to App</span>
@@ -109,7 +109,7 @@ function SettingsSidebar({
 			<nav aria-label="Settings navigation" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
 				{groups.map((group) => (
 					<div key={group} className="flex flex-col gap-0.5">
-						<div className="px-2.5 py-1 text-xs font-medium text-[var(--cw-ink-muted)]">{group}</div>
+						<div className="px-2.5 py-1 text-xs font-medium text-ink-muted">{group}</div>
 						{matches
 							.filter((section) => section.group === group)
 							.map(({ id, address, label, icon: Icon }) => {
@@ -123,7 +123,7 @@ function SettingsSidebar({
 										onClick={() => onSelect(address)}
 										className={navigationRow}
 									>
-										<Icon size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
+										<Icon size={16} className="shrink-0" aria-hidden />
 										<span className="truncate">{label}</span>
 									</button>
 								);
@@ -132,7 +132,7 @@ function SettingsSidebar({
 				))}
 				{pluginMatches.length > 0 && (
 					<div className="flex flex-col gap-0.5">
-						<div className="px-2.5 py-1 text-xs font-medium text-[var(--cw-ink-muted)]">Extensions</div>
+						<div className="px-2.5 py-1 text-xs font-medium text-ink-muted">Extensions</div>
 						{pluginMatches.map((section) => {
 							const active = activeSection === section.id;
 							return (
@@ -259,11 +259,11 @@ export function SettingsScreen({
 			<div data-slot="settings-screen" className="cw-shell">
 				<header
 					style={{ height: "var(--cw-titlebar-height)" }}
-					className="drag-region box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none"
+					className="drag-region box-content flex shrink-0 items-center border-b border-edge bg-desktop pr-3 select-none"
 				>
 					<div
 						style={{ width: "var(--cw-lp-width)" }}
-						className={`flex h-full shrink-0 items-center justify-end gap-0.5 border-r border-edge pr-[var(--cw-space-2)] ${isMacElectron ? "pl-[88px]" : "pl-[var(--cw-space-3)]"}`}
+						className={`flex h-full shrink-0 items-center justify-end gap-0.5 border-r border-edge pr-2 ${isMacElectron ? "pl-[88px]" : "pl-3"}`}
 					>
 						<button
 							type="button"
@@ -271,7 +271,7 @@ export function SettingsScreen({
 							title="Back"
 							disabled={!canGoBack}
 							onClick={onBack}
-							className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none transition-[background-color,color,scale] duration-100 ease-(--ease-out) hover:bg-selection-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 motion-safe:active:scale-[0.96] motion-reduce:transition-none [-webkit-app-region:no-drag]"
 						>
 							<ChevronLeft size={16} aria-hidden />
 						</button>
@@ -281,7 +281,7 @@ export function SettingsScreen({
 							title="Forward"
 							disabled={!canGoForward}
 							onClick={onForward}
-							className="inline-flex size-8 shrink-0 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)] disabled:pointer-events-none disabled:opacity-35"
+							className="inline-flex size-8 shrink-0 items-center justify-center rounded-sm text-ink-muted outline-none transition-[background-color,color,scale] duration-100 ease-(--ease-out) hover:bg-selection-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 motion-safe:active:scale-[0.96] motion-reduce:transition-none [-webkit-app-region:no-drag]"
 						>
 							<ChevronRight size={16} aria-hidden />
 						</button>
@@ -292,7 +292,7 @@ export function SettingsScreen({
 						aria-label="Close settings"
 						title="Close Settings"
 						onClick={onClose}
-						className="inline-flex size-8 items-center justify-center rounded-[var(--cw-radius-sm)] text-[var(--cw-ink-muted)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag] hover:bg-[var(--cw-selection-hover)] hover:text-[var(--cw-ink)]"
+						className="inline-flex size-8 items-center justify-center rounded-sm text-ink-muted outline-none transition-[background-color,color,scale] duration-100 ease-(--ease-out) hover:bg-selection-hover hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none [-webkit-app-region:no-drag]"
 					>
 						<X size={16} aria-hidden />
 					</button>

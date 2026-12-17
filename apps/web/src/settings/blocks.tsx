@@ -41,7 +41,7 @@ export function Page({
 
 /** The way back to a settings list, in the panel's top-left corner, outside the content column. */
 export const BACK_CLASS =
-	"absolute top-2.5 left-2 flex h-9 items-center gap-1 rounded-full pr-2.5 pl-1.5 text-ui font-medium text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-[scale,background-color,color] motion-safe:duration-150 motion-safe:ease-out motion-safe:active:scale-[0.96]";
+	"absolute top-2.5 left-2 flex h-9 items-center gap-1 rounded-full pr-2.5 pl-1.5 text-ui font-medium text-ink-muted outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-[scale,background-color,color] motion-safe:duration-150 motion-safe:ease-(--ease-out) motion-safe:active:scale-[0.96]";
 
 export function Section({
 	title,
@@ -60,10 +60,10 @@ export function Section({
 	children: ReactNode;
 }) {
 	return (
-		<section className="flex flex-col gap-3">
+		<section className="flex scroll-mt-6 flex-col gap-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div className="flex min-w-0 flex-1 basis-48 flex-col">
-					<h2 className="flex min-h-7 min-w-0 items-center text-section font-semibold tracking-tight">
+					<h2 className="flex min-h-7 min-w-0 items-center text-section font-semibold tracking-tight text-balance">
 						<span className="truncate" title={title}>
 							{title}
 						</span>

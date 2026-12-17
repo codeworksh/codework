@@ -312,7 +312,7 @@ export function PairAgain({ server, autoFocus = false }: { server: RemoteServerS
 						}}
 					/>
 					<Button type="submit" size="sm" className="min-w-24" disabled={form.busy}>
-						{form.busy ? "Pairing…" : "Pair Again"}
+						<BusyLabel busy={form.busy} idle="Pair Again" working="Pairing…" />
 					</Button>
 				</div>
 				{form.error("code")}

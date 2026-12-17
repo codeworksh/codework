@@ -10,6 +10,7 @@ import { ChevronRight, Plus, XCircle, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
 import { Button, Input, Textarea } from "@codeworksh/ui";
+import { BusyLabel } from "@/components/busy";
 import { codeworkKey } from "@/kernel/servers";
 import { SegmentedRadioGroup } from "../controls";
 import { Failure } from "../machines/shared";
@@ -742,7 +743,7 @@ export function AddCustomModelPanel({
 						Cancel
 					</Button>
 					<Button type="submit" size="sm" disabled={submitting}>
-						{submitting ? "Adding…" : "Add Model"}
+						<BusyLabel busy={submitting} idle="Add Model" working="Adding…" />
 					</Button>
 				</div>
 			</div>
@@ -1208,7 +1209,11 @@ export function CustomProviderPanel({
 						Cancel
 					</Button>
 					<Button type="submit" size="sm" disabled={submitting}>
-						{submitting ? "Saving…" : existing !== undefined ? "Save Changes" : "Save"}
+						<BusyLabel
+							busy={submitting}
+							idle={existing !== undefined ? "Save Changes" : "Save"}
+							working="Saving…"
+						/>
 					</Button>
 				</div>
 			</div>

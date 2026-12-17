@@ -51,7 +51,7 @@ function ShelfHeader({
 }) {
 	return (
 		<div className="flex items-center justify-between gap-3">
-			<h2 className="flex items-center text-section font-semibold tracking-tight">
+			<h2 className="flex items-center text-section font-semibold tracking-tight text-balance">
 				<span>{title}</span>
 				{count !== undefined && count > 0 && (
 					<span className="ml-2 rounded-sm bg-selection px-1.5 py-0.5 text-xs font-medium tracking-normal text-ink-muted tabular-nums">
@@ -171,7 +171,9 @@ function TwoColShelfGrid({
 												<span className="truncate text-xs font-medium text-ink">
 													Connect {activeSpec.name}
 												</span>
-												<code className="truncate font-mono text-2xs text-ink-muted">{activeSpec.id}</code>
+												<code className="truncate bg-transparent p-0 font-mono text-2xs text-ink-muted">
+													{activeSpec.id}
+												</code>
 											</div>
 											<span className="shrink-0 text-2xs text-ink-muted">{authSummary(activeSpec)}</span>
 										</div>
@@ -321,7 +323,7 @@ export function ConnectorsDirectory({
 							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
 									<span className="truncate">{spec.name}</span>
-									<code className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted">
+									<code className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted">
 										{spec.id}
 									</code>
 								</span>

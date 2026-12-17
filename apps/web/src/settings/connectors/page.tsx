@@ -137,7 +137,7 @@ function ConnectorMark({
 	return (
 		<div
 			aria-hidden
-			className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink"
+			className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink select-none"
 		>
 			{providerId !== undefined ? (
 				<ProviderIcon id={providerId} name={monogramLabel(label)} icon={spec?.icon} className="size-4.5" large />
@@ -462,7 +462,7 @@ export function ConnectorsPage({
 													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 														<span className="truncate">{displayName}</span>
 														<code
-															className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted"
+															className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
 															title={conn.uid}
 														>
 															{conn.uid}
@@ -474,7 +474,7 @@ export function ConnectorsPage({
 														<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
 														{modelSummary !== undefined && (
 															<code
-																className="max-w-full truncate font-mono text-2xs text-ink-muted tabular-nums"
+																className="max-w-full truncate rounded-sm bg-selection px-1.5 py-0.5 font-mono text-2xs text-ink-muted tabular-nums"
 																title={modelSummary.title}
 															>
 																{modelSummary.label}
@@ -816,7 +816,7 @@ export function ConnectorsPage({
 													title={
 														<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 															<span className="truncate">{spec.name}</span>
-															<code className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted">
+															<code className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted">
 																{spec.id}
 															</code>
 														</span>

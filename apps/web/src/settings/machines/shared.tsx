@@ -234,7 +234,7 @@ export function Subsection({
 	return (
 		<div className="mt-2 flex flex-col gap-2.5">
 			<div className="flex min-h-7 items-center justify-between gap-3">
-				<h3 className="flex min-w-0 items-center font-medium">
+				<h3 className="flex min-w-0 items-center font-medium text-balance">
 					<span className="truncate" title={title}>
 						{title}
 					</span>
@@ -313,7 +313,7 @@ export function FormList({
 /** Content that replaces a placeholder fades in where it stood, instead of cutting over. */
 export function Loaded({ children }: { readonly children: ReactNode }) {
 	return (
-		<div className="flex animate-in flex-col duration-150 ease-out fade-in-0 motion-reduce:animate-none">
+		<div className="flex animate-in flex-col duration-150 ease-(--ease-out) fade-in-0 motion-reduce:animate-none">
 			{children}
 		</div>
 	);

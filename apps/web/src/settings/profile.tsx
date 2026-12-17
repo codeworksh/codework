@@ -2,6 +2,7 @@ import { useUser } from "@clerk/electron/react";
 import { Camera, User } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { BusyLabel } from "@/components/busy";
 import { messageOf } from "@/lib/utils";
 import { Group, Page, Placeholder, Row, SavingInput } from "./blocks";
 import { EmptyState, FieldError } from "./controls";
@@ -47,7 +48,7 @@ function Account() {
 				/>
 			</Row>
 			<Row title="Email">
-				<span className="max-w-full wrap-anywhere text-ink-secondary">
+				<span className="max-w-full wrap-anywhere text-ink/75 select-all">
 					{user.primaryEmailAddress?.emailAddress}
 				</span>
 			</Row>
@@ -99,7 +100,7 @@ function Picture({
 				onClick={() => input.current?.click()}
 				className="group inline-flex items-center gap-3 rounded-md text-xs font-medium text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-60"
 			>
-				<span className="grid size-12 place-items-center overflow-hidden rounded-md bg-selection">
+				<span className="pointer-events-none grid size-12 place-items-center overflow-hidden rounded-md bg-selection ring-1 ring-ink/10 ring-inset select-none">
 					{url && url !== failedUrl ? (
 						<img
 							src={url}
@@ -114,8 +115,8 @@ function Picture({
 					)}
 				</span>
 				<span className="inline-flex h-9 items-center gap-1.5 rounded-md border border-edge px-3 group-hover:bg-selection-subtle motion-safe:transition-[background-color,scale] motion-safe:duration-150 motion-safe:ease-(--ease-out) motion-safe:group-active:scale-[0.96]">
-					<Camera size={14} aria-hidden />
-					{busy ? "Uploading…" : "Change Photo"}
+					<Camera size={14} className={busy ? "hidden" : undefined} aria-hidden />
+					<BusyLabel busy={busy} idle="Change Photo" working="Uploading…" />
 				</span>
 			</button>
 			<input

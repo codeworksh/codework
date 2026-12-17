@@ -48,7 +48,7 @@ export function Done({ children }: { readonly children: ReactNode }) {
 	return (
 		<span
 			role="status"
-			className="flex animate-in items-center gap-1.5 text-xs text-ink-secondary duration-200 fade-in-0 motion-reduce:animate-none"
+			className="flex animate-in items-center gap-1.5 text-xs text-ink-secondary duration-200 ease-(--ease-out) fade-in-0 motion-reduce:animate-none"
 		>
 			<CheckCircle2 size={14} className="shrink-0 text-success" aria-hidden />
 			{children}
@@ -144,7 +144,7 @@ export function SearchField({
 						onChange("");
 						input.current?.focus();
 					}}
-					className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+					className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-100 ease-(--ease-out) hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
 				>
 					<X className="size-3.5" aria-hidden />
 				</button>

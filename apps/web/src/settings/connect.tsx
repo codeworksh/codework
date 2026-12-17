@@ -197,7 +197,10 @@ export function DesktopConnectSettings() {
 								/>
 							</Row>
 							{status.running && status.url !== null && (
-								<Row title="Loopback Endpoint" description={status.url}>
+								<Row
+									title="Loopback Endpoint"
+									description={<span className="font-mono tabular-nums select-all">{status.url}</span>}
+								>
 									<Button size="sm" variant="secondary" onClick={() => copyText("endpoint URL", status.url)}>
 										<Copy size={13} aria-hidden />
 										<span>Copy URL</span>

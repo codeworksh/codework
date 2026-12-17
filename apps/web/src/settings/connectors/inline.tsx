@@ -10,6 +10,7 @@ import { ExternalLink, Check, Copy, Key, Plus, ShieldCheck, Shuffle, LogIn, X } 
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { BusyLabel } from "@/components/busy";
 import { Collapse } from "@/components/collapse";
 import { Button } from "@codeworksh/ui";
 import { Input } from "@codeworksh/ui";
@@ -516,13 +517,17 @@ export function InlineConnectPanel({
 						</div>
 						<div className="flex shrink-0 items-center gap-2">
 							<Button type="button" size="sm" disabled={submitting} onClick={() => void handleSubmitConfigure()}>
-								{submitting
-									? "Connecting…"
-									: authType === "apikey"
-										? "Save API Key"
-										: useDevice
-											? "Get Device Code"
-											: "Continue with OAuth"}
+								<BusyLabel
+									busy={submitting}
+									idle={
+										authType === "apikey"
+											? "Save API Key"
+											: useDevice
+												? "Get Device Code"
+												: "Continue with OAuth"
+									}
+									working="Connecting…"
+								/>
 							</Button>
 						</div>
 					</div>
@@ -654,7 +659,7 @@ function OAuthBrowserStep({
 								type="button"
 								variant="outline"
 								size="sm"
-								className="bg-frame-top pr-2.5 pl-2"
+								className="min-w-[6.25rem] justify-center bg-frame-top pr-2.5 pl-2"
 								onClick={() => void handleCopy(event.authorizeUrl)}
 							>
 								{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
@@ -804,7 +809,7 @@ function OAuthDeviceStep({
 							type="button"
 							variant="outline"
 							size="sm"
-							className="pr-2.5 pl-2"
+							className="min-w-[4.75rem] justify-center pr-2.5 pl-2"
 							onClick={() => void copyCode()}
 						>
 							{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}

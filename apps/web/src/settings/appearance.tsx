@@ -23,7 +23,7 @@ function SkinPreview({ skin, theme }: { readonly skin: SkinId; readonly theme: R
 			data-skin={skin}
 			data-theme={theme}
 			aria-hidden="true"
-			className="flex pointer-events-none aspect-16/10 w-full flex-col overflow-hidden bg-[var(--cw-desktop)] text-[var(--cw-ink)]"
+			className="pointer-events-none flex aspect-16/10 w-full flex-col overflow-hidden bg-desktop text-ink select-none"
 		>
 			{/* Titlebar + tabs */}
 			<span className="flex h-6 shrink-0 items-center gap-1 border-b border-[var(--cw-edge)] bg-[var(--cw-desktop)] px-2">
@@ -131,7 +131,7 @@ export function AppearanceSettings() {
 									aria-label={option.name}
 									className="peer sr-only"
 								/>
-								<span className="flex min-h-11 items-center gap-2.5 rounded-md border border-edge bg-frame-top px-3 py-3 group-hover:border-edge-focus peer-checked:border-ink peer-checked:bg-selection-subtle peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-safe:transition-[background-color,border-color] motion-safe:duration-150 motion-safe:ease-out">
+								<span className="flex min-h-11 items-center gap-2.5 rounded-md border border-edge bg-frame-top px-3 py-3 group-hover:border-edge-focus peer-checked:border-ink peer-checked:bg-selection-subtle peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-safe:transition-[background-color,border-color,scale] motion-safe:duration-150 motion-safe:ease-(--ease-out) motion-safe:group-active:scale-[0.98]">
 									<Icon size={17} className="shrink-0 text-ink-secondary" aria-hidden />
 									<span className="min-w-0 flex-1 font-medium">{option.name}</span>
 									<Check size={15} className={selected ? "shrink-0" : "invisible shrink-0"} aria-hidden />
@@ -159,14 +159,14 @@ export function AppearanceSettings() {
 										aria-label={skin.name}
 										className="peer sr-only"
 									/>
-									<span className="flex overflow-hidden rounded-[var(--cw-radius-lg)] border border-[var(--cw-edge)] group-hover:border-[var(--cw-edge-focus)] peer-checked:border-[var(--cw-brand)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[var(--cw-ring)]">
+									<span className="flex overflow-hidden rounded-lg border border-edge group-hover:border-edge-focus peer-checked:border-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-(--ease-out)">
 										<SkinPreview skin={skin.id} theme={resolvedTheme} />
 									</span>
 									<span className="mt-2.5 flex items-start justify-between gap-3 px-0.5">
 										<span className="text-ui font-medium text-ink">{skin.name}</span>
 										<span
 											aria-hidden="true"
-											className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-[var(--cw-edge)] group-has-checked:border-transparent group-has-checked:text-[var(--cw-brand)]"
+											className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-edge group-has-checked:border-transparent group-has-checked:text-brand"
 										>
 											{selected && <Check size={14} />}
 										</span>
@@ -178,7 +178,7 @@ export function AppearanceSettings() {
 				</fieldset>
 			</Section>
 
-			<p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-[var(--cw-edge)] pt-4 text-xs text-[var(--cw-ink-muted)]">
+			<p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 border-t border-edge pt-4 text-xs text-ink-muted">
 				Saved on this device. Switch anytime with <Keys>{isMac ? "⌘K" : "Ctrl+K"}</Keys>
 			</p>
 		</Page>
