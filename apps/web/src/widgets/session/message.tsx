@@ -94,8 +94,8 @@ export function Message({
 				data-prompt-anchor={promptId}
 				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-4 pl-14 pointer-fine:pb-7"
 			>
-				<div className="user-message-hover-zone flex w-fit max-w-full min-w-0 flex-col items-end">
-					<div className="w-fit max-w-[85%] min-w-0 rounded-2xl bg-message px-3.5 py-2.5 text-sm leading-relaxed text-message-ink sm:max-w-[78%]">
+				<div className="user-message-hover-zone flex w-fit max-w-[85%] min-w-0 flex-col items-end sm:max-w-[78%]">
+					<div className="w-fit max-w-full min-w-0 rounded-2xl bg-message px-3.5 py-2.5 text-sm leading-relaxed text-message-ink">
 						{children}
 					</div>
 					{(hasCopy || at !== undefined) && (
