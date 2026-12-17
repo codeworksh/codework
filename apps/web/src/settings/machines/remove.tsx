@@ -74,6 +74,7 @@ export function ConfirmRemove({
 	const [shown, setShown] = useState({ title, description });
 	if (open && (shown.title !== title || shown.description !== description)) setShown({ title, description });
 	const confirm = () => {
+		if (busy) return;
 		setBusy(true);
 		setError(null);
 		run()

@@ -109,7 +109,7 @@ export function ThisMachine() {
 			{registered === true && machineId !== null && (
 				<Section title="Remove">
 					<Group>
-						<Row title="Remove From Your Account" description="Your other computers lose access">
+						<Row title="Remove from Your Account" description="Your other computers lose access">
 							<RemoveButton onClick={() => setRemoving(true)} />
 						</Row>
 					</Group>
@@ -125,7 +125,7 @@ export function ThisMachine() {
 			</Section>
 			<ConfirmRemove
 				open={removing}
-				title={`Remove ${name} from your account?`}
+				title={`Remove ${name} from Your Account?`}
 				description="Your other computers lose access. You can add it again anytime."
 				run={() => (machineId === null ? Promise.resolve() : deregister(machineId, { kind: "local" }))}
 				onClose={() => setRemoving(false)}
@@ -161,8 +161,15 @@ function Identity({
 			<Row
 				title="Name"
 				description={
-					error ??
-					(editable ? "Stored on the machine and shown wherever it appears" : "Start the server to change it")
+					error !== null ? (
+						<span role="alert" className="text-destructive">
+							{error}
+						</span>
+					) : editable ? (
+						"Stored on the machine and shown wherever it appears"
+					) : (
+						"Start the server to change it"
+					)
 				}
 			>
 				{!editable ? (

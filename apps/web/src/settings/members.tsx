@@ -126,8 +126,8 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<Users size={24} />}
-					title="Couldn’t load workspace"
+					icon={<Users size={24} aria-hidden />}
+					title="Couldn’t Load Workspace"
 					description={relayFailure(me.cause)}
 				/>
 			</Page>
@@ -139,12 +139,12 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<Users size={24} />}
-					title="Personal workspace"
-					description="Personal workspaces are only for you. Create a shared workspace to invite teammates."
+					icon={<Users size={24} aria-hidden />}
+					title="Personal Workspace"
+					description="Personal workspaces are only for you. Create a shared workspace to invite teammates"
 					action={
-						<Button size="sm" className="rounded-full" onClick={() => void navigate({ to: "/workspaces/join" })}>
-							Create workspace
+						<Button size="sm" onClick={() => void navigate({ to: "/workspaces/join" })}>
+							Create Workspace
 						</Button>
 					}
 				/>
@@ -391,8 +391,8 @@ function MembersView({
 					<RowsPlaceholder rows={3} />
 				) : membersFailed ? (
 					<EmptyState
-						icon={<Users size={24} />}
-						title="Couldn’t load members"
+						icon={<Users size={24} aria-hidden />}
+						title="Couldn’t Load Members"
 						description={relayFailure(membersResult.cause)}
 					/>
 				) : (
@@ -411,9 +411,7 @@ function MembersView({
 								className="flex flex-col items-center justify-center gap-3 rounded-lg border border-edge/60 px-5 py-8"
 							>
 								<span aria-hidden className="size-18 bg-ink-muted" style={GLOBE} />
-								<p className="text-ink-muted">
-									No matching {filter === "all" ? "people" : FILTERS[filter].toLowerCase()}
-								</p>
+								<p className="text-ink-muted">No Matching {filter === "all" ? "People" : FILTERS[filter]}</p>
 							</div>
 						) : (
 							<Group>
@@ -448,14 +446,14 @@ function MembersView({
 					</div>
 				)}
 				{canManage && !membersLoading && members.length === 1 && invites.length === 0 && (
-					<p className="px-1 text-xs text-ink-muted">Just you so far. Invite teammates by email above.</p>
+					<p className="px-1 text-xs text-ink-muted">Just you so far. Invite teammates by email above</p>
 				)}
 			</Section>
 
 			<AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>
+						<AlertDialogTitle className="wrap-break-word">
 							{confirming?.kind === "revoke"
 								? "Revoke Invite?"
 								: confirming?.kind === "leave"
@@ -570,7 +568,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 					data-lpignore="true"
 					aria-invalid={failures.length > 0 || undefined}
 					aria-describedby="invite-emails-note"
-					className="h-9 flex-1 bg-frame-top"
+					className="h-9 flex-1 bg-frame-top sm:h-9"
 				/>
 				<Button type="submit" className="h-9 min-w-28 tabular-nums" disabled={emails.length === 0 || sending}>
 					{sending ? "Sending…" : emails.length > 1 ? `Send ${emails.length} Invites` : "Send Invite"}
@@ -586,7 +584,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 				</ul>
 			) : (
 				<p id="invite-emails-note" className="text-xs text-ink-muted">
-					Invites join as Member. Separate several with commas.
+					Invites join as Member. Separate several with commas
 				</p>
 			)}
 		</form>
@@ -594,7 +592,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 }
 
 /** A row's frame: a capped identity column, then the role and actions columns at fixed widths so every row lines up. */
-const ROW = "flex min-h-16 items-center gap-4 py-3 pr-3 pl-5 transition-opacity duration-150 ease-out";
+const ROW = "flex min-h-16 items-center gap-4 px-4 py-3 transition-opacity duration-150 ease-(--ease-out)";
 const MENU_ITEM = "min-h-7 gap-3 py-0.5 pr-2 whitespace-nowrap";
 const PILL =
 	"inline-flex h-6 items-center gap-1 rounded-md bg-[color-mix(in_oklab,currentColor_12%,transparent)] px-2 text-xs font-medium";

@@ -4,7 +4,7 @@ import { Relay } from "@codeworksh/schema/relay";
 import { ChevronLeft, ChevronRight, Plus, AlertCircle, X } from "lucide-react";
 import { Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { type ReactNode, useContext, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useContext, useEffect, useRef } from "react";
 
 import { CopyButton } from "@/components/copyable";
 import { Button } from "@codeworksh/ui";
@@ -194,7 +194,7 @@ export function MachineRow({
 					)}
 					{marks}
 				</span>
-				<span className="truncate text-xs font-book text-ink-muted" title={description}>
+				<span className="truncate text-xs font-book text-ink-muted tabular-nums" title={description}>
 					{description}
 				</span>
 			</span>
@@ -253,14 +253,17 @@ export function Subsection({
 export function FormToggle({
 	open,
 	idle,
+	buttonRef,
 	onClick,
 }: {
 	readonly open: boolean;
 	readonly idle: string;
+	readonly buttonRef?: Ref<HTMLButtonElement>;
 	readonly onClick: () => void;
 }) {
 	return (
 		<Button
+			ref={buttonRef}
 			type="button"
 			size="sm"
 			variant="outline"
@@ -278,16 +281,27 @@ export function FormToggle({
 export function FormList({
 	open,
 	form,
+	onClose,
 	children,
 }: {
 	readonly open: boolean;
 	readonly form: ReactNode;
+	readonly onClose?: () => void;
 	readonly children?: ReactNode;
 }) {
 	return (
 		<Group>
 			<CollapsiblePanel open={open}>
-				<div className="border-b border-edge/60 bg-selection-subtle px-4 py-4 first:rounded-t-lg only:rounded-lg only:border-b-0">
+				<div
+					data-escape-scope={onClose === undefined ? undefined : ""}
+					onKeyDown={(event) => {
+						if (event.key !== "Escape" || event.defaultPrevented || onClose === undefined) return;
+						event.preventDefault();
+						event.stopPropagation();
+						onClose();
+					}}
+					className="border-b border-edge/60 bg-selection-subtle px-4 py-4 first:rounded-t-lg only:rounded-lg only:border-b-0"
+				>
 					{form}
 				</div>
 			</CollapsiblePanel>

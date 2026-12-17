@@ -691,6 +691,13 @@ export function Shell() {
 		}
 
 		const onKeyDown = (event: KeyboardEvent) => {
+			if (
+				event.key === "Escape" &&
+				event.target instanceof Element &&
+				event.target.closest("[data-escape-scope]") !== null
+			) {
+				return;
+			}
 			dispatcher.dispatch(
 				event,
 				() => {

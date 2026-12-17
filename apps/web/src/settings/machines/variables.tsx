@@ -61,12 +61,13 @@ export function Variables({
 	return (
 		<div className="flex flex-col gap-2">
 			<Button
+				type="button"
 				size={compact ? "xs" : "sm"}
 				variant="secondary"
 				className="self-start"
 				onClick={() => setRows((current) => [...current, rowOf({ name: "", value: "", sensitive: false })])}
 			>
-				<Plus />
+				<Plus aria-hidden />
 				Add Variable
 			</Button>
 			{rows.map((row, index) => (
@@ -80,7 +81,9 @@ export function Variables({
 						onChange={(event) => update(row.id, { name: event.target.value })}
 						onBlur={() => save(rows)}
 					/>
-					<span className="text-ink-muted">=</span>
+					<span className="text-ink-muted" aria-hidden>
+						=
+					</span>
 					<Input
 						aria-label={`Environment variable value ${index + 1}`}
 						type={row.sensitive ? "password" : "text"}
@@ -91,6 +94,7 @@ export function Variables({
 						onBlur={() => save(rows)}
 					/>
 					<Button
+						type="button"
 						size="icon-xs"
 						variant="ghost"
 						aria-label={`${row.sensitive ? "Unmark" : "Mark"} environment variable ${index + 1} as sensitive`}
@@ -109,9 +113,10 @@ export function Variables({
 							save(next);
 						}}
 					>
-						{row.sensitive ? <Lock className="text-info" /> : <LockOpen />}
+						{row.sensitive ? <Lock className="text-info" aria-hidden /> : <LockOpen aria-hidden />}
 					</Button>
 					<Button
+						type="button"
 						size="icon-xs"
 						variant="ghost"
 						aria-label={`Remove environment variable ${index + 1}`}
@@ -122,16 +127,20 @@ export function Variables({
 							save(next);
 						}}
 					>
-						<X />
+						<X aria-hidden />
 					</Button>
 				</span>
 			))}
 			{rows.some((row) => row.sensitive) && (
 				<span className={`${note} text-ink-muted`}>
-					Sensitive values stay with the app server and are never shown here again.
+					Sensitive values stay with the app server and are never shown here again
 				</span>
 			)}
-			{error !== undefined && <span className={`${note} text-destructive`}>{error}</span>}
+			{error !== undefined && (
+				<span role="alert" className={`${note} wrap-anywhere text-destructive`}>
+					{error}
+				</span>
+			)}
 		</div>
 	);
 }

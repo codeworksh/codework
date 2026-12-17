@@ -293,7 +293,7 @@ export function PairAgain({ server, autoFocus = false }: { server: RemoteServerS
 	return (
 		<div className="flex flex-col gap-3 py-3.5 pr-4 pl-11">
 			<span className="text-xs font-book text-ink-muted">
-				Run this on {server.name}, then enter the code it prints. Valid 10 minutes.
+				Run this on {server.name}, then enter the code it prints. Valid 10 minutes
 			</span>
 			<CopyCommand command={PAIR_COMMAND} />
 			<form noValidate onSubmit={submit} className="flex min-w-0 flex-col gap-1.5">

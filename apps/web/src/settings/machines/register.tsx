@@ -83,7 +83,15 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 		return (
 			<form
 				noValidate
+				data-escape-scope=""
 				className="flex flex-col gap-4"
+				onKeyDown={(event) => {
+					if (event.key === "Escape" && !busy) {
+						event.preventDefault();
+						event.stopPropagation();
+						cancel();
+					}
+				}}
 				onSubmit={(event) => {
 					event.preventDefault();
 					confirm();
@@ -93,7 +101,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 					<span className={LABEL}>Verify Machine Identity</span>
 					<p className="text-xs font-book text-ink-muted">
 						Confirm these details match the machine running{" "}
-						<code className="font-mono">codework machine register</code> before approving.
+						<code className="font-mono">codework machine register</code> before approving
 					</p>
 				</div>
 				{pending.replaces && (
@@ -104,20 +112,20 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 						<ShieldAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
 						<span>
 							This replaces an existing machine with the same ID. Its identity key will be swapped while
-							workspace links stay intact.
+							workspace links stay intact
 						</span>
 					</div>
 				)}
 				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-edge bg-frame-top px-3.5 py-3 text-xs">
 					<dt className="font-medium text-ink-muted">Host</dt>
-					<dd className="min-w-0 font-medium text-ink">
+					<dd className="min-w-0 font-medium wrap-anywhere text-ink">
 						{displayName}
 						{machine.givenName !== null && machine.givenName !== machine.localHostName && (
 							<span className="ml-1.5 font-normal text-ink-muted">({machine.localHostName})</span>
 						)}
 					</dd>
 					<dt className="font-medium text-ink-muted">System</dt>
-					<dd className="min-w-0 text-ink">
+					<dd className="min-w-0 truncate text-ink tabular-nums">
 						{osName(machine.os)} · {machine.arch} · v{machine.version}
 					</dd>
 					<dt className="font-medium text-ink-muted">Requesting IP</dt>

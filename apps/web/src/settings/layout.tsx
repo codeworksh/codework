@@ -1,9 +1,8 @@
 import { Relay } from "@codeworksh/schema/relay";
-import { Input } from "@codeworksh/ui";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
-import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { workspaceAtom } from "../kernel/relay";
@@ -13,6 +12,7 @@ import { AppearanceSettings } from "./appearance";
 import { Group, Section } from "./blocks";
 import { DesktopConnectSettings } from "./connect";
 import { ConnectorsPage } from "./connectors/page";
+import { SearchField } from "./controls";
 import { ThisMachine } from "./machines/local";
 import { MachinePage } from "./machines/machine";
 import { MachinesSettings } from "./machines/page";
@@ -43,7 +43,7 @@ function parseSettingsAddress(address: string): {
 }
 
 const navigationRow =
-	"relative flex h-9 w-full items-center gap-2.5 px-2.5 text-left text-ui font-medium text-ink/75 outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:bg-ink";
+	"relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-ui font-medium text-ink/75 outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:rounded-full aria-[current=page]:before:bg-ink";
 
 function SettingsSidebar({
 	activeSection,
@@ -83,34 +83,28 @@ function SettingsSidebar({
 				<button
 					type="button"
 					onClick={onClose}
-					className="flex h-8 w-full items-center gap-2 px-1.5 text-left text-ui font-medium text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection-subtle)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
+					className="flex h-8 w-full items-center gap-2 rounded-md px-1.5 text-left text-ui font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<ArrowLeft size={16} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+					<ArrowLeft size={16} className="shrink-0 text-ink-muted" aria-hidden />
 					<span className="truncate">Back to App</span>
 				</button>
-				<div className="relative">
-					<Search
-						size={16}
-						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
-						aria-hidden
-					/>
-					<Input
-						type="search"
-						placeholder="Search settings…"
-						aria-label="Search settings"
-						value={query}
-						onChange={(event) => setQuery(event.target.value)}
-						onKeyDown={(event) => {
-							const first = matches[0];
-							if (event.key === "Enter" && first !== undefined) onSelect(first.address);
-							if (event.key === "Escape" && query !== "") {
-								event.preventDefault();
-								setQuery("");
-							}
-						}}
-						className="h-9 pr-2 pl-8 text-[13px] sm:h-9"
-					/>
-				</div>
+				<SearchField
+					value={query}
+					onChange={setQuery}
+					label="Search settings"
+					placeholder="Search settings…"
+					className="h-9 text-[13px] sm:h-9"
+					onKeyDown={(event) => {
+						if (event.key !== "Enter") return;
+						const first = matches[0];
+						if (first !== undefined) {
+							onSelect(first.address);
+							return;
+						}
+						const firstPlugin = pluginMatches[0];
+						if (firstPlugin !== undefined) onSelect(`codework://settings/${firstPlugin.id}`);
+					}}
+				/>
 			</div>
 			<nav aria-label="Settings navigation" className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
 				{groups.map((group) => (
@@ -208,7 +202,7 @@ export function SettingsScreen({
 				title="Providers"
 				description="Connect model providers using OAuth, API keys, or environment variables on your machine"
 				emptyTitle="No Providers Available"
-				emptyDescription="Refresh the catalog to load available LLM providers."
+				emptyDescription="Refresh the catalog to load available LLM providers"
 			/>
 		);
 	} else if (section === "mcp") {
@@ -235,7 +229,7 @@ export function SettingsScreen({
 				title="Integrations"
 				description="Connect apps and CLI integrations to your workspace"
 				emptyTitle="No Integrations Available Yet"
-				emptyDescription="Apps and command-line tools will appear here as they become available."
+				emptyDescription="Apps and command-line tools will appear here as they become available"
 			/>
 		);
 	} else if (section === "connect") {
@@ -244,7 +238,13 @@ export function SettingsScreen({
 		if (rest === THIS_MACHINE) {
 			content = <ThisMachine />;
 		} else if (rest !== undefined && rest !== "") {
-			content = <MachinePage id={decodeURIComponent(rest)} />;
+			let decoded = rest;
+			try {
+				decoded = decodeURIComponent(rest);
+			} catch {
+				// Keep raw segment if percent-encoding is malformed.
+			}
+			content = <MachinePage id={decoded} />;
 		} else {
 			content = <MachinesSettings register={searchParams.get("register") === "true"} />;
 		}
@@ -302,9 +302,9 @@ export function SettingsScreen({
 					<div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
 						<main
 							ref={viewport}
-							className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
+							className="cw-pane-sheet min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
 						>
-							<div className="flex min-h-full flex-col">{content}</div>
+							<div className="relative flex min-h-full flex-col">{content}</div>
 						</main>
 					</div>
 				</div>

@@ -74,13 +74,14 @@ export function DesktopConnectSettings() {
 	const status = AsyncResult.isSuccess(result) ? result.value : null;
 
 	const run = (work: () => Promise<unknown>, successMessage?: string) => {
+		if (busy) return;
 		setBusy(true);
 		void work()
 			.then(() => {
 				if (successMessage !== undefined) toast.success(successMessage);
 			})
 			.catch((error: unknown) => {
-				toast.error(error instanceof Error ? error.message : "Failed to update Desktop Connect.");
+				toast.error(error instanceof Error ? error.message : "Failed to update Desktop Connect");
 			})
 			.finally(() => setBusy(false));
 	};
@@ -143,8 +144,10 @@ export function DesktopConnectSettings() {
 									<Row
 										key={machine.id}
 										title={
-											<span className="flex flex-wrap items-center gap-2">
-												<span>{machine.id === LOCAL_SERVER ? "This Machine" : machine.name}</span>
+											<span className="flex min-w-0 flex-wrap items-center gap-2">
+												<span className="min-w-0 truncate">
+													{machine.id === LOCAL_SERVER ? "This Machine" : machine.name}
+												</span>
 												<StatusDot tone={badge.tone}>{badge.label}</StatusDot>
 											</span>
 										}

@@ -1,5 +1,5 @@
 import { CheckCircle2, Search, X } from "lucide-react";
-import { type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
 
 import { Input } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
@@ -99,13 +99,15 @@ export function SearchField({
 	onChange,
 	label,
 	placeholder,
-	className = "h-9",
+	className = "h-9 sm:h-9",
+	onKeyDown,
 }: {
 	readonly value: string;
 	readonly onChange: (next: string) => void;
 	readonly label: string;
 	readonly placeholder: string;
 	readonly className?: string;
+	readonly onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {
 	const input = useRef<HTMLInputElement>(null);
 	return (
@@ -124,8 +126,11 @@ export function SearchField({
 				onKeyDown={(event) => {
 					if (event.key === "Escape" && value !== "") {
 						event.preventDefault();
+						event.stopPropagation();
 						onChange("");
+						return;
 					}
+					onKeyDown?.(event);
 				}}
 				placeholder={placeholder}
 				className={`bg-frame-top pr-8 pl-8 ${className}`}
@@ -134,16 +139,92 @@ export function SearchField({
 				<button
 					type="button"
 					aria-label="Clear search"
-					title="Clear search (Esc)"
+					title="Clear Search (Esc)"
 					onClick={() => {
 						onChange("");
 						input.current?.focus();
 					}}
-					className="absolute top-1/2 right-0 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+					className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<X className="size-3.5" aria-hidden />
 				</button>
 			)}
+		</div>
+	);
+}
+
+/** Inline error message announced via `role="alert"`. */
+export function FieldError({ id, children }: { readonly id?: string; readonly children: ReactNode }) {
+	return (
+		<span id={id} role="alert" className="text-destructive">
+			{children}
+		</span>
+	);
+}
+
+/** Segmented radiogroup with roving `tabIndex` and arrow/Home/End keyboard navigation. */
+export function SegmentedRadioGroup<T extends string>({
+	value,
+	options,
+	onChange,
+	ariaLabelledBy,
+	ariaLabel,
+	idPrefix,
+	className,
+}: {
+	readonly value: T;
+	readonly options: ReadonlyArray<{ readonly value: T; readonly label: ReactNode }>;
+	readonly onChange: (next: T) => void;
+	readonly ariaLabelledBy?: string;
+	readonly ariaLabel?: string;
+	readonly idPrefix?: string;
+	readonly className?: string;
+}) {
+	const refs = useRef<Array<HTMLButtonElement | null>>([]);
+	const onKeyDown = (index: number, event: KeyboardEvent<HTMLButtonElement>) => {
+		let nextIndex: number | undefined;
+		if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (index + 1) % options.length;
+		else if (event.key === "ArrowLeft" || event.key === "ArrowUp")
+			nextIndex = (index - 1 + options.length) % options.length;
+		else if (event.key === "Home") nextIndex = 0;
+		else if (event.key === "End") nextIndex = options.length - 1;
+		if (nextIndex === undefined) return;
+		const target = options[nextIndex];
+		if (target === undefined) return;
+		event.preventDefault();
+		refs.current[nextIndex]?.focus();
+		onChange(target.value);
+	};
+	return (
+		<div
+			role="radiogroup"
+			aria-labelledby={ariaLabelledBy}
+			aria-label={ariaLabel}
+			className={className ?? "inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"}
+		>
+			{options.map((option, index) => {
+				const active = option.value === value;
+				return (
+					<button
+						key={option.value}
+						ref={(node) => {
+							refs.current[index] = node;
+						}}
+						id={idPrefix === undefined ? undefined : `${idPrefix}-${option.value}`}
+						type="button"
+						role="radio"
+						aria-checked={active}
+						tabIndex={active ? 0 : -1}
+						onClick={() => onChange(option.value)}
+						onKeyDown={(event) => onKeyDown(index, event)}
+						className={`inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium outline-none transition-[background-color,color,box-shadow,scale] duration-150 ease-(--ease-out) focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none ${
+							active ? "bg-frame-top text-ink shadow-xs" : "text-ink-muted hover:text-ink"
+						}`}
+					>
+						{option.label}
+					</button>
+				);
+			})}
 		</div>
 	);
 }

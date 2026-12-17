@@ -14,6 +14,7 @@ import { Collapse } from "@/components/collapse";
 import { Button } from "@codeworksh/ui";
 import { Input } from "@codeworksh/ui";
 import { Failure } from "../machines/shared";
+import { SegmentedRadioGroup } from "../controls";
 import {
 	createConnectionAtom,
 	devicePollAtom,
@@ -141,11 +142,6 @@ const availableStoredAuths = (spec: ConnectorSpec): ReadonlyArray<StoredAuthType
 const openExternal = (url: string) => {
 	window.open(url, "_blank", "noopener,noreferrer");
 };
-
-const segmentedButton = (active: boolean) =>
-	`inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${
-		active ? "bg-frame-top text-ink shadow-xs" : "text-ink-muted hover:text-ink"
-	}`;
 
 export function InlineConnectPanel({
 	open,
@@ -313,6 +309,7 @@ export function InlineConnectPanel({
 	return (
 		<div
 			ref={root}
+			data-escape-scope=""
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) {
 					event.preventDefault();
@@ -328,29 +325,24 @@ export function InlineConnectPanel({
 							<span id={`${authId}-label`} className="text-xs font-medium text-ink-muted">
 								Authentication
 							</span>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-label`}
-								className="inline-flex items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								{methods.map((method) => (
-									<button
-										key={method}
-										type="button"
-										role="radio"
-										aria-checked={authType === method}
-										onClick={() => handleSelectAuth(method)}
-										className={segmentedButton(authType === method)}
-									>
-										{method === "oauth" ? (
-											<ShieldCheck size={13} aria-hidden />
-										) : (
-											<Key size={13} aria-hidden />
-										)}
-										<span>{method === "oauth" ? "OAuth" : "API Key"}</span>
-									</button>
-								))}
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-label`}
+								value={authType}
+								onChange={handleSelectAuth}
+								options={methods.map((method) => ({
+									value: method,
+									label: (
+										<>
+											{method === "oauth" ? (
+												<ShieldCheck size={13} aria-hidden />
+											) : (
+												<Key size={13} aria-hidden />
+											)}
+											<span>{method === "oauth" ? "OAuth" : "API Key"}</span>
+										</>
+									),
+								}))}
+							/>
 						</div>
 					)}
 
@@ -440,28 +432,19 @@ export function InlineConnectPanel({
 								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{ownership === "personal"
-										? "Each workspace member signs in with their own account."
-										: "Shared across members of this workspace."}
+										? "Each workspace member signs in with their own account"
+										: "Shared across members of this workspace"}
 								</span>
 							</div>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-access`}
-								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								{(["personal", "shared"] as const).map((mode) => (
-									<button
-										key={mode}
-										type="button"
-										role="radio"
-										aria-checked={ownership === mode}
-										onClick={() => setOwnership(mode)}
-										className={segmentedButton(ownership === mode)}
-									>
-										{mode === "personal" ? "Personal" : "Shared"}
-									</button>
-								))}
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-access`}
+								value={ownership}
+								onChange={setOwnership}
+								options={[
+									{ value: "personal", label: "Personal" },
+									{ value: "shared", label: "Shared" },
+								]}
+							/>
 						</div>
 					)}
 
@@ -473,34 +456,19 @@ export function InlineConnectPanel({
 								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{useDevice
-										? "One-time device code without a local callback port."
-										: "Sign in via browser redirect."}
+										? "One-time device code without a local callback port"
+										: "Sign in via browser redirect"}
 								</span>
 							</div>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-method`}
-								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								<button
-									type="button"
-									role="radio"
-									aria-checked={!useDevice}
-									onClick={() => setUseDevice(false)}
-									className={segmentedButton(!useDevice)}
-								>
-									Browser
-								</button>
-								<button
-									type="button"
-									role="radio"
-									aria-checked={useDevice}
-									onClick={() => setUseDevice(true)}
-									className={segmentedButton(useDevice)}
-								>
-									Device Code
-								</button>
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-method`}
+								value={useDevice ? "device" : "browser"}
+								onChange={(next) => setUseDevice(next === "device")}
+								options={[
+									{ value: "browser", label: "Browser" },
+									{ value: "device", label: "Device Code" },
+								]}
+							/>
 						</div>
 					)}
 
@@ -631,8 +599,12 @@ function OAuthBrowserStep({
 	}, [copied]);
 
 	const handleCopy = async (url: string) => {
-		await navigator.clipboard.writeText(url);
-		setCopied(true);
+		try {
+			await navigator.clipboard.writeText(url);
+			setCopied(true);
+		} catch {
+			// Clipboard write can be denied in restricted contexts.
+		}
 	};
 
 	const handleManualSubmit = async () => {
@@ -810,8 +782,12 @@ function OAuthDeviceStep({
 
 	const copyCode = async () => {
 		if (!device) return;
-		await navigator.clipboard.writeText(device.userCode);
-		setCopied(true);
+		try {
+			await navigator.clipboard.writeText(device.userCode);
+			setCopied(true);
+		} catch {
+			// Clipboard write can be denied in restricted contexts.
+		}
 	};
 
 	return (

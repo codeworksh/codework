@@ -162,7 +162,7 @@ function ConnectorRow({
 }) {
 	return (
 		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
-			<div className="flex min-w-0 flex-1 items-center gap-3">
+			<div className="flex w-full min-w-0 flex-1 items-center gap-3 @min-[560px]:w-auto">
 				{mark}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="font-medium">{title}</span>
@@ -431,7 +431,7 @@ export function ConnectorsPage({
 								description={
 									emptyDirectory
 										? emptyDescription
-										: `Choose a ${oneOf(kind)} below to connect it to this machine.`
+										: `Choose a ${oneOf(kind)} below to connect it to this machine`
 								}
 							/>
 						) : (
@@ -683,7 +683,7 @@ export function ConnectorsPage({
 											</div>
 										}
 										title="Add Custom Provider"
-										description="Enter the endpoint URL, protocol, and model name."
+										description="Enter the endpoint URL, protocol, and model name"
 									>
 										<CustomAddToggle
 											open={expanded?.kind === "custom-add"}
@@ -777,6 +777,7 @@ export function ConnectorsPage({
 											type="button"
 											size="sm"
 											variant={selectedCategory === null ? "secondary" : "ghost"}
+											aria-pressed={selectedCategory === null}
 											onClick={() => setSelectedCategory(null)}
 										>
 											All
@@ -787,6 +788,7 @@ export function ConnectorsPage({
 												type="button"
 												size="sm"
 												variant={selectedCategory === cat.id ? "secondary" : "ghost"}
+												aria-pressed={selectedCategory === cat.id}
 												onClick={() => setSelectedCategory(cat.id)}
 											>
 												{cat.name}
@@ -799,7 +801,7 @@ export function ConnectorsPage({
 							{filteredConnectors.length === 0 ? (
 								<EmptyState
 									title={noMatchTitle(nounFor(kind))}
-									description={`No ${nounFor(kind)} match “${query}”.`}
+									description={`No ${nounFor(kind)} match “${query}”`}
 								/>
 							) : (
 								<Group>
@@ -812,17 +814,17 @@ export function ConnectorsPage({
 														<ConnectorMark spec={spec} fallbackId={spec.id} fallbackName={spec.name} />
 													}
 													title={
-														<span className="inline-flex flex-wrap items-center gap-2">
-															<span>{spec.name}</span>
-															<code className="font-mono text-2xs font-normal text-ink-muted">
+														<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+															<span className="truncate">{spec.name}</span>
+															<code className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted">
 																{spec.id}
 															</code>
 														</span>
 													}
 													description={
-														<span className="flex flex-col gap-1">
-															<span className="text-pretty">{spec.description}</span>
-															<span className="text-2xs text-ink-muted">
+														<span className="flex min-w-0 flex-col gap-1">
+															<span className="text-pretty wrap-anywhere">{spec.description}</span>
+															<span className="text-2xs text-ink-muted tabular-nums">
 																{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 															</span>
 														</span>
@@ -869,8 +871,8 @@ export function ConnectorsPage({
 					<AlertDialogHeader>
 						<AlertDialogTitle className="wrap-break-word">Remove {removeName}?</AlertDialogTitle>
 						<AlertDialogDescription>
-							<code className="font-mono text-xs">{removeShown?.uid}</code> and its stored credentials are
-							deleted from {machine?.name ?? "this machine"}.
+							<code className="font-mono text-xs break-all">{removeShown?.uid}</code> and its stored credentials
+							are deleted from {machine?.name ?? "this machine"}.
 						</AlertDialogDescription>
 						{removeError !== null && <Failure>{removeError}</Failure>}
 					</AlertDialogHeader>

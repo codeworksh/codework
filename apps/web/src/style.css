@@ -259,30 +259,32 @@
 }
 
 /* Structural shell layout driven by active skin tokens. */
-.cw-shell {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-	width: 100%;
-	overflow: hidden;
-	background: var(--cw-desktop);
-	color: var(--cw-ink);
-}
+@layer components {
+	.cw-shell {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		width: 100%;
+		overflow: hidden;
+		background: var(--cw-desktop);
+		color: var(--cw-ink);
+	}
 
-.cw-workspace-body {
-	display: flex;
-	flex: 1;
-	min-height: 0;
-	overflow: hidden;
+	.cw-workspace-body {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.cw-pane-sheet {
+		background: var(--cw-frame);
+		overflow: hidden;
+	}
 }
 
 .cw-column-resizer {
 	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-edge-focus;
-}
-
-.cw-pane-sheet {
-	background: var(--cw-frame);
-	overflow: hidden;
 }
 
 .cw-mp-tab {

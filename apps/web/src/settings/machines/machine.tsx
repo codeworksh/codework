@@ -204,9 +204,20 @@ function OwnDetail({
 			{pairedRow !== undefined && <Notice server={pairedRow} />}
 			<Section title="Machine">
 				<Group>
-					<Row title="Name" description={labelError ?? "Stored on the machine and shown wherever it appears"}>
+					<Row
+						title="Name"
+						description={
+							labelError !== null ? (
+								<span role="alert" className="text-destructive">
+									{labelError}
+								</span>
+							) : (
+								"Stored on the machine and shown wherever it appears"
+							)
+						}
+					>
 						{server === undefined ? (
-							<span className="truncate text-ink-muted" title={name}>
+							<span className="max-w-full min-w-0 truncate text-ink-muted @min-[560px]:max-w-64" title={name}>
 								{name}
 							</span>
 						) : (
@@ -235,12 +246,15 @@ function OwnDetail({
 							<Row
 								title="Address"
 								description={
-									addressError ??
-									(isPlain(pairedRow.url) ? (
+									addressError !== null ? (
+										<span role="alert" className="text-destructive">
+											{addressError}
+										</span>
+									) : isPlain(pairedRow.url) ? (
 										<span className="text-warning">{NOT_ENCRYPTED}</span>
 									) : (
 										"Where this computer reaches it"
-									))
+									)
 								}
 							>
 								<SavingInput
@@ -280,12 +294,12 @@ function OwnDetail({
 				<Section title="Remove">
 					<Group>
 						{pairedRow !== undefined && (
-							<Row title="Remove From This Computer" description="This computer loses access">
+							<Row title="Remove from This Computer" description="This computer loses access">
 								<RemoveButton onClick={() => setRemoving("computer")} />
 							</Row>
 						)}
 						{registered === true && machineId !== null && (
-							<Row title="Remove From Your Account" description="Your other computers lose access">
+							<Row title="Remove from Your Account" description="Your other computers lose access">
 								<RemoveButton onClick={() => setRemoving("account")} />
 							</Row>
 						)}
@@ -294,7 +308,7 @@ function OwnDetail({
 			)}
 			<ConfirmRemove
 				open={removing !== null}
-				title={removing === "account" ? `Remove ${name} from your account?` : `Remove ${name} from this computer?`}
+				title={removing === "account" ? `Remove ${name} from Your Account?` : `Remove ${name} from This Computer?`}
 				description={
 					removing === "account"
 						? "Your other computers lose access. You can add it again anytime."
@@ -335,7 +349,7 @@ function SharedDetail({
 			<Section title="Machine">
 				<Group>
 					<Row title="Name" description="Set by its owner">
-						<span className="truncate text-ink-muted" title={name}>
+						<span className="max-w-full min-w-0 truncate text-ink-muted @min-[560px]:max-w-64" title={name}>
 							{name}
 						</span>
 					</Row>

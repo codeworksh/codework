@@ -3,7 +3,7 @@ import type { RemoteServerStatus, ServerStatus } from "@codeworksh/contract";
 import { MonitorSmartphone, UsersRound } from "lucide-react";
 import { Relay } from "@codeworksh/schema/relay";
 import { AsyncResult } from "effect/reactivity";
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 
 import { machinesAtom } from "../../kernel/relay";
 import { defaultServerAtom, serversAtom } from "../../kernel/servers";
@@ -37,7 +37,7 @@ import {
 } from "./shared";
 
 const THIS_TITLE = "This Machine";
-const THIS_DESCRIPTION = "The computer running CodeWork.";
+const THIS_DESCRIPTION = "The computer running CodeWork";
 
 /** This machine and the ones paired to it, then the machines on your account, then those shared with you. */
 export function MachinesSettings({ register = false }: { readonly register?: boolean }) {
@@ -49,7 +49,7 @@ export function MachinesSettings({ register = false }: { readonly register?: boo
 		<Page
 			title="Machines"
 			actions={<CheckAgain />}
-			description="Manage where your sessions run and how this desktop connects."
+			description="Manage where your sessions run and how this desktop connects"
 		>
 			<ThisMachine workspace={workspace}>
 				<Paired listed={machines === "loading" || machines === "unavailable" ? undefined : machines} />
@@ -131,25 +131,32 @@ function useFresh() {
 }
 
 const freshClass = (fresh: boolean) =>
-	`transition-colors duration-700 ease-out hover:duration-150 motion-reduce:transition-none ${fresh ? "bg-selection-subtle" : ""}`;
+	`transition-colors duration-300 ease-(--ease-out) hover:duration-150 motion-reduce:transition-none ${fresh ? "bg-selection-subtle" : ""}`;
 
 /** The machines this computer reaches directly, each opening its own page; pairing opens inline. */
 function Paired({ listed }: { readonly listed: Listed | undefined }) {
 	const paired = usePaired();
 	const [pairing, setPairing] = useState(false);
+	const toggleRef = useRef<HTMLButtonElement>(null);
 	const [fresh, setFresh] = useFresh();
 	const list = AsyncResult.isSuccess(paired) ? paired.value : undefined;
 	const registered = new Map(listed?.machines.map((machine) => [machine.id, machine]));
+	const closePairing = () => {
+		setPairing(false);
+		requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
+	};
 	return (
 		<Subsection
 			title="Paired to This Machine"
 			count={list?.length}
-			action={<FormToggle open={pairing} idle="Pair" onClick={() => setPairing((now) => !now)} />}
+			action={
+				<FormToggle buttonRef={toggleRef} open={pairing} idle="Pair" onClick={() => setPairing((now) => !now)} />
+			}
 		>
 			{list === undefined ? (
 				AsyncResult.isFailure(paired) ? (
-					<p role="alert" className="text-xs font-book text-ink-muted">
-						The app server did not answer.
+					<p role="alert" className="text-xs font-book text-destructive">
+						The app server did not answer
 					</p>
 				) : (
 					<Placeholder rows={1} />
@@ -157,12 +164,13 @@ function Paired({ listed }: { readonly listed: Listed | undefined }) {
 			) : list.length === 0 && !pairing ? (
 				<EmptyState
 					icon={<MonitorSmartphone size={22} aria-hidden />}
-					title="No paired machines"
-					description="Use Pair to connect another machine to this desktop."
+					title="No Paired Machines"
+					description="Use Pair to connect another machine to this desktop"
 				/>
 			) : (
 				<FormList
 					open={pairing}
+					onClose={closePairing}
 					form={
 						<PairForm
 							onPaired={(id) => {
@@ -217,6 +225,7 @@ function Registered({
 	const local = useAtomValue(useMachineAtom());
 	const linked = listedOf(useWorkspaceMachines(workspace));
 	const [adding, setAdding] = useState(register);
+	const toggleRef = useRef<HTMLButtonElement>(null);
 	const [added, setAdded] = useState<string | null>(null);
 	useEffect(() => {
 		if (!register) return;
@@ -233,7 +242,9 @@ function Registered({
 	const shared = new Set(typeof linked === "object" ? linked.machines.map((machine) => machine.id) : []);
 	const title = "Registered Machines";
 	const description = "Machines registered to your account";
-	const action = <FormToggle open={adding} idle="Register" onClick={() => setAdding((now) => !now)} />;
+	const action = (
+		<FormToggle buttonRef={toggleRef} open={adding} idle="Register" onClick={() => setAdding((now) => !now)} />
+	);
 	const form = (
 		<RegisterForm
 			onRegistered={(name) => {
@@ -260,7 +271,14 @@ function Registered({
 					title={machines === "unavailable" ? "Unavailable" : "No Registered Machines"}
 				/>
 			) : (
-				<FormList open={adding} form={form}>
+				<FormList
+					open={adding}
+					onClose={() => {
+						setAdding(false);
+						requestAnimationFrame(() => toggleRef.current?.focus({ preventScroll: true }));
+					}}
+					form={form}
+				>
 					{machines !== "unavailable" &&
 						list.map((machine) => {
 							const row = rows.get(machine.id);
@@ -320,12 +338,12 @@ function SharedWithYou({
 		);
 	if (workspace === undefined || Relay.isPersonalWorkspace(workspace))
 		return (
-			<div aria-disabled className="text-ink-muted">
+			<div className="text-ink-muted">
 				<Section title={title} description={description}>
 					<EmptyState
 						icon={icon}
-						title="No shared machines"
-						description="Machines shared by workspace members will appear here."
+						title="No Shared Machines"
+						description="Machines shared by workspace members will appear here"
 						muted
 					/>
 				</Section>

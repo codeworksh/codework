@@ -68,7 +68,7 @@ export function Section({
 							{title}
 						</span>
 						{count !== undefined && count > 0 && (
-							<span className="ml-2 shrink-0 bg-selection px-1.5 py-0.5 text-xs font-medium tracking-normal text-ink-muted tabular-nums">
+							<span className="ml-2 shrink-0 rounded-sm bg-selection px-1.5 py-0.5 text-xs font-medium tracking-normal text-ink-muted tabular-nums">
 								{count}
 							</span>
 						)}
@@ -105,7 +105,7 @@ export function Row({
 }) {
 	return (
 		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
-			<div className="flex min-w-0 flex-1 flex-col gap-1">
+			<div className="flex w-full min-w-0 flex-1 flex-col gap-1 @min-[560px]:w-auto">
 				<span className="font-medium">{title}</span>
 				{description !== undefined && (
 					<span className="text-xs leading-relaxed text-pretty wrap-anywhere text-ink-muted">{description}</span>
@@ -181,6 +181,8 @@ export function SavingInput({
 			onKeyDown={(event) => {
 				if (event.key === "Enter") event.currentTarget.blur();
 				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
 					event.currentTarget.value = value;
 					event.currentTarget.blur();
 				}
