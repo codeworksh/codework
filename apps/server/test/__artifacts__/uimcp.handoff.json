@@ -17,6 +17,15 @@
 		"tabId": null,
 		"machineId": "<id 1>",
 		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": null,
+		"model": null,
+		"thinkingLevel": null,
 		"handoff": null
 	},
 	"createB": {
@@ -32,6 +41,15 @@
 		"tabId": null,
 		"machineId": "<id 1>",
 		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
 		"handoff": {
 			"sessionId": "<ses 1>",
 			"threadId": "<thr 1>",
@@ -66,6 +84,15 @@
 		"tabId": null,
 		"machineId": "<id 1>",
 		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
 		"handoff": {
 			"sessionId": "<ses 1>",
 			"threadId": "<thr 1>",
@@ -80,6 +107,15 @@
 		"tabId": null,
 		"machineId": "<id 1>",
 		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
 		"handoff": null
 	},
 	"capped": {

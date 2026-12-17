@@ -9,7 +9,7 @@ import {
 	type UiMcpStatus,
 	uiMcpTopics,
 } from "@codeworksh/contract";
-import { type HistoryEntry } from "@codeworksh/schema/host/records";
+import { type HistoryEntry, ThinkingLevel } from "@codeworksh/schema/host/records";
 import { AbsolutePath } from "@codeworksh/schema/common";
 import { Door } from "@codeworksh/schema/door";
 import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
@@ -81,6 +81,7 @@ const PrefsText = Schema.fromJsonString(PrefsSchema);
 const decodePrefs = Schema.decodeUnknownEffect(PrefsText);
 const encodePrefs = Schema.encodeEffect(PrefsText);
 const decodePath = Schema.decodeUnknownEffect(AbsolutePath);
+const isThinkingLevel = Schema.is(ThinkingLevel);
 
 const CONNECT_KV_PACKAGE = "codework";
 const CONNECT_KV_KEY = "desktop-connect";
@@ -270,11 +271,15 @@ const HOST_COMMANDS = [
 		group: "Sessions",
 		risk: "host",
 		args: {
-			directory: "string (optional absolute host path)",
-			projectId: "string (optional project id)",
-			machineId: "string (optional machine id)",
-			model: "{ provider: string, id: string } (optional)",
-			thinkingLevel: "string (optional)",
+			directory:
+				"string (optional absolute host path; defaults to the caller session's directory when omitted along with projectId)",
+			projectId:
+				"string (optional project id; resolves to that project's primary local space and fails if none exists)",
+			memory:
+				"boolean (optional, default false; creates an isolated in-memory session — only set true when the user explicitly asks for one)",
+			machineId: "string (optional machine id; defaults to the caller session's machine)",
+			model: "{ provider: string, id: string } (optional; defaults to the caller thread's model when omitted)",
+			thinkingLevel: "string (optional; defaults to the caller thread's thinkingLevel when omitted)",
 			prompt: "string (optional initial prompt)",
 			skills: "string[] (optional skill names to attach to the initial prompt)",
 			title: "string (optional title)",
@@ -363,7 +368,7 @@ const MCP_RESOURCES = [
 		uri: "desktop://self",
 		name: "Caller Self Identity",
 		description:
-			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly, handoff } even when running in a background tab; handoff holds { sessionId, threadId, title, hop } when another session started or prompted this one.",
+			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly, project, spaceId, directory, hostDir, model, thinkingLevel, handoff } even when running in a background tab; handoff holds { sessionId, threadId, title, hop } when another session started or prompted this one.",
 		mimeType: "application/json",
 	},
 	{
@@ -886,6 +891,10 @@ export const layer = Layer.effect(
 			sql<{
 				readonly sessionId: string;
 				readonly machineId: string;
+				readonly spaceId: string;
+				readonly spaceEnv: string | null;
+				readonly projectId: string | null;
+				readonly projectName: string | null;
 				readonly dir: string;
 				readonly hostdir: string | null;
 				readonly mainThreadId: string | null;
@@ -896,6 +905,10 @@ export const layer = Layer.effect(
 				SELECT
 					session.id AS session_id,
 					session.machine_id,
+					session.space_id,
+					space.env AS space_env,
+					project.id AS project_id,
+					project.name AS project_name,
 					session.dir,
 					session.hostdir,
 					(SELECT thread.id FROM thread WHERE thread.session_id = session.id AND thread.origin_kind = 'main' AND thread.deleted_at IS NULL LIMIT 1) AS main_thread_id,
@@ -904,10 +917,37 @@ export const layer = Layer.effect(
 					machine.access_mode
 				FROM session
 				JOIN machine ON machine.id = session.machine_id
+				LEFT JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
+				LEFT JOIN project ON project.machine_id = space.machine_id AND project.id = space.project_id
 				WHERE session.id = ${sessionId} AND session.deleted_at IS NULL
 				LIMIT 1
 			`.pipe(
 				Effect.map((rows) => rows[0]),
+				Effect.orDie,
+			);
+
+		const threadRuntime = (threadId: string) =>
+			sql<{
+				readonly modelProvider: string | null;
+				readonly modelId: string | null;
+				readonly thinkingLevel: string | null;
+			}>`
+				SELECT model_provider, model_id, thinking_level
+				FROM thread
+				WHERE id = ${threadId} AND deleted_at IS NULL
+				LIMIT 1
+			`.pipe(
+				Effect.map((rows) => {
+					const row = rows[0];
+					if (row === undefined) return undefined;
+					const model =
+						row.modelProvider !== null && row.modelId !== null
+							? { provider: row.modelProvider, id: row.modelId }
+							: undefined;
+					const thinkingLevel =
+						row.thinkingLevel !== null && isThinkingLevel(row.thinkingLevel) ? row.thinkingLevel : undefined;
+					return { model, thinkingLevel };
+				}),
 				Effect.orDie,
 			);
 
@@ -1197,6 +1237,7 @@ export const layer = Layer.effect(
 							sessionId === null
 								? undefined
 								: yield* resolveActiveHandoff(sessionId, threadId, caller.machineId);
+						const runtime = threadId === null ? undefined : yield* threadRuntime(threadId);
 						return {
 							sessionId,
 							threadId,
@@ -1204,6 +1245,15 @@ export const layer = Layer.effect(
 							tabId,
 							machineId: meta?.machineId ?? caller.machineId ?? null,
 							readOnly: meta !== undefined && meta.kind === "remote" && meta.accessMode === "member",
+							project:
+								meta !== undefined && meta.projectId !== null && meta.projectName !== null
+									? { id: meta.projectId, name: meta.projectName }
+									: null,
+							spaceId: meta?.spaceId ?? null,
+							directory: meta?.dir ?? null,
+							hostDir: meta?.hostdir ?? null,
+							model: runtime?.model ?? null,
+							thinkingLevel: runtime?.thinkingLevel ?? null,
 							handoff:
 								activeHandoff === undefined
 									? null
@@ -1369,7 +1419,10 @@ export const layer = Layer.effect(
 								detail: `Agent handoff hop cap (${MAX_HANDOFF_HOPS}) exceeded.`,
 							};
 						}
-						const machineId = requestedMachine ?? caller.machineId;
+						const callerMeta = caller.sessionId === undefined ? undefined : yield* sessionMeta(caller.sessionId);
+						const callerThreadId = caller.threadId ?? callerMeta?.mainThreadId ?? null;
+						const callerRuntime = callerThreadId === null ? undefined : yield* threadRuntime(callerThreadId);
+						let machineId = requestedMachine ?? caller.machineId ?? callerMeta?.machineId;
 						const title = asString(args.title);
 						const promptText = asString(args.prompt) ?? asString(args.text);
 						const promptSkills = asStringArray(args.skills);
@@ -1378,54 +1431,134 @@ export const layer = Layer.effect(
 						const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
 						const projectIdArg = asString(args.projectId);
 						const wantMemory = asBoolean(args.memory) === true;
-						const thinkingLevel = asString(args.thinkingLevel);
+						const thinkingLevelArg = asString(args.thinkingLevel);
+						if (thinkingLevelArg !== undefined && !isThinkingLevel(thinkingLevelArg)) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: `Invalid thinkingLevel '${thinkingLevelArg}'.`,
+							};
+						}
 						const modelArg = isRecord(args.model)
 							? { provider: asString(args.model.provider), id: asString(args.model.id) }
 							: undefined;
-						const model =
+						const explicitModel =
 							modelArg !== undefined && modelArg.provider !== undefined && modelArg.id !== undefined
 								? { provider: modelArg.provider, id: modelArg.id }
 								: undefined;
+						const model = explicitModel ?? callerRuntime?.model;
+						const thinkingLevel = thinkingLevelArg ?? callerRuntime?.thinkingLevel;
 
-						if (projectIdArg !== undefined && caller.machineId !== undefined) {
-							const proj = yield* sql<{ readonly machineId: string }>`
-								SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
-							`.pipe(Effect.orDie);
-							const projPin = checkMachinePin(caller.machineId, proj[0]?.machineId, "session.create");
-							if (projPin !== null) return projPin;
-							if (proj.length === 0) {
-								return {
-									ok: false,
-									why: "unsupported",
-									detail: `Project '${projectIdArg}' was not found on machine '${caller.machineId}'.`,
-								};
+						if (wantMemory && (directoryArg !== undefined || projectIdArg !== undefined)) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: "session.create cannot combine memory: true with directory or projectId.",
+							};
+						}
+
+						let projectMachineId: string | undefined;
+						if (projectIdArg !== undefined) {
+							if (machineId !== undefined) {
+								const proj = yield* sql<{ readonly machineId: string }>`
+									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} LIMIT 1
+								`.pipe(Effect.orDie);
+								if (proj.length === 0) {
+									if (caller.machineId !== undefined) {
+										const other = yield* sql<{ readonly machineId: string }>`
+											SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
+										`.pipe(Effect.orDie);
+										const projPin = checkMachinePin(caller.machineId, other[0]?.machineId, "session.create");
+										if (projPin !== null) return projPin;
+									}
+									return {
+										ok: false,
+										why: "unsupported",
+										detail: `Project '${projectIdArg}' was not found on machine '${machineId}'.`,
+									};
+								}
+								projectMachineId = proj[0]!.machineId;
+							} else {
+								const proj = yield* sql<{ readonly machineId: string }>`
+									SELECT machine_id FROM project
+									WHERE id = ${projectIdArg}
+									ORDER BY machine_id = ${LOCAL_SERVER} DESC
+									LIMIT 1
+								`.pipe(Effect.orDie);
+								if (proj.length === 0) {
+									return {
+										ok: false,
+										why: "unsupported",
+										detail: `Project '${projectIdArg}' was not found.`,
+									};
+								}
+								projectMachineId = proj[0]!.machineId;
+								machineId = projectMachineId;
 							}
 						}
 
-						let directory = directoryArg;
-						if (directory === undefined && projectIdArg !== undefined) {
+						type SessionPlace =
+							| {
+									readonly sandbox: { readonly driver: "memory" };
+									readonly project: { readonly name: "Memory" };
+							  }
+							| { readonly directory: AbsolutePath; readonly hostDir?: AbsolutePath };
+						let place: SessionPlace;
+						if (wantMemory) {
+							place = { sandbox: { driver: "memory" }, project: { name: "Memory" } };
+						} else if (directoryArg !== undefined) {
+							const decoded = yield* decodePath(directoryArg).pipe(Effect.mapError((e) => String(e)));
+							place = { directory: decoded, hostDir: decoded };
+						} else if (projectIdArg !== undefined && projectMachineId !== undefined) {
 							const rows = yield* sql<{ readonly location: string }>`
 								SELECT location FROM space
-								WHERE project_id = ${projectIdArg} AND env IS NULL
+								WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL
 								ORDER BY kind = 'primary' DESC, created_at ASC
 								LIMIT 1
 							`.pipe(Effect.orDie);
-							directory = rows[0]?.location;
-						}
-						if (directory === undefined && !wantMemory && caller.sessionId !== undefined) {
-							const callerMeta = yield* sessionMeta(caller.sessionId);
-							if (callerMeta?.hostdir !== null && callerMeta?.hostdir !== undefined) {
-								directory = callerMeta.hostdir;
+							const location = rows[0]?.location;
+							if (location === undefined) {
+								return {
+									ok: false,
+									why: "unsupported",
+									detail: `Project '${projectIdArg}' has no local host directory. Pass directory explicitly, or memory: true if the user asked for an in-memory session.`,
+								};
 							}
+							const decoded = yield* decodePath(location).pipe(Effect.mapError((e) => String(e)));
+							place = { directory: decoded, hostDir: decoded };
+						} else if (callerMeta === undefined) {
+							return {
+								ok: false,
+								why: "failed",
+								detail:
+									"session.create requires directory or projectId (or memory: true if the user explicitly asked for an in-memory session).",
+							};
+						} else if (requestedMachine !== undefined && requestedMachine !== callerMeta.machineId) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: `session.create targeting machine '${requestedMachine}' cannot inherit the caller's directory from '${callerMeta.machineId}'. Pass directory or projectId, or memory: true if the user explicitly asked for an in-memory session.`,
+							};
+						} else {
+							const inheritedDir = callerMeta.spaceEnv === null ? callerMeta.dir : callerMeta.hostdir;
+							if (inheritedDir === null) {
+								return {
+									ok: false,
+									why: "failed",
+									detail:
+										"Caller session has no host directory to inherit (it is in a memory or sandbox space). Pass directory or projectId, or memory: true if the user explicitly asked for an in-memory session.",
+								};
+							}
+							const decodedDir = yield* decodePath(inheritedDir).pipe(Effect.mapError((e) => String(e)));
+							const decodedHostDir =
+								callerMeta.hostdir === null
+									? undefined
+									: yield* decodePath(callerMeta.hostdir).pipe(Effect.mapError((e) => String(e)));
+							place = {
+								directory: decodedDir,
+								...(decodedHostDir === undefined ? {} : { hostDir: decodedHostDir }),
+							};
 						}
-
-						const place =
-							directory === undefined
-								? { sandbox: { driver: "memory" as const }, project: { name: "Memory" } }
-								: {
-										directory: yield* decodePath(directory).pipe(Effect.mapError((e) => String(e))),
-										hostDir: yield* decodePath(directory).pipe(Effect.mapError((e) => String(e))),
-									};
 
 						const client = yield* clientForMachine(machineId).pipe(Effect.mapError((e) => e.message));
 
@@ -1434,17 +1567,7 @@ export const layer = Layer.effect(
 							...(title === undefined ? {} : { title }),
 							runtime: {
 								...(model === undefined ? {} : { model }),
-								...(thinkingLevel === undefined
-									? {}
-									: {
-											thinkingLevel: thinkingLevel as
-												| "off"
-												| "minimal"
-												| "low"
-												| "medium"
-												| "high"
-												| "xhigh",
-										}),
+								...(thinkingLevel === undefined ? {} : { thinkingLevel }),
 							},
 						}).pipe(
 							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
@@ -1459,12 +1582,10 @@ export const layer = Layer.effect(
 
 						let provenance: HandoffRecord | undefined;
 						if (caller.sessionId !== undefined) {
-							const fromMeta = yield* sessionMeta(caller.sessionId);
-							const fromThreadId = caller.threadId ?? fromMeta?.mainThreadId ?? undefined;
 							provenance = {
 								fromSessionId: caller.sessionId,
-								...(fromThreadId === undefined ? {} : { fromThreadId }),
-								fromTitle: fromMeta?.title ?? caller.sessionId,
+								...(callerThreadId === null ? {} : { fromThreadId: callerThreadId }),
+								fromTitle: callerMeta?.title ?? caller.sessionId,
 								hop: nextHop,
 							};
 							yield* kv.set("codework", `handoff/session/${sessionId}`, provenance);
@@ -1502,14 +1623,27 @@ export const layer = Layer.effect(
 							});
 						}
 
+						const createdBase = {
+							ok: true as const,
+							sessionId,
+							threadId,
+							address: `codework://session/${sessionId}`,
+							where,
+							machineId: machineId ?? LOCAL_SERVER,
+							project: created.session.project ?? null,
+							spaceId: created.session.spaceId,
+							directory: created.session.directory,
+							hostDir: created.session.hostDir ?? null,
+							sandbox: created.session.sandbox?.driver ?? "local",
+							model: created.model ?? null,
+							thinkingLevel: created.thinkingLevel ?? null,
+						};
+
 						if (hasPrompt && shouldWait) {
 							const waited = yield* waitForSession(client, sessionId, threadId, waitTimeoutSec);
 							return {
-								ok: true,
-								sessionId,
+								...createdBase,
 								threadId: waited.threadId,
-								address: `codework://session/${sessionId}`,
-								where,
 								...(waited.settled
 									? {
 											runState: waited.runState,
@@ -1524,13 +1658,7 @@ export const layer = Layer.effect(
 							};
 						}
 
-						return {
-							ok: true,
-							sessionId,
-							threadId,
-							address: `codework://session/${sessionId}`,
-							where,
-						};
+						return createdBase;
 					}
 
 					case "session.prompt": {

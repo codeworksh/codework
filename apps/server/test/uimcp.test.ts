@@ -1,7 +1,10 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the E2E suite runs real CodeWork and app servers in temp dirs. */
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, expect, it } from "vite-plus/test";
 import { LOCAL_SERVER } from "@codeworksh/contract";
+import { AbsolutePath } from "@codeworksh/schema/common";
 import { SessionID } from "@codeworksh/schema/ids";
 import {
 	app,
@@ -57,6 +60,16 @@ const readSelf = async (url: string, token: string, sessionId?: string, threadId
 	return JSON.parse(reply.result!.contents![0]!.text) as {
 		readonly sessionId: string | null;
 		readonly threadId: string | null;
+		readonly paneId: string | null;
+		readonly tabId: string | null;
+		readonly machineId: string | null;
+		readonly readOnly: boolean;
+		readonly project: { readonly id: string; readonly name: string } | null;
+		readonly spaceId: string | null;
+		readonly directory: string | null;
+		readonly hostDir: string | null;
+		readonly model: { readonly provider: string; readonly id: string } | null;
+		readonly thinkingLevel: string | null;
 		readonly handoff: {
 			readonly sessionId: string;
 			readonly threadId: string | null;
@@ -123,7 +136,11 @@ it("app-layer UI MCP handoff, wait, read, restart durability, human hop reset, c
 	// 2. Human starts Session A on host; ui://self has handoff: null.
 	const createdA = await server.run((rpc) =>
 		Effect.gen(function* () {
-			const created = yield* rpc["session.create"]({ directory: cwHome, title: "Session A" });
+			const created = yield* rpc["session.create"]({
+				directory: cwHome,
+				project: { name: "Alpha" },
+				title: "Session A",
+			});
 			yield* rpc["thread.prompt"]({ sessionId: created.session.id, text: "start A" });
 			yield* rpc["thread.wait"]({ sessionId: created.session.id });
 			return created;
@@ -307,6 +324,237 @@ it("app-layer UI MCP handoff, wait, read, restart durability, human hop reset, c
 			orphanedSessionCreated: countAfterCap !== countBeforeCap,
 			timedOut: { ok: timedOut.ok, why: timedOut.why, runState: timedOut.runState },
 			prunedSessionHandoff: !kvAfterDelete.includes(`handoff/session/${sesB}`),
+		}),
+	);
+}, 45_000);
+
+it("UI MCP session.create inherits caller context and refuses silent Memory fallback", async () => {
+	const cwHome = tempDir("uimcp-create-cw");
+	const appHome = tempDir("uimcp-create-app");
+	const mainDir = join(cwHome, "main");
+	const subDir = join(mainDir, "sub");
+	const otherDir = join(cwHome, "other");
+	const noHostDir = join(cwHome, "nohost");
+	mkdirSync(subDir, { recursive: true });
+	mkdirSync(otherDir, { recursive: true });
+	mkdirSync(noHostDir, { recursive: true });
+
+	const server = await codework(cwHome, await freePort());
+	const desk = await app(appHome, { CODEWORK_HOME_DIR: cwHome });
+	await desk.run((rpc) => rpc["uiMcp.setEnabled"]({ enabled: true }));
+	const status = await desk.run((rpc) => rpc["uiMcp.setHttpEnabled"]({ enabled: true }));
+	const url = status.url!;
+	const token = status.token!;
+
+	// 1. Schema documents memory opt-in and desktop://self includes placement/runtime fields.
+	const commandsReply = await mcpCall(url, token, "resources/read", { uri: "desktop://commands" });
+	const commands = JSON.parse(commandsReply.result!.contents![0]!.text) as Array<{
+		readonly id: string;
+		readonly args: Record<string, string>;
+	}>;
+	const createSpec = commands.find((c) => c.id === "session.create")!;
+	expect(createSpec.args.memory).toContain("explicitly");
+	expect(createSpec.args.model).toContain("caller");
+
+	// 2. Unbound caller omitting placement is refused and creates no session.
+	const unboundMissing = await runCommand(url, token, "session.create", { title: "Unbound" });
+	expect(unboundMissing).toMatchObject({ ok: false, why: "failed" });
+	const unboundConflict = await runCommand(url, token, "session.create", {
+		memory: true,
+		directory: mainDir,
+	});
+	expect(unboundConflict).toMatchObject({ ok: false, why: "failed" });
+	const unboundMissingProject = await runCommand(url, token, "session.create", {
+		projectId: "proj-does-not-exist",
+	});
+	expect(unboundMissingProject).toMatchObject({ ok: false, why: "unsupported" });
+	const badThinking = await runCommand(url, token, "session.create", {
+		directory: mainDir,
+		thinkingLevel: "galaxy",
+	});
+	expect(badThinking).toMatchObject({ ok: false, why: "failed" });
+
+	// 3. Seed Main session (with subdir + hostDir + model + thinkingLevel), Other project, and host-less local session.
+	const parentModel = { provider: "openrouter", id: "deepseek/deepseek-v4.1-flash-1214" };
+	const overrideModel = { provider: "anthropic", id: "claude-sonnet-4" };
+	const main = await server.run((rpc) =>
+		rpc["session.create"]({
+			directory: subDir,
+			hostDir: AbsolutePath.make(mainDir),
+			project: { name: "Main" },
+			title: "Main Session",
+			runtime: { model: parentModel, thinkingLevel: "high" },
+		}),
+	);
+	const other = await server.run((rpc) =>
+		rpc["session.create"]({
+			directory: otherDir,
+			hostDir: AbsolutePath.make(otherDir),
+			project: { name: "Other" },
+			title: "Other Session",
+		}),
+	);
+	const noHost = await server.run((rpc) =>
+		rpc["session.create"]({
+			directory: noHostDir,
+			project: { name: "NoHost" },
+			title: "NoHost Session",
+		}),
+	);
+	await synced(appHome, LOCAL_SERVER, server);
+
+	const mainCaller = { sessionId: main.session.id, threadId: main.id };
+	const selfMain = await readSelf(url, token, main.session.id, main.id);
+	expect(selfMain.project?.name).toBe("Main");
+	expect(selfMain.directory).toBe(subDir);
+	expect(selfMain.hostDir).toBe(mainDir);
+	expect(selfMain.model).toEqual(parentModel);
+	expect(selfMain.thinkingLevel).toBe("high");
+
+	// 4. Inherit directory, hostDir, project, model, and thinkingLevel when omitted.
+	const inherited = await runCommand(url, token, "session.create", { title: "Inherited" }, mainCaller);
+	expect(inherited).toMatchObject({
+		ok: true,
+		machineId: LOCAL_SERVER,
+		project: { name: "Main" },
+		directory: subDir,
+		hostDir: mainDir,
+		sandbox: "local",
+		model: parentModel,
+		thinkingLevel: "high",
+	});
+
+	// 5. Explicit directory + model + thinkingLevel overrides without mixing caller's project.
+	const overridden = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "Overridden", directory: otherDir, model: overrideModel, thinkingLevel: "low" },
+		mainCaller,
+	);
+	expect(overridden).toMatchObject({
+		ok: true,
+		project: { name: "Other" },
+		directory: otherDir,
+		hostDir: otherDir,
+		sandbox: "local",
+		model: overrideModel,
+		thinkingLevel: "low",
+	});
+
+	// 6. Explicit projectId resolves to that project's primary local space and still inherits model/thinkingLevel.
+	const otherProjectId = other.session.project!.id;
+	const byProject = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "ByProject", projectId: otherProjectId },
+		mainCaller,
+	);
+	expect(byProject).toMatchObject({
+		ok: true,
+		project: { id: otherProjectId, name: "Other" },
+		directory: otherDir,
+		hostDir: otherDir,
+		sandbox: "local",
+		model: parentModel,
+		thinkingLevel: "high",
+	});
+
+	// 7. Cross-machine target without directory/projectId cannot inherit caller's local path.
+	const crossMachine = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "CrossMachine", machineId: "remote-box" },
+		mainCaller,
+	);
+	expect(crossMachine).toMatchObject({ ok: false, why: "failed" });
+
+	// 8. Local host session without hostDir inherits directory without fabricating hostDir.
+	const fromNoHost = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "FromNoHost" },
+		{ sessionId: noHost.session.id, threadId: noHost.id },
+	);
+	expect(fromNoHost).toMatchObject({
+		ok: true,
+		project: { name: "NoHost" },
+		directory: noHostDir,
+		hostDir: null,
+		sandbox: "local",
+	});
+
+	// 9. Explicit memory: true succeeds and inherits model/thinkingLevel; spawning from it without placement is refused.
+	const mem = await runCommand(url, token, "session.create", { title: "Scratch", memory: true }, mainCaller);
+	expect(mem).toMatchObject({
+		ok: true,
+		project: { name: "Memory" },
+		sandbox: "memory",
+		model: parentModel,
+		thinkingLevel: "high",
+	});
+	const memProjectId = (mem.project as { readonly id: string }).id;
+	await synced(appHome, LOCAL_SERVER, server);
+
+	const fromMem = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "FromMem" },
+		{ sessionId: mem.sessionId as string, threadId: mem.threadId as string },
+	);
+	expect(fromMem).toMatchObject({ ok: false, why: "failed" });
+
+	// 10. projectId with no local host space (e.g. Memory project) is refused instead of falling back.
+	const memByProject = await runCommand(
+		url,
+		token,
+		"session.create",
+		{ title: "MemByProject", projectId: memProjectId },
+		mainCaller,
+	);
+	expect(memByProject).toMatchObject({ ok: false, why: "unsupported" });
+
+	const memoryProjects = query(appHome, "SELECT id, name FROM project WHERE name = 'Memory'");
+	expect(memoryProjects).toHaveLength(1);
+
+	const normalize = normalizer([cwHome, appHome]);
+	const pickCreate = (r: Record<string, unknown>) => ({
+		ok: r.ok,
+		why: r.why,
+		detail: r.detail,
+		machineId: r.machineId,
+		project: r.project,
+		directory: r.directory,
+		hostDir: r.hostDir,
+		sandbox: r.sandbox,
+		model: r.model,
+		thinkingLevel: r.thinkingLevel,
+	});
+	await snapshot(
+		"uimcp.create",
+		normalize({
+			selfMain,
+			unboundMissing: pickCreate(unboundMissing),
+			unboundConflict: pickCreate(unboundConflict),
+			unboundMissingProject: pickCreate(unboundMissingProject),
+			badThinking: pickCreate(badThinking),
+			inherited: pickCreate(inherited),
+			overridden: pickCreate(overridden),
+			byProject: pickCreate(byProject),
+			crossMachine: pickCreate(crossMachine),
+			fromNoHost: pickCreate(fromNoHost),
+			mem: pickCreate(mem),
+			fromMem: pickCreate(fromMem),
+			memByProject: {
+				ok: memByProject.ok,
+				why: memByProject.why,
+				hasNoLocalDetail: String(memByProject.detail).includes("no local host directory"),
+			},
+			memoryProjectCount: memoryProjects.length,
 		}),
 	);
 }, 45_000);
