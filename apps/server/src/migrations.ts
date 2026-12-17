@@ -457,6 +457,10 @@ export const migrations: MigrationRecord = {
 		yield* sql`ALTER TABLE entry ADD COLUMN model_provider TEXT`;
 		yield* sql`ALTER TABLE entry ADD COLUMN model_id TEXT`;
 	}),
+	"4_inbox_skills": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE inbox ADD COLUMN skills TEXT`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

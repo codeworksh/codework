@@ -86,6 +86,7 @@ export interface RelinkInput {
 interface PromptOptions {
 	readonly delivery?: Delivery;
 	readonly id?: SessionMessageSchema.ID;
+	readonly skills?: ReadonlyArray<string>;
 }
 
 /** Text, or ordered text and image parts. Images are checked before anything is saved. */
@@ -266,8 +267,9 @@ const promptInput = Effect.fnUntraced(function* (input: PromptInput) {
 		const problem = part.type === "image" ? PromptSchema.imageProblem(part) : undefined;
 		if (problem !== undefined) return yield* new PromptSchema.InvalidPromptError({ reason: problem });
 	}
+	const skills = PromptSchema.normalizeSkills(value.skills);
 	return {
-		prompt: PromptSchema.Prompt.make({ parts }),
+		prompt: PromptSchema.Prompt.make({ parts, ...(skills.length === 0 ? {} : { skills }) }),
 		...(value.delivery === undefined ? {} : { delivery: value.delivery }),
 		...(value.id === undefined ? {} : { id: value.id }),
 	};

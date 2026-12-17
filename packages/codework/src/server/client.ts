@@ -41,7 +41,12 @@ export class ExecutionError extends Schema.TaggedError<ExecutionError>()("Client
  */
 export const run = Effect.fn("Client.run")(function* <E, R>(
 	rpc: Client,
-	input: { sessionId: Session.SessionSchema.ID; threadId: Session.ThreadSchema.ID; text: string },
+	input: {
+		sessionId: Session.SessionSchema.ID;
+		threadId: Session.ThreadSchema.ID;
+		text: string;
+		skills?: ReadonlyArray<string>;
+	},
 	render: (event: EventSchema.Payload) => Effect.Effect<void, E, R>,
 ) {
 	const id = Session.SessionMessageSchema.ID.create();

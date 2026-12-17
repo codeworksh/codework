@@ -471,6 +471,7 @@ export const Api = RpcGroup.make(
 		payload: {
 			...ThreadRef,
 			text: Schema.String,
+			skills: optional(Schema.Array(Schema.String)),
 			delivery: optional(Delivery),
 			id: optional(MessageID),
 		},
@@ -497,6 +498,7 @@ export const Api = RpcGroup.make(
 			messageId: MessageID,
 			delivery: optional(Delivery),
 			text: optional(Schema.String),
+			skills: optional(Schema.Array(Schema.String)),
 		},
 		success: Schema.Struct({ updated: Schema.Boolean }),
 		error: ThreadErrors,

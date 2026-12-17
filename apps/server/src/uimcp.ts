@@ -141,6 +141,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 const asString = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+const asStringArray = (value: unknown): ReadonlyArray<string> | undefined => {
+	if (!Array.isArray(value)) return undefined;
+	const items = value.filter((item): item is string => typeof item === "string" && item.trim() !== "");
+	return items.length === 0 ? undefined : items;
+};
 const asBoolean = (value: unknown): boolean | undefined => (typeof value === "boolean" ? value : undefined);
 const asNumber = (value: unknown): number | undefined =>
 	typeof value === "number" && Number.isFinite(value) ? value : undefined;
@@ -271,6 +276,7 @@ const HOST_COMMANDS = [
 			model: "{ provider: string, id: string } (optional)",
 			thinkingLevel: "string (optional)",
 			prompt: "string (optional initial prompt)",
+			skills: "string[] (optional skill names to attach to the initial prompt)",
 			title: "string (optional title)",
 			where: '"background" | "tab" | "split-right" | "split-down" (default "background")',
 			focus: "boolean (default false)",
@@ -287,6 +293,7 @@ const HOST_COMMANDS = [
 			sessionId: "string (required)",
 			threadId: "string (optional)",
 			text: "string (required)",
+			skills: "string[] (optional skill names to attach to the prompt)",
 			delivery: '"steer" | "followUp" (optional)',
 			wait: "boolean (optional; wait for the turn to settle and return the reply)",
 			timeout: "number (optional wait timeout in seconds, default 120, max 600)",
@@ -323,6 +330,7 @@ const HOST_COMMANDS = [
 			sessionId: "string (required)",
 			threadId: "string (optional)",
 			text: "string (required)",
+			skills: "string[] (optional skill names to attach to the prompt)",
 		},
 	},
 	{
@@ -1364,6 +1372,7 @@ export const layer = Layer.effect(
 						const machineId = requestedMachine ?? caller.machineId;
 						const title = asString(args.title);
 						const promptText = asString(args.prompt) ?? asString(args.text);
+						const promptSkills = asStringArray(args.skills);
 						const where = asString(args.where) ?? "background";
 						const focus = asBoolean(args.focus) ?? false;
 						const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
@@ -1477,6 +1486,7 @@ export const layer = Layer.effect(
 								sessionId,
 								id: messageId,
 								text: promptText,
+								...(promptSkills === undefined ? {} : { skills: promptSkills }),
 							}).pipe(
 								Effect.mapError((e) =>
 									"message" in e && typeof e.message === "string" ? e.message : String(e),
@@ -1527,6 +1537,7 @@ export const layer = Layer.effect(
 						const sessionId = asString(args.sessionId);
 						const threadId = asString(args.threadId);
 						const text = asString(args.text) ?? asString(args.prompt);
+						const skills = asStringArray(args.skills);
 						const delivery = asString(args.delivery);
 						const shouldWait = asBoolean(args.wait) === true;
 						const waitTimeoutSec = clampWaitTimeout(args.timeout);
@@ -1581,6 +1592,7 @@ export const layer = Layer.effect(
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
 							id: messageId,
 							text,
+							...(skills === undefined ? {} : { skills }),
 							...(delivery === "steer" || delivery === "followUp" ? { delivery } : {}),
 						}).pipe(
 							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),

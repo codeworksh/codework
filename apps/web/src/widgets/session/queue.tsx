@@ -49,8 +49,8 @@ export const Queue = memo(function Queue({
 	/** A notice holds the front: every prompt sits behind it, and the stack opens above it. */
 	readonly behind: boolean;
 	readonly onError: (message: string | undefined) => void;
-	/** Puts a withdrawn prompt's text back in the composer. */
-	readonly onRestore: (text: string) => void;
+	/** Puts a withdrawn prompt's text (and attached skills) back in the composer. */
+	readonly onRestore: (prompt: { readonly text: string; readonly skills?: ReadonlyArray<string> }) => void;
 }) {
 	const bus = useBus();
 	const [hovered, setHovered] = useState(false);
@@ -81,7 +81,10 @@ export const Queue = memo(function Queue({
 		});
 	};
 
-	const change = (prompt: QueuedPrompt, patch: { readonly delivery?: Delivery; readonly text?: string }) =>
+	const change = (
+		prompt: QueuedPrompt,
+		patch: { readonly delivery?: Delivery; readonly text?: string; readonly skills?: ReadonlyArray<string> },
+	) =>
 		act(prompt.id, async () => {
 			const answer = await bus.request({
 				topic: topics.change,
@@ -97,7 +100,11 @@ export const Queue = memo(function Queue({
 			const answer = await bus.request({ topic: topics.cancel, payload: { ...thread, messageId: prompt.id } });
 			const reply = Option.getOrUndefined(decodeCancelled(answer.payload));
 			if (reply?._tag === "Failed") onError(reply.message);
-			else if (reply?._tag === "Cancelled" && restore) onRestore(prompt.text);
+			else if (reply?._tag === "Cancelled" && restore)
+				onRestore({
+					text: prompt.text,
+					...(prompt.skills === undefined || prompt.skills.length === 0 ? {} : { skills: prompt.skills }),
+				});
 			else if (reply?._tag === "Sent" && restore) onError("That message was already sent.");
 		});
 
@@ -106,7 +113,10 @@ export const Queue = memo(function Queue({
 		close();
 		const trimmed = text.trim();
 		if (trimmed === "" || trimmed === prompt.text) return;
-		void change(prompt, { text: trimmed });
+		void change(prompt, {
+			text: trimmed,
+			...(prompt.skills === undefined || prompt.skills.length === 0 ? {} : { skills: prompt.skills }),
+		});
 	};
 
 	// Collapsed, the next prompts peek above the front one as a stack; open, every card shows. Open

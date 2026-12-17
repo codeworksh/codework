@@ -291,6 +291,7 @@ export const QueuedPrompt = Schema.Struct({
 	id: Schema.String,
 	delivery: Delivery,
 	text: Schema.String,
+	skills: optional(Schema.Array(Schema.String)),
 	/** The thread's sequence number at admission; orders the queue. */
 	admittedSeq: Schema.Int,
 	/** Epoch milliseconds. */

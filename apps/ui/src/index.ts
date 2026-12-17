@@ -22,4 +22,6 @@ export * from "./tabs.tsx";
 export * from "./textarea.tsx";
 export * from "./toast.tsx";
 export * from "./toggle.tsx";
+export * from "./token-input.tsx";
 export * from "./tooltip.tsx";
+export * from "./trigger-menu.tsx";

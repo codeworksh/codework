@@ -1,24 +1,62 @@
-import { ArrowUp } from "lucide-react";
-import type { ReactNode, Ref } from "react";
+import {
+	createTokenInputController,
+	createTriggerMenuController,
+	fromText,
+	Kbd,
+	KbdGroup,
+	MiddleTruncate,
+	TokenInput,
+	TokenInputEditor,
+	TokenInputToken,
+	TokenInputTokenRemove,
+	toText,
+	type Token,
+	type TokenInputValue,
+	TriggerMenu,
+	TriggerMenuContent,
+	TriggerMenuItem,
+	TriggerMenuList,
+	type TriggerDefinition,
+} from "@codeworksh/ui";
+import { isMac } from "@codeworksh/widget/view";
+import { ArrowUp, Box, X } from "lucide-react";
+import {
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
 import { cn } from "@/lib/utils";
-import { isMac } from "@codeworksh/widget/view";
+import { filterSkills, type SkillOption } from "./skill";
 
 /** How a send was asked for: `alternate` is Mod+Enter, which a caller may give its own meaning. */
 export interface Submit {
 	readonly alternate: boolean;
 }
 
+export interface ComposerHandle {
+	readonly focus: () => void;
+}
+
+const emptySkills: ReadonlyArray<SkillOption> = [];
+
 /**
- * The prompt card: a textarea that grows with its text, actions at its bottom right, and an
- * optional tray tucked under it. Enter sends, Shift+Enter breaks the line, Mod+Enter sends with
- * `alternate`.
+ * The prompt card: an inline token editor that grows with its text, a full-width command rail
+ * triggered by `$` when skills are available, actions at its bottom right, and an optional tray
+ * tucked under it. Enter sends, Shift+Enter breaks the line, Mod+Enter sends with `alternate`.
  */
 export function Composer({
 	value,
 	onChange,
 	onSubmit,
 	placeholder,
+	skills = emptySkills,
 	autoFocus,
 	compact = false,
 	controls,
@@ -33,6 +71,7 @@ export function Composer({
 	readonly onChange: (value: string) => void;
 	readonly onSubmit: (submit: Submit) => void;
 	readonly placeholder: string;
+	readonly skills?: ReadonlyArray<SkillOption>;
 	readonly autoFocus?: boolean;
 	/** One line that grows with its text, for a composer sharing a frame with what it talks to. */
 	readonly compact?: boolean;
@@ -41,15 +80,92 @@ export function Composer({
 	readonly actions: ReactNode;
 	readonly tray?: ReactNode;
 	readonly header?: ReactNode;
-	readonly inputRef?: Ref<HTMLTextAreaElement>;
+	readonly inputRef?: Ref<ComposerHandle>;
 	readonly onEscape?: () => void;
 	readonly className?: string;
 }) {
+	const [controller] = useState(createTokenInputController);
+	const [menuController] = useState(createTriggerMenuController);
+	const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
+	const [initialValue] = useState<TokenInputValue>(() => fromText(value));
+	const [query, setQuery] = useState("");
+	const lastTextRef = useRef(value);
+
+	useImperativeHandle(inputRef, () => ({ focus: () => controller.focus({ at: "end" }) }), [controller]);
+
+	useEffect(() => {
+		if (autoFocus) controller.focus({ at: "end" });
+	}, [autoFocus, controller]);
+
+	// Keep TokenInput uncontrolled while the user types so token IDs and caret never churn;
+	// sync imperatively only when the parent writes a different draft (clear, restore, KV load).
+	useLayoutEffect(() => {
+		if (value === lastTextRef.current) return;
+		lastTextRef.current = value;
+		controller.setValue(fromText(value), { reason: "imperative" });
+	}, [value, controller]);
+
+	const hiddenSkills = useMemo(() => {
+		const set = new Set<string>();
+		for (const skill of skills) {
+			if (skill.hidden) set.add(skill.name);
+		}
+		return set;
+	}, [skills]);
+
+	const filtered = useMemo(() => filterSkills(skills, query), [skills, query]);
+
+	const triggers = useMemo<TriggerDefinition<string>[]>(
+		() => (skills.length === 0 ? [] : [{ char: "$", type: "skill", boundary: "word", filter: () => true }]),
+		[skills.length],
+	);
+
+	const handleValueChange = useCallback(
+		(next: TokenInputValue) => {
+			const serialized = toText(next);
+			if (serialized === lastTextRef.current) return;
+			lastTextRef.current = serialized;
+			onChange(serialized);
+		},
+		[onChange],
+	);
+
+	const renderToken = useCallback(
+		(token: Token) => {
+			const hidden = token.type === "skill" && hiddenSkills.has(token.value);
+			return (
+				<TokenInputToken {...(hidden ? { className: "border-dashed text-muted-foreground" } : {})}>
+					{token.type === "skill" && <Box className="size-3 shrink-0 text-muted-foreground" aria-hidden />}
+					<MiddleTruncate value={token.label} className="min-w-0" />
+					<TokenInputTokenRemove>
+						<X className="size-2.5" aria-hidden />
+					</TokenInputTokenRemove>
+				</TokenInputToken>
+			);
+		},
+		[hiddenSkills],
+	);
+
+	const renderSkillItem = (skill: SkillOption) => (
+		<TriggerMenuItem key={skill.name} value={skill.name} label={skill.name} className="gap-2.5 px-2.5">
+			<span
+				className={cn(
+					"max-w-[260px] shrink-0 truncate font-mono text-xs font-medium",
+					skill.hidden ? "text-muted-foreground" : "text-foreground",
+				)}
+			>
+				${skill.name}
+			</span>
+			<span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{skill.description}</span>
+		</TriggerMenuItem>
+	);
+
 	return (
 		<div className="w-full">
 			<form
+				ref={setFormEl}
 				className={cn(
-					"composer-surface relative z-10 flex flex-col rounded-xl shadow-(--cw-composer-shadow) ring-ring/24 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 motion-safe:ease-out has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:shadow-none has-[textarea:focus-visible]:ring-[3px]",
+					"composer-surface relative z-10 flex flex-col rounded-xl shadow-(--cw-composer-shadow) ring-ring/24 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 motion-safe:ease-out has-[[data-slot=token-input-editor]:focus-visible]:border-ring has-[[data-slot=token-input-editor]:focus-visible]:shadow-none has-[[data-slot=token-input-editor]:focus-visible]:ring-[3px]",
 					className,
 				)}
 				onSubmit={(event) => {
@@ -63,29 +179,96 @@ export function Composer({
 						compact ? "px-3 pt-2.5 pb-1" : header !== undefined ? "px-3 pt-1.5 pb-1.5" : "px-3 pt-3.5 pb-1.5"
 					}
 				>
-					<textarea
-						ref={inputRef}
-						autoFocus={autoFocus}
-						rows={compact ? 1 : 2}
-						value={value}
-						onChange={(event) => onChange(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Escape" && !event.defaultPrevented && onEscape !== undefined) {
-								event.preventDefault();
-								event.stopPropagation();
-								onEscape();
-								return;
-							}
-							// An IME composition owns its own Enter.
-							if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-							event.preventDefault();
-							onSubmit({ alternate: isMac ? event.metaKey : event.ctrlKey });
+					<TokenInput
+						controller={controller}
+						defaultValue={initialValue}
+						onValueChange={handleValueChange}
+						onSubmit={() => {
+							if (!menuController.isOpen()) onSubmit({ alternate: false });
 						}}
-						placeholder={placeholder}
-						aria-label="Prompt"
-						// Grows with its text, from two lines (one when compact) up to about seven, then scrolls.
-						className={`block max-h-40 w-full resize-none bg-transparent text-sm leading-5.5 text-ink outline-none [field-sizing:content] placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-ink-muted ${compact ? "min-h-5.5" : "min-h-11"}`}
-					/>
+						submitShortcut="enter"
+						tokenDeletion="whole"
+						copy="label"
+						renderToken={renderToken}
+					>
+						<TriggerMenu
+							controller={menuController}
+							triggers={triggers}
+							autoHighlight
+							loop
+							onQueryChange={(nextQuery) => setQuery(nextQuery)}
+							onOpenChange={(open) => {
+								if (!open) setQuery("");
+							}}
+						>
+							<TokenInputEditor
+								placeholder={placeholder}
+								aria-label="Prompt"
+								onKeyDown={(event) => {
+									if (
+										event.key === "Escape" &&
+										!event.defaultPrevented &&
+										!menuController.isOpen() &&
+										onEscape !== undefined
+									) {
+										event.preventDefault();
+										event.stopPropagation();
+										onEscape();
+										return;
+									}
+									// TokenInput only triggers onSubmit for unmodified Enter when submitShortcut="enter".
+									const mod = isMac ? event.metaKey : event.ctrlKey;
+									if (
+										event.key === "Enter" &&
+										mod &&
+										!event.shiftKey &&
+										!event.nativeEvent.isComposing &&
+										!menuController.isOpen()
+									) {
+										event.preventDefault();
+										onSubmit({ alternate: true });
+									}
+								}}
+								className={cn(
+									"max-h-40 overflow-y-auto leading-5.5 text-ink data-empty:before:text-ink-muted",
+									compact ? "min-h-5.5" : "min-h-11",
+								)}
+							/>
+							{skills.length > 0 && (
+								<TriggerMenuContent
+									anchor={formEl}
+									side="top"
+									align="start"
+									sideOffset={6}
+									className="w-(--anchor-width)"
+								>
+									<TriggerMenuList aria-label="Skills" className="max-h-64 p-1.5">
+										{filtered.map(renderSkillItem)}
+									</TriggerMenuList>
+									<div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-1.5 text-3xs text-muted-foreground">
+										<div className="flex items-center gap-3">
+											<span className="inline-flex items-center gap-1">
+												<KbdGroup className="gap-0.5">
+													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↑</Kbd>
+													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↓</Kbd>
+												</KbdGroup>
+												Navigate
+											</span>
+											<span className="inline-flex items-center gap-1">
+												<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↵</Kbd>
+												Insert
+											</span>
+											<span className="inline-flex items-center gap-1">
+												<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">Esc</Kbd>
+												Close
+											</span>
+										</div>
+										<span className="tabular-nums">{filtered.length} matching</span>
+									</div>
+								</TriggerMenuContent>
+							)}
+						</TriggerMenu>
+					</TokenInput>
 				</div>
 				<div className="flex items-center gap-2 px-3 pb-3">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-2xs text-ink">{controls}</div>

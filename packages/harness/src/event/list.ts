@@ -43,7 +43,10 @@ export type PromptAdmitted = typeof PromptAdmitted.Type;
 export const Prompted = EventSchema.define({
 	type: "session.prompt.promoted",
 	...durableOptions,
-	schema: PromptFields,
+	schema: {
+		...PromptFields,
+		skills: optional(Schema.Array(PromptSchema.MaterializedSkill)),
+	},
 });
 export type Prompted = typeof Prompted.Type;
 

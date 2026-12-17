@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
 	type AllThreads,
@@ -31,6 +31,7 @@ const decodePart = Schema.decodeUnknownEffect(Schema.fromJsonString(Part));
 const decodeRunError = Schema.decodeUnknownEffect(Schema.fromJsonString(RunError));
 const decodeEntry = Schema.decodeUnknownEffect(HistoryEntry);
 const decodePrompt = Schema.decodeUnknownEffect(QueuedPrompt);
+const decodeSkillsJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeThread = Schema.decodeUnknownEffect(LineThread);
 
 const model = (provider: string | null, id: string | null) =>
@@ -441,9 +442,10 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 			id: string;
 			delivery: string;
 			text: string;
+			skills: string | null;
 			admittedSeq: number;
 			createdAt: number;
-		}>`SELECT id, delivery, text, admitted_seq, created_at FROM inbox WHERE thread_id = ${row.id} ORDER BY admitted_seq`;
+		}>`SELECT id, delivery, text, skills, admitted_seq, created_at FROM inbox WHERE thread_id = ${row.id} ORDER BY admitted_seq`;
 		const lastRun =
 			row.runStartedAt === null
 				? {}
@@ -474,7 +476,13 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 		return {
 			thread,
 			entries: yield* withParts(page),
-			inbox: yield* Effect.forEach(inbox, (prompt) => decodePrompt(prompt)),
+			inbox: yield* Effect.forEach(inbox, ({ skills, ...prompt }) => {
+				const parsed = skills === null ? Option.none() : decodeSkillsJson(skills);
+				return decodePrompt({
+					...prompt,
+					...(Option.isSome(parsed) && parsed.value.length > 0 ? { skills: parsed.value } : {}),
+				});
+			}),
 			more: older !== undefined && older.found === 1,
 			floor: row.floor,
 		} satisfies ThreadLine;

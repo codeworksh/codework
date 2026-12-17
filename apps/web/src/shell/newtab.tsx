@@ -9,6 +9,7 @@ import { NoticeSlot } from "@/components/banner";
 import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
+import { extractPrompt, isDraftEmpty, useSpaceSkills } from "@/components/skill";
 import { cn } from "@/lib/utils";
 import { machineAtom, type Place, placeAtom, placeLabel } from "../landing/place";
 import { sessionAddress } from "../widgets/session/address";
@@ -94,7 +95,7 @@ export function NewTabView({
 
 	// Mark this pane's owning tab dirty while composer has unsaved text so LRU never evicts it (even after switching tabs).
 	useEffect(() => {
-		controller.markPaneDirty(paneId, query.trim().length > 0);
+		controller.markPaneDirty(paneId, !isDraftEmpty(query));
 		return () => controller.markPaneDirty(paneId, false);
 	}, [paneId, controller, query]);
 
@@ -105,19 +106,31 @@ export function NewTabView({
 
 	const { thinkingLevel: thinking } = choice;
 	const hostDir = place.kind === "folder" ? place.path : undefined;
+	const projectId = useMemo(() => {
+		if (place.kind !== "folder" || !AsyncResult.isSuccess(projectsResult)) return undefined;
+		return projectsResult.value.find((p) => p.path === place.path && p.machine.id === place.machineId)?.id;
+	}, [place, projectsResult]);
+	const skills = useSpaceSkills(place.kind === "folder" ? place.machineId : undefined, projectId);
 	const model = useAvailableModel(hostDir, choice.model, machineId);
 	const notice = useModelsNotice(hostDir, machineId);
 	const cloneNotice = useCloneNotice(hostDir, machineId);
 	const blocked = cloneBlock(useClone(hostDir, machineId));
 
-	const canSend = place.kind !== "none" && query.trim() !== "" && !pending && blocked === undefined;
+	const canSend = place.kind !== "none" && !isDraftEmpty(query) && !pending && blocked === undefined;
 
 	const send = async () => {
 		if (!canSend || place.kind !== "folder") return;
+		const extracted = extractPrompt(query);
+		if (extracted.text === "") return;
 		const where: Where = { _tag: "Folder", path: place.path };
 		setPending(true);
 		setError(undefined);
-		const prompt = { id: crypto.randomUUID(), text: query.trim(), createdAt: Date.now() };
+		const prompt = {
+			id: crypto.randomUUID(),
+			text: extracted.text,
+			...(extracted.skills.length === 0 ? {} : { skills: extracted.skills }),
+			createdAt: Date.now(),
+		};
 		const created = await bus
 			.request({
 				topic: topics.create,
@@ -126,6 +139,7 @@ export function NewTabView({
 					...(machineId === undefined ? {} : { machineId }),
 					messageId: prompt.id,
 					text: prompt.text,
+					...(extracted.skills.length === 0 ? {} : { skills: extracted.skills }),
 					...(model === undefined ? {} : { model }),
 					...(thinking === undefined ? {} : { thinkingLevel: thinking }),
 				}),
@@ -212,8 +226,9 @@ export function NewTabView({
 						autoFocus
 						value={query}
 						onChange={setQuery}
+						skills={skills}
 						onSubmit={() => void send()}
-						placeholder="Describe a task or ask a question…"
+						placeholder="Ask anything, @ files, $ skills, / commands"
 						controls={
 							<>
 								<ModelPicker

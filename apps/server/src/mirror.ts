@@ -362,6 +362,7 @@ export const thread = (threadId: string, rows: ReadonlyArray<ThreadRow>) =>
 					threadId,
 					delivery: prompt.delivery,
 					text: prompt.text,
+					skills: prompt.skills === undefined || prompt.skills.length === 0 ? null : JSON.stringify(prompt.skills),
 					admittedSeq: prompt.admittedSeq,
 					createdAt: prompt.createdAt,
 				});

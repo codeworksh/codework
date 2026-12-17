@@ -18,7 +18,7 @@ const decodeState = Schema.decodeUnknownOption(SyncState);
  * A project's skills by `<machine id>/<project id>`: read when subscribed, and again whenever a
  * skills daemon of that machine published a new list.
  */
-const skillsAtom = Atom.family((key: string) => {
+export const skillsAtom = Atom.family((key: string) => {
 	const [machineId = "", projectId = ""] = key.split("/");
 	return Server.runtime
 		.atom(

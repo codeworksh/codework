@@ -231,6 +231,7 @@ const toQueuedPrompt = (input: Extract<Sync.ThreadChange, { _tag: "Inbox" }>["pr
 	id: input.id,
 	delivery: input.delivery,
 	text: PromptSchema.Prompt.text(input.prompt),
+	...(input.prompt.skills === undefined || input.prompt.skills.length === 0 ? {} : { skills: input.prompt.skills }),
 	admittedSeq: input.admittedSeq,
 	createdAt: DateTime.toEpochMillis(input.timeCreated),
 });
@@ -732,10 +733,10 @@ export const layer = Contract.Api.toLayer(
 				});
 				return { entries: entries.toReversed().flatMap(toHistoryEntries) };
 			}),
-			"thread.prompt": Effect.fnUntraced(function* ({ text, delivery, id, ...ref }) {
+			"thread.prompt": Effect.fnUntraced(function* ({ text, skills, delivery, id, ...ref }) {
 				const admitted = yield* control.prompt({
 					...ref,
-					prompt: PromptSchema.Prompt.fromText(text),
+					prompt: PromptSchema.Prompt.fromText(text, skills),
 					...(delivery === undefined ? {} : { delivery }),
 					...(id === undefined ? {} : { id }),
 				});
@@ -749,10 +750,23 @@ export const layer = Contract.Api.toLayer(
 			"thread.cancel": Effect.fnUntraced(function* ({ messageId, ...ref }) {
 				return { cancelled: yield* control.cancel(yield* resolve(ref), messageId) };
 			}),
-			"thread.update": Effect.fnUntraced(function* ({ messageId, delivery, text, ...ref }) {
-				const updated = yield* control.update(yield* resolve(ref), messageId, {
+			"thread.update": Effect.fnUntraced(function* ({ messageId, delivery, text, skills, ...ref }) {
+				const threadId = yield* resolve(ref);
+				let prompt: PromptSchema.Prompt | undefined;
+				if (text !== undefined && skills !== undefined) {
+					prompt = PromptSchema.Prompt.fromText(text, skills);
+				} else if (text !== undefined || skills !== undefined) {
+					const current = (yield* control.pending(threadId)).find((item) => item.id === messageId);
+					if (current === undefined) return { updated: false };
+					const normalized = PromptSchema.normalizeSkills(skills ?? current.prompt.skills);
+					prompt = PromptSchema.Prompt.make({
+						parts: text !== undefined ? [{ type: "text", text }] : current.prompt.parts,
+						...(normalized.length === 0 ? {} : { skills: normalized }),
+					});
+				}
+				const updated = yield* control.update(threadId, messageId, {
 					...(delivery === undefined ? {} : { delivery }),
-					...(text === undefined ? {} : { prompt: PromptSchema.Prompt.fromText(text) }),
+					...(prompt === undefined ? {} : { prompt }),
 				});
 				return { updated };
 			}),

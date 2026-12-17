@@ -335,12 +335,13 @@ export const session = defineBackend({
 				Effect.flatMap(([client, target]) => use(client, target)),
 			);
 
-		const prompt = ({ messageId, text, delivery, ...ref }: Prompt) =>
+		const prompt = ({ messageId, text, skills, delivery, ...ref }: Prompt) =>
 			on(ref, (client, target) =>
 				client("thread.prompt", {
 					...target,
 					text,
 					id: MessageID.make(messageId),
+					...(skills === undefined || skills.length === 0 ? {} : { skills }),
 					...(delivery === undefined ? {} : { delivery }),
 				}),
 			);
@@ -357,7 +358,7 @@ export const session = defineBackend({
 		// A folder anchors the session on the host and is where its tools run. A memory sandbox has
 		// no folder to name its project after, so it is named here. A session opens on the machine
 		// asked for, else the default one, and is claimed there so its first prompt follows it.
-		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, model, thinkingLevel }) =>
+		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, skills, model, thinkingLevel }) =>
 			Effect.all([
 				machineId === undefined ? Effect.succeed(codework) : sync.client(machineId),
 				place._tag === "Folder"
@@ -375,7 +376,12 @@ export const session = defineBackend({
 				),
 				Effect.tap((info) => sync.claim(info.session.id, machineId)),
 				Effect.flatMap((info) =>
-					prompt({ sessionId: info.session.id, messageId, text }).pipe(Effect.as(info.session.id)),
+					prompt({
+						sessionId: info.session.id,
+						messageId,
+						text,
+						...(skills === undefined || skills.length === 0 ? {} : { skills }),
+					}).pipe(Effect.as(info.session.id)),
 				),
 				Effect.map((sessionId): Created => ({ _tag: "Created", sessionId })),
 				Effect.catch((error) => Effect.succeed<Created>({ _tag: "Failed", message: describe(error) })),
@@ -408,13 +414,14 @@ export const session = defineBackend({
 			),
 		);
 
-		yield* handle(topics.change, Change, ({ messageId, delivery, text, ...ref }) =>
+		yield* handle(topics.change, Change, ({ messageId, delivery, text, skills, ...ref }) =>
 			on(ref, (client, target) =>
 				client("thread.update", {
 					...target,
 					messageId: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
 					...(text === undefined ? {} : { text }),
+					...(skills === undefined ? {} : { skills }),
 				}),
 			).pipe(
 				Effect.map(({ updated }): Reply =>

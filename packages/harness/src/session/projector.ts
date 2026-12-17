@@ -144,6 +144,13 @@ export const layer = Layer.effectDiscard(
 						parts: [...event.data.prompt.parts],
 					}),
 				).pipe(Effect.orDie);
+				const skillParts =
+					event.data.skills === undefined || event.data.skills.length === 0
+						? []
+						: event.data.skills.map((skill) => ({
+								type: "skill" as const,
+								data: JSON.stringify({ type: "skill", name: skill.name, text: skill.text }),
+							}));
 				yield* threads
 					.append({
 						id: event.data.messageId,
@@ -151,6 +158,7 @@ export const layer = Layer.effectDiscard(
 						seq,
 						state: "committed",
 						...encoded,
+						parts: [...skillParts, ...encoded.parts],
 						// Rides the in-memory payload; the event row never carried it, so
 						// the entry is the only place it can outlive the publish.
 						...(event.metadata === undefined ? {} : { metadata: event.metadata }),

@@ -23,6 +23,7 @@ import {
 import { Logo } from "@/components/logo";
 import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
+import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
 import { threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
@@ -522,6 +523,9 @@ function useConversation(thread: ThreadRef) {
 	return { state, loadOlder, message: store.message };
 }
 
+const emptySkillMap: ReadonlyMap<string, SkillOption> = new Map();
+const SkillsContext = createContext<ReadonlyMap<string, SkillOption>>(emptySkillMap);
+
 /** A sent prompt as the conversation shows it until the backend echoes it. */
 const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
 	id: prompt.id,
@@ -531,7 +535,10 @@ const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
 	state: "committed",
 	createdAt: prompt.createdAt,
 	updatedAt: prompt.createdAt,
-	parts: [{ type: "text", text: prompt.text }],
+	parts: [
+		...(prompt.skills ?? []).map((name) => ({ type: "skill" as const, name })),
+		{ type: "text", text: prompt.text },
+	],
 	size: 0,
 });
 
@@ -569,7 +576,10 @@ function Conversation({
 	const run = loaded.status === "ready" ? loaded : undefined;
 	const failure = run?.info.failure;
 	const machineId = run?.info.machineId;
+	const projectId = run?.info.project?.id;
 	const spaceId = run?.info.spaceId;
+	const skills = useSpaceSkills(machineId, projectId, spaceId);
+	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
 	useEffect(() => {
 		if (machineId !== undefined && spaceId !== undefined) setChanges(changesAddress(machineId, spaceId));
@@ -667,8 +677,13 @@ function Conversation({
 	);
 	const [sendError, setSendError] = useState<string>();
 	// A queued prompt taken back to edit; the composer puts its text above the draft.
-	const [restored, setRestored] = useState<{ readonly text: string; readonly key: number }>();
-	const restore = (text: string) => setRestored((current) => ({ text, key: (current?.key ?? 0) + 1 }));
+	const [restored, setRestored] = useState<{
+		readonly text: string;
+		readonly skills?: ReadonlyArray<string>;
+		readonly key: number;
+	}>();
+	const restore = (prompt: { readonly text: string; readonly skills?: ReadonlyArray<string> }) =>
+		setRestored((current) => ({ ...prompt, key: (current?.key ?? 0) + 1 }));
 	const [dismissed, setDismissed] = useState<Notice>();
 	const notice: Notice | undefined =
 		sendError !== undefined
@@ -755,18 +770,20 @@ function Conversation({
 					</div>
 				</div>
 			)}
-			<StreamedContext value={message}>
-				<ForkContext value={readOnly ? undefined : forkAt}>
-					<Transcript
-						key={stand === undefined ? "own" : "stand"}
-						state={view}
-						running={running}
-						phase={stand === undefined ? phase : view.info.runState}
-						loadOlder={loadOlder}
-						inset={inset}
-					/>
-				</ForkContext>
-			</StreamedContext>
+			<SkillsContext value={skillMap}>
+				<StreamedContext value={message}>
+					<ForkContext value={readOnly ? undefined : forkAt}>
+						<Transcript
+							key={stand === undefined ? "own" : "stand"}
+							state={view}
+							running={running}
+							phase={stand === undefined ? phase : view.info.runState}
+							loadOlder={loadOlder}
+							inset={inset}
+						/>
+					</ForkContext>
+				</StreamedContext>
+			</SkillsContext>
 			<div
 				ref={composer}
 				className={`${contentWidth} pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pb-3 *:pointer-events-auto`}
@@ -809,6 +826,7 @@ function Conversation({
 							onSending={sending}
 							onUnsent={unsent}
 							restored={restored}
+							skills={skills}
 						/>
 					</>
 				)}
@@ -1090,12 +1108,18 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 
 function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const kv = useKv();
+	const skillMap = use(SkillsContext);
 	const liveProvenance = useAtomValue(handoffProvenanceAtom).get(entry.id);
 	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
 	const [expanded, setExpanded] = useState(false);
 	const [overflows, setOverflows] = useState(false);
 	const textRef = useRef<HTMLParagraphElement>(null);
 	const text = entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
+	const skillNames = useMemo(
+		() => entry.parts.flatMap((part) => (part.type === "skill" ? [part.name] : [])),
+		[entry.parts],
+	);
+	const mentions = useMemo(() => splitSkillMentions(text, skillNames), [text, skillNames]);
 	const images = entry.parts.filter((part) => part.type === "image").length;
 	useEffect(() => {
 		if (liveProvenance !== undefined) return;
@@ -1140,12 +1164,31 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 					</span>
 				</div>
 			)}
+			{mentions.unmatched.length > 0 && (
+				<div className="mb-1.5 flex flex-wrap items-center gap-1">
+					{mentions.unmatched.map((name) => (
+						<SkillInspectPopover key={name} name={name} skill={skillMap.get(name)} />
+					))}
+				</div>
+			)}
 			{text !== "" && (
 				<p
 					ref={textRef}
 					className={`min-w-0 whitespace-pre-wrap wrap-break-word ${expanded ? "" : "line-clamp-4"}`}
 				>
-					{text}
+					{mentions.segments.length === 0 || skillNames.length === 0
+						? text
+						: mentions.segments.map((segment, index) =>
+								segment.kind === "text" ? (
+									segment.value
+								) : (
+									<SkillInspectPopover
+										key={`${segment.name}-${index}`}
+										name={segment.name}
+										skill={skillMap.get(segment.name)}
+									/>
+								),
+							)}
 				</p>
 			)}
 			{overflows && (

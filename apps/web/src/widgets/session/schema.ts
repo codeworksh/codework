@@ -49,6 +49,7 @@ export const Prompt = Schema.Struct({
 	/** Chosen by the view: the id of the user message this prompt becomes. */
 	messageId: Schema.String,
 	text: Schema.String,
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 	delivery: Schema.optionalKey(Delivery),
 });
 export type Prompt = typeof Prompt.Type;
@@ -67,6 +68,7 @@ export const Create = Schema.Struct({
 	/** Chosen by the view: the id of the first user message. */
 	messageId: Schema.String,
 	text: Schema.String,
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** The session's model; omitted leaves it to settings. */
 	model: Schema.optionalKey(Schema.Struct({ provider: Schema.String, id: Schema.String })),
 	/** How hard the model reasons; omitted leaves it to settings. */
@@ -99,6 +101,7 @@ export const Change = Schema.Struct({
 	messageId: Schema.String,
 	delivery: Schema.optionalKey(Delivery),
 	text: Schema.optionalKey(Schema.String),
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 /** A model or thinking level chosen for a thread; an absent key is left as it is. */

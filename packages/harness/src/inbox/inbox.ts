@@ -6,7 +6,7 @@ import * as Store from "../db/store.ts";
 import * as Event from "../event/event.ts";
 import * as EventList from "../event/list.ts";
 import * as SessionMessageSchema from "../session/message/schema.ts";
-import { Delivery, Prompt } from "../session/prompt/schema.ts";
+import { Delivery, type MaterializedSkill, Prompt } from "../session/prompt/schema.ts";
 import * as SessionSchema from "../session/schema.ts";
 import * as ThreadSchema from "../thread/schema.ts";
 import { DateTimeUtcFromMillis } from "../schema.ts";
@@ -153,7 +153,12 @@ export interface Interface {
 	 * counting a promotion someone else committed would have two workers answer
 	 * one prompt.
 	 */
-	readonly promote: (threadId: ThreadSchema.ID, cutoff: number, boundary: Boundary) => Effect.Effect<number>;
+	readonly promote: (
+		threadId: ThreadSchema.ID,
+		cutoff: number,
+		boundary: Boundary,
+		resolveSkills?: (skills: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<MaterializedSkill>>,
+	) => Effect.Effect<number>;
 }
 
 export const make = Effect.gen(function* () {
@@ -531,10 +536,18 @@ export const make = Effect.gen(function* () {
 	// Publishing `Prompted` is what promotes: the projector stamps promoted_seq
 	// with that event's own sequence, so delivery order lives in the same space
 	// as the rest of the session's history.
-	const publishPrompted = Effect.fn("Inbox.publishPrompted")(function* (rows: ReadonlyArray<InboxRow>) {
+	const publishPrompted = Effect.fn("Inbox.publishPrompted")(function* (
+		rows: ReadonlyArray<InboxRow>,
+		resolveSkills?: (skills: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<MaterializedSkill>>,
+	) {
 		let promoted = 0;
 		for (const row of rows) {
 			const id = SessionMessageSchema.ID.make(row.id);
+			const attached = row.data.skills;
+			const skills =
+				attached !== undefined && attached.length > 0 && resolveSkills !== undefined
+					? yield* resolveSkills(attached)
+					: [];
 			const won = yield* events
 				.publish(EventList.Prompted, {
 					sessionId: SessionSchema.ID.make(row.sessionId),
@@ -543,6 +556,7 @@ export const make = Effect.gen(function* () {
 					messageId: id,
 					prompt: row.data,
 					delivery: row.delivery,
+					...(skills.length === 0 ? {} : { skills }),
 				})
 				.pipe(
 					Effect.as(true),
@@ -586,9 +600,10 @@ export const make = Effect.gen(function* () {
 		threadId: ThreadSchema.ID,
 		cutoff: number,
 		boundary: Boundary,
+		resolveSkills?: (skills: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<MaterializedSkill>>,
 	) {
 		const rows = yield* selectBoundary({ threadId, cutoff, final: boundary === "final" }).pipe(Effect.orDie);
-		return yield* publishPrompted(rows);
+		return yield* publishPrompted(rows, resolveSkills);
 	});
 
 	return {

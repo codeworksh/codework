@@ -177,6 +177,17 @@ const decodeParts = Effect.fn("Context.decodeParts")(function* (
 				reason: `part ${index} type "${row.type}" must not carry promoted tool columns`,
 			});
 		}
+		if (entry.type === "user" && row.type === "skill") {
+			if (!("text" in part) || typeof part.text !== "string") {
+				return yield* new ContextDecodeError({
+					entryId: entry.id,
+					type: entry.type,
+					reason: `part ${index} skill part is missing text`,
+				});
+			}
+			parts.push({ type: "text", text: part.text });
+			continue;
+		}
 		parts.push(part);
 	}
 	return parts;
