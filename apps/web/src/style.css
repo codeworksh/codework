@@ -120,6 +120,16 @@
 	background-clip: padding-box;
 }
 
+@keyframes cw-bars-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.cw-bars-spinner {
+	animation: cw-bars-spin 1.2s steps(12, end) infinite;
+}
+
 .cw-visible-anim {
 	animation-play-state: var(--visible-animation-state, running);
 }

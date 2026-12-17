@@ -549,16 +549,16 @@ const GroupSection = memo(function GroupSection({
 
 	return (
 		<section className="flex flex-col">
-			<div className="group/project relative flex h-7 items-center">
+			<div className="group/project relative flex h-8 items-center">
 				<button
 					type="button"
 					aria-expanded={expanded}
 					title={isProject ? `${group.project.path} on ${group.project.machine.name}` : undefined}
 					onClick={() => onToggleGroup(group.key)}
 					className={cn(
-						"group/toggle flex h-7 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] pl-2 text-left text-ui font-medium text-ink transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+						"group/toggle flex h-8 w-full min-w-0 items-center gap-2 rounded-md pl-2.5 text-left text-ui font-medium text-ink transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 						"group-hover/project:bg-selection-subtle group-hover/project:text-ink",
-						!isProject ? "pr-2" : "pr-7",
+						!isProject ? "pr-2.5" : "pr-8",
 					)}
 				>
 					<span className="relative flex size-4 shrink-0 items-center justify-center text-ink-muted">
@@ -590,7 +590,7 @@ const GroupSection = memo(function GroupSection({
 				)}
 			</div>
 			{(expanded ? group.entries.length > 0 : currentEntry !== undefined) && (
-				<ul aria-label={label} className="mt-px flex flex-col gap-px">
+				<ul aria-label={label} className="mt-0.5 flex flex-col gap-0.5">
 					{expanded ? group.entries.map(renderRow) : currentEntry !== undefined && renderRow(currentEntry)}
 				</ul>
 			)}
@@ -624,7 +624,7 @@ const SessionRow = memo(function SessionRow({
 	const display = useRunDisplay([{ key: session.id, runState: session.runState }]);
 	const fullLabel = `${projectName} / ${session.title}`;
 	return (
-		<li className="group/row relative [contain-intrinsic-block-size:32px] [content-visibility:auto]">
+		<li className="group/row relative [contain-intrinsic-block-size:56px] [content-visibility:auto]">
 			<button
 				type="button"
 				title={`${fullLabel}\n${session.path} on ${machineName}\nShift-click splits right · ${isMac ? "⌘" : "Ctrl"}-click opens in new tab`}
@@ -640,7 +640,7 @@ const SessionRow = memo(function SessionRow({
 					onMenu(session.id, { x: event.clientX, y: event.clientY });
 				}}
 				className={cn(
-					"relative flex h-8 w-full min-w-0 items-center gap-2 rounded-[var(--cw-radius-sm)] px-2 text-left text-ui text-ink/75 transition-colors duration-75 outline-none",
+					"relative flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2 text-left text-sm text-ink/90 transition-colors duration-75 outline-none",
 					"hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 					state === "current" && "bg-selection-hover text-ink",
 					state === "shown" && "text-ink",
@@ -649,33 +649,38 @@ const SessionRow = memo(function SessionRow({
 				{session.color !== null && (
 					<span
 						aria-hidden
-						className="pointer-events-none absolute inset-y-0 right-0 w-2/5 rounded-r-[var(--cw-radius-sm)]"
+						className="pointer-events-none absolute inset-y-0 right-0 w-2/5 rounded-r-md"
 						style={{
 							backgroundImage: `linear-gradient(to left, color-mix(in srgb, ${session.color} 22%, transparent), transparent)`,
 						}}
 					/>
 				)}
-				<span className="flex size-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
+				<span className="flex h-5 w-4 shrink-0 items-center justify-center text-[var(--cw-ink-muted)]">
 					{badgeState === "blocked" ? (
-						<span className="size-2 rounded-full bg-[var(--cw-warning)]" aria-label="Blocked" />
+						<span className="size-2.5 rounded-full bg-[var(--cw-warning)]" aria-label="Blocked" />
 					) : badgeState === "error" ? (
-						<span className="size-2 rounded-full bg-[var(--cw-danger)]" aria-label="Error" />
+						<span className="size-2.5 rounded-full bg-[var(--cw-danger)]" aria-label="Error" />
 					) : badgeState === "done" ? (
-						<span className="size-2 rounded-full bg-[var(--cw-success)]" aria-label="Unread completion" />
+						<span className="size-2.5 rounded-full bg-[var(--cw-success)]" aria-label="Unread completion" />
 					) : (
 						<RunMark display={display} />
 					)}
 				</span>
-				<span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap">
-					{!omitProjectPrefix && (
-						<>
-							<span className="max-w-[78px] shrink-0 truncate text-[var(--cw-ink-muted)]">{projectName}</span>
-							<span className="shrink-0 opacity-40">/</span>
-						</>
-					)}
-					<span className="truncate">{session.title}</span>
+				<span className="flex min-w-0 flex-1 flex-col gap-1">
+					<span className="flex min-w-0 items-center gap-1 overflow-hidden leading-5 font-medium whitespace-nowrap">
+						{!omitProjectPrefix && (
+							<>
+								<span className="max-w-[78px] shrink-0 truncate font-normal text-[var(--cw-ink-muted)]">
+									{projectName}
+								</span>
+								<span className="shrink-0 opacity-40">/</span>
+							</>
+						)}
+						<span className="truncate">{session.title}</span>
+					</span>
+					<span className="truncate text-xs leading-4 font-normal text-ink-muted">{machineName}</span>
 				</span>
-				<span className="relative flex shrink-0 items-center justify-end min-w-9 text-2xs tabular-nums text-ink-muted group-hover/row:opacity-0 group-has-[button:last-child:focus-visible]/row:opacity-0">
+				<span className="relative flex h-5 min-w-9 shrink-0 items-center justify-end text-xs tabular-nums text-ink-muted group-hover/row:opacity-0 group-has-[button:last-child:focus-visible]/row:opacity-0">
 					<Ago time={session.updated} />
 				</span>
 			</button>
@@ -686,7 +691,7 @@ const SessionRow = memo(function SessionRow({
 					event.stopPropagation();
 					onMenu(session.id, event.currentTarget);
 				}}
-				className="absolute top-1/2 right-0 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-hover hover:text-ink [@media(hover:none)]:opacity-100"
+				className="absolute top-1.5 right-0.5 inline-flex size-6 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-hover hover:text-ink [@media(hover:none)]:opacity-100"
 			>
 				<EllipsisVertical size={14} strokeWidth={2} aria-hidden />
 			</button>

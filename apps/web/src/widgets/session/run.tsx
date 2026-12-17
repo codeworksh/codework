@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { PixelLoader } from "@/components/loader";
+import { BarsSpinner } from "@/components/loader";
 import { type Display, displayLabel } from "./display";
 
 /**
@@ -16,7 +16,7 @@ export function RunMark({ display, idle = null }: { readonly display: Display; r
 			title={displayLabel[display]}
 			className={`flex shrink-0 transition-opacity duration-150 ease-out ${display === "pending" || display === "stopping" ? "opacity-50" : ""}`}
 		>
-			<PixelLoader />
+			<BarsSpinner />
 		</span>
 	);
 }
