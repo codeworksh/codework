@@ -24,6 +24,7 @@ import {
 } from "@ui-sdk/react/trigger-menu";
 import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
+import { menuSurfaceClass } from "./menu.tsx";
 
 export {
 	createTriggerMenuController,
@@ -51,12 +52,9 @@ export function TriggerMenuContent({
 		<SdkTriggerMenuContent
 			side="top"
 			align="start"
-			sideOffset={6}
+			sideOffset={4}
 			{...props}
-			className={cn(
-				"z-50 overflow-hidden rounded-xl border border-border bg-popover p-0 text-popover-foreground shadow-(--cw-menu-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag]",
-				className,
-			)}
+			className={cn(menuSurfaceClass, "z-50 overflow-hidden p-0", className)}
 		/>
 	);
 }
@@ -103,7 +101,7 @@ export function TriggerMenuItem({
 		<SdkTriggerMenuItem
 			{...props}
 			className={cn(
-				"flex min-h-8 cursor-default items-center gap-2 rounded-md px-2 py-1 text-sm text-foreground outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-accent data-highlighted:text-accent-foreground sm:min-h-7",
+				"flex min-h-8 cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-accent data-highlighted:text-accent-foreground sm:min-h-7",
 				className,
 			)}
 		/>

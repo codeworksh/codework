@@ -550,23 +550,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
-	.cw-picker:popover-open {
-		transform-origin: var(--transform-origin);
-		animation: cw-picker-enter 150ms var(--ease-out);
-	}
-
-	:hover + .cw-picker {
-		--picker-opacity: 0;
-		--picker-scale: 0.98;
-	}
-
-	@keyframes cw-picker-enter {
-		from {
-			opacity: var(--picker-opacity, 1);
-			scale: var(--picker-scale, 1);
-		}
-	}
-
 	.zen-phase-body[data-open="true"] {
 		transition: opacity 150ms var(--ease-out);
 	}

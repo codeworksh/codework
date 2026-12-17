@@ -10,6 +10,7 @@ import {
 } from "@ui-sdk/react/popover";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn.ts";
+import { menuSurfaceClass } from "./menu.tsx";
 import { resolveAsChild } from "./render.ts";
 
 export {
@@ -38,10 +39,11 @@ export function PopoverContent({
 }: Omit<ComponentProps<typeof SdkPopoverContent>, "className"> & { readonly className?: string }) {
 	return (
 		<SdkPopoverContent
-			sideOffset={6}
+			sideOffset={4}
 			{...props}
 			className={cn(
-				"origin-(--transform-origin) rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-(--cw-menu-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag]",
+				menuSurfaceClass,
+				"p-4 will-change-[scale] transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-100 data-instant:transition-none motion-reduce:transition-none",
 				className,
 			)}
 		/>

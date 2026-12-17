@@ -5,6 +5,7 @@ import {
 	CommandInput,
 	CommandItem,
 	CommandList,
+	menuSurfaceClass,
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
@@ -15,6 +16,7 @@ import { ChevronDown, ChevronRight, Check, Monitor, Settings, HardDrive, Laptop,
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
+import { cn } from "@/lib/utils";
 import { useNowMinute } from "@/hooks/now";
 import { serversAtom } from "../kernel/servers";
 import {
@@ -58,10 +60,11 @@ export interface MachineEntry {
 const RECENT = 3;
 // Long enough to cross a neighbouring row on the way to the open submenu.
 const SWITCH_DELAY = 150;
-// A row is h-7; the submenu adds its padding and border, and lists at most this much before scrolling.
+// A row is min-h-7 (28px); SUB_CHROME is 4px padding + 1px border on top and bottom.
 const ROW_HEIGHT = 28;
 const SUB_CHROME = 10;
 const SUB_LIST = 288;
+const SUB_WIDTH = 256;
 const EDGE = 8;
 
 const isReady = (machine: MachineEntry) => machine.availability.kind === "ready";
@@ -249,11 +252,10 @@ function MachineIcon({
 export const headerTrigger =
 	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-selection data-open:text-ink";
 
-const panel = "border-edge bg-popover p-0";
 const heading =
-	"**:[[data-slot=command-group-heading]]:truncate **:[[data-slot=command-group-heading]]:px-2 **:[[data-slot=command-group-heading]]:pt-2 **:[[data-slot=command-group-heading]]:pb-0.5 **:[[data-slot=command-group-heading]]:text-3xs **:[[data-slot=command-group-heading]]:text-ink-muted";
+	"**:[[data-slot=command-group-label]]:truncate **:[[data-slot=command-group-label]]:px-2 **:[[data-slot=command-group-label]]:py-1 **:[[data-slot=command-group-label]]:text-xs **:[[data-slot=command-group-label]]:font-medium **:[[data-slot=command-group-label]]:text-ink-muted";
 const row =
-	"flex h-7 cursor-default items-center gap-2 rounded-sm px-2 text-[12px] text-ink outline-none select-none data-[disabled=true]:text-ink-muted/50 data-highlighted:bg-selection";
+	"flex h-7 min-h-7 cursor-default items-center gap-2 rounded-sm px-2 py-1 text-ui text-ink outline-none select-none data-[disabled=true]:text-ink-muted/50 data-highlighted:bg-accent data-highlighted:text-accent-foreground";
 
 const matches = (machine: MachineEntry, needle: string) =>
 	needle === "" || `${machine.name} ${machine.host ?? ""} ${machine.os ?? ""}`.toLowerCase().includes(needle);
@@ -328,11 +330,11 @@ function SectionItem({
 			onSelect={onSelect}
 			onPointerEnter={onPointerEnter}
 			data-open={open ? "" : undefined}
-			className={`${row} data-open:bg-selection`}
+			className={`${row} data-open:bg-accent data-open:text-accent-foreground`}
 		>
 			<span className="min-w-0 flex-1 truncate">{title}</span>
-			<span className="shrink-0 text-2xs text-ink-muted tabular-nums">{count}</span>
-			<ChevronRight strokeWidth={2.25} className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
+			<span className="shrink-0 text-xs text-ink-muted tabular-nums">{count}</span>
+			<ChevronRight strokeWidth={2} className="size-3.5 shrink-0 text-ink-muted opacity-80" aria-hidden />
 		</CommandItem>
 	);
 }
@@ -362,7 +364,7 @@ export function MachinePicker({
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [active, setActive] = useState<string | null>("");
-	const [sub, setSub] = useState<{ section: Section; top: number; height: number } | null>(null);
+	const [sub, setSub] = useState<{ section: Section; top: number; maxHeight: number; flip: boolean } | null>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const search = useRef<HTMLInputElement>(null);
 	const subInput = useRef<HTMLInputElement>(null);
@@ -396,10 +398,13 @@ export function MachinePicker({
 		if (at === null || at === undefined || box === undefined) return;
 		// Its first row lines up with the row that opened it: up by its padding and border. One that
 		// would run past the window moves up, and scrolls once taller than the window itself.
-		const top = at.getBoundingClientRect().top - SUB_CHROME / 2;
-		const height = Math.min(count * ROW_HEIGHT, SUB_LIST, window.innerHeight - 2 * EDGE - SUB_CHROME);
-		const over = Math.max(0, top + height + SUB_CHROME - (window.innerHeight - EDGE));
-		setSub({ section, top: top - over - box.top, height });
+		const atRect = at.getBoundingClientRect();
+		const maxHeight = Math.max(ROW_HEIGHT + 8, Math.min(SUB_LIST, window.innerHeight - 2 * EDGE - SUB_CHROME));
+		const estimated = Math.min(count * Math.max(atRect.height, ROW_HEIGHT), maxHeight) + SUB_CHROME;
+		const idealTop = atRect.top - SUB_CHROME / 2;
+		const clampedTop = Math.max(EDGE, Math.min(idealTop, window.innerHeight - EDGE - estimated));
+		const flip = box.right + SUB_WIDTH + EDGE > window.innerWidth && box.left - SUB_WIDTH - EDGE >= 0;
+		setSub({ section, top: clampedTop - box.top - (content.current?.clientTop ?? 0), maxHeight, flip });
 		if (focus) requestAnimationFrame(() => subInput.current?.focus());
 	};
 	// Hovering moves the submenu only once the pointer settles, so a diagonal path keeps it.
@@ -448,7 +453,7 @@ export function MachinePicker({
 					event.stopPropagation();
 					back();
 				}}
-				className={`${panel} cw-picker w-60 overflow-visible`}
+				className="cw-picker w-60 overflow-visible p-0"
 			>
 				<Command
 					filter={false}
@@ -574,10 +579,15 @@ export function MachinePicker({
 					<div
 						onPointerEnter={() => window.clearTimeout(timer.current)}
 						style={{ top: sub.top }}
-						className={`${panel} absolute left-full ml-1 w-56 overflow-hidden border`}
+						className={cn(
+							menuSurfaceClass,
+							"absolute w-64 p-0 before:absolute before:inset-y-0 before:w-2",
+							sub.flip ? "right-full mr-1 before:-right-2" : "left-full ml-1 before:-left-2",
+						)}
 					>
 						<Command
 							key={sub.section}
+							className="overflow-hidden rounded-lg"
 							onKeyDown={(event) => {
 								if (event.key !== "ArrowLeft") return;
 								event.preventDefault();
@@ -587,7 +597,7 @@ export function MachinePicker({
 							{/* Holds focus for keyboard navigation; the main search does the searching. */}
 							<CommandInput ref={subInput} className="sr-only" aria-label={shown.title} />
 							<CommandList
-								style={{ maxHeight: sub.height + SUB_CHROME - 2 }}
+								style={{ maxHeight: sub.maxHeight }}
 								className="overflow-y-auto p-1 [scrollbar-width:thin]"
 							>
 								{shown.items.map((machine) => (

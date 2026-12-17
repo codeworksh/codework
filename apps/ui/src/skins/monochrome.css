@@ -75,8 +75,9 @@
 	--cw-selection: --alpha(var(--color-black) / 5%);
 	--cw-selection-strong: --alpha(var(--color-black) / 8%);
 	--cw-selection-hover: --alpha(var(--color-black) / 6%);
+	--cw-menu-border: --alpha(var(--color-black) / 10%);
 	--cw-menu-shadow:
-		0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+		0 16px 40px -18px rgb(0 0 0 / 0.35), 0 4px 12px -4px rgb(0 0 0 / 0.08), inset 0 -1px 0 rgb(0 0 0 / 0.04);
 	--cw-dialog-shadow:
 		0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05), inset 0 -1px 0 rgb(0 0 0 / 0.04);
 	--cw-tooltip-shadow:
@@ -133,8 +134,9 @@
 	--cw-selection: --alpha(var(--color-white) / 5%);
 	--cw-selection-strong: --alpha(var(--color-white) / 8%);
 	--cw-selection-hover: --alpha(var(--color-white) / 6%);
+	--cw-menu-border: --alpha(var(--color-white) / 10%);
 	--cw-menu-shadow:
-		0 10px 15px -3px rgb(0 0 0 / 0.28), 0 4px 6px -4px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.06);
+		0 18px 44px -18px rgb(0 0 0 / 0.8), 0 4px 12px -4px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);
 	--cw-dialog-shadow:
 		0 20px 36px -12px rgb(0 0 0 / 0.45), 0 6px 12px -4px rgb(0 0 0 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.06);
 	--cw-tooltip-shadow:

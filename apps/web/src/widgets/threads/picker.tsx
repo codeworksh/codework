@@ -80,7 +80,7 @@ export function Picker({
 				align="start"
 				finalFocus="none"
 				data-instant={instant ? "" : undefined}
-				className="w-52 overflow-hidden p-0 transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 data-ending-style:duration-100 data-instant:transition-none motion-reduce:transition-none"
+				className="w-52 overflow-hidden p-0"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
 				<Command

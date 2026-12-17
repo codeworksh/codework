@@ -34,8 +34,10 @@ export {
 	SdkMenuSub as MenuSub,
 };
 
-const contentClass =
-	"min-w-36 origin-(--transform-origin) rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-(--cw-menu-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag] transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 data-ending-style:duration-100 data-nested:duration-120 data-nested:data-starting-style:scale-[0.97] data-nested:data-ending-style:scale-[0.97] data-nested:data-ending-style:duration-75 data-[modality=keyboard]:transition-none data-instant:transition-none motion-reduce:transition-none";
+export const menuSurfaceClass =
+	"origin-(--transform-origin) max-w-[calc(100vw-2rem)] rounded-lg border border-(--cw-menu-border,var(--ui-border)) bg-popover/90 text-popover-foreground shadow-(--cw-menu-shadow) outline-none backdrop-blur-md not-dark:bg-clip-padding [-webkit-app-region:no-drag]";
+
+const contentClass = `${menuSurfaceClass} min-w-36 p-1 will-change-[scale] transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 data-ending-style:duration-100 data-nested:duration-120 data-nested:data-starting-style:scale-[0.97] data-nested:data-ending-style:scale-[0.97] data-nested:data-ending-style:duration-75 data-[modality=keyboard]:transition-none data-instant:transition-none motion-reduce:transition-none`;
 
 const itemClass =
 	"flex min-h-8 cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-accent data-highlighted:text-accent-foreground sm:min-h-7 [&>svg]:pointer-events-none [&>svg]:-mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4";
@@ -64,8 +66,9 @@ export function MenuSubContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuSubContent>, "className"> & { readonly className?: string }) {
-	// Anchor is the MenuSubTrigger, inset 5px (4px padding + 1px border) inside the parent MenuContent.
-	return <SdkMenuSubContent sideOffset={8} {...props} className={cn(contentClass, className)} />;
+	// Anchor is the MenuSubTrigger, inset 5px (4px padding + 1px border) inside the parent MenuContent;
+	// alignOffset={-5} lines the submenu's first row up with its parent trigger row.
+	return <SdkMenuSubContent sideOffset={8} alignOffset={-5} {...props} className={cn(contentClass, className)} />;
 }
 
 export function MenuItem({
