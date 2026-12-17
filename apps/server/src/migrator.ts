@@ -95,7 +95,7 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@codeworksh/server/migrator/Service") {}
 
 /** Registered production background data migrations (empty until a heavy data backfill is needed). */
-export const defaultMigrations: ReadonlyArray<DataMigration> = [];
+const defaultMigrations: ReadonlyArray<DataMigration> = [];
 
 /**
  * Resumable background data migrator: runs chunked global jobs and per-session backfills off the

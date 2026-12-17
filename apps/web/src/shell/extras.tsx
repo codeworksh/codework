@@ -307,35 +307,42 @@ function DockPaneView({
 				{showingLauncher ? (
 					<div className="flex h-full items-start justify-center overflow-y-auto p-6 select-none">
 						<div className="flex w-full max-w-md flex-col gap-2">
-							{available.map((view, index) => {
-								const Icon = view.icon;
-								const openCount = openCountByView.get(view.id) ?? 0;
-								return (
-									<button
-										key={view.id}
-										ref={index === 0 ? firstWidgetRef : undefined}
-										type="button"
-										onPointerEnter={() => {
-											if (view.id === "changes:main") void import("../widgets/changes/view");
-										}}
-										onClick={() => {
-											setBrowsing(false);
-											controller.openExtraInPane(tabId, paneId, view.id, side === "bp" ? "bottom" : "right");
-										}}
-										className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-									>
-										<span className="flex min-w-0 items-center gap-2.5">
-											<Icon size={15} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
-											<span className="truncate font-medium">{view.title}</span>
-										</span>
-										{openCount > 0 && (
-											<span className="shrink-0 text-2xs tabular-nums text-[var(--cw-ink-muted)]">
-												{view.multiple ? `${openCount} open` : "Open"}
+							{available
+								.filter((view) => view.hidden !== true)
+								.map((view, index) => {
+									const Icon = view.icon;
+									const openCount = openCountByView.get(view.id) ?? 0;
+									return (
+										<button
+											key={view.id}
+											ref={index === 0 ? firstWidgetRef : undefined}
+											type="button"
+											onPointerEnter={() => {
+												if (view.id === "changes:main") void import("../widgets/changes/view");
+											}}
+											onClick={() => {
+												setBrowsing(false);
+												controller.openExtraInPane(
+													tabId,
+													paneId,
+													view.id,
+													side === "bp" ? "bottom" : "right",
+												);
+											}}
+											className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+										>
+											<span className="flex min-w-0 items-center gap-2.5">
+												<Icon size={15} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
+												<span className="truncate font-medium">{view.title}</span>
 											</span>
-										)}
-									</button>
-								);
-							})}
+											{openCount > 0 && (
+												<span className="shrink-0 text-2xs tabular-nums text-[var(--cw-ink-muted)]">
+													{view.multiple ? `${openCount} open` : "Open"}
+												</span>
+											)}
+										</button>
+									);
+								})}
 						</div>
 					</div>
 				) : (

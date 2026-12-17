@@ -197,6 +197,10 @@ const decodeFailedReply = Schema.decodeUnknownOption(
 		}),
 	),
 );
+const decodeStoredSkill = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ name: Schema.String, text: Schema.String })),
+);
+
 const replyError = (data: string) =>
 	Option.map(decodeFailedReply(data), (reply) => `${reply.provider.id}/${reply.model}: ${reply.errorMessage}`);
 
@@ -775,6 +779,19 @@ export const layer = Contract.Api.toLayer(
 				// about conversations it did not ask for. An inherited prompt is in the thread's.
 				const line = yield* threads.line(yield* resolve(ref));
 				return { found: line.some(({ entry }) => entry.id === messageId) };
+			}),
+			"thread.skill": Effect.fnUntraced(function* ({ entryId, name, ...ref }) {
+				const line = yield* threads.line(yield* resolve(ref));
+				const found = line.find(({ entry }) => entry.id === entryId);
+				if (found === undefined || found.entry.type !== "user") return {};
+				for (const part of found.parts) {
+					if (part.type !== "skill") continue;
+					const parsed = decodeStoredSkill(part.data);
+					if (Option.isSome(parsed) && parsed.value.name === name) {
+						return { text: parsed.value.text, createdAt: DateTime.toEpochMillis(found.entry.createdAt) };
+					}
+				}
+				return {};
 			}),
 			"thread.wait": Effect.fnUntraced(function* (ref) {
 				yield* control.wait(yield* resolve(ref));

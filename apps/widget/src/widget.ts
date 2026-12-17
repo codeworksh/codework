@@ -23,6 +23,8 @@ export interface View {
 	readonly defaultDock?: DockSide;
 	/** Whether multiple tabs of this view can be open at once (e.g. Terminal). Defaults to false (singleton, e.g. Changes). */
 	readonly multiple?: boolean;
+	/** Omit from the empty-dock launcher and `+` picker; opened only programmatically or via an address. */
+	readonly hidden?: boolean;
 	readonly opens?: ReadonlyArray<string>;
 	readonly priority?: ViewPriority;
 	readonly title: string;

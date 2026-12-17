@@ -28,7 +28,7 @@ import { threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
-import { changesAtom, useSettings } from "./menu";
+import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { Message } from "./message";
 import { Queue, trayCard } from "./queue";
@@ -525,6 +525,9 @@ function useConversation(thread: ThreadRef) {
 
 const emptySkillMap: ReadonlyMap<string, SkillOption> = new Map();
 const SkillsContext = createContext<ReadonlyMap<string, SkillOption>>(emptySkillMap);
+const InspectSkillContext = createContext<((entryId: string, name: string, hidden: boolean) => void) | undefined>(
+	undefined,
+);
 
 /** A sent prompt as the conversation shows it until the backend echoes it. */
 const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
@@ -581,6 +584,7 @@ function Conversation({
 	const skills = useSpaceSkills(machineId, projectId, spaceId);
 	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
+	const setInspectedSkill = useAtomSet(inspectedSkillAtom(threadKey(thread)));
 	useEffect(() => {
 		if (machineId !== undefined && spaceId !== undefined) setChanges(changesAddress(machineId, spaceId));
 	}, [machineId, spaceId, setChanges]);
@@ -629,6 +633,17 @@ function Conversation({
 	// A fork opens in a frame of its own once the backend answers, by then in app.db.
 	const bus = useBus();
 	const shell = useShell();
+	const inspectSkill = useStableCallback((entryId: string, name: string, hidden: boolean) => {
+		if (sent.some((message) => message.id === entryId)) return;
+		setInspectedSkill({
+			sessionId: thread.sessionId,
+			...(thread.threadId === undefined ? {} : { threadId: thread.threadId }),
+			entryId,
+			name,
+			hidden,
+		});
+		shell.open("codework://skill", { where: "right", focus: true });
+	});
 	const [forkError, setForkError] = useState<string>();
 	const forkAt = useStableCallback((entry: HistoryEntry) => {
 		// A prompt this window sent and app.db holds only as a stand-in has no place to fork at yet.
@@ -771,18 +786,20 @@ function Conversation({
 				</div>
 			)}
 			<SkillsContext value={skillMap}>
-				<StreamedContext value={message}>
-					<ForkContext value={readOnly ? undefined : forkAt}>
-						<Transcript
-							key={stand === undefined ? "own" : "stand"}
-							state={view}
-							running={running}
-							phase={stand === undefined ? phase : view.info.runState}
-							loadOlder={loadOlder}
-							inset={inset}
-						/>
-					</ForkContext>
-				</StreamedContext>
+				<InspectSkillContext value={inspectSkill}>
+					<StreamedContext value={message}>
+						<ForkContext value={readOnly ? undefined : forkAt}>
+							<Transcript
+								key={stand === undefined ? "own" : "stand"}
+								state={view}
+								running={running}
+								phase={stand === undefined ? phase : view.info.runState}
+								loadOlder={loadOlder}
+								inset={inset}
+							/>
+						</ForkContext>
+					</StreamedContext>
+				</InspectSkillContext>
 			</SkillsContext>
 			<div
 				ref={composer}
@@ -1109,6 +1126,8 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const kv = useKv();
 	const skillMap = use(SkillsContext);
+	const inspectSkill = use(InspectSkillContext);
+	const canInspectSkill = inspectSkill !== undefined && entry.seq !== Number.MAX_SAFE_INTEGER;
 	const liveProvenance = useAtomValue(handoffProvenanceAtom).get(entry.id);
 	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
 	const [expanded, setExpanded] = useState(false);
@@ -1166,9 +1185,19 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 			)}
 			{mentions.unmatched.length > 0 && (
 				<div className="mb-1.5 flex flex-wrap items-center gap-1">
-					{mentions.unmatched.map((name) => (
-						<SkillInspectPopover key={name} name={name} skill={skillMap.get(name)} />
-					))}
+					{mentions.unmatched.map((name) => {
+						const skill = skillMap.get(name);
+						return (
+							<SkillInspectPopover
+								key={name}
+								name={name}
+								skill={skill}
+								{...(canInspectSkill
+									? { onViewInstructions: () => inspectSkill(entry.id, name, skill?.hidden === true) }
+									: {})}
+							/>
+						);
+					})}
 				</div>
 			)}
 			{text !== "" && (
@@ -1178,17 +1207,23 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 				>
 					{mentions.segments.length === 0 || skillNames.length === 0
 						? text
-						: mentions.segments.map((segment, index) =>
-								segment.kind === "text" ? (
-									segment.value
-								) : (
+						: mentions.segments.map((segment, index) => {
+								if (segment.kind === "text") return segment.value;
+								const skill = skillMap.get(segment.name);
+								return (
 									<SkillInspectPopover
 										key={`${segment.name}-${index}`}
 										name={segment.name}
-										skill={skillMap.get(segment.name)}
+										skill={skill}
+										{...(canInspectSkill
+											? {
+													onViewInstructions: () =>
+														inspectSkill(entry.id, segment.name, skill?.hidden === true),
+												}
+											: {})}
 									/>
-								),
-							)}
+								);
+							})}
 				</p>
 			)}
 			{overflows && (

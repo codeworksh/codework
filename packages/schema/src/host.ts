@@ -518,6 +518,15 @@ export const Api = RpcGroup.make(
 		success: Schema.Struct({ found: Schema.Boolean }),
 		error: ThreadErrors,
 	}),
+	/**
+	 * The materialized instructions snapshot of a skill attached to a committed user entry on the
+	 * thread's line, read straight from SQLite without waking a sandbox.
+	 */
+	Rpc.make("thread.skill", {
+		payload: { ...ThreadRef, entryId: Schema.String, name: Schema.String },
+		success: Schema.Struct({ text: optional(Schema.String), createdAt: optional(Schema.Finite) }),
+		error: ThreadErrors,
+	}),
 	Rpc.make("thread.wait", {
 		payload: ThreadRef,
 		success: Schema.Void,

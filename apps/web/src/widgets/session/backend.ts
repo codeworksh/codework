@@ -23,6 +23,8 @@ import {
 	Page,
 	Prompt,
 	type Reply,
+	SkillRequest,
+	type SkillSnapshot,
 	threadKey,
 	topics,
 	type ThreadRef,
@@ -97,6 +99,7 @@ const encodeReply = Schema.encodeEffect(Json.Reply);
 const encodeCancelled = Schema.encodeEffect(Json.Cancelled);
 const encodeCreated = Schema.encodeEffect(Json.Created);
 const encodeForked = Schema.encodeEffect(Json.Forked);
+const encodeSkillSnapshot = Schema.encodeEffect(Json.SkillSnapshot);
 const encodeWindow = Schema.encodeEffect(Json.Window);
 const encodeFollowReply = Schema.encodeEffect(Json.FollowReply);
 const encodeUpdate = Schema.encodeEffect(Json.Update);
@@ -439,6 +442,22 @@ export const session = defineBackend({
 				Effect.map(({ thread }): Forked => ({ _tag: "Forked", threadId: thread.id })),
 				Effect.catch((error) => Effect.succeed<Forked>({ _tag: "Failed", message: describe(error) })),
 				Effect.flatMap((reply) => encodeForked(reply).pipe(Effect.orDie)),
+			),
+		);
+
+		yield* handle(topics.skill, SkillRequest, ({ entryId, name, ...ref }) =>
+			on(ref, (client, target) => client("thread.skill", { ...target, entryId, name })).pipe(
+				Effect.map((result): SkillSnapshot =>
+					result.text === undefined
+						? { _tag: "Missing" }
+						: {
+								_tag: "Found",
+								text: result.text,
+								...(result.createdAt === undefined ? {} : { createdAt: result.createdAt }),
+							},
+				),
+				Effect.catch((error) => Effect.succeed<SkillSnapshot>({ _tag: "Failed", message: describe(error) })),
+				Effect.flatMap((reply) => encodeSkillSnapshot(reply).pipe(Effect.orDie)),
 			),
 		);
 

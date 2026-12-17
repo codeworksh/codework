@@ -41,6 +41,19 @@ export const changesAtom = Atom.family((_key: string) =>
 	Atom.make<string | undefined>(undefined).pipe(Atom.setIdleTTL("30 seconds")),
 );
 
+interface InspectedSkill {
+	readonly sessionId: string;
+	readonly threadId?: string | undefined;
+	readonly entryId: string;
+	readonly name: string;
+	readonly hidden: boolean;
+}
+
+/** The skill snapshot currently open in the Right Panel for a thread, by thread key. */
+export const inspectedSkillAtom = Atom.family((_key: string) =>
+	Atom.make<InspectedSkill | undefined>(undefined).pipe(Atom.keepAlive),
+);
+
 /** Whether a session frame shows its project's settings, and the switch between them and its thread. */
 export function useSettings(instanceId: string) {
 	const [frames, setFrames] = useAtom(settingsAtom);

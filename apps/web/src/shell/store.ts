@@ -1161,7 +1161,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		setTabsState(tabs.map((t) => (t.id === tabId ? updated : t)));
 		scheduleTabPut(updated);
 		const updatedPane = findPane(nextLayout, paneId);
-		if (updatedPane) {
+		if (updatedPane && view.hidden !== true) {
 			persistDockDefault(resolveViewKind(updatedPane.address).context, updatedPane);
 		}
 		atomRegistry.set(activeRegionAtom, requestedSide);

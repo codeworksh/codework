@@ -34,6 +34,8 @@ export const topics = {
 	fork: "codework/session.fork",
 	/** Requests: a window of a followed thread's conversation, newest first back from `before`. */
 	page: "codework/session.page",
+	/** Requests: the materialized instructions snapshot of a skill attached to a user entry. */
+	skill: "codework/session.skill",
 	/** Updates to one thread's conversation, by its {@link threadKey}. */
 	thread: (key: string) => `codework/session/${key}`,
 };
@@ -120,6 +122,19 @@ export const Forked = Schema.Union([
 	Schema.TaggedStruct("Failed", { message: Schema.String }),
 ]);
 export type Forked = typeof Forked.Type;
+
+export const SkillRequest = Schema.Struct({
+	...ThreadRef.fields,
+	entryId: Schema.String,
+	name: Schema.String,
+});
+
+export const SkillSnapshot = Schema.Union([
+	Schema.TaggedStruct("Found", { text: Schema.String, createdAt: Schema.optionalKey(Schema.Finite) }),
+	Schema.TaggedStruct("Missing", {}),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+]);
+export type SkillSnapshot = typeof SkillSnapshot.Type;
 
 export const Page = Schema.Struct({
 	...ThreadRef.fields,
@@ -209,6 +224,8 @@ export const Json = {
 	Configure: Schema.toCodecJson(Configure),
 	Fork: Schema.toCodecJson(Fork),
 	Forked: Schema.toCodecJson(Forked),
+	SkillRequest: Schema.toCodecJson(SkillRequest),
+	SkillSnapshot: Schema.toCodecJson(SkillSnapshot),
 	Window: Schema.toCodecJson(Window),
 	FollowReply: Schema.toCodecJson(FollowReply),
 	Reply: Schema.toCodecJson(Reply),

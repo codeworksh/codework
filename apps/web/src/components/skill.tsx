@@ -1,5 +1,6 @@
 import {
 	Badge,
+	Button,
 	fromText,
 	MiddleTruncate,
 	Popover,
@@ -12,7 +13,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Box, EyeOff } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { skillsAtom } from "../widgets/session/skills";
@@ -33,7 +34,7 @@ const emptySpacesAtom = Atom.make(AsyncResult.initial<ReadonlyArray<never>, neve
 export function useSpaceSkills(
 	machineId: string | undefined,
 	projectId: string | undefined,
-	spaceId?: string  ,
+	spaceId?: string,
 ): ReadonlyArray<SkillOption> {
 	const atom = useMemo(
 		() => (machineId && projectId ? skillsAtom(`${machineId}/${projectId}`) : emptySpacesAtom),
@@ -184,13 +185,16 @@ export function SkillInspectPopover({
 	skill,
 	name,
 	trigger,
+	onViewInstructions,
 }: {
 	readonly skill: SkillOption | undefined;
 	readonly name: string;
 	readonly trigger?: ReactNode;
+	readonly onViewInstructions?: () => void;
 }) {
+	const [open, setOpen] = useState(false);
 	return (
-		<Popover>
+		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				{trigger ?? (
 					<button
@@ -201,7 +205,7 @@ export function SkillInspectPopover({
 					</button>
 				)}
 			</PopoverTrigger>
-			<PopoverContent align="start" side="top" className="w-80 p-3">
+			<PopoverContent align="start" side="bottom" className="w-80 p-3">
 				<div className="flex items-start justify-between gap-2">
 					<div className="flex min-w-0 items-center gap-1.5">
 						<Box className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -217,6 +221,21 @@ export function SkillInspectPopover({
 				<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
 					{skill?.description ?? "Attached skill."}
 				</p>
+				{onViewInstructions !== undefined && (
+					<div className="mt-2.5 flex justify-end border-t border-border pt-2">
+						<Button
+							type="button"
+							size="xs"
+							variant="ghost"
+							onClick={() => {
+								setOpen(false);
+								onViewInstructions();
+							}}
+						>
+							View instructions
+						</Button>
+					</div>
+				)}
 			</PopoverContent>
 		</Popover>
 	);
