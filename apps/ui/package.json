@@ -2,7 +2,7 @@
 	"name": "@codeworksh/ui",
 	"version": "0.0.0",
 	"private": true,
-	"description": "Browser-only UI primitives, Linear-calm skin tokens, and semantic agent bridge for CodeWork Desktop.",
+	"description": "Browser-only UI primitives, Monochrome skin tokens, and semantic agent bridge for CodeWork Desktop.",
 	"type": "module",
 	"exports": {
 		".": "./src/index.ts",

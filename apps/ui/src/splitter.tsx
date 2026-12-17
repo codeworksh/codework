@@ -42,5 +42,13 @@ export type SplitterHandleProps = Omit<ComponentProps<typeof SdkResizableHandle>
 };
 
 export function SplitterHandle({ className, ...props }: SplitterHandleProps) {
-	return <SdkResizableHandle {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return (
+		<SdkResizableHandle
+			{...props}
+			className={cn(
+				"bg-border transition-colors hover:bg-ring/50 data-dragging:bg-ring [-webkit-app-region:no-drag]",
+				className,
+			)}
+		/>
+	);
 }

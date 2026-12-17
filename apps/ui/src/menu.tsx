@@ -34,6 +34,12 @@ export {
 	SdkMenuSub as MenuSub,
 };
 
+const contentClass =
+	"min-w-36 origin-(--transform-origin) rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-(--cw-menu-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag]";
+
+const itemClass =
+	"flex min-h-8 cursor-default items-center gap-2 rounded-sm px-2 py-1 text-sm text-foreground outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-accent data-highlighted:text-accent-foreground sm:min-h-7 [&>svg]:pointer-events-none [&>svg]:-mx-0.5 [&>svg]:shrink-0 [&>svg:not([class*='opacity-'])]:opacity-80 [&>svg:not([class*='size-'])]:size-4";
+
 export function MenuTrigger({
 	asChild,
 	children,
@@ -51,14 +57,14 @@ export function MenuContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuContent>, "className"> & { readonly className?: string }) {
-	return <SdkMenuContent sideOffset={4} {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return <SdkMenuContent sideOffset={4} {...props} className={cn(contentClass, className)} />;
 }
 
 export function MenuSubContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuSubContent>, "className"> & { readonly className?: string }) {
-	return <SdkMenuSubContent sideOffset={4} {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return <SdkMenuSubContent sideOffset={4} {...props} className={cn(contentClass, className)} />;
 }
 
 export function MenuItem({
@@ -70,7 +76,13 @@ export function MenuItem({
 	readonly className?: string;
 	readonly variant?: "default" | "destructive";
 }) {
-	return <SdkMenuItem {...props} destructive={destructive ?? variant === "destructive"} className={cn(className)} />;
+	return (
+		<SdkMenuItem
+			{...props}
+			destructive={destructive ?? variant === "destructive"}
+			className={cn(itemClass, "data-destructive:text-destructive-foreground", className)}
+		/>
+	);
 }
 
 export function MenuCheckboxItem({
@@ -82,7 +94,7 @@ export function MenuCheckboxItem({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<SdkMenuCheckboxItem {...props} className={cn(className)}>
+		<SdkMenuCheckboxItem {...props} className={cn(itemClass, "pe-4", className)}>
 			<SdkMenuItemIndicator keepMounted />
 			{children}
 		</SdkMenuCheckboxItem>
@@ -98,7 +110,7 @@ export function MenuRadioItem({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<SdkMenuRadioItem {...props} className={cn(className)}>
+		<SdkMenuRadioItem {...props} className={cn(itemClass, "pe-4", className)}>
 			<SdkMenuItemIndicator keepMounted />
 			{children}
 		</SdkMenuRadioItem>
@@ -114,7 +126,10 @@ export function MenuSubTrigger({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<SdkMenuSubTrigger {...props} className={cn(className)}>
+		<SdkMenuSubTrigger
+			{...props}
+			className={cn(itemClass, "data-open:bg-accent data-open:text-accent-foreground", className)}
+		>
 			{children}
 		</SdkMenuSubTrigger>
 	);
@@ -124,19 +139,29 @@ export function MenuGroupLabel({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuGroupLabel>, "className"> & { readonly className?: string }) {
-	return <SdkMenuGroupLabel {...props} className={cn(className)} />;
+	return (
+		<SdkMenuGroupLabel
+			{...props}
+			className={cn("px-2 py-1.5 text-xs font-medium text-muted-foreground", className)}
+		/>
+	);
 }
 
 export function MenuSeparator({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuSeparator>, "className"> & { readonly className?: string }) {
-	return <SdkMenuSeparator {...props} className={cn(className)} />;
+	return <SdkMenuSeparator {...props} className={cn("mx-2 my-1 h-px bg-border", className)} />;
 }
 
 export function MenuShortcut({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkMenuShortcut>, "className"> & { readonly className?: string }) {
-	return <SdkMenuShortcut {...props} className={cn(className)} />;
+	return (
+		<SdkMenuShortcut
+			{...props}
+			className={cn("ms-auto font-sans text-xs font-medium tracking-widest text-muted-foreground/72", className)}
+		/>
+	);
 }

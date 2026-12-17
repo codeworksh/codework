@@ -7,7 +7,7 @@
 :root {
 	/* Layout geometry */
 	--cw-tray-gap: 0px;
-	--cw-sheet-radius: var(--ui-radius);
+	--cw-sheet-radius: var(--cw-skin-sheet-radius);
 	--cw-lp-width: 236px;
 	--cw-titlebar-height: 40px;
 	--cw-extras-header-height: 30px;

@@ -15,9 +15,8 @@
 	--cw-primary-ink: var(--cw-brand-ink);
 	--cw-message: var(--ui-muted);
 	--cw-message-ink: var(--cw-ink);
-	--cw-composer: var(--cw-frame-top);
+	--cw-composer: var(--cw-card);
 	--cw-sidebar: var(--cw-desktop);
-	--cw-composer-shadow: 0 2px 5px rgb(0 0 0 / 0.05);
 	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
 	--cw-drop-shadow: color-mix(in oklch, var(--cw-ink) 16%, transparent);
 	--cw-panel-shadow: var(--cw-sheet-shadow);
@@ -56,7 +55,8 @@
 	--radius-md: var(--cw-radius-md);
 	--radius-lg: var(--cw-radius-lg);
 	--radius-xl: var(--cw-radius-xl);
-	--radius-2xl: var(--cw-radius-xl);
+	--radius-2xl: var(--cw-radius-2xl);
+	--radius-3xl: var(--cw-radius-3xl);
 	--container-conversation: var(--cw-content-width);
 	--container-settings: 44rem;
 	--container-metrics: 1100px;
@@ -80,9 +80,9 @@
 	--color-link: var(--cw-link);
 	--color-background: var(--ui-background);
 	--color-foreground: var(--ui-foreground);
-	--color-card: var(--cw-frame-top);
+	--color-card: var(--cw-card);
 	--color-card-foreground: var(--cw-ink);
-	--color-popover: var(--cw-frame-top);
+	--color-popover: var(--cw-popover);
 	--color-popover-foreground: var(--cw-ink);
 	--color-primary: var(--cw-brand);
 	--color-primary-foreground: var(--cw-brand-ink);
@@ -93,9 +93,13 @@
 	--color-accent: var(--ui-muted);
 	--color-accent-foreground: var(--cw-ink);
 	--color-destructive: var(--cw-danger);
+	--color-destructive-foreground: var(--cw-danger-foreground);
 	--color-warning: var(--cw-warning);
+	--color-warning-foreground: var(--cw-warning-foreground);
 	--color-success: var(--cw-success);
+	--color-success-foreground: var(--cw-success-foreground);
 	--color-info: var(--cw-info);
+	--color-info-foreground: var(--cw-info-foreground);
 	--color-border: var(--cw-edge);
 	--color-input: var(--ui-input);
 	--color-ring: var(--cw-ring);
@@ -105,29 +109,16 @@
 	--color-sidebar-primary-foreground: var(--cw-brand-ink);
 	--color-sidebar-accent: var(--cw-selection);
 	--color-sidebar-accent-foreground: var(--cw-ink);
-	--color-sidebar-border: var(--cw-edge);
+	--color-sidebar-border: var(--cw-sidebar-border);
 	--color-sidebar-ring: var(--cw-ring);
-}
-
-@utility panel {
-	@apply border border-edge bg-frame;
-	box-shadow: var(--cw-panel-shadow);
+	--tw-shadow-color: #000;
 }
 
 @utility composer-surface {
 	border: 1px solid var(--ui-input);
 	background: var(--cw-composer);
+	background-clip: padding-box;
 	box-shadow: var(--cw-composer-shadow);
-}
-
-@utility dialog-glass {
-	border: 1px solid var(--cw-edge);
-	background: var(--cw-frame-top);
-	box-shadow: var(--cw-dialog-shadow);
-}
-
-@utility dialog-backdrop {
-	@apply bg-(--ui-overlay);
 }
 
 .cw-visible-anim {

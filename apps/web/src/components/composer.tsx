@@ -49,7 +49,7 @@ export function Composer({
 		<div className="w-full">
 			<form
 				className={cn(
-					"composer-surface relative z-10 flex flex-col focus-within:border-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-out",
+					"composer-surface relative z-10 flex flex-col rounded-xl focus-within:border-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-out",
 					className,
 				)}
 				onSubmit={(event) => {

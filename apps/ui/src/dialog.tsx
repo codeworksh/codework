@@ -35,6 +35,10 @@ export {
 	SdkDialogClose as DialogClose,
 };
 
+const backdropClass = "bg-black/32 backdrop-blur-sm [-webkit-app-region:no-drag]";
+const surfaceClass =
+	"m-auto max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-popover text-popover-foreground shadow-(--cw-dialog-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag]";
+
 export function DialogTrigger({
 	asChild,
 	children,
@@ -61,7 +65,7 @@ export function DialogBackdrop({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkDialogBackdrop>, "className"> & { readonly className?: string }) {
-	return <SdkDialogBackdrop {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return <SdkDialogBackdrop {...props} className={cn(backdropClass, className)} />;
 }
 
 export function DialogViewport({
@@ -75,15 +79,7 @@ export function DialogContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkDialogContent>, "className"> & { readonly className?: string }) {
-	return (
-		<SdkDialogContent
-			{...props}
-			className={cn(
-				"m-auto max-w-[calc(100vw-2rem)] shadow-(--cw-dialog-shadow) [-webkit-app-region:no-drag]",
-				className,
-			)}
-		/>
-	);
+	return <SdkDialogContent {...props} className={cn(surfaceClass, className)} />;
 }
 
 export function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -101,7 +97,7 @@ export function DialogTitle({
 	return (
 		<SdkDialogTitle
 			{...props}
-			className={cn("text-[15px] leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
+			className={cn("text-base leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
 		/>
 	);
 }
@@ -113,7 +109,7 @@ export function DialogDescription({
 	return (
 		<SdkDialogDescription
 			{...props}
-			className={cn("m-0 text-ui leading-relaxed text-pretty wrap-anywhere text-ink-muted", className)}
+			className={cn("m-0 text-sm leading-relaxed text-pretty wrap-anywhere text-muted-foreground", className)}
 		/>
 	);
 }
@@ -122,7 +118,7 @@ export function AlertDialogBackdrop({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkAlertDialogBackdrop>, "className"> & { readonly className?: string }) {
-	return <SdkAlertDialogBackdrop {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return <SdkAlertDialogBackdrop {...props} className={cn(backdropClass, className)} />;
 }
 
 export function AlertDialogContent({
@@ -135,7 +131,8 @@ export function AlertDialogContent({
 			<SdkAlertDialogContent
 				{...props}
 				className={cn(
-					"m-auto w-[min(28rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0 shadow-(--cw-dialog-shadow) tabular-nums [-webkit-app-region:no-drag]",
+					surfaceClass,
+					"w-[min(28rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0 tabular-nums",
 					className,
 				)}
 			/>
@@ -144,7 +141,7 @@ export function AlertDialogContent({
 }
 
 export function AlertDialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-	return <div {...props} className={cn("flex min-w-0 flex-col gap-1.5 px-5 pt-5 pb-4", className)} />;
+	return <div {...props} className={cn("flex min-w-0 flex-col gap-1.5 px-6 pt-6 pb-4", className)} />;
 }
 
 export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -152,7 +149,7 @@ export function AlertDialogFooter({ className, ...props }: HTMLAttributes<HTMLDi
 		<div
 			{...props}
 			className={cn(
-				"flex flex-wrap items-center justify-end gap-2 border-t border-edge bg-muted/35 px-5 py-3",
+				"flex flex-wrap items-center justify-end gap-2 rounded-b-[calc(var(--radius-2xl)-1px)] border-t border-border bg-muted/72 px-6 py-4",
 				className,
 			)}
 		/>
@@ -166,7 +163,7 @@ export function AlertDialogTitle({
 	return (
 		<SdkAlertDialogTitle
 			{...props}
-			className={cn("text-[15px] leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
+			className={cn("text-base leading-snug font-semibold tracking-tight text-balance wrap-anywhere", className)}
 		/>
 	);
 }
@@ -178,7 +175,7 @@ export function AlertDialogDescription({
 	return (
 		<SdkAlertDialogDescription
 			{...props}
-			className={cn("m-0 text-ui leading-relaxed text-pretty wrap-anywhere text-ink-muted", className)}
+			className={cn("m-0 text-sm leading-relaxed text-pretty wrap-anywhere text-muted-foreground", className)}
 		/>
 	);
 }

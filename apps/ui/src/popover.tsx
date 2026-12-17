@@ -36,19 +36,30 @@ export function PopoverContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkPopoverContent>, "className"> & { readonly className?: string }) {
-	return <SdkPopoverContent sideOffset={6} {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return (
+		<SdkPopoverContent
+			sideOffset={6}
+			{...props}
+			className={cn(
+				"origin-(--transform-origin) rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-(--cw-menu-shadow) outline-none not-dark:bg-clip-padding [-webkit-app-region:no-drag]",
+				className,
+			)}
+		/>
+	);
 }
 
 export function PopoverTitle({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkPopoverTitle>, "className"> & { readonly className?: string }) {
-	return <SdkPopoverTitle {...props} className={cn(className)} />;
+	return (
+		<SdkPopoverTitle {...props} className={cn("text-sm leading-none font-semibold text-foreground", className)} />
+	);
 }
 
 export function PopoverDescription({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkPopoverDescription>, "className"> & { readonly className?: string }) {
-	return <SdkPopoverDescription {...props} className={cn(className)} />;
+	return <SdkPopoverDescription {...props} className={cn("text-sm text-muted-foreground", className)} />;
 }

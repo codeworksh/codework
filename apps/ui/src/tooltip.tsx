@@ -29,12 +29,26 @@ export function TooltipContent({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkTooltipContent>, "className"> & { readonly className?: string }) {
-	return <SdkTooltipContent sideOffset={6} {...props} className={cn(className)} />;
+	return (
+		<SdkTooltipContent
+			sideOffset={6}
+			{...props}
+			className={cn(
+				"w-fit origin-(--transform-origin) rounded-md border border-border bg-popover px-2 py-1 text-xs text-balance text-popover-foreground shadow-(--cw-tooltip-shadow) outline-none not-dark:bg-clip-padding",
+				className,
+			)}
+		/>
+	);
 }
 
 export function TooltipShortcut({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkTooltipShortcut>, "className"> & { readonly className?: string }) {
-	return <SdkTooltipShortcut {...props} className={cn(className)} />;
+	return (
+		<SdkTooltipShortcut
+			{...props}
+			className={cn("ms-1.5 font-sans text-2xs font-medium text-muted-foreground/72", className)}
+		/>
+	);
 }

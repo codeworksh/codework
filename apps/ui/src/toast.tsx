@@ -11,7 +11,8 @@ export function Toaster({ theme = "system", ...props }: ToasterProps) {
 			offset={16}
 			toastOptions={{
 				style: {
-					background: "var(--cw-frame-top)",
+					background: "var(--cw-popover)",
+					backgroundClip: "padding-box",
 					color: "var(--cw-ink)",
 					border: "1px solid var(--cw-edge)",
 					borderRadius: "var(--cw-radius-lg)",

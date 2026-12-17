@@ -30,7 +30,7 @@ export function Command({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkCommand>, "className"> & { readonly className?: string }) {
-	return <SdkCommand {...props} className={cn("[-webkit-app-region:no-drag]", className)} />;
+	return <SdkCommand {...props} className={cn("border-0 bg-transparent [-webkit-app-region:no-drag]", className)} />;
 }
 
 export function CommandDialog({
@@ -53,7 +53,7 @@ export function CommandDialog({
 			<DialogContent
 				data-instant=""
 				className={cn(
-					"mt-[max(min(25dvh,calc(90dvh-26.25rem)),10dvh,calc(var(--cw-titlebar-height)+0.5rem))] mb-auto w-full max-w-xl overflow-hidden p-0",
+					"mt-[max(min(25dvh,calc(90dvh-26.25rem)),10dvh,calc(var(--cw-titlebar-height)+0.5rem))] mb-auto w-full max-w-xl gap-0 overflow-hidden p-0",
 					className,
 				)}
 			>
@@ -78,15 +78,26 @@ export function CommandInput({
 	readonly end?: ReactNode | undefined;
 }) {
 	if (start === undefined && end === undefined) {
-		return <SdkCommandInput {...props} className={cn(className)} />;
+		return (
+			<SdkCommandInput
+				{...props}
+				className={cn(
+					"bg-transparent text-foreground placeholder:text-muted-foreground/72 outline-none",
+					className,
+				)}
+			/>
+		);
 	}
 	return (
-		<div
-			data-slot="command-input-wrap"
-			className="flex shrink-0 items-center gap-2.5 border-b border-[var(--ui-border)] px-3.5"
-		>
+		<div data-slot="command-input-wrap" className="flex shrink-0 items-center gap-2.5 border-b border-border px-3.5">
 			{start}
-			<SdkCommandInput {...props} className={cn("min-w-0 flex-1 border-b-0 px-0", className)} />
+			<SdkCommandInput
+				{...props}
+				className={cn(
+					"min-w-0 flex-1 border-b-0 bg-transparent px-0 text-foreground placeholder:text-muted-foreground/72 outline-none",
+					className,
+				)}
+			/>
 			{end}
 		</div>
 	);
@@ -96,7 +107,7 @@ export function CommandList({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandList>, "className"> & { readonly className?: string }) {
-	return <SdkCommandList {...props} className={cn("max-h-[340px] overflow-y-auto", className)} />;
+	return <SdkCommandList {...props} className={cn("max-h-[340px] scroll-py-1.5 overflow-y-auto p-1.5", className)} />;
 }
 
 export function CommandGroup({
@@ -111,7 +122,7 @@ export function CommandGroup({
 }) {
 	return (
 		<SdkCommandGroup {...props} className={cn(className)}>
-			{heading !== undefined && <SdkCommandGroupLabel>{heading}</SdkCommandGroupLabel>}
+			{heading !== undefined && <CommandGroupLabel>{heading}</CommandGroupLabel>}
 			{children}
 		</SdkCommandGroup>
 	);
@@ -121,7 +132,12 @@ export function CommandGroupLabel({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandGroupLabel>, "className"> & { readonly className?: string }) {
-	return <SdkCommandGroupLabel {...props} className={cn(className)} />;
+	return (
+		<SdkCommandGroupLabel
+			{...props}
+			className={cn("px-2.5 py-1.5 text-xs font-medium text-muted-foreground", className)}
+		/>
+	);
 }
 
 export function CommandItem({
@@ -136,7 +152,10 @@ export function CommandItem({
 				event.preventDefault();
 				onMouseDown?.(event);
 			}}
-			className={cn(className)}
+			className={cn(
+				"min-h-8 rounded-md px-2.5 py-1.5 text-sm text-foreground outline-none data-disabled:pointer-events-none data-disabled:opacity-64 data-highlighted:bg-accent data-highlighted:text-accent-foreground",
+				className,
+			)}
 		/>
 	);
 }
@@ -155,7 +174,7 @@ export function CommandShortcut({
 				? keys.map((key, index) => (
 						<kbd
 							key={`${index}:${key}`}
-							className="inline-flex min-w-5 items-center justify-center border-edge bg-muted/65 px-1 py-0.5 font-sans text-2xs leading-none text-ink-muted"
+							className="inline-flex min-w-5 items-center justify-center rounded-sm border border-border bg-muted/72 px-1 py-0.5 font-sans text-2xs leading-none font-medium text-muted-foreground"
 						>
 							{key}
 						</kbd>
@@ -169,12 +188,17 @@ export function CommandSeparator({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandSeparator>, "className"> & { readonly className?: string }) {
-	return <SdkCommandSeparator {...props} className={cn(className)} />;
+	return <SdkCommandSeparator {...props} className={cn("mx-2 my-1 h-px bg-border", className)} />;
 }
 
 export function CommandEmpty({
 	className,
 	...props
 }: Omit<ComponentProps<typeof SdkCommandEmpty>, "className"> & { readonly className?: string }) {
-	return <SdkCommandEmpty {...props} className={cn(className)} />;
+	return (
+		<SdkCommandEmpty
+			{...props}
+			className={cn("not-empty:py-8 text-center text-sm text-muted-foreground", className)}
+		/>
+	);
 }
