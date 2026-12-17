@@ -9,8 +9,7 @@ import type {
 import { ChevronRight, Plus, XCircle, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
-import { Button } from "@codeworksh/ui";
-import { Input } from "@codeworksh/ui";
+import { Button, Input, Textarea } from "@codeworksh/ui";
 import { codeworkKey } from "@/kernel/servers";
 import { quietField } from "../blocks";
 import { Failure } from "../machines/shared";
@@ -509,7 +508,7 @@ function AdvancedJsonField({
 					<label htmlFor={`${id}-json`} className="sr-only">
 						{label} JSON
 					</label>
-					<textarea
+					<Textarea
 						id={`${id}-json`}
 						aria-label={`${label} JSON`}
 						value={value}
@@ -518,7 +517,7 @@ function AdvancedJsonField({
 						autoComplete="off"
 						aria-invalid={error !== undefined}
 						placeholder={placeholder}
-						className={`w-full resize-y border bg-background p-2.5 font-mono text-xs leading-relaxed shadow-xs/5 ring-ring/24 transition-shadow outline-none not-dark:bg-clip-padding placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:shadow-none focus-visible:ring-[3px] focus-visible:outline-none aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/16 dark:bg-input/32 dark:focus-visible:aria-invalid:ring-destructive/24 ${quietField} ${error !== undefined ? "border-destructive" : ""}`}
+						className={`p-2.5 font-mono text-xs leading-relaxed ${error !== undefined ? "border-destructive" : ""}`}
 						onChange={(event) => onChange(event.target.value)}
 						onKeyDown={(event) => {
 							if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

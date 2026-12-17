@@ -8,6 +8,7 @@ import {
 	CommandInput,
 	CommandItem,
 	CommandList,
+	Kbd,
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
@@ -163,9 +164,7 @@ export function ProjectSelect({
 						spellCheck={false}
 						className="h-9 pr-6 text-[13px]"
 					/>
-					<kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-sm border border-edge px-1 font-sans text-3xs text-ink-muted">
-						P
-					</kbd>
+					<Kbd className="absolute top-1/2 right-3 h-4 min-w-4 -translate-y-1/2 text-3xs">P</Kbd>
 				</div>
 				<CommandList className="max-h-80">
 					<CommandEmpty className="px-3 py-6 text-center text-xs break-words text-ink-muted">

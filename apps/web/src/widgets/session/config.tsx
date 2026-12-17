@@ -1,5 +1,5 @@
 import type { SettingsFile } from "@codeworksh/contract";
-import { Input } from "@codeworksh/ui";
+import { Input, Textarea } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -372,7 +372,7 @@ function Editor(props: {
 	};
 	return (
 		<div className="flex flex-col gap-2 border-t border-edge/60 p-4">
-			<textarea
+			<Textarea
 				aria-label={nameOf(props.current.path)}
 				value={draft}
 				spellCheck={false}
@@ -390,7 +390,7 @@ function Editor(props: {
 					}
 				}}
 				placeholder="{}"
-				className="min-h-64 w-full resize-y rounded-lg border border-input bg-background p-3 font-mono text-xs/5 text-foreground shadow-xs/5 ring-ring/24 outline-none transition-shadow [tab-size:2] not-dark:bg-clip-padding focus-visible:border-ring focus-visible:shadow-none focus-visible:ring-[3px] focus-visible:outline-none dark:bg-input/32"
+				className="min-h-64 p-3 font-mono text-xs/5 [tab-size:2]"
 			/>
 			<div className="flex items-center gap-2">
 				<span className="min-w-0 flex-1 truncate text-xs text-destructive" title={problem?.message}>

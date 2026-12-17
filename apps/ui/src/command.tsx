@@ -17,6 +17,7 @@ import {
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "./cn.ts";
 import { Dialog, DialogBackdrop, DialogContent, DialogDescription, DialogTitle } from "./dialog.tsx";
+import { Kbd } from "./kbd.tsx";
 
 export {
 	createCommandController,
@@ -170,16 +171,7 @@ export function CommandShortcut({
 	const keys = typeof children === "string" ? children.split(SHORTCUT_SPLIT).filter(Boolean) : null;
 	return (
 		<SdkCommandShortcut {...props} className={cn("ml-auto inline-flex shrink-0 items-center gap-1", className)}>
-			{keys !== null
-				? keys.map((key, index) => (
-						<kbd
-							key={`${index}:${key}`}
-							className="inline-flex min-w-5 items-center justify-center rounded-sm border border-border bg-muted/72 px-1 py-0.5 font-sans text-2xs leading-none font-medium text-muted-foreground"
-						>
-							{key}
-						</kbd>
-					))
-				: children}
+			{keys !== null ? keys.map((key, index) => <Kbd key={`${index}:${key}`}>{key}</Kbd>) : children}
 		</SdkCommandShortcut>
 	);
 }

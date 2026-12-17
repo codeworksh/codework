@@ -16,7 +16,16 @@ import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, type KeyboardEvent, type ReactNode, useContext, useRef, useState } from "react";
 
-import { Button, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@codeworksh/ui";
+import {
+	Button,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	Kbd,
+	MiddleTruncate,
+} from "@codeworksh/ui";
 import { useLast } from "@/hooks/last";
 import { messageOf } from "@/lib/utils";
 import { isMac, useShell } from "@codeworksh/widget/view";
@@ -444,13 +453,7 @@ function Browse({ step, setQuery, pop, close }: Nav) {
 				placeholder="Enter path (e.g. ~/projects/my-app)"
 				icon={<Folder size={15} />}
 				mono
-				end={
-					canComplete && (
-						<kbd className="shrink-0 border-edge bg-muted/60 px-1.5 py-0.5 font-sans text-2xs leading-none text-ink-muted">
-							Tab
-						</kbd>
-					)
-				}
+				end={canComplete && <Kbd className="h-auto shrink-0 px-1.5 py-0.5">Tab</Kbd>}
 				pop={pop}
 				onKeyDown={onKeyDown}
 				onPick={() => setPicked(true)}
@@ -745,9 +748,7 @@ function Destination({ step, setQuery, pop, close, target }: Nav & { target: Ext
 			/>
 			<div className="flex min-w-0 items-center gap-2 border-b border-edge bg-muted/25 px-3.5 py-2 text-xs">
 				<span className="shrink-0 font-medium text-ink">{target.title}</span>
-				<span className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-muted" title={target.detail}>
-					{target.detail}
-				</span>
+				<MiddleTruncate value={target.detail} className="flex-1 font-mono text-2xs text-ink-muted" />
 			</div>
 			<CommandList className={listClass(picked)}>
 				{folders.browsing && (folders.up !== null || folders.visible.length > 0) && (
@@ -992,12 +993,9 @@ function KeyHints({
 				<span key={item.label} className="inline-flex items-center gap-1">
 					<span className="inline-flex items-center gap-0.5">
 						{item.keys.map((key) => (
-							<kbd
-								key={key}
-								className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
-							>
+							<Kbd key={key} className="h-4 min-w-4 bg-frame-top py-px text-3xs">
 								{key}
-							</kbd>
+							</Kbd>
 						))}
 					</span>
 					<span>{item.label}</span>

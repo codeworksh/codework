@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 
-import { Input, Skeleton } from "@codeworksh/ui";
+import { Input, Kbd, Skeleton } from "@codeworksh/ui";
 
 /** Building blocks every settings section is made of: a page of titled sections of row groups. */
 
@@ -135,11 +135,7 @@ export function Placeholder({ rows }: { readonly rows: number }) {
 
 /** A shortcut as the keys to press. */
 export function Keys({ children }: { children: ReactNode }) {
-	return (
-		<kbd className="shrink-0 rounded-md border border-edge bg-ink/5 px-1.5 py-0.5 font-sans text-ink-muted">
-			{children}
-		</kbd>
-	);
+	return <Kbd className="h-auto shrink-0 rounded-md px-1.5 py-0.5 text-[inherit]">{children}</Kbd>;
 }
 
 /** A field that saves itself: Enter or leaving it passes on a changed value, trimmed; Escape puts the saved one back. */

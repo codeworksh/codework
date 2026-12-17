@@ -14,6 +14,7 @@ import {
 	DialogContent,
 	DialogTitle,
 	Input,
+	Kbd,
 } from "@codeworksh/ui";
 import { useRegistry, useShell } from "@codeworksh/widget/view";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -463,12 +464,9 @@ function PaletteFooter({
 					<span key={item.label} className="inline-flex items-center gap-1">
 						<span className="inline-flex items-center gap-0.5">
 							{item.keys.map((key) => (
-								<kbd
-									key={key}
-									className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
-								>
+								<Kbd key={key} className="h-4 min-w-4 bg-frame-top py-px text-3xs">
 									{key}
-								</kbd>
+								</Kbd>
 							))}
 						</span>
 						<span>{item.label}</span>
@@ -479,12 +477,9 @@ function PaletteFooter({
 				<span className="inline-flex shrink-0 items-center gap-1">
 					<span className="inline-flex items-center gap-0.5">
 						{items[items.length - 1]!.keys.map((key) => (
-							<kbd
-								key={key}
-								className="inline-flex min-w-4 items-center justify-center border-edge bg-frame-top px-1 py-px font-sans text-3xs leading-none text-ink-muted"
-							>
+							<Kbd key={key} className="h-4 min-w-4 bg-frame-top py-px text-3xs">
 								{key}
-							</kbd>
+							</Kbd>
 						))}
 					</span>
 					<span>{items[items.length - 1]!.label}</span>

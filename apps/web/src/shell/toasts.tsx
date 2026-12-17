@@ -1,7 +1,7 @@
-import { AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
-import { Button } from "@codeworksh/ui";
+import { Button, Spinner } from "@codeworksh/ui";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
@@ -52,9 +52,7 @@ export function Toasts() {
 					error: <AlertCircle size={15} className="text-destructive" aria-hidden />,
 					warning: <AlertTriangle size={15} className="text-warning" aria-hidden />,
 					info: <Info size={15} className="text-info" aria-hidden />,
-					loading: (
-						<Loader2 size={15} className="animate-spin text-ink-muted motion-reduce:animate-none" aria-hidden />
-					),
+					loading: <Spinner size={15} className="text-ink-muted" aria-hidden />,
 				}}
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
