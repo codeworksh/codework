@@ -20,9 +20,21 @@
 					typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
 				const resolvedTheme =
 					savedScheme === "light" || savedScheme === "dark" ? savedScheme : prefersDark ? "dark" : "light";
+				const skins = new Set([
+					"monochrome",
+					"oled",
+					"grove",
+					"ocean",
+					"ember",
+					"iris",
+					"evernight",
+					"catppuccin",
+					"tokyonight",
+				]);
+				const savedSkin = prefs?.skin ?? localStorage.getItem("codework-skin");
 				const root = document.documentElement;
 				root.dataset.theme = resolvedTheme;
-				root.dataset.skin = "monochrome";
+				root.dataset.skin = typeof savedSkin === "string" && skins.has(savedSkin) ? savedSkin : "monochrome";
 				if (prefs) {
 					if (typeof prefs.lpWidth === "number") root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
 					if (typeof prefs.titlebarHeight === "number")

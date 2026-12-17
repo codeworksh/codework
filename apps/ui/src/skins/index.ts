@@ -3,6 +3,38 @@ export const SKINS = [
 		id: "monochrome",
 		name: "Monochrome",
 	},
+	{
+		id: "oled",
+		name: "OLED",
+	},
+	{
+		id: "grove",
+		name: "Grove",
+	},
+	{
+		id: "ocean",
+		name: "Ocean",
+	},
+	{
+		id: "ember",
+		name: "Ember",
+	},
+	{
+		id: "iris",
+		name: "Iris",
+	},
+	{
+		id: "evernight",
+		name: "Evernight",
+	},
+	{
+		id: "catppuccin",
+		name: "Catppuccin",
+	},
+	{
+		id: "tokyonight",
+		name: "Tokyo Night",
+	},
 ] as const;
 
 export type SkinId = (typeof SKINS)[number]["id"];

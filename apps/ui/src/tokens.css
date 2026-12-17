@@ -1,5 +1,13 @@
 @import "@ui-sdk/core/web.css";
 @import "./skins/monochrome.css";
+@import "./skins/oled.css";
+@import "./skins/grove.css";
+@import "./skins/ocean.css";
+@import "./skins/ember.css";
+@import "./skins/iris.css";
+@import "./skins/evernight.css";
+@import "./skins/catppuccin.css";
+@import "./skins/tokyonight.css";
 
 /* Prevent per-frame splitter resizing from cascading style recalculation through panel subtrees. */
 @property --resizable-panel-size {

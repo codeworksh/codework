@@ -1,0 +1,73 @@
+/* OLED — pure white light mode and true pitch-black dark mode with restrained neutral contrast. */
+
+[data-skin="oled"][data-theme="light"],
+[data-theme="light"] [data-skin="oled"] {
+	color-scheme: light;
+	--ui-background: #ffffff;
+	--ui-foreground: #09090b;
+	--ui-muted: --alpha(var(--color-black) / 4%);
+	--ui-muted-foreground: #52525b;
+	--ui-border: --alpha(var(--color-black) / 11%);
+	--ui-input: --alpha(var(--color-black) / 14%);
+	--ui-primary: #09090b;
+	--ui-primary-foreground: #ffffff;
+	--ui-ring: #52525b;
+	--ui-ring-border: #52525b;
+
+	--cw-card: #ffffff;
+	--cw-popover: #ffffff;
+	--cw-desktop: #f5f5f5;
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-popover);
+	--cw-sidebar-border: --alpha(var(--color-black) / 8%);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-selection-subtle: --alpha(var(--color-black) / 3%);
+	--cw-selection: --alpha(var(--color-black) / 6%);
+	--cw-selection-hover: --alpha(var(--color-black) / 7%);
+	--cw-selection-strong: --alpha(var(--color-black) / 10%);
+	--cw-menu-border: --alpha(var(--color-black) / 12%);
+}
+
+[data-skin="oled"][data-theme="dark"],
+[data-theme="dark"] [data-skin="oled"] {
+	color-scheme: dark;
+	--ui-background: #000000;
+	--ui-foreground: #fafafa;
+	--ui-muted: --alpha(var(--color-white) / 5%);
+	--ui-muted-foreground: #8e8e93;
+	--ui-border: --alpha(var(--color-white) / 11%);
+	--ui-input: --alpha(var(--color-white) / 14%);
+	--ui-primary: #fafafa;
+	--ui-primary-foreground: #000000;
+	--ui-ring: #71717a;
+	--ui-ring-border: #71717a;
+
+	--cw-card: #09090b;
+	--cw-popover: #0e0e11;
+	--cw-desktop: #000000;
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: --alpha(var(--color-white) / 9%);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-selection-subtle: --alpha(var(--color-white) / 4%);
+	--cw-selection: --alpha(var(--color-white) / 7%);
+	--cw-selection-hover: --alpha(var(--color-white) / 8%);
+	--cw-selection-strong: --alpha(var(--color-white) / 12%);
+	--cw-menu-border: --alpha(var(--color-white) / 14%);
+}

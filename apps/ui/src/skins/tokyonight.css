@@ -1,0 +1,91 @@
+/* Tokyo Night — Day light and Night dark with a periwinkle-blue accent. */
+
+[data-skin="tokyonight"][data-theme="light"],
+[data-theme="light"] [data-skin="tokyonight"] {
+	color-scheme: light;
+	--ui-background: #e9eaf0;
+	--ui-foreground: #273153;
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 5.5%, transparent);
+	--ui-muted-foreground: #5c6a92;
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 15%, transparent);
+	--ui-primary: #2e7de9;
+	--ui-primary-foreground: #ffffff;
+	--ui-destructive: #c94060;
+	--ui-ring: #2e7de9;
+	--ui-ring-border: #2e7de9;
+
+	--cw-card: #f3f4f8;
+	--cw-popover: #ffffff;
+	--cw-desktop: #dfe1ea;
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-danger: #c94060;
+	--cw-danger-foreground: #c94060;
+	--cw-warning: #8c6c3e;
+	--cw-warning-foreground: #8c6c3e;
+	--cw-success: #587539;
+	--cw-success-foreground: #46612a;
+	--cw-info: #007197;
+	--cw-info-foreground: #005d7d;
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 9%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 14%, transparent);
+}
+
+[data-skin="tokyonight"][data-theme="dark"],
+[data-theme="dark"] [data-skin="tokyonight"] {
+	color-scheme: dark;
+	--ui-background: #1a1b26;
+	--ui-foreground: #c0caf5;
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 6%, transparent);
+	--ui-muted-foreground: #7a85b0;
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 11%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 14%, transparent);
+	--ui-primary: #7aa2f7;
+	--ui-primary-foreground: #15161e;
+	--ui-destructive: #f7768e;
+	--ui-ring: #7aa2f7;
+	--ui-ring-border: #7aa2f7;
+
+	--cw-card: #202230;
+	--cw-popover: #24283b;
+	--cw-desktop: #14151f;
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 9%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-danger: #f7768e;
+	--cw-danger-foreground: #f7768e;
+	--cw-warning: #e0af68;
+	--cw-warning-foreground: #e0af68;
+	--cw-success: #9ece6a;
+	--cw-success-foreground: #9ece6a;
+	--cw-info: #7dcfff;
+	--cw-info-foreground: #7dcfff;
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 9%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 14%, transparent);
+}

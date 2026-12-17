@@ -4,6 +4,7 @@ import {
 	LOCAL_SERVER,
 	type PaneNode,
 	Prefs as PrefsSchema,
+	SkinId as SkinIdSchema,
 	type UiMcpMachineStatus,
 	type UiMcpSessionToken,
 	type UiMcpStatus,
@@ -628,7 +629,7 @@ const MCP_TOOLS = [
 					description: "Optional partial Tier 1 preferences to update; omit to read current preferences.",
 					properties: {
 						theme: { type: "string", enum: ["system", "dark", "light"] },
-						skin: { type: "string", enum: ["monochrome"] },
+						skin: { type: "string", enum: [...SkinIdSchema.literals] },
 						framing: { type: "string", enum: ["hybrid", "inset", "flush"] },
 						tabStyle: { type: "string", enum: ["capsule", "connected", "underline"] },
 						lpWidth: { type: "number" },
@@ -668,8 +669,11 @@ const validatePrefsPatch = (
 				out.theme = value;
 				break;
 			case "skin":
-				if (value !== "monochrome") {
-					return { ok: false, error: "skin must be 'monochrome'" };
+				if (!Schema.is(SkinIdSchema)(value)) {
+					return {
+						ok: false,
+						error: `skin must be one of ${SkinIdSchema.literals.map((s) => `'${s}'`).join(", ")}`,
+					};
 				}
 				out.skin = value;
 				break;

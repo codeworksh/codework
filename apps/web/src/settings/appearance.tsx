@@ -1,6 +1,6 @@
 import { isMac } from "@codeworksh/widget/view";
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { ArrowUp, Check, Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sun } from "lucide-react";
 
 import {
 	COLOR_SCHEMES,
@@ -16,87 +16,28 @@ import { Keys, Page, Section } from "./blocks";
 
 const SCHEME_ICONS = { system: Monitor, light: Sun, dark: Moon } satisfies Record<ColorSchemeId, typeof Monitor>;
 
-/** Miniature workspace preview rendered strictly under the candidate skin + active color scheme. */
+/** Compact miniature workspace preview rendered under the candidate skin and active color scheme. */
 function SkinPreview({ skin, theme }: { readonly skin: SkinId; readonly theme: ResolvedThemeId }) {
 	return (
 		<span
 			data-skin={skin}
 			data-theme={theme}
 			aria-hidden="true"
-			className="pointer-events-none flex aspect-16/10 w-full flex-col overflow-hidden bg-desktop text-ink select-none"
+			className="pointer-events-none flex aspect-16/10 w-full gap-1.5 overflow-hidden bg-[var(--cw-desktop)] p-1.5 select-none"
 		>
-			{/* Titlebar + tabs */}
-			<span className="flex h-6 shrink-0 items-center gap-1 border-b border-[var(--cw-edge)] bg-[var(--cw-desktop)] px-2">
-				<span className="mr-1.5 flex gap-1">
-					{[0, 1, 2].map((dot) => (
-						<span key={dot} className="size-1.5 rounded-full bg-[var(--cw-ink-muted)]/35" />
-					))}
-				</span>
-				<span
-					style={{ borderRadius: "var(--cw-tab-radius)" }}
-					className="flex h-4 items-center gap-1 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-2"
-				>
-					<span className="size-1.5 rounded-full bg-[var(--cw-brand)]" />
-					<span className="h-1 w-9 rounded-full bg-[var(--cw-ink)]/70" />
-				</span>
-				<span style={{ borderRadius: "var(--cw-tab-radius)" }} className="flex h-4 items-center px-1.5 opacity-60">
-					<span className="h-1 w-7 rounded-full bg-[var(--cw-ink-muted)]/50" />
-				</span>
+			<span className="flex w-[18%] shrink-0 flex-col pt-1">
+				<span className="h-1.5 w-full rounded-full bg-[var(--cw-ink-muted)]/30" />
 			</span>
-
-			{/* Sidebar + workspace sheet */}
-			<span className="flex min-h-0 flex-1">
-				<span className="flex w-[28%] shrink-0 flex-col gap-2 border-r border-[var(--cw-edge)] bg-[var(--cw-desktop)] p-2">
-					<span className="h-1.5 w-3/4 rounded-full bg-[var(--cw-ink-muted)]/45" />
-					<span
-						style={{ borderRadius: "var(--cw-radius-sm)" }}
-						className="flex h-4 items-center bg-[var(--cw-selection)] px-1.5"
-					>
-						<span className="h-1 w-4/5 rounded-full bg-[var(--cw-ink)]/75" />
+			<span className="flex min-w-0 flex-1 flex-col rounded-md border border-[var(--cw-edge)] bg-[var(--cw-frame)] p-1.5">
+				<span className="flex flex-1 flex-col justify-center gap-1.5 px-1">
+					<span className="ml-auto h-1.5 w-2/5 rounded-full bg-[var(--ui-muted)]" />
+					<span className="flex flex-col gap-1">
+						<span className="h-[3px] w-3/4 rounded-full bg-[var(--cw-ink)]/55" />
+						<span className="h-[3px] w-1/2 rounded-full bg-[var(--cw-ink-muted)]/40" />
 					</span>
-					<span className="h-1 w-3/5 rounded-full bg-[var(--cw-ink-muted)]/35" />
-					<span className="h-1 w-4/5 rounded-full bg-[var(--cw-ink-muted)]/30" />
-					<span className="mt-auto h-1 w-1/2 rounded-full bg-[var(--cw-ink-muted)]/30" />
 				</span>
-
-				<span className="flex min-w-0 flex-1">
-					<span
-						style={{
-							borderRadius: "var(--cw-skin-sheet-radius)",
-							boxShadow: "var(--cw-sheet-shadow)",
-						}}
-						className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--cw-frame)]"
-					>
-						<span className="flex flex-1 flex-col justify-center gap-2 px-3 py-2.5">
-							<span
-								style={{ borderRadius: "var(--cw-radius-sm)" }}
-								className="ml-auto h-4 w-3/4 bg-[var(--ui-muted)]"
-							/>
-							<span className="flex items-center gap-1.5">
-								<span
-									style={{ borderRadius: "var(--cw-radius-xs)" }}
-									className="size-2 shrink-0 bg-[var(--cw-brand)]"
-								/>
-								<span className="h-1 w-1/3 rounded-full bg-[var(--cw-ink)]/65" />
-							</span>
-							<span className="ml-3.5 h-1 w-4/5 rounded-full bg-[var(--cw-ink-muted)]/35" />
-							<span className="ml-3.5 h-1 w-3/5 rounded-full bg-[var(--cw-ink-muted)]/30" />
-						</span>
-
-						{/* Composer bar */}
-						<span
-							style={{ borderRadius: "var(--cw-radius-md)" }}
-							className="mx-2 mb-2 flex h-6 shrink-0 items-center justify-between border border-[var(--cw-edge)] bg-[var(--cw-frame-top)] px-2"
-						>
-							<span className="h-1 w-1/2 rounded-full bg-[var(--cw-ink-muted)]/35" />
-							<span
-								style={{ borderRadius: "var(--cw-button-solid-radius)" }}
-								className="flex h-3.5 items-center justify-center bg-[var(--cw-brand)] px-1.5 text-[9px] leading-none font-medium text-[var(--cw-brand-ink)]"
-							>
-								<ArrowUp size={9} strokeWidth={2.25} aria-hidden />
-							</span>
-						</span>
-					</span>
+				<span className="mt-auto flex h-3.5 shrink-0 items-center justify-end rounded-full border border-[var(--cw-edge)] bg-[var(--cw-frame-top)] px-1">
+					<span className="size-1.5 rounded-[2px] bg-[var(--cw-brand)]" />
 				</span>
 			</span>
 		</span>
@@ -143,13 +84,13 @@ export function AppearanceSettings() {
 			</Section>
 
 			<Section title="Themes">
-				<fieldset className="flex flex-col gap-3">
+				<fieldset className="rounded-lg border border-edge bg-frame-top p-4">
 					<legend className="sr-only">Themes</legend>
-					<div className="grid grid-cols-1 gap-4 @min-[480px]:grid-cols-2">
+					<div className="grid grid-cols-2 gap-x-3 gap-y-4 @min-[420px]:grid-cols-3 @min-[560px]:grid-cols-5">
 						{SKINS.map((skin) => {
 							const selected = skin.id === currentSkin;
 							return (
-								<label key={skin.id} className="group relative cursor-pointer">
+								<label key={skin.id} className="group relative block cursor-pointer">
 									<input
 										type="radio"
 										name="theme-skin"
@@ -159,17 +100,11 @@ export function AppearanceSettings() {
 										aria-label={skin.name}
 										className="peer sr-only"
 									/>
-									<span className="flex overflow-hidden rounded-lg border border-edge group-hover:border-edge-focus peer-checked:border-brand peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-(--ease-out)">
+									<span className="flex overflow-hidden rounded-lg border border-edge group-hover:border-edge-focus peer-checked:border-brand peer-checked:ring-1 peer-checked:ring-brand/40 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-safe:transition-[border-color] motion-safe:duration-150 motion-safe:ease-(--ease-out)">
 										<SkinPreview skin={skin.id} theme={resolvedTheme} />
 									</span>
-									<span className="mt-2.5 flex items-start justify-between gap-3 px-0.5">
-										<span className="text-ui font-medium text-ink">{skin.name}</span>
-										<span
-											aria-hidden="true"
-											className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border border-edge group-has-checked:border-transparent group-has-checked:text-brand"
-										>
-											{selected && <Check size={14} />}
-										</span>
+									<span className="mt-1.5 block truncate text-center text-xs font-medium text-ink-muted group-hover:text-ink peer-checked:text-ink">
+										{skin.name}
 									</span>
 								</label>
 							);

@@ -440,7 +440,17 @@ export type DockDefault = typeof DockDefault.Type;
 export const ColorScheme = Schema.Literals(["system", "dark", "light"]);
 export type ColorScheme = typeof ColorScheme.Type;
 
-export const SkinId = Schema.Literals(["monochrome"]);
+export const SkinId = Schema.Literals([
+	"monochrome",
+	"oled",
+	"grove",
+	"ocean",
+	"ember",
+	"iris",
+	"evernight",
+	"catppuccin",
+	"tokyonight",
+]);
 export type SkinId = typeof SkinId.Type;
 
 export const Prefs = Schema.Struct({
