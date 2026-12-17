@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight, Clock, Eye, Folder, X } from "lucide-react";
+import { ArrowDown, ArrowUpRight, ChevronRight, Clock, Eye, Folder, Forward, X } from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
@@ -23,7 +23,7 @@ import { Logo } from "@/components/logo";
 import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
-import { threadAddress, threadRef } from "./address";
+import { sessionAddress, threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
@@ -1300,6 +1300,7 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 
 function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const kv = useKv();
+	const shell = useShell();
 	const skillMap = use(SkillsContext);
 	const inspectSkill = use(InspectSkillContext);
 	const canInspectSkill = inspectSkill !== undefined && entry.seq !== Number.MAX_SAFE_INTEGER;
@@ -1349,14 +1350,15 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	return (
 		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text}>
 			{provenance !== undefined && (
-				<div
-					data-slot="handoff-provenance"
-					className="mb-1 flex w-fit max-w-full items-center border border-edge bg-frame px-1.5 py-0.5 text-2xs font-medium text-ink-muted"
-				>
-					<span className="truncate" title={provenance.fromTitle}>
-						From {provenance.fromTitle}
-					</span>
-				</div>
+				<HandoffQuote
+					provenance={provenance}
+					onOpen={(split) =>
+						shell.open(sessionAddress(provenance.fromSessionId), {
+							where: split ? "split-right" : "tab",
+							focus: true,
+						})
+					}
+				/>
 			)}
 			{mentions.unmatched.length > 0 && (
 				<div className="mb-1.5 flex flex-wrap items-center gap-1">
@@ -1413,6 +1415,47 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 			)}
 			{images > 0 && <p className="text-xs text-message-ink/65">{images === 1 ? "1 image" : `${images} images`}</p>}
 		</Message>
+	);
+}
+
+/** Concentric inset reference card shown above a user prompt handed off from another session. */
+function HandoffQuote({
+	provenance,
+	onOpen,
+}: {
+	readonly provenance: HandoffProvenance;
+	readonly onOpen: (split: boolean) => void;
+}) {
+	const hopLabel = provenance.hop > 1 ? ` · Hop ${provenance.hop}` : "";
+	return (
+		<button
+			type="button"
+			data-slot="handoff-provenance"
+			onClick={(event) => onOpen(event.shiftKey)}
+			title={`Open source session: ${provenance.fromTitle}${hopLabel} (Shift-click to split right)`}
+			aria-label={`Handoff from ${provenance.fromTitle}${hopLabel}. Open source session.`}
+			// Outer bubble is rounded-2xl (16px) with px-3.5 (14px) / py-2.5 (10px); pulling in by 8px/4px leaves a 6px gap → 10px concentric radius.
+			className="group relative -mx-2 -mt-1 mb-2 flex w-[calc(100%+1rem)] cursor-pointer touch-manipulation items-center gap-2 overflow-hidden rounded-[10px] bg-ink/[0.045] py-1.5 pr-2.5 pl-3 text-left outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/[0.075] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-safe:active:scale-[0.99]"
+		>
+			<span
+				aria-hidden
+				className="absolute inset-y-1.5 left-1 w-[2.5px] rounded-full bg-ink/30 transition-colors duration-150 ease-out group-hover:bg-ink/55"
+			/>
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5 pl-1">
+				<span className="flex items-center gap-1 text-2xs leading-tight font-medium text-ink-muted">
+					<Forward className="size-2.5 shrink-0" aria-hidden />
+					<span>Handoff</span>
+					{provenance.hop > 1 && <span className="tabular-nums opacity-80">· Hop {provenance.hop}</span>}
+				</span>
+				<span className="min-w-0 truncate text-xs leading-snug text-ink/85 group-hover:text-ink">
+					{provenance.fromTitle}
+				</span>
+			</span>
+			<ArrowUpRight
+				className="size-3.5 shrink-0 text-ink-muted opacity-0 transition-[opacity,color] duration-150 ease-out group-hover:text-ink group-hover:opacity-100 group-focus-visible:opacity-100"
+				aria-hidden
+			/>
+		</button>
 	);
 }
 
