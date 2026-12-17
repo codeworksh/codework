@@ -1,8 +1,8 @@
 import type { RemoteServerStatus } from "@codeworksh/contract";
-import { ClockIcon, LinkBreakIcon, ShieldWarningIcon } from "@phosphor-icons/react";
-import { type ReactNode, useState } from "react";
+import { Clock, Unlink, ShieldAlert } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { PairAgain } from "./pair";
 
 const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? "" : "s"}`;
@@ -31,21 +31,22 @@ export function Notice({ server }: { readonly server: RemoteServerStatus }) {
 
 function Card({ server }: { readonly server: RemoteServerStatus }) {
 	const [open, setOpen] = useState(false);
+	const openerRef = useRef<HTMLButtonElement>(null);
 	const { mismatch } = server;
 	const content: { icon: ReactNode; title: string; fact: string; keys?: ReactNode } | null = !server.paired
 		? {
-				icon: <LinkBreakIcon size={16} weight="bold" className="text-ink-muted" />,
+				icon: <Unlink size={16} strokeWidth={2.25} className="text-ink-muted" />,
 				title: "Not Paired",
-				fact: "The machine no longer knows this computer.",
+				fact: "The machine no longer knows this computer",
 			}
 		: mismatch?.kind === "machine"
 			? {
-					icon: <ShieldWarningIcon size={16} weight="fill" className="text-warning" />,
+					icon: <ShieldAlert size={16} className="text-warning" />,
 					title: "Different Machine",
 					fact:
 						mismatch.fingerprint === null
-							? "This address does not answer as the paired machine. Nothing is sent to it."
-							: "This address answers with another machine key. Nothing is sent to it.",
+							? "This address does not answer as the paired machine. Nothing is sent to it"
+							: "This address answers with another machine key. Nothing is sent to it",
 					keys: mismatch.fingerprint !== null && (
 						<dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-xs">
 							{server.fingerprint !== null && (
@@ -65,49 +66,63 @@ function Card({ server }: { readonly server: RemoteServerStatus }) {
 				}
 			: mismatch?.kind === "clock"
 				? {
-						icon: <ClockIcon size={16} weight="fill" className="text-warning" />,
+						icon: <Clock size={16} className="text-warning" />,
 						title: `Clock Is ${apart(mismatch.skew)}`,
-						fact: "Clocks must agree within 5 minutes. Turn on automatic time on both computers.",
+						fact: "Clocks must agree within 5 minutes. Turn on automatic time on both computers",
 					}
 				: mismatch?.kind === "insecure"
 					? {
-							icon: <ShieldWarningIcon size={16} weight="fill" className="text-warning" />,
+							icon: <ShieldAlert size={16} className="text-warning" />,
 							title: "Encrypted Connection Required",
 							fact:
 								mismatch.reason === "public_peer"
-									? "This machine refuses plain HTTP/WebSocket from public IP addresses. Clear the Address to connect over Iroh, use wss:// behind a trusted TLS proxy, or start the server with --allow-insecure-http."
-									: "This machine refuses plain HTTP/WebSocket from remote addresses. Clear the Address to connect over Iroh, use wss:// behind a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http.",
+									? "This machine refuses plain HTTP/WebSocket from public IP addresses. Clear the Address to connect over Iroh, use wss:// behind a trusted TLS proxy, or start the server with --allow-insecure-http"
+									: "This machine refuses plain HTTP/WebSocket from remote addresses. Clear the Address to connect over Iroh, use wss:// behind a TLS proxy (such as tailscale serve, Caddy, or NGINX), or start the server with --allow-insecure-http",
 						}
 					: null;
 	if (content === null) return null;
 	// Pairing again takes the key the address answers with; it can't mend clocks or plain-HTTP refusal.
 	const canPair = mismatch?.kind !== "clock" && mismatch?.kind !== "insecure";
 	return (
-		<div role="status" className="-mb-4 flex flex-col rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
+		<div
+			role="status"
+			className="-mb-4 flex flex-col overflow-hidden rounded-lg border border-edge bg-frame-top shadow-(--cw-card-shadow)"
+		>
 			<div className="flex items-start gap-3 px-4 py-3.5">
 				<span className="mt-0.5 shrink-0" aria-hidden>
 					{content.icon}
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
-					<span className="font-medium">{content.title}</span>
+					<span className="font-medium tabular-nums">{content.title}</span>
 					<span className="text-xs font-book text-pretty text-ink-muted">{content.fact}</span>
 					{content.keys}
 				</div>
 				{canPair && !open && (
-					<Button size="sm" variant="secondary" className="shrink-0" onClick={() => setOpen(true)}>
+					<Button
+						ref={openerRef}
+						type="button"
+						size="sm"
+						variant="secondary"
+						className="shrink-0"
+						onClick={() => setOpen(true)}
+					>
 						Pair Again…
 					</Button>
 				)}
 			</div>
-			{canPair && (
-				// Grows open with the rows trick, so the card expands instead of jumping.
+			{canPair && open && (
 				<div
-					inert={!open}
-					className={`grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none ${open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+					data-escape-scope=""
+					onKeyDown={(event) => {
+						if (event.key !== "Escape" || event.defaultPrevented) return;
+						event.preventDefault();
+						event.stopPropagation();
+						setOpen(false);
+						requestAnimationFrame(() => openerRef.current?.focus({ preventScroll: true }));
+					}}
+					className="border-t border-edge motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-(--ease-out) motion-safe:fade-in"
 				>
-					<div className="overflow-hidden">
-						<div className="border-t border-edge/60">{open && <PairAgain server={server} autoFocus />}</div>
-					</div>
+					<PairAgain server={server} autoFocus />
 				</div>
 			)}
 		</div>

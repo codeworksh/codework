@@ -1,106 +1,39 @@
+/* Clerk injects its component styles into the clerk layer (`appearance.cssLayerName`). */
+@layer theme, base, clerk, ui-sdk, components, utilities;
 @import "tailwindcss";
-/* Inter with its optical-size axis: large text such as page titles draws with Inter Display's tighter shapes. */
-@import "@fontsource-variable/inter/opsz.css";
-@import "@fontsource-variable/inter/opsz-italic.css";
-@import "@fontsource-variable/lilex/wght.css";
-/* shadcn/ui's enter and exit animations (animate-in, fade-in-0, zoom-in-95, ...). */
+@import "@codeworksh/ui/tokens.css";
+@source "../../ui/src";
+@source "../../widget/src";
 @import "tw-animate-css";
 
 /* `dark:` follows the app's theme, not the system's: a light theme on a Mac in dark mode stays light. */
 @custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 
-/* `--cw-*` are the theme contract widgets style against. They map onto the site palette's `--t-*`
-   tokens, so switching data-theme restyles everything; light-dark() follows the theme's color-scheme. */
+/* App-specific aliases backed by active skin `--cw-*` / `--ui-*` tokens. */
 :root {
-	--cw-desktop: var(--t-bg);
-	--cw-frame: var(--t-surface);
-	--cw-frame-top: var(--t-surface-2);
-	--cw-edge: var(--t-border-subtle);
-	/* Field borders: a hairline in dark, as Linear draws them. */
-	--cw-edge-focus: light-dark(
-		color-mix(in srgb, var(--t-text) 20%, transparent),
-		color-mix(in srgb, var(--t-text) 10%, transparent)
-	);
-	--cw-ink: var(--t-text);
-	--cw-ink-secondary: var(--t-text-secondary);
-	--cw-ink-muted: var(--t-text-muted);
-	--cw-brand: var(--t-brand);
-	--cw-brand-ink: var(--t-brand-ink);
-	/* Shared dimensions keep native chrome, fixed navigation and the sidebar aligned. */
-	--cw-titlebar-height: 40px;
-	--cw-content-width: 832px;
-	--cw-selection-subtle: light-dark(
-		color-mix(in srgb, var(--cw-ink) 5%, transparent),
-		color-mix(in srgb, var(--cw-ink) 6%, transparent)
-	);
-	--cw-selection: light-dark(
-		color-mix(in srgb, var(--cw-ink) 6%, transparent),
-		color-mix(in srgb, var(--cw-ink) 8%, transparent)
-	);
-	--cw-selection-strong: light-dark(
-		color-mix(in srgb, var(--cw-ink) 7%, transparent),
-		color-mix(in srgb, var(--cw-ink) 9%, transparent)
-	);
-	--cw-selection-hover: light-dark(
-		color-mix(in srgb, var(--cw-ink) 7%, transparent),
-		color-mix(in srgb, var(--cw-ink) 11%, transparent)
-	);
-	/* Primary actions: the accent, as Linear does. */
-	--cw-primary: var(--cw-brand);
-	--cw-primary-ink: light-dark(var(--cw-frame), var(--cw-brand-ink));
-	--cw-message: light-dark(#0a0a0a, var(--cw-selection));
-	--cw-message-ink: light-dark(#ffffff, var(--cw-ink));
-	--cw-composer: light-dark(var(--cw-frame), color-mix(in srgb, var(--cw-ink) 3%, transparent));
-	--cw-sidebar: light-dark(var(--cw-desktop), color-mix(in srgb, var(--cw-desktop) 85%, transparent));
-	--cw-composer-shadow:
-		0 2px 6px light-dark(color-mix(in srgb, var(--cw-ink) 6%, transparent), transparent),
-		0 6px 24px light-dark(color-mix(in srgb, var(--cw-ink) 9%, transparent), transparent);
-	--cw-scrollbar: var(--t-scrollbar);
-	/* Dark takes Linear's status colours. */
-	--cw-danger: light-dark(#dc2626, #eb5757);
-	--cw-warning: light-dark(#d97706, #f2c94c);
-	--cw-success: light-dark(#16a34a, #4cb782);
-	--cw-info: light-dark(#2563eb, #4ea7fc);
-	--cw-link: light-dark(hsl(211 92% 40%), #7dd3fc);
-	--cw-highlight: light-dark(rgb(255 255 255 / 0.9), color-mix(in oklab, var(--t-text) 9%, transparent));
-	--cw-drop-shadow: color-mix(in oklab, var(--t-text) 20%, transparent);
-	--cw-shadow-near: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.22));
-	--cw-shadow-far: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.3));
-	--cw-dialog-shadow: 0 24px 64px -24px light-dark(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.9));
-	/* The main panel: a hairline border and the faintest drop, set into the window. */
-	--cw-panel-shadow:
-		0 3px 6px -2px light-dark(rgb(0 0 0 / 0.02), rgb(0 0 0 / 0.2)),
-		0 1px 1px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.25));
-	/* A settings card: a hairline ring and a soft drop, lifting it off the panel without a border. */
-	--cw-card-shadow:
-		0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.06)),
-		0 3px 6px -2px light-dark(rgb(0 0 0 / 0.03), rgb(0 0 0 / 0.25)),
-		0 1px 1px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.3));
-	--cw-menu-shadow:
-		0 6px 18px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.35)),
-		0 3px 9px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3)),
-		0 1px 1px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.3));
+	/* Comfortable reading measure (~75-85 chars/line at 14px), shared by transcript and composer. */
+	--cw-content-width: 46rem;
+	--cw-message: var(--ui-muted);
+	--cw-message-ink: var(--cw-ink);
+	--cw-composer: var(--cw-card);
+	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
+	--cw-panel-shadow: var(--cw-sheet-shadow);
+	--cw-card-shadow: var(--cw-sheet-shadow);
 }
 
 @theme {
-	/* Inter is bundled locally; code keeps the platform's monospace face. */
-	--font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-	/* Between regular and medium: secondary text, as Linear sets descriptions. */
+	--font-sans: var(--ui-font-sans);
 	--font-weight-book: 450;
-	--font-mono:
-		"Lilex Variable", ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
-	/* Tailwind's built-in curves are too weak for UI motion. */
+	--font-mono: var(--ui-font-mono);
 	--ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 	--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 	--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-	/* Sizes below Tailwind's xs, for dense chrome: badges, kbd hints, metadata. */
 	--text-2xs: 0.6875rem;
 	--text-2xs--line-height: calc(1 / 0.6875);
 	--text-3xs: 0.625rem;
 	--text-3xs--line-height: calc(0.875 / 0.625);
 	--text-4xs: 0.5rem;
 	--text-4xs--line-height: 1;
-	/* A settings section heading, between the 13px body and the 24px page title. */
 	--text-section: 0.9375rem;
 	--text-section--line-height: 1.5;
 	--text-ui: 0.8125rem;
@@ -114,7 +47,14 @@
 @theme inline {
 	--spacing-titlebar: var(--cw-titlebar-height);
 	--spacing-tab: 27px;
-	--spacing-pane: 36px;
+	--spacing-pane: var(--cw-extras-header-height);
+	--radius-xs: var(--cw-radius-xs);
+	--radius-sm: var(--cw-radius-sm);
+	--radius-md: var(--cw-radius-md);
+	--radius-lg: var(--cw-radius-lg);
+	--radius-xl: var(--cw-radius-xl);
+	--radius-2xl: var(--cw-radius-2xl);
+	--radius-3xl: var(--cw-radius-3xl);
 	--container-conversation: var(--cw-content-width);
 	--container-settings: 44rem;
 	--container-metrics: 1100px;
@@ -136,61 +76,62 @@
 	--color-brand: var(--cw-brand);
 	--color-brand-ink: var(--cw-brand-ink);
 	--color-link: var(--cw-link);
-
-	/* shadcn/ui's color names, mapped onto the --cw-* contract. */
-	--color-background: var(--cw-frame);
-	--color-foreground: var(--cw-ink);
-	--color-card: var(--cw-frame);
+	--color-background: var(--ui-background);
+	--color-foreground: var(--ui-foreground);
+	--color-card: var(--cw-card);
 	--color-card-foreground: var(--cw-ink);
-	--color-popover: var(--cw-frame-top);
+	--color-popover: var(--cw-popover);
 	--color-popover-foreground: var(--cw-ink);
-	--color-primary: var(--cw-primary);
-	--color-primary-foreground: var(--cw-primary-ink);
-	--color-secondary: var(--cw-selection-subtle);
+	--color-primary: var(--cw-brand);
+	--color-primary-foreground: var(--cw-brand-ink);
+	--color-secondary: var(--ui-muted);
 	--color-secondary-foreground: var(--cw-ink);
-	--color-muted: color-mix(in oklab, var(--cw-ink) 6%, transparent);
+	--color-muted: var(--ui-muted);
 	--color-muted-foreground: var(--cw-ink-muted);
-	--color-accent: var(--cw-selection-subtle);
+	--color-accent: var(--ui-muted);
 	--color-accent-foreground: var(--cw-ink);
 	--color-destructive: var(--cw-danger);
+	--color-destructive-foreground: var(--cw-danger-foreground);
+	--color-destructive-ink: var(--cw-danger-ink);
 	--color-warning: var(--cw-warning);
+	--color-warning-foreground: var(--cw-warning-foreground);
 	--color-success: var(--cw-success);
+	--color-success-foreground: var(--cw-success-foreground);
+	--color-success-ink: var(--cw-success-ink);
 	--color-info: var(--cw-info);
+	--color-info-foreground: var(--cw-info-foreground);
 	--color-border: var(--cw-edge);
-	--color-input: var(--cw-edge-focus);
-	/* Focus rings: the accent at full strength in dark, where half of it sinks into the surface. */
-	--color-ring: light-dark(color-mix(in oklab, var(--cw-brand) 50%, transparent), var(--cw-brand));
-	--color-sidebar: var(--cw-sidebar);
+	--color-input: var(--ui-input);
+	--color-ring: var(--cw-ring);
+	--color-sidebar: var(--cw-desktop);
 	--color-sidebar-foreground: var(--cw-ink);
-	--color-sidebar-primary: var(--cw-ink);
-	--color-sidebar-primary-foreground: var(--cw-frame);
-	--color-sidebar-accent: var(--cw-selection-subtle);
+	--color-sidebar-primary: var(--cw-brand);
+	--color-sidebar-primary-foreground: var(--cw-brand-ink);
+	--color-sidebar-accent: var(--cw-selection);
 	--color-sidebar-accent-foreground: var(--cw-ink);
-	--color-sidebar-border: var(--cw-edge);
-	--color-sidebar-ring: color-mix(in oklab, var(--cw-brand) 50%, transparent);
-	/* Inset top highlight plus a tight and a soft drop shadow read as a raised panel. */
-	--shadow-frame:
-		inset 0 1px 0 var(--cw-highlight), 0 1px 2px var(--cw-shadow-near), 0 8px 24px -8px var(--cw-shadow-far);
-}
-
-/* The raised card every frame and settings pane sits on. */
-@utility panel {
-	@apply rounded-xl border border-edge bg-frame shadow-xs;
+	--color-sidebar-border: var(--cw-sidebar-border);
+	--color-sidebar-ring: var(--cw-ring);
+	--tw-shadow-color: #000;
 }
 
 @utility composer-surface {
-	@apply rounded-xl border border-ink/10 bg-(--cw-composer) backdrop-blur-xl;
-	box-shadow: var(--cw-composer-shadow);
+	border: 1px solid var(--ui-input);
+	background: var(--cw-composer);
+	background-clip: padding-box;
 }
 
-/* Dialogs float over a blurred desktop: a translucent card with a deep, soft shadow. */
-@utility dialog-glass {
-	@apply rounded-xl border border-edge bg-(--cw-composer) backdrop-blur-xl;
-	box-shadow: var(--cw-dialog-shadow);
+@keyframes cw-bars-spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 
-@utility dialog-backdrop {
-	@apply bg-desktop/60 backdrop-blur-[4px];
+.cw-bars-spinner {
+	animation: cw-bars-spin 1.2s steps(12, end) infinite;
+}
+
+.cw-visible-anim {
+	animation-play-state: var(--visible-animation-state, running);
 }
 
 /* Set for the frame a theme swaps in (src/theme.ts). */
@@ -199,36 +140,27 @@
 	transition: none !important;
 }
 
-/* Reduced motion: transitions and animations finish instantly, so nothing travels across the screen. */
 @media (prefers-reduced-motion: reduce) {
 	*,
 	::before,
 	::after {
 		animation-duration: 0.01ms !important;
-		/* A looping animation would still update every frame, however short each loop. */
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 	}
 }
 
-/* Hidden but kept mounted (the desktop behind settings): its loops stop until it shows again. */
+/* Hidden but kept mounted: stop any looping animations while offscreen. */
 .paused-animations,
 .paused-animations * {
 	animation-play-state: paused !important;
 }
 
 @layer base {
-	/* Tailwind v4 borders default to the text colour; shadcn components expect the soft edge. */
 	*,
 	::before,
 	::after {
-		border-color: var(--cw-edge);
-	}
-
-	/* Button feedback is immediate by default; explicit utility transitions still apply. */
-	:is(button, [role="button"]),
-	:is(button, [role="button"]) * {
-		transition: none;
+		border-color: var(--ui-border);
 	}
 
 	html,
@@ -238,144 +170,55 @@
 	}
 
 	body {
-		@apply bg-desktop font-sans text-ui text-ink antialiased;
+		-webkit-font-smoothing: antialiased;
+		background: var(--ui-background);
+		color: var(--ui-foreground);
+		font-family: var(--ui-font-sans);
+		font-size: var(--ui-font-size);
+		line-height: var(--ui-line-height);
 	}
 
-	/* Lilex's ligatures suit code blocks (=>, !==) but not IDs, paths or keys, where -- and -> stay literal. */
-	code,
-	kbd,
-	samp,
-	.font-mono {
-		font-variant-ligatures: none;
+	/* Electron 44 inherits app-region. Reset children to `initial` so they emit no drag rectangle
+	   (explicit `none` acts like `no-drag` and breaks titlebar dragging). */
+	.drag-region > * {
+		-webkit-app-region: initial;
 	}
 
-	pre,
-	pre code {
-		font-variant-ligatures: contextual;
-	}
-
-	::selection {
-		background: color-mix(in srgb, var(--cw-brand) 35%, transparent);
-	}
-
-	h1,
-	h2,
-	h3,
-	h4,
-	h5,
-	h6 {
-		@apply text-balance;
-	}
-
-	/* Each scroller owns its thumb color; animated colors never leak into nested scrollers. */
-	* {
+	/* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops. */
+	:where(:not(iframe)) {
 		scrollbar-width: thin;
 		scrollbar-color: transparent transparent;
 	}
 }
 
-/* The sidebar sits inside the app frame beneath the title bar. */
-.app-shell [data-slot="sidebar"] > .shell-sidebar {
-	left: 0;
-	top: var(--cw-titlebar-height);
-	height: calc(100svh - var(--cw-titlebar-height) - 8px);
-	border: 0;
-	border-radius: 12px 0 0 12px;
-	background: var(--cw-sidebar);
-	backdrop-filter: blur(24px);
-	transform: translateX(0);
-	visibility: visible;
-}
-.app-shell [data-collapsible="offcanvas"] > .shell-sidebar {
-	left: 0;
-	transform: translateX(-100%);
-	visibility: hidden;
-}
-.app-shell .shell-sidebar [data-slot="sidebar-inner"] {
-	background: transparent;
+.drag-region {
+	-webkit-app-region: drag;
 }
 
-[data-theme="light"] :is(.composer-surface, .dialog-glass, .shell-sidebar) {
-	backdrop-filter: none;
+.drag-region button,
+.drag-region input,
+.drag-region textarea,
+.drag-region select,
+.drag-region a {
+	-webkit-app-region: no-drag;
 }
 
-/* The sidebar slides while the content edge and the title bar's controls follow it, all on one curve so
- * they move as a unit. Hiding keeps it visible until the slide ends; a drag-resize tracks the pointer. */
-.app-shell [data-slot="sidebar"] > .shell-sidebar {
-	transition:
-		transform 200ms var(--ease-drawer),
-		visibility 0s;
-}
-.app-shell [data-collapsible="offcanvas"] > .shell-sidebar {
-	transition:
-		transform 200ms var(--ease-drawer),
-		visibility 0s 200ms;
-}
-.app-shell :is([data-slot="sidebar-gap"], [data-slot="sidebar-navigation"]) {
-	transition: width 200ms var(--ease-drawer);
-}
-/* Closed, the title bar's controls are as wide as their content; this lets that width animate too. */
-.app-shell [data-slot="sidebar-navigation"] {
-	interpolate-size: allow-keywords;
-}
-.app-shell[data-resizing] :is([data-slot="sidebar-gap"], [data-slot="sidebar-navigation"]) {
-	transition: none;
+/* Inert controls are hidden and unclickable, so they must not punch no-drag holes. */
+.drag-region [inert] * {
+	-webkit-app-region: initial;
 }
 
-@property --composer-height {
-	syntax: "<length>";
-	inherits: false;
-	initial-value: 60px;
+/* A clipped no-drag scroll strip already covers its visible box; resetting descendants stops
+   Electron 44 from collecting unclipped no-drag rects for scrolled-off tabs. */
+.drag-region [data-drag-region-clipped-no-drag] {
+	-webkit-app-region: no-drag;
 }
 
-@property --transcript-top {
-	syntax: "<color>";
-	inherits: false;
-	initial-value: black;
+.drag-region [data-drag-region-clipped-no-drag] * {
+	-webkit-app-region: initial;
 }
 
-/* The transcript continues beneath the floating reply card rather than ending at a hard seam. */
-.session-transcript {
-	mask-image: linear-gradient(
-		to bottom,
-		var(--transcript-top, black),
-		black 16px,
-		black calc(100% - var(--composer-height, 60px) - 40px),
-		transparent calc(100% - var(--composer-height, 60px) + 32px)
-	);
-}
-
-.session-transcript-scrolled {
-	--transcript-top: transparent;
-}
-
-/* A sent prompt waits, unseen, for its anchor before it rises into it. */
-.transcript-turn[data-prompt-pending] {
-	opacity: 0;
-}
-
-/* While a sent prompt rises into place, the rest of its turn waits for it. */
-.transcript-turn[data-prompt-rise="rising"] > [data-assistant-reply] {
-	opacity: 0;
-}
-
-.transcript-turn[data-prompt-rise="revealing"] > [data-assistant-reply] {
-	animation: prompt-turn-reveal 180ms var(--ease-out) both;
-}
-
-@keyframes prompt-turn-reveal {
-	from {
-		opacity: 0;
-		transform: translateY(6px);
-	}
-	to {
-		opacity: 1;
-		transform: none;
-	}
-}
-
-/* Touch layouts keep actions in flow. Desktop places them in the existing
-   turn gap so revealing the controls never shifts or over-spaces the chat. */
+/* Touch layouts keep actions in flow; desktop places them under the message on hover/focus. */
 .user-message-actions {
 	width: fit-content;
 }
@@ -401,64 +244,10 @@
 	}
 }
 
-/* The connector: a line dropping out of the chevron and curving into each
-   step the fold holds, so opened work reads as hanging off that line.
-   23px is the chevron's centre (16px row padding + half a 14px icon). */
-.zen-fold-drop,
-.zen-fold-rail {
-	position: relative;
-	--zen-rail: color-mix(in srgb, var(--cw-ink) 14%, var(--cw-frame));
-}
-
-.zen-fold-drop::after {
-	content: "";
-	position: absolute;
-	left: 23px;
-	top: 22px;
-	bottom: -4px;
-	width: 1px;
-	background: var(--zen-rail);
-}
-
-.zen-fold-rail::before {
-	content: "";
-	position: absolute;
-	left: 23px;
-	top: 0;
-	bottom: 0;
-	width: 1px;
-	background: var(--zen-rail);
-}
-
-.zen-fold-tail::before {
-	bottom: auto;
-	height: 7px;
-}
-
-.zen-fold-rail::after {
-	content: "";
-	position: absolute;
-	left: 23px;
-	top: 6px;
-	width: 8px;
-	height: 8px;
-	border-left: 1px solid var(--zen-rail);
-	border-bottom: 1px solid var(--zen-rail);
-	border-bottom-left-radius: 8px;
-}
-
+/* Collapsible work/reasoning sections in session transcript. */
 .zen-phase-body {
 	display: grid;
 	grid-template-rows: 1fr;
-	opacity: 1;
-	transition:
-		grid-template-rows 200ms var(--ease-out),
-		opacity 150ms var(--ease-out);
-
-	@starting-style {
-		grid-template-rows: 0fr;
-		opacity: 0;
-	}
 }
 
 .zen-phase-body[data-open="false"] {
@@ -471,8 +260,6 @@
 	overflow: hidden;
 }
 
-/* Live work stays in a bounded scrolling window so a long tool run never pushes
-   the turn off screen; settling collapses from this window without flashing full height. */
 .zen-phase-body > .zen-phase-live {
 	max-height: min(17.5rem, 45vh);
 }
@@ -481,221 +268,346 @@
 	overflow: auto;
 	overscroll-behavior: contain;
 	overflow-anchor: none;
-	scrollbar-width: none;
 }
 
-.zen-phase-body > .zen-phase-live::-webkit-scrollbar {
-	display: none;
-}
-
-@property --zen-phase-fade-top {
-	syntax: "<length>";
-	inherits: false;
-	initial-value: 0px;
-}
-
-@property --zen-phase-fade-bottom {
-	syntax: "<length>";
-	inherits: false;
-	initial-value: 0px;
-}
-
-.zen-phase-body[data-open="true"] > .zen-phase-live {
-	--zen-phase-mask: linear-gradient(
-		to bottom,
-		transparent,
-		#000 var(--zen-phase-fade-top),
-		#000 calc(100% - var(--zen-phase-fade-bottom)),
-		transparent
-	);
-	-webkit-mask-image: var(--zen-phase-mask);
-	mask-image: var(--zen-phase-mask);
-	transition:
-		--zen-phase-fade-top 160ms ease-out,
-		--zen-phase-fade-bottom 160ms ease-out;
-}
-
-.zen-phase-live[data-fade-top="true"] {
-	--zen-phase-fade-top: 1.5rem;
-}
-
-.zen-phase-live[data-fade-bottom="true"] {
-	--zen-phase-fade-bottom: 2rem;
-}
-
-@keyframes zen-thinking-pulse {
-	0%,
-	100% {
-		opacity: 0.35;
+/* Structural shell layout driven by active skin tokens. */
+@layer components {
+	.cw-shell {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		width: 100%;
+		overflow: hidden;
+		background: var(--cw-desktop);
+		color: var(--cw-ink);
 	}
-	50% {
-		opacity: 0.9;
+
+	.cw-workspace-body {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+	}
+
+	.cw-pane-sheet {
+		background: var(--cw-frame);
+		overflow: hidden;
 	}
 }
 
-.zen-thinking-pulse {
-	animation: zen-thinking-pulse 1.8s ease-in-out infinite;
+.cw-column-resizer {
+	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-edge-focus;
 }
 
-@keyframes shimmer-text {
-	0% {
-		background-position: 100% center;
-	}
-	100% {
-		background-position: 0% center;
-	}
+.cw-mp-tab {
+	border-right: 1px solid var(--cw-edge);
+	background: transparent;
 }
 
-.shimmer-text {
-	--spread: 24px;
-	background-image:
-		linear-gradient(
-			90deg,
-			transparent calc(50% - var(--spread)),
-			var(--cw-ink) 50%,
-			transparent calc(50% + var(--spread))
-		),
-		linear-gradient(
-			color-mix(in srgb, var(--cw-ink) 45%, transparent),
-			color-mix(in srgb, var(--cw-ink) 45%, transparent)
-		);
-	background-size:
-		250% 100%,
-		auto;
-	background-repeat: no-repeat, padding-box;
-	background-clip: text;
-	-webkit-background-clip: text;
-	color: transparent;
-}
-
-/*
- * background-position repaints rather than composites, so the sweep only runs when motion is
- * welcome, and steps at about 30 updates a second instead of every display frame.
- */
-@media (prefers-reduced-motion: no-preference) {
-	.shimmer-text {
-		animation: shimmer-text 1.6s steps(48) infinite;
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.pixel-loader-cell {
-		animation: pixel-loader 960ms steps(1, end) infinite;
-		animation-play-state: var(--visible-animation-state, paused);
-	}
-}
-
-/*
- * A typing caret while a conversation loads. Hidden for its first second, so a quick load never shows
- * it; then a slow blink, on for most of each second. Opacity only, so it composites, and it pauses off
- * screen and in a hidden window. With reduced motion it simply appears, still.
- */
-.loading-caret {
-	opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.loading-caret {
-		animation: loading-caret 1s cubic-bezier(0.25, 0.46, 0.45, 0.94) 1s infinite;
-		animation-play-state: var(--visible-animation-state, paused);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.loading-caret {
-		animation: loading-caret-shown 1ms 1s forwards;
-	}
-}
-
-@keyframes loading-caret {
-	0%,
-	40% {
-		opacity: 1;
-	}
-	50%,
-	90% {
-		opacity: 0.2;
-	}
-	100% {
-		opacity: 1;
-	}
-}
-
-@keyframes loading-caret-shown {
-	to {
-		opacity: 0.6;
-	}
-}
-
-@keyframes pixel-loader {
-	0% {
-		opacity: 1;
-	}
-	12.5% {
-		opacity: 0.65;
-	}
-	25% {
-		opacity: 0.4;
-	}
-	37.5%,
-	100% {
-		opacity: 0.2;
-	}
-}
-
-@keyframes zen-spin {
-	to {
-		transform: rotate(360deg);
-	}
-}
-
-.zen-tool-spin {
-	animation: zen-spin 1s linear infinite;
-}
-
-.agent-markdown p,
-.agent-markdown li {
-	color: color-mix(in srgb, var(--cw-ink) 78%, transparent);
-}
-
-.agent-markdown p strong,
-.agent-markdown p em,
-.agent-markdown li strong,
-.agent-markdown li em {
+.cw-mp-tab[data-active="true"] {
+	background: var(--cw-frame);
 	color: var(--cw-ink);
 }
 
-.agent-reasoning.agent-markdown p,
-.agent-reasoning.agent-markdown li {
-	color: color-mix(in srgb, var(--cw-ink) 48%, transparent);
+.cw-markdown {
+	& :is(p, ul, ol, blockquote) {
+		margin: 0.65rem 0;
+	}
+
+	& p {
+		text-wrap: pretty;
+	}
+
+	& :is(h1, h2, h3, h4, h5, h6) {
+		margin: 1.25rem 0 0.5rem;
+		font-weight: 600;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+		text-wrap: balance;
+		color: var(--cw-ink);
+	}
+
+	& h1 {
+		font-size: 1.25rem;
+	}
+
+	& h2 {
+		font-size: 1.125rem;
+	}
+
+	& h3 {
+		font-size: 1rem;
+	}
+
+	& :is(h4, h5, h6) {
+		font-size: 0.875rem;
+		letter-spacing: 0;
+	}
+
+	& h6 {
+		color: var(--cw-ink-secondary);
+	}
+
+	& > :first-child {
+		margin-top: 0;
+	}
+
+	& > :last-child {
+		margin-bottom: 0;
+	}
+
+	& strong {
+		font-weight: 600;
+		color: var(--cw-ink);
+	}
+
+	& a {
+		color: var(--cw-link);
+		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, var(--cw-ink) 35%, transparent);
+		text-underline-offset: 3px;
+
+		&:hover {
+			text-decoration-color: currentColor;
+		}
+	}
+
+	& hr {
+		margin: 1.25rem 0;
+		border: 0;
+		border-top: 1px solid var(--cw-edge);
+	}
+
+	& img {
+		max-width: 100%;
+		border-radius: var(--cw-radius-lg);
+	}
+
+	& ul {
+		list-style-type: disc;
+		padding-inline-start: 1.25rem;
+	}
+
+	& ul.contains-task-list {
+		list-style-type: none;
+		padding-inline-start: 0.25rem;
+	}
+
+	& li.task-list-item > input[type="checkbox"] {
+		margin-inline-end: 0.5rem;
+		vertical-align: middle;
+	}
+
+	& ol {
+		list-style-type: decimal;
+		padding-inline-start: max(1.35rem, var(--list-gutter, 0px));
+	}
+
+	& :is(ul, ol) :is(ul, ol) {
+		margin: 0.25rem 0;
+		--list-gutter: 0px;
+	}
+
+	& li + li {
+		margin-top: 0.25rem;
+	}
+
+	& li > p {
+		margin: 0.25rem 0;
+	}
+
+	& :is(ul, ol) > li::marker {
+		color: var(--cw-ink-muted);
+	}
+
+	& ol > li::marker {
+		font-variant-numeric: tabular-nums;
+	}
+
+	& blockquote {
+		border-inline-start: 2px solid color-mix(in srgb, var(--cw-ink) 28%, transparent);
+		padding-inline-start: 0.8rem;
+		color: var(--cw-ink-muted);
+	}
+
+	& blockquote > :first-child {
+		margin-top: 0;
+	}
+
+	& blockquote > :last-child {
+		margin-bottom: 0;
+	}
+
+	& :not(pre) > code {
+		padding: 0.1em 0.35em;
+		border-radius: 0.25rem;
+		background: color-mix(in srgb, var(--cw-ink) 8%, transparent);
+		font-family: var(--font-mono);
+		font-size: 0.85em;
+		color: var(--cw-ink);
+		-webkit-box-decoration-break: clone;
+		box-decoration-break: clone;
+	}
+
+	& pre code {
+		padding: 0;
+		border-radius: 0;
+		background: transparent;
+		font-size: inherit;
+	}
+
+	& .cw-markdown-codeblock[data-wrap="true"] pre {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	& .cw-markdown-codeblock:is([data-language="md"], [data-language="markdown"], [data-language="mdx"]) pre {
+		unicode-bidi: plaintext;
+		font-variant-ligatures: none;
+	}
+
+	/* Flush diagnostics-style tables: row separators only, outer columns aligned with prose. */
+	& .cw-markdown-table {
+		margin: 0.65rem 0;
+		overflow-x: auto;
+		overflow-wrap: normal;
+		word-break: normal;
+		scrollbar-color: var(--cw-scrollbar) transparent;
+
+		&:first-child {
+			margin-top: 0;
+		}
+
+		&:last-child {
+			margin-bottom: 0;
+		}
+	}
+
+	& table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 0.875rem;
+	}
+
+	& :is(th, td) {
+		max-width: 24rem;
+		padding: 0.45rem 0.75rem;
+		overflow-wrap: break-word;
+		text-align: start;
+		text-wrap: pretty;
+		vertical-align: top;
+	}
+
+	& :is(th, td):first-child {
+		padding-inline-start: 0;
+	}
+
+	& :is(th, td):last-child {
+		padding-inline-end: 0;
+	}
+
+	& thead th {
+		padding-block: 0.5rem;
+		border-bottom: 1px solid color-mix(in srgb, var(--cw-edge) 80%, transparent);
+		font-size: 0.75rem;
+		font-weight: 600;
+		color: var(--cw-ink);
+	}
+
+	& tbody td {
+		border-bottom: 1px solid color-mix(in srgb, var(--cw-edge) 55%, transparent);
+	}
 }
 
-.agent-reasoning.agent-markdown p strong,
-.agent-reasoning.agent-markdown p em,
-.agent-reasoning.agent-markdown li strong,
-.agent-reasoning.agent-markdown li em {
-	color: color-mix(in srgb, var(--cw-ink) 62%, transparent);
+@media (prefers-reduced-motion: no-preference) {
+	.cw-markdown[data-streaming] > * {
+		transition: opacity 320ms var(--ease-out);
+
+		@starting-style {
+			opacity: 0;
+		}
+	}
+
+	.cw-live-shine {
+		color: transparent;
+		background-image:
+			linear-gradient(to right, transparent, var(--cw-ink), transparent),
+			linear-gradient(var(--cw-ink-muted), var(--cw-ink-muted));
+		background-size:
+			4.5rem 100%,
+			100% 100%;
+		background-repeat: no-repeat;
+		background-clip: text;
+		-webkit-background-clip: text;
+		animation: cw-live-shine 2.2s steps(30) infinite;
+		animation-play-state: var(--visible-animation-state, paused);
+	}
 }
 
-.zen-fold-prose .agent-markdown p,
-.zen-fold-prose .agent-markdown li {
-	color: color-mix(in srgb, var(--cw-ink) 65%, transparent);
+@keyframes cw-live-shine {
+	from {
+		background-position:
+			-4.5rem 0,
+			0 0;
+	}
+	to {
+		background-position:
+			calc(100% + 4.5rem) 0,
+			0 0;
+	}
 }
 
-.zen-fold-prose .agent-markdown p strong,
-.zen-fold-prose .agent-markdown p em,
-.zen-fold-prose .agent-markdown li strong,
-.zen-fold-prose .agent-markdown li em {
-	color: color-mix(in srgb, var(--cw-ink) 80%, transparent);
+.cw-picker [data-slot="command-list"],
+.zen-phase-live,
+[data-assistant-reply] pre {
+	scrollbar-color: var(--cw-scrollbar) transparent;
 }
 
-/* Only soften edges that have more scrollable content beyond them. */
-.scroll-fade {
-	mask-image: linear-gradient(
-		to bottom,
-		var(--scroll-top, black),
-		black 16px,
-		black calc(100% - 24px),
-		var(--scroll-bottom, black)
-	);
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+	.zen-phase-body[data-open="true"] {
+		transition: opacity 150ms var(--ease-out);
+	}
+}
+
+.cw-tab-scroll::before {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	width: 4.5rem;
+	pointer-events: none;
+	background: linear-gradient(to right, var(--cw-desktop) 35%, transparent);
+	backdrop-filter: blur(4px);
+	mask-image: linear-gradient(to right, black 40%, transparent);
+}
+
+.cw-palette {
+	[data-slot="command-input"] {
+		@apply h-11 min-w-0 text-ui;
+	}
+
+	[data-slot="command-list"] {
+		@apply scroll-py-1.5 p-1.5;
+		scrollbar-color: var(--cw-scrollbar) transparent;
+	}
+
+	[data-slot="command-group"] + [data-slot="command-group"] {
+		@apply mt-1 border-t border-edge/60 pt-1;
+	}
+
+	[data-slot="command-group-label"] {
+		@apply px-2.5 pt-2 pb-1 text-2xs font-medium tracking-wide text-ink-muted uppercase;
+	}
+
+	[data-slot="command-item"] {
+		@apply min-h-8.5 gap-2.5 px-2.5 py-1.5 text-ui;
+	}
+
+	[data-slot="command-item"][data-highlighted] {
+		@apply bg-selection text-ink;
+		outline: none;
+	}
+
+	[data-slot="command-empty"]:not(:empty) {
+		@apply px-4 py-10 text-center text-ui text-ink-muted;
+	}
 }

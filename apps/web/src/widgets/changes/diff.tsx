@@ -4,9 +4,9 @@ import { FileDiff, useVirtualizer, VirtualizerContext, WorkerPoolContext } from 
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import { Atom } from "effect/reactivity";
-import { memo, type ReactNode, type RefObject, useLayoutEffect, useMemo, useState } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
-import { themeAtom } from "../../theme";
+import { resolvedThemeAtom, SKIN_CODE_THEMES, skinAtom, type SkinId } from "../../theme";
 
 export type DiffStyle = "unified" | "split";
 
@@ -16,7 +16,6 @@ function savedStyle(): DiffStyle {
 	try {
 		return localStorage.getItem(STYLE_KEY) === "unified" ? "unified" : "split";
 	} catch {
-		// Storage can be unavailable; the default applies.
 		return "split";
 	}
 }
@@ -31,8 +30,7 @@ export const diffStyleAtom = Atom.writable<DiffStyle, DiffStyle>(savedStyle, (ct
 	ctx.setSelf(style);
 }).pipe(Atom.keepAlive);
 
-// Both are highlighted at once, so a theme switch only flips which one shows.
-const themes = { light: "pierre-light", dark: "pierre-dark" } as const;
+type CodeThemePair = (typeof SKIN_CODE_THEMES)[SkinId];
 
 /**
  * Past this many characters on a side, a diff gets no word diff and no highlighting: both would hold
@@ -45,17 +43,64 @@ const VIRTUAL = 200;
 
 const plainOptions = { lineDiffType: "none", maxLineDiffLength: 0, tokenizeMaxLineLength: 1 } as const;
 
-/** A pool renders with its own options over the viewer's, so a large diff has a plain pool of its own. */
-const makePool = (plain: boolean) => {
+const POOL_IDLE_TTL_MS = 120_000;
+
+interface SharedPools {
+	readonly highlighted: WorkerPoolManager;
+	readonly plain: WorkerPoolManager;
+}
+
+const makePool = (plain: boolean, theme: CodeThemePair) => {
 	const pool = new WorkerPoolManager(
-		{ workerFactory: () => new DiffsWorker(), poolSize: plain ? 1 : 2 },
-		{ theme: themes, lineDiffType: "word-line", ...(plain ? plainOptions : {}) },
+		{
+			workerFactory: () => new DiffsWorker(),
+			poolSize: plain ? 1 : 2,
+			totalASTLRUCacheSize: 240,
+			mainThreadMaxCharacters: plain ? 0 : 6_000,
+		},
+		{
+			theme,
+			preferredHighlighter: "highlights",
+			lineDiffType: "word-line",
+			tokenizeMaxLineLength: 1000,
+			...(plain ? plainOptions : {}),
+		},
 	);
 	void pool.initialize();
 	return pool;
 };
 
-let pools: { readonly highlighted: WorkerPoolManager; readonly plain: WorkerPoolManager } | undefined;
+let pools: SharedPools | undefined;
+let poolTheme: CodeThemePair | undefined;
+let poolUsers = 0;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+function acquirePools(theme: CodeThemePair): SharedPools {
+	if (idleTimer !== undefined) {
+		clearTimeout(idleTimer);
+		idleTimer = undefined;
+	}
+	poolUsers += 1;
+	if (pools === undefined) {
+		poolTheme = theme;
+		pools = { highlighted: makePool(false, theme), plain: makePool(true, theme) };
+	}
+	return pools;
+}
+
+function releasePools(): void {
+	poolUsers = Math.max(0, poolUsers - 1);
+	if (poolUsers > 0 || pools === undefined || idleTimer !== undefined) return;
+	idleTimer = setTimeout(() => {
+		idleTimer = undefined;
+		if (poolUsers > 0 || pools === undefined) return;
+		const dead = pools;
+		pools = undefined;
+		poolTheme = undefined;
+		dead.highlighted.terminate();
+		dead.plain.terminate();
+	}, POOL_IDLE_TTL_MS);
+}
 
 /** A diff line's height, in pixels. */
 export const LINE = 19;
@@ -71,6 +116,11 @@ const unsafeCSS = `
 	--diffs-font-size: 12px;
 	--diffs-line-height: ${LINE}px;
 }
+[data-code] {
+ font-variant-numeric: tabular-nums;
+ scrollbar-width: thin;
+ scrollbar-color: color-mix(in oklch, var(--cw-ink) 36%, transparent) transparent;
+}
 `;
 
 /** The worker pool caches highlights by key, so the key changes with the patch. */
@@ -81,9 +131,8 @@ const keyOf = (patch: string) => {
 };
 
 /**
- * Highlights the diffs inside off the main thread, and draws the long ones by the rows near `scroller`'s
- * view. The workers and what they highlighted are kept for the app's run: a diff shown again, as when
- * its frame returns with its tab, comes back in colour.
+ * Highlights diffs off the main thread using `@pierre/diffs` `"highlights"` engine, with ref-counted
+ * worker pool lifecycle (120s idle TTL) and main-thread fast path for small diffs (< 6 KB).
  */
 export function DiffPool({
 	scroller,
@@ -92,14 +141,27 @@ export function DiffPool({
 	readonly scroller: RefObject<HTMLElement | null>;
 	readonly children: ReactNode;
 }) {
-	const [pool] = useState(() => (pools ??= { highlighted: makePool(false), plain: makePool(true) }));
+	const skin = useAtomValue(skinAtom);
+	const codeThemes = SKIN_CODE_THEMES[skin];
+	const [pool] = useState<SharedPools>(() => acquirePools(codeThemes));
 	const [virtualizer] = useState(() => new Virtualizer());
+
+	useEffect(() => () => releasePools(), []);
+
+	useEffect(() => {
+		if (poolTheme === codeThemes) return;
+		poolTheme = codeThemes;
+		void pool.highlighted.setRenderOptions({ theme: codeThemes });
+		void pool.plain.setRenderOptions({ theme: codeThemes });
+	}, [pool, codeThemes]);
+
 	useLayoutEffect(() => {
 		const list = scroller.current;
 		if (list === null) return;
 		virtualizer.setup(list);
 		return () => virtualizer.cleanUp();
 	}, [scroller, virtualizer]);
+
 	return (
 		<WorkerPoolContext.Provider value={pool.highlighted}>
 			<VirtualizerContext.Provider value={virtualizer}>{children}</VirtualizerContext.Provider>
@@ -109,7 +171,9 @@ export function DiffPool({
 
 /** One file's patch; the file header is the caller's. */
 export const Diff = memo(function Diff({ patch, style }: { readonly patch: string; readonly style: DiffStyle }) {
-	const theme = useAtomValue(themeAtom);
+	const theme = useAtomValue(resolvedThemeAtom);
+	const skin = useAtomValue(skinAtom);
+	const codeThemes = SKIN_CODE_THEMES[skin];
 	const virtualizer = useVirtualizer();
 	const fileDiff = useMemo(() => parsePatchFiles(patch, keyOf(patch))[0]?.files[0], [patch]);
 	const large = useMemo(
@@ -122,23 +186,21 @@ export const Diff = memo(function Diff({ patch, style }: { readonly patch: strin
 	const options = useMemo(
 		() =>
 			({
-				theme: themes,
+				theme: codeThemes,
 				themeType: theme,
 				diffStyle: style,
 				diffIndicators: "bars",
 				lineDiffType: "word-line",
-				overflow: "wrap",
+				overflow: "scroll",
 				disableFileHeader: true,
-				// Patches carry no whole files, so the lines between hunks cannot be expanded.
 				hunkSeparators: "line-info-basic",
 				unsafeCSS,
 				...(large ? plainOptions : {}),
 			}) as const,
-		[theme, style, large],
+		[codeThemes, theme, style, large],
 	);
 	if (fileDiff === undefined || fileDiff.hunks.length === 0)
 		return <p className="px-4 py-3 text-xs text-ink-muted">No Text Changes</p>;
-	// Keyed, as a drawn diff keeps the kind it was made as.
 	const diff = <FileDiff key={String(virtual)} fileDiff={fileDiff} options={options} metrics={metrics} />;
 	return (
 		<VirtualizerContext.Provider value={virtual ? virtualizer : undefined}>

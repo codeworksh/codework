@@ -1,19 +1,29 @@
+import module from "node:module";
+
+if (typeof module.enableCompileCache === "function") {
+	module.enableCompileCache();
+}
+
 import { createClerkBridge } from "@clerk/electron";
 import { storage } from "@clerk/electron/storage";
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } from "electron";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import {
+	CLOSE_ACTIVE_CHANNEL,
 	HOME_CHANNEL,
 	OPEN_SETTINGS_CHANNEL,
 	PICK_FOLDER_CHANNEL,
 	REVEAL_CHANNEL,
+	SET_THEME_CHANNEL,
+	SET_TITLEBAR_HEIGHT_CHANNEL,
 	UPDATE_CHECK_CHANNEL,
 	UPDATE_DOWNLOAD_CHANNEL,
 	UPDATE_GET_STATE_CHANNEL,
 	UPDATE_INSTALL_CHANNEL,
 	UPDATE_STATE_CHANNEL,
 } from "./ipc.ts";
+import { type LinuxColorScheme, watchLinuxColorScheme } from "./linux-color-scheme.ts";
 import { appName, manifest } from "./manifest.ts";
 import { setupApplicationMenu } from "./menu.ts";
 import { createStartupRecovery, readLastStartedVersion, rememberStartedVersion } from "./recovery.ts";
@@ -175,6 +185,18 @@ function handleRequest(request: Request): Promise<Response> {
 	return serveAsset(request);
 }
 
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+const defaultWindowBackground = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff");
+let themeSource: "system" | "light" | "dark" = nativeTheme.themeSource;
+let linuxScheme: LinuxColorScheme = null;
+let customWindowBackground: string | undefined;
+
+// On Linux, Electron reads the desktop color scheme once and ignores the settings portal
+// afterward (electron/electron#48736), so "system" is resolved from the portal directly.
+const applyThemeSource = () => {
+	nativeTheme.themeSource = themeSource === "system" ? (linuxScheme ?? themeSource) : themeSource;
+};
+
 function createMainWindow(): BrowserWindow {
 	const window = new BrowserWindow({
 		width: 1440,
@@ -182,6 +204,7 @@ function createMainWindow(): BrowserWindow {
 		// Wider than the web app's 768px narrow breakpoint, so the sidebar always sits beside the content.
 		minWidth: 840,
 		minHeight: 620,
+		backgroundColor: customWindowBackground ?? defaultWindowBackground(),
 		// The web shell draws its own title bar (the tab bar) beside the
 		// inset traffic lights, which sit centered in its 40px height.
 		...(process.platform === "darwin" && {
@@ -276,6 +299,37 @@ void app.whenReady().then(async () => {
 		return result.canceled ? null : (result.filePaths[0] ?? null);
 	});
 	ipcMain.handle(REVEAL_CHANNEL, (_event, file: string) => shell.showItemInFolder(file));
+	ipcMain.on(SET_TITLEBAR_HEIGHT_CHANNEL, (event, height: unknown) => {
+		if (process.platform !== "darwin" || typeof height !== "number" || !Number.isFinite(height)) return;
+		const window = BrowserWindow.fromWebContents(event.sender);
+		if (window === null || window.isDestroyed()) return;
+		window.setWindowButtonPosition({ x: 14, y: Math.max(6, Math.round((height - 12) / 2)) });
+	});
+	if (process.platform === "linux") {
+		try {
+			const watcher = watchLinuxColorScheme((scheme) => {
+				linuxScheme = scheme;
+				applyThemeSource();
+			});
+			app.on("will-quit", watcher.stop);
+		} catch {
+			// No session bus or portal available; Chromium's own resolution stays in charge.
+		}
+	}
+	ipcMain.on(SET_THEME_CHANNEL, (_event, source: unknown, background: unknown) => {
+		if (source !== "system" && source !== "light" && source !== "dark") return;
+		themeSource = source;
+		applyThemeSource();
+		customWindowBackground = typeof background === "string" && HEX_COLOR.test(background) ? background : undefined;
+		if (mainWindow !== null && !mainWindow.isDestroyed()) {
+			mainWindow.setBackgroundColor(customWindowBackground ?? defaultWindowBackground());
+		}
+	});
+	nativeTheme.on("updated", () => {
+		if (mainWindow !== null && !mainWindow.isDestroyed() && customWindowBackground === undefined) {
+			mainWindow.setBackgroundColor(defaultWindowBackground());
+		}
+	});
 	const lastStartedVersion = readLastStartedVersion();
 	const splash = createSplash();
 	let server: Awaited<ReturnType<typeof startServer>>;
@@ -344,6 +398,16 @@ void app.whenReady().then(async () => {
 			activateWindow();
 			if (mainWindow !== null && !mainWindow.isDestroyed()) {
 				mainWindow.webContents.send(OPEN_SETTINGS_CHANNEL);
+			}
+		},
+		closeActive: () => {
+			const focused = BrowserWindow.getFocusedWindow();
+			if (focused !== null && !focused.isDestroyed()) {
+				if (focused === mainWindow) {
+					mainWindow.webContents.send(CLOSE_ACTIVE_CHANNEL);
+				} else {
+					focused.close();
+				}
 			}
 		},
 	});

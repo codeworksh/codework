@@ -1,16 +1,26 @@
-import { CaretUpDownIcon, CheckIcon, DesktopIcon, SquaresFourIcon } from "@phosphor-icons/react";
+import { Check as CheckIcon, ChevronsUpDown, LayoutGrid, Monitor } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	Kbd,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@codeworksh/ui";
 import { Monogram } from "@/components/monogram";
 import { formatCount, type Project, type ProjectOption } from "./data";
 
 const ALL = "all";
 const ROW = "min-h-7 gap-2 py-1 text-[13px]";
-const GROUP = "[&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:pb-1";
+const GROUP = "[&_[data-slot=command-group-heading]]:text-2xs [&_[data-slot=command-group-heading]]:pb-1";
 
-/** cmdk filters on the value, so it carries the name; the id keeps two same-named projects apart. */
+/** Command filters on the value, so it carries the name; the id keeps two same-named projects apart. */
 const valueOf = (item: { readonly id: string; readonly name: string }) => `${item.name}\u0000${item.id}`;
 
 /** Whether a key press belongs to a field rather than to the page's shortcuts. */
@@ -21,7 +31,7 @@ const typing = (target: EventTarget | null) =>
 /** The current pick's check, or the same room empty, so counts line up on every row. */
 function Check({ on }: { readonly on: boolean }) {
 	return on ? (
-		<CheckIcon weight="bold" className="size-3.5 text-ink" aria-label="Current" />
+		<CheckIcon strokeWidth={2.25} className="size-3.5 text-ink" aria-label="Current" />
 	) : (
 		<span className="size-3.5 shrink-0" aria-hidden />
 	);
@@ -56,7 +66,7 @@ function Filter({
 				>
 					{icon}
 					<span className="truncate">{name}</span>
-					<CaretUpDownIcon size={12} className="shrink-0 text-ink-muted" aria-hidden />
+					<ChevronsUpDown size={12} className="shrink-0 text-ink-muted" aria-hidden />
 				</button>
 			</PopoverTrigger>
 			<PopoverContent align="end" className={`${width} p-0`}>
@@ -78,7 +88,7 @@ export function ProjectSelect({
 }) {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
-	const [highlight, setHighlight] = useState(ALL);
+	const [highlight, setHighlight] = useState<string | null>(ALL);
 
 	const active = options.filter((row) => row.prompts > 0).toSorted((a, b) => b.prompts - a.prompts);
 	const idle = options
@@ -112,7 +122,13 @@ export function ProjectSelect({
 	});
 
 	const row = (project: Project, prompts: number | undefined) => (
-		<CommandItem key={project.id} value={valueOf(project)} onSelect={() => pick(project.id)} className={ROW}>
+		<CommandItem
+			key={project.id}
+			value={valueOf(project)}
+			label={project.name}
+			onSelect={() => pick(project.id)}
+			className={ROW}
+		>
 			<Monogram id={project.id} name={project.name} />
 			<span title={project.name} className={`truncate ${prompts === undefined ? "text-ink-muted" : ""}`}>
 				{project.name}
@@ -129,7 +145,7 @@ export function ProjectSelect({
 			label="Project"
 			icon={
 				selected === undefined ? (
-					<SquaresFourIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />
+					<LayoutGrid size={14} className="shrink-0 text-ink-muted" aria-hidden />
 				) : (
 					<Monogram id={selected.id} name={selected.name} />
 				)
@@ -139,28 +155,24 @@ export function ProjectSelect({
 			onOpenChange={show}
 			width="w-96"
 		>
-			<Command loop value={highlight} onValueChange={setHighlight}>
+			<Command loop value={highlight} onValueChange={setHighlight} query={search} onQueryChange={setSearch}>
 				<div className="relative">
 					<CommandInput
 						autoFocus
-						value={search}
-						onValueChange={setSearch}
 						placeholder="Filter Projects…"
 						aria-label="Filter Projects"
 						spellCheck={false}
 						className="h-9 pr-6 text-[13px]"
 					/>
-					<kbd className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-[4px] border border-edge px-1 font-sans text-3xs text-ink-muted">
-						P
-					</kbd>
+					<Kbd className="absolute top-1/2 right-3 h-4 min-w-4 -translate-y-1/2 text-3xs">P</Kbd>
 				</div>
 				<CommandList className="max-h-80">
 					<CommandEmpty className="px-3 py-6 text-center text-xs break-words text-ink-muted">
 						No Projects Match “{search.trim()}”
 					</CommandEmpty>
 					<CommandGroup>
-						<CommandItem value={ALL} onSelect={() => pick(null)} className={ROW}>
-							<SquaresFourIcon className="size-4 text-ink-muted" aria-hidden />
+						<CommandItem value={ALL} label="All Projects" onSelect={() => pick(null)} className={ROW}>
+							<LayoutGrid className="size-4 text-ink-muted" aria-hidden />
 							<span className="truncate">All Projects</span>
 							<span
 								title={`${formatCount(sessions)} Active Sessions`}
@@ -207,7 +219,7 @@ export function MachineSelect({
 	return (
 		<Filter
 			label="Machine"
-			icon={<DesktopIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />}
+			icon={<Monitor size={14} className="shrink-0 text-ink-muted" aria-hidden />}
 			name={selected?.name ?? "All Machines"}
 			open={open}
 			onOpenChange={setOpen}
@@ -216,7 +228,7 @@ export function MachineSelect({
 			<Command loop defaultValue={selected === undefined ? ALL : valueOf(selected)}>
 				<CommandList className="max-h-80">
 					<CommandGroup>
-						<CommandItem value={ALL} onSelect={() => pick(null)} className={ROW}>
+						<CommandItem value={ALL} label="All Projects" onSelect={() => pick(null)} className={ROW}>
 							<span className="truncate">All Machines</span>
 							<span className="ml-auto" />
 							<Check on={value === null} />
@@ -225,6 +237,7 @@ export function MachineSelect({
 							<CommandItem
 								key={machine.id}
 								value={valueOf(machine)}
+								label={machine.name}
 								onSelect={() => pick(machine.id)}
 								className={ROW}
 							>

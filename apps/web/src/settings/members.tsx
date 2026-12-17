@@ -1,6 +1,6 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretDownIcon, CheckIcon, DotsThreeIcon, EnvelopeSimpleIcon, UsersIcon } from "@phosphor-icons/react";
+import { ChevronDown, Check, Ellipsis, Mail, Users } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef, useState } from "react";
@@ -17,17 +17,11 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
+import { Skeleton } from "@codeworksh/ui";
 import {
 	createInviteAtom,
 	meAtom,
@@ -39,7 +33,8 @@ import {
 	workspaceInvitesAtom,
 	workspaceMembersAtom,
 } from "../kernel/relay";
-import { Group, Page, Placeholder, quietField, Section } from "./blocks";
+import { openInShell } from "../shell/shell";
+import { Group, Page, Placeholder, Section } from "./blocks";
 import { EmptyState, SearchField } from "./controls";
 
 type Role = typeof Relay.Role.Type;
@@ -47,10 +42,10 @@ type Filter = "all" | Role | "pending";
 
 const ROLE_LABELS: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 const ROLE_ORDER: Record<Role, number> = { owner: 0, admin: 1, member: 2 };
-/** Each role's ink, light then dark; the pill's tint is mixed from it. */
+/** Each role's ink; the pill's tint is mixed from it. */
 const ROLE_INK: Record<Role, string> = {
-	owner: "light-dark(#b45309, #fbbf24)",
-	admin: "light-dark(#4f46e5, #a5b4fc)",
+	owner: "var(--cw-warning-foreground)",
+	admin: "var(--cw-info-foreground)",
 	member: "var(--cw-ink-muted)",
 };
 
@@ -131,8 +126,8 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<UsersIcon size={24} />}
-					title="Couldn’t load workspace"
+					icon={<Users size={24} aria-hidden />}
+					title="Couldn’t Load Workspace"
 					description={relayFailure(me.cause)}
 				/>
 			</Page>
@@ -144,12 +139,12 @@ export function MembersSettings({ workspaceId }: { readonly workspaceId: string 
 		return (
 			<Page title="Members">
 				<EmptyState
-					icon={<UsersIcon size={24} />}
-					title="Personal workspace"
-					description="Personal workspaces are only for you. Create a shared workspace to invite teammates."
+					icon={<Users size={24} aria-hidden />}
+					title="Personal Workspace"
+					description="Personal workspaces are only for you. Create a shared workspace to invite teammates"
 					action={
-						<Button size="sm" className="rounded-full" onClick={() => void navigate({ to: "/workspaces/join" })}>
-							Create workspace
+						<Button size="sm" onClick={() => void navigate({ to: "/workspaces/join" })}>
+							Create Workspace
 						</Button>
 					}
 				/>
@@ -240,7 +235,6 @@ function MembersView({
 	readonly membersResult: AsyncResult.AsyncResult<ReadonlyArray<Relay.Member>, unknown>;
 	readonly invitesResult: AsyncResult.AsyncResult<ReadonlyArray<Relay.Invite>, unknown> | undefined;
 }) {
-	const navigate = useNavigate();
 	const updateRole = useAtomSet(updateMemberRoleAtom, { mode: "promise" });
 	const removeMember = useAtomSet(removeMemberAtom, { mode: "promise" });
 	const resendInvite = useAtomSet(resendInviteAtom, { mode: "promise" });
@@ -325,7 +319,7 @@ function MembersView({
 			.then(() => {
 				if (leaving) {
 					toast.success("Left Workspace", { description: workspace.name });
-					void navigate({ to: "/", replace: true });
+					openInShell("codework://newtab", { where: "current", focus: true });
 				} else {
 					toast.success("Member Removed", { description: nameOf(current.member) });
 				}
@@ -354,26 +348,26 @@ function MembersView({
 				title="People"
 				count={membersLoading ? undefined : shownMembers.length + shownInvites.length}
 				action={
-					<div className="flex items-center gap-2">
-						<div className="w-52">
+					<div className="flex max-w-full flex-wrap items-center gap-2">
+						<div className="min-w-32 flex-1 basis-52">
 							<SearchField value={query} onChange={setQuery} label="Search people" placeholder="Search" />
 						</div>
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
+						<Menu>
+							<MenuTrigger asChild>
 								<Button
 									variant="outline"
 									size="sm"
 									// Wide enough for the longest view, so picking one never moves the search beside it.
-									className="h-8 w-34 justify-between gap-1.5 border-edge bg-frame-top pr-2 pl-2.5 shadow-none"
+									className="h-9 w-34 justify-between gap-1.5 border-edge bg-frame-top pr-2 pl-2.5 shadow-none"
 									aria-label={`Show: ${FILTERS[filter]}`}
 								>
 									{FILTERS[filter]}
-									<CaretDownIcon size={11} className="text-ink-muted" aria-hidden />
+									<ChevronDown size={11} className="text-ink-muted" aria-hidden />
 								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="end" className="min-w-0">
+							</MenuTrigger>
+							<MenuContent align="end" className="min-w-0">
 								{filters.map((option) => (
-									<DropdownMenuItem
+									<MenuItem
 										key={option}
 										onSelect={() => {
 											if (option === filter) return;
@@ -384,12 +378,12 @@ function MembersView({
 									>
 										<span className="flex-1">{FILTERS[option]}</span>
 										<span className="flex w-3.5 justify-end">
-											{filter === option && <CheckIcon size={13} aria-hidden />}
+											{filter === option && <Check size={13} aria-hidden />}
 										</span>
-									</DropdownMenuItem>
+									</MenuItem>
 								))}
-							</DropdownMenuContent>
-						</DropdownMenu>
+							</MenuContent>
+						</Menu>
 					</div>
 				}
 			>
@@ -397,8 +391,8 @@ function MembersView({
 					<RowsPlaceholder rows={3} />
 				) : membersFailed ? (
 					<EmptyState
-						icon={<UsersIcon size={24} />}
-						title="Couldn’t load members"
+						icon={<Users size={24} aria-hidden />}
+						title="Couldn’t Load Members"
 						description={relayFailure(membersResult.cause)}
 					/>
 				) : (
@@ -414,12 +408,10 @@ function MembersView({
 							<div
 								// As tall as the full list, up to five rows, so a view with nobody in it doesn't collapse the page.
 								style={{ minHeight: Math.min(members.length + (canManage ? invites.length : 0), 5) * 64 + 2 }}
-								className="flex flex-col items-center justify-center gap-3 rounded-[10px] border border-edge/60 px-5 py-8"
+								className="flex flex-col items-center justify-center gap-3 rounded-lg border border-edge/60 px-5 py-8"
 							>
 								<span aria-hidden className="size-18 bg-ink-muted" style={GLOBE} />
-								<p className="text-ink-muted">
-									No matching {filter === "all" ? "people" : FILTERS[filter].toLowerCase()}
-								</p>
+								<p className="text-ink-muted">No Matching {filter === "all" ? "People" : FILTERS[filter]}</p>
 							</div>
 						) : (
 							<Group>
@@ -454,14 +446,14 @@ function MembersView({
 					</div>
 				)}
 				{canManage && !membersLoading && members.length === 1 && invites.length === 0 && (
-					<p className="px-1 text-xs text-ink-muted">Just you so far. Invite teammates by email above.</p>
+					<p className="px-1 text-xs text-ink-muted">Just you so far. Invite teammates by email above</p>
 				)}
 			</Section>
 
 			<AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle>
+						<AlertDialogTitle className="wrap-break-word">
 							{confirming?.kind === "revoke"
 								? "Revoke Invite?"
 								: confirming?.kind === "leave"
@@ -547,7 +539,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 			<label htmlFor="invite-emails" className="text-xs font-medium text-ink-secondary">
 				Invite by Email
 			</label>
-			<div className="flex gap-2">
+			<div className="flex flex-wrap gap-2">
 				<Input
 					ref={field}
 					id="invite-emails"
@@ -576,7 +568,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 					data-lpignore="true"
 					aria-invalid={failures.length > 0 || undefined}
 					aria-describedby="invite-emails-note"
-					className={`h-9 flex-1 bg-frame-top ${quietField}`}
+					className="h-9 flex-1 bg-frame-top sm:h-9"
 				/>
 				<Button type="submit" className="h-9 min-w-28 tabular-nums" disabled={emails.length === 0 || sending}>
 					{sending ? "Sending…" : emails.length > 1 ? `Send ${emails.length} Invites` : "Send Invite"}
@@ -592,7 +584,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 				</ul>
 			) : (
 				<p id="invite-emails-note" className="text-xs text-ink-muted">
-					Invites join as Member. Separate several with commas.
+					Invites join as Member. Separate several with commas
 				</p>
 			)}
 		</form>
@@ -600,7 +592,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 }
 
 /** A row's frame: a capped identity column, then the role and actions columns at fixed widths so every row lines up. */
-const ROW = "flex min-h-16 items-center gap-4 py-3 pr-3 pl-5 transition-opacity duration-150 ease-out";
+const ROW = "flex min-h-16 items-center gap-4 px-4 py-3 transition-opacity duration-150 ease-(--ease-out)";
 const MENU_ITEM = "min-h-7 gap-3 py-0.5 pr-2 whitespace-nowrap";
 const PILL =
 	"inline-flex h-6 items-center gap-1 rounded-md bg-[color-mix(in_oklab,currentColor_12%,transparent)] px-2 text-xs font-medium";
@@ -648,46 +640,46 @@ function MemberRow({
 						{ROLE_LABELS[member.role]}
 					</span>
 				) : (
-					<DropdownMenu>
-						<DropdownMenuTrigger
+					<Menu>
+						<MenuTrigger
 							aria-label={`Role of ${name}: ${ROLE_LABELS[member.role]}`}
 							disabled={locked}
 							style={ink}
 							// The pill is 24px; its click target bleeds to 40px tall without reaching the row's other controls.
-							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:pointer-events-none data-[state=open]:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
+							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] disabled:pointer-events-none data-open:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
 						>
 							{ROLE_LABELS[member.role]}
-							<CaretDownIcon size={10} weight="bold" className="opacity-60" aria-hidden />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="min-w-0">
+							<ChevronDown size={10} strokeWidth={2.25} className="opacity-60" aria-hidden />
+						</MenuTrigger>
+						<MenuContent align="end" className="min-w-0">
 							{roles.map((role) => (
-								<DropdownMenuItem key={role} onSelect={() => onRole(role)} className={MENU_ITEM}>
+								<MenuItem key={role} onSelect={() => onRole(role)} className={MENU_ITEM}>
 									<span className="flex-1">{ROLE_LABELS[role]}</span>
 									<span className="flex w-3.5 justify-end">
-										{member.role === role && <CheckIcon size={13} aria-hidden />}
+										{member.role === role && <Check size={13} aria-hidden />}
 									</span>
-								</DropdownMenuItem>
+								</MenuItem>
 							))}
-						</DropdownMenuContent>
-					</DropdownMenu>
+						</MenuContent>
+					</Menu>
 				)}
 			</div>
 			<div className="flex w-7 shrink-0 justify-end">
 				{(onRemove !== undefined || onLeave !== undefined) && (
-					<DropdownMenu>
+					<Menu>
 						<MoreTrigger label={`More for ${name}`} disabled={locked} />
-						<DropdownMenuContent align="end" className="min-w-0">
+						<MenuContent align="end" className="min-w-0">
 							{onRemove !== undefined ? (
-								<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onRemove}>
+								<MenuItem variant="destructive" className={MENU_ITEM} onSelect={onRemove}>
 									Remove from Workspace
-								</DropdownMenuItem>
+								</MenuItem>
 							) : (
-								<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onLeave}>
+								<MenuItem variant="destructive" className={MENU_ITEM} onSelect={() => onLeave?.()}>
 									Leave Workspace
-								</DropdownMenuItem>
+								</MenuItem>
 							)}
-						</DropdownMenuContent>
-					</DropdownMenu>
+						</MenuContent>
+					</Menu>
 				)}
 			</div>
 		</div>
@@ -713,7 +705,7 @@ function InviteRow({
 		<div className={`${ROW} ${busy ? "opacity-50" : ""}`}>
 			<div className="flex min-w-0 flex-1 items-center gap-3">
 				<span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-ink/6 text-ink-muted">
-					<EnvelopeSimpleIcon size={13} />
+					<Mail size={13} />
 				</span>
 				<div className="flex max-w-72 min-w-0 flex-col gap-0.5">
 					<span className="truncate text-ink-secondary" title={invite.email}>
@@ -731,18 +723,18 @@ function InviteRow({
 				</span>
 			</div>
 			<div className="flex w-7 shrink-0 justify-end">
-				<DropdownMenu>
+				<Menu>
 					<MoreTrigger label={`More for ${invite.email}`} disabled={locked} />
-					<DropdownMenuContent align="end" className="min-w-0">
-						<DropdownMenuItem className={MENU_ITEM} onSelect={onResend}>
+					<MenuContent align="end" className="min-w-0">
+						<MenuItem className={MENU_ITEM} onSelect={onResend}>
 							Resend Invite
-						</DropdownMenuItem>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem variant="destructive" className={MENU_ITEM} onSelect={onRevoke}>
+						</MenuItem>
+						<MenuSeparator />
+						<MenuItem variant="destructive" className={MENU_ITEM} onSelect={onRevoke}>
 							Revoke Invite
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 			</div>
 		</div>
 	);
@@ -751,7 +743,7 @@ function InviteRow({
 /** A row's "…" button; its 28px face takes clicks across 40px. */
 function MoreTrigger({ label, disabled }: { readonly label: string; readonly disabled: boolean }) {
 	return (
-		<DropdownMenuTrigger asChild>
+		<MenuTrigger asChild>
 			<Button
 				variant="ghost"
 				size="icon-sm"
@@ -759,9 +751,9 @@ function MoreTrigger({ label, disabled }: { readonly label: string; readonly dis
 				aria-label={label}
 				className="relative text-ink-muted before:absolute before:-inset-1.5 hover:text-ink"
 			>
-				<DotsThreeIcon size={16} weight="bold" aria-hidden />
+				<Ellipsis size={16} strokeWidth={2.25} aria-hidden />
 			</Button>
-		</DropdownMenuTrigger>
+		</MenuTrigger>
 	);
 }
 

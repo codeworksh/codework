@@ -1,14 +1,15 @@
-import { ArrowClockwiseIcon, ArrowCounterClockwiseIcon, MinusIcon, PlusIcon } from "@phosphor-icons/react";
+import { RotateCw, RotateCcw, Minus, Plus } from "lucide-react";
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DEFAULT_SERVER_HEALTH } from "@codeworksh/contract";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, Skeleton } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { serversAtom } from "../../kernel/servers";
 import { Row, SavingInput } from "../blocks";
+import { FieldError } from "../controls";
 
 const checkAtom = Server.mutation("servers.check");
 const healthKey = ["health"];
@@ -30,11 +31,8 @@ export function CheckAgain() {
 			className="text-ink-muted"
 			onClick={() => runCheck({ payload: undefined })}
 		>
-			<ArrowClockwiseIcon
-				className={`size-3.5 ${checking ? "animate-spin motion-reduce:animate-none" : ""}`}
-				aria-hidden
-			/>
-			<span className="hidden @min-[640px]:inline">
+			<RotateCw className={`size-3.5 ${checking ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden />
+			<span className="hidden tabular-nums @min-[560px]:inline">
 				{checking ? "Checking…" : <Checked at={AsyncResult.isSuccess(servers) ? servers.value : undefined} />}
 			</span>
 		</Button>
@@ -47,17 +45,20 @@ const STEP = 30;
 export function HealthInterval() {
 	const result = useAtomValue(healthAtom);
 	const save = useAtomSet(setHealthAtom, { mode: "promise" });
+	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const interval = AsyncResult.isSuccess(result) ? result.value.interval : undefined;
 	const set = (seconds: number) => {
+		if (saving) return;
 		setError(null);
-		save({ payload: { interval: seconds }, reactivityKeys: healthKey }).catch((cause: unknown) =>
-			setError(messageOf(cause)),
-		);
+		setSaving(true);
+		save({ payload: { interval: seconds }, reactivityKeys: healthKey })
+			.catch((cause: unknown) => setError(messageOf(cause)))
+			.finally(() => setSaving(false));
 	};
 	const commit = (typed: string) => {
 		const seconds = Number(typed);
-		if (!Number.isInteger(seconds) || seconds < 0) return setError("Use whole seconds, or 0 to turn it off.");
+		if (!Number.isInteger(seconds) || seconds < 0) return setError("Use whole seconds, or 0 to turn it off");
 		set(seconds);
 	};
 	return (
@@ -67,48 +68,60 @@ export function HealthInterval() {
 					Health Check Interval
 					{/* Always there and only shown off the default, so the row never changes height. */}
 					<Button
+						type="button"
 						size="icon-xs"
 						variant="ghost"
 						aria-label="Reset health check interval to default"
 						title="Reset to Default"
-						disabled={interval === undefined || interval === DEFAULT_SERVER_HEALTH.interval}
+						disabled={saving || interval === undefined || interval === DEFAULT_SERVER_HEALTH.interval}
 						className="-my-1 disabled:invisible"
 						onClick={() => set(DEFAULT_SERVER_HEALTH.interval)}
 					>
-						<ArrowCounterClockwiseIcon />
+						<RotateCcw aria-hidden />
 					</Button>
 				</span>
 			}
-			description={error ?? "Refreshes CLI versions and response times; 0 turns it off"}
+			description={
+				error !== null ? (
+					<FieldError>{error}</FieldError>
+				) : (
+					"Checks CLI versions and response times. Set to 0 to turn off checks"
+				)
+			}
 		>
-			{interval !== undefined && (
+			{interval === undefined ? (
+				<Skeleton aria-hidden className="h-9 w-44 shrink-0" />
+			) : (
 				<div className="flex shrink-0 items-center gap-2">
 					{/* One control: the buttons share the field's border, so − 300 + reads as a single stepper. */}
-					<div className="flex h-8 items-stretch rounded-lg border border-edge transition-[color,box-shadow] has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50">
+					<div className="flex h-9 items-stretch rounded-lg border border-edge transition-[color,box-shadow] duration-150 ease-(--ease-out) has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-ring/50">
 						<Button
+							type="button"
 							size="icon"
 							variant="ghost"
 							aria-label="Decrease health check interval"
-							disabled={interval === 0}
-							className="h-full w-8 rounded-none rounded-l-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
+							disabled={saving || interval === 0}
+							className="h-full w-8 rounded-none rounded-l-md text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(Math.max(0, interval - STEP))}
 						>
-							<MinusIcon />
+							<Minus aria-hidden />
 						</Button>
 						<SavingInput
 							value={String(interval)}
 							label="Health check interval in seconds"
-							className="h-full w-14 rounded-none border-0 border-x border-edge bg-transparent px-1 text-center tabular-nums shadow-none focus-visible:border-edge focus-visible:ring-0 dark:bg-transparent"
+							className="h-full w-14 rounded-none border-0 border-x border-edge bg-transparent px-1 text-center tabular-nums shadow-none focus-visible:border-edge focus-visible:ring-0 sm:h-full dark:bg-transparent"
 							onCommit={commit}
 						/>
 						<Button
+							type="button"
 							size="icon"
 							variant="ghost"
 							aria-label="Increase health check interval"
-							className="h-full w-8 rounded-none rounded-r-[7px] text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
+							disabled={saving}
+							className="h-full w-8 rounded-none rounded-r-md text-ink-muted hover:text-ink focus-visible:ring-inset [&_svg]:size-3.5"
 							onClick={() => set(interval + STEP)}
 						>
-							<PlusIcon />
+							<Plus aria-hidden />
 						</Button>
 					</div>
 					<span className="text-xs text-ink-muted">seconds</span>

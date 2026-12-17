@@ -328,6 +328,7 @@ it("a follow-up queued behind a reply is a pending inbox row until it is promote
 		thread_id: ref.threadId,
 		delivery: "followUp",
 		text: "Queued",
+		skills: null,
 		admitted_seq: prompt!.admittedSeq,
 		created_at: prompt!.createdAt,
 	});

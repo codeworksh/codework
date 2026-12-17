@@ -1,4 +1,4 @@
-import { ClockIcon, DownloadSimpleIcon, type Icon, WarningCircleIcon, WarningIcon, XIcon } from "@phosphor-icons/react";
+import { Clock, Download, type LucideIcon as Icon, AlertCircle, AlertTriangle, X } from "lucide-react";
 import { useLast } from "@/hooks/last";
 
 /**
@@ -20,30 +20,30 @@ export interface NoticeAction {
 }
 
 const tones: Record<Notice["tone"], { readonly icon: Icon; readonly text: string; readonly surface: string }> = {
-	// A faint tint and border of the tone's color over the composer's tray surface.
+	// Icons distinguish severity without relying on color.
 	error: {
-		icon: WarningCircleIcon,
-		text: "text-destructive",
-		surface: "border-destructive/30 bg-[color-mix(in_oklab,var(--color-destructive)_8%,var(--color-frame))]",
+		icon: AlertCircle,
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 	warning: {
-		icon: WarningIcon,
-		text: "text-warning",
-		surface: "border-warning/30 bg-[color-mix(in_oklab,var(--color-warning)_8%,var(--color-frame))]",
+		icon: AlertTriangle,
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 	info: {
-		icon: DownloadSimpleIcon,
+		icon: Download,
 		text: "text-ink-muted",
 		surface: "border-edge bg-frame",
 	},
 	expired: {
-		icon: ClockIcon,
-		text: "text-warning",
-		surface: "border-warning/30 bg-[color-mix(in_oklab,var(--color-warning)_8%,var(--color-frame))]",
+		icon: Clock,
+		text: "text-ink",
+		surface: "border-input bg-frame",
 	},
 };
 
-/** The tone's tint and border, for a notice set on a surface of its own. */
+/** The tone's surface and border, for a notice set on a surface of its own. */
 export const noticeSurface = (tone: Notice["tone"]) => tones[tone].surface;
 
 /**
@@ -61,10 +61,10 @@ function NoticeCard({
 	return (
 		<div
 			role="alert"
-			className={`flex items-start gap-2 rounded-xl border ${surface} px-3 py-2 transition-[transform,opacity] duration-180 ease-out starting:translate-y-1 starting:opacity-0`}
+			className={`flex items-start gap-2 rounded-xl border ${surface} px-3 py-2 transition-[translate,opacity] duration-180 ease-out starting:translate-y-1 starting:opacity-0`}
 		>
 			{/* Centered on the title's line, so a two-line description does not pull it down. */}
-			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} weight="bold" aria-hidden />
+			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} strokeWidth={2.25} aria-hidden />
 			<div className="min-w-0 flex-1">
 				<p className="text-ui font-medium text-ink">{title}</p>
 				{description !== undefined && (
@@ -79,9 +79,9 @@ function NoticeCard({
 					type="button"
 					disabled={action.disabled}
 					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-md border border-edge px-2 py-0.5 text-xs font-medium text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 enabled:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+					className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-md border border-edge px-2 py-0.5 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
 				>
-					{action.icon !== undefined && <action.icon className="size-3" weight="bold" aria-hidden />}
+					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
 					{action.label}
 				</button>
 			))}
@@ -90,9 +90,9 @@ function NoticeCard({
 					type="button"
 					aria-label="Dismiss"
 					onClick={onDismiss}
-					className="-mr-1 grid size-5 shrink-0 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink active:scale-95"
+					className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
 				>
-					<XIcon className="size-3.5" aria-hidden />
+					<X className="size-3.5" aria-hidden />
 				</button>
 			)}
 		</div>
@@ -116,7 +116,7 @@ export function NoticeLine({
 			role="alert"
 			className="group flex max-w-full items-start gap-2 text-ui transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0"
 		>
-			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} weight="bold" aria-hidden />
+			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} strokeWidth={2.25} aria-hidden />
 			<p className="min-w-0 text-ink-muted">
 				<span className="font-medium text-ink">{title}</span>
 				{description !== undefined && <span> · {description}</span>}
@@ -127,9 +127,9 @@ export function NoticeLine({
 					type="button"
 					disabled={action.disabled}
 					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 enabled:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+					className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
 				>
-					{action.icon !== undefined && <action.icon className="size-3" weight="bold" aria-hidden />}
+					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
 					{action.label}
 				</button>
 			))}
@@ -138,9 +138,9 @@ export function NoticeLine({
 					type="button"
 					aria-label="Dismiss"
 					onClick={onDismiss}
-					className="grid size-5 shrink-0 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color,opacity] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 active:scale-95 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
+					className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color,opacity] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 motion-safe:enabled:active:scale-[0.96] pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
 				>
-					<XIcon className="size-3.5" aria-hidden />
+					<X className="size-3.5" aria-hidden />
 				</button>
 			)}
 		</div>

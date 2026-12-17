@@ -17,6 +17,7 @@ import { Kv } from "./kv.ts";
 import { Migrator } from "./migrator.ts";
 import { Servers } from "./servers.ts";
 import { Sync } from "./sync.ts";
+import { UiMcp } from "./uimcp.ts";
 import { Widgets } from "./widgets.ts";
 
 /**
@@ -120,8 +121,8 @@ export const layer = Layer.unwrap(
 		).pipe(
 			// The servers' status is checked from launch, so the first page already has it.
 			Layer.provide(
-				// Health times each check's call over Sync's connections.
-				Health.layer.pipe(
+				// Health times each check's call over Sync's connections; UiMcp shares Event, Kv, Sync and Codework.
+				Layer.merge(Health.layer, UiMcp.layer).pipe(
 					Layer.provideMerge(Sync.layer),
 					Layer.provideMerge(Migrator.layer()),
 					Layer.provideMerge(Layer.mergeAll(Event.layer, Kv.layer, Codework.layer)),

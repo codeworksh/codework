@@ -329,6 +329,99 @@ export const discover = Effect.fnUntraced(function* (fs: SandboxFileSystem.Inter
 	return Array.from(skillMap.values());
 });
 
+const stripFrontmatter = (raw: string): string => {
+	const normalized = normalizeNewlines(stripBom(raw));
+	if (!normalized.startsWith("---")) return normalized;
+	const endIndex = normalized.indexOf("\n---", 3);
+	if (endIndex === -1) return normalized;
+	return normalized.slice(endIndex + 4).replace(/^\n+/, "");
+};
+
+const SKILL_FILE_SAMPLE_LIMIT = 10;
+
+const sampleSkillFiles = Effect.fnUntraced(function* (
+	fs: SandboxFileSystem.Interface,
+	baseDir: string,
+	skillFileName: string,
+	limit = SKILL_FILE_SAMPLE_LIMIT,
+) {
+	const collected: string[] = [];
+	const queue: Array<string> = [baseDir];
+	while (queue.length > 0 && collected.length < limit) {
+		const dir = queue.shift()!;
+		const listed = yield* fs.readdir(dir).pipe(Effect.option);
+		if (Option.isNone(listed)) continue;
+		const entries = [...listed.value].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+		for (const name of entries) {
+			if (collected.length >= limit) break;
+			if (name.startsWith(".") || name === "node_modules") continue;
+			if (dir === baseDir && name === skillFileName) continue;
+			const fullPath = posix.join(dir, name);
+			const stat = yield* fs.stat(fullPath).pipe(Effect.option);
+			if (Option.isNone(stat)) continue;
+			if (stat.value.isDirectory) {
+				queue.push(fullPath);
+			} else if (stat.value.isFile) {
+				collected.push(posix.relative(baseDir, fullPath));
+			}
+		}
+	}
+	return collected;
+});
+
+/**
+ * Format a single materialized skill as `<skill_content>` for injection into a user message.
+ */
+const formatSkillContent = (skill: Skill, rawContent: string, files: ReadonlyArray<string>): string => {
+	const body = stripFrontmatter(rawContent).trim();
+	const lines = [`<skill_content name="${escapeXml(skill.name)}">`, body, "", `Skill directory: ${skill.baseDir}`];
+	if (files.length > 0) {
+		lines.push("Files in this skill directory:");
+		for (const file of files) lines.push(`- ${file}`);
+	}
+	lines.push("</skill_content>");
+	return lines.join("\n");
+};
+
+/**
+ * Resolve explicit user-attached skill names from the mounted sandbox (including hidden skills with
+ * `disableModelInvocation: true`). Unknown or unreadable skills are logged and skipped.
+ */
+export const materialize = Effect.fn("Skill.materialize")(function* (
+	fs: SandboxFileSystem.Interface,
+	directory: string,
+	names: ReadonlyArray<string>,
+) {
+	if (names.length === 0) return [] as ReadonlyArray<{ readonly name: string; readonly text: string }>;
+	const unique: string[] = [];
+	const seen = new Set<string>();
+	for (const name of names) {
+		if (!seen.has(name)) {
+			seen.add(name);
+			unique.push(name);
+		}
+	}
+	const discovered = yield* discover(fs, directory);
+	const byName = new Map(discovered.map((skill) => [skill.name, skill] as const));
+	const resolved: Array<{ readonly name: string; readonly text: string }> = [];
+	for (const name of unique) {
+		const skill = byName.get(name);
+		if (skill === undefined) {
+			yield* Effect.logWarning(`attached skill "${name}" was not found in ${directory}`);
+			continue;
+		}
+		const raw = yield* fs.readFile(skill.filePath).pipe(
+			Effect.tapError((error) => Effect.logWarning(`could not read attached skill ${skill.filePath}`, error.cause)),
+			Effect.option,
+		);
+		if (Option.isNone(raw)) continue;
+		const files =
+			posix.basename(skill.filePath) === "SKILL.md" ? yield* sampleSkillFiles(fs, skill.baseDir, "SKILL.md") : [];
+		resolved.push({ name: skill.name, text: formatSkillContent(skill, raw.value, files) });
+	}
+	return resolved;
+});
+
 const escapeXml = (str: string): string =>
 	str
 		.replaceAll("&", "&amp;")
@@ -356,6 +449,7 @@ const formatSkillsForPrompt = (
 				? "Use bash to load a skill's file when the task matches its description."
 				: "Load a skill's file when the task matches its description.",
 		"When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+		'When a user message includes a <skill_content name="..."> block, that skill is already loaded; follow it directly without reading its SKILL.md again.',
 		"",
 		"<available_skills>",
 	];

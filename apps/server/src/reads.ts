@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
 	type AllThreads,
@@ -31,6 +31,7 @@ const decodePart = Schema.decodeUnknownEffect(Schema.fromJsonString(Part));
 const decodeRunError = Schema.decodeUnknownEffect(Schema.fromJsonString(RunError));
 const decodeEntry = Schema.decodeUnknownEffect(HistoryEntry);
 const decodePrompt = Schema.decodeUnknownEffect(QueuedPrompt);
+const decodeSkillsJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
 const decodeThread = Schema.decodeUnknownEffect(LineThread);
 
 const model = (provider: string | null, id: string | null) =>
@@ -97,6 +98,8 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 		modelProvider: string | null;
 		modelId: string | null;
 		runState: SidebarSession["runState"];
+		runOutcome: NonNullable<SidebarSession["runOutcome"]> | null;
+		runError: string | null;
 		status: SidebarSession["status"];
 		priority: SidebarSession["priority"];
 		createdAt: number;
@@ -105,7 +108,7 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 		SELECT session.id, session.machine_id, space.project_id, space.kind AS space_kind,
 			COALESCE(thread.color, session.color) AS color,
 			session.dir, session.hostdir, space.env IS NULL AS on_host, thread.id AS thread_id, thread.title, thread.model_provider,
-			thread.model_id, thread.run_state, thread.status, thread.priority, thread.created_at,
+			thread.model_id, thread.run_state, thread.run_outcome, thread.run_error, thread.status, thread.priority, thread.created_at,
 			(SELECT MAX(activity.updated_at) FROM thread AS activity
 				WHERE activity.session_id = session.id AND activity.deleted_at IS NULL) AS updated_at
 		FROM session
@@ -132,6 +135,8 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 			title: row.title ?? UNTITLED,
 			...model(row.modelProvider, row.modelId),
 			runState: row.runState,
+			...(row.runOutcome === null ? {} : { runOutcome: row.runOutcome }),
+			...(row.runError === null ? {} : { runError: yield* decodeRunError(row.runError) }),
 			status: row.status,
 			priority: row.priority,
 			created: row.createdAt,
@@ -211,6 +216,8 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 			projectId: string;
 			projectName: string;
 			runState: ListedThread["runState"];
+			runOutcome: NonNullable<ListedThread["runOutcome"]> | null;
+			runError: string | null;
 			status: ThreadStatus;
 			priority: Priority;
 			groupingId: string | null;
@@ -220,7 +227,7 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 		}
 	>`
 		SELECT thread.id, thread.session_id, thread.origin_kind, thread.origin_thread_id, thread.title,
-			machine.id AS machine_id, ${sql.literal(MACHINE)}, project.id AS project_id, project.name AS project_name, thread.run_state, thread.status, thread.priority,
+			machine.id AS machine_id, ${sql.literal(MACHINE)}, project.id AS project_id, project.name AS project_name, thread.run_state, thread.run_outcome, thread.run_error, thread.status, thread.priority,
 			thread.grouping_id, thread.ordering, COALESCE(thread.color, session.color) AS color, thread.updated_at
 		FROM thread
 		JOIN session ON session.id = thread.session_id
@@ -234,22 +241,28 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 		SELECT id, name, color, ordering FROM grouping ORDER BY ordering
 	`;
 	const titleOf = titles(rows);
-	const listed = rows.map((row): ListedThread => ({
-		id: row.id,
-		sessionId: row.sessionId,
-		originKind: row.originKind,
-		originThreadId: row.originThreadId,
-		title: titleOf(row) ?? UNTITLED,
-		machine: { id: row.machineId, name: machineName(row) },
-		project: { id: row.projectId, name: row.projectName },
-		runState: row.runState,
-		status: row.status,
-		priority: row.priority,
-		groupingId: row.groupingId,
-		ordering: row.ordering,
-		color: row.color,
-		updatedAt: row.updatedAt,
-	}));
+	const listed = yield* Effect.forEach(rows, (row) =>
+		Effect.gen(function* (): Effect.fn.Return<ListedThread, unknown, never> {
+			return {
+				id: row.id,
+				sessionId: row.sessionId,
+				originKind: row.originKind,
+				originThreadId: row.originThreadId,
+				title: titleOf(row) ?? UNTITLED,
+				machine: { id: row.machineId, name: machineName(row) },
+				project: { id: row.projectId, name: row.projectName },
+				runState: row.runState,
+				...(row.runOutcome === null ? {} : { runOutcome: row.runOutcome }),
+				...(row.runError === null ? {} : { runError: yield* decodeRunError(row.runError) }),
+				status: row.status,
+				priority: row.priority,
+				groupingId: row.groupingId,
+				ordering: row.ordering,
+				color: row.color,
+				updatedAt: row.updatedAt,
+			};
+		}),
+	);
 	const lists: Array<ThreadList> =
 		by === "status"
 			? STATUSES.map((status) => ({
@@ -291,6 +304,8 @@ interface EntryRow {
 	readonly seq: number;
 	readonly type: string;
 	readonly state: string;
+	readonly modelProvider: string | null;
+	readonly modelId: string | null;
 	readonly error: string | null;
 	readonly size: number;
 	readonly createdAt: number;
@@ -298,7 +313,7 @@ interface EntryRow {
 }
 
 const ENTRY_COLUMNS =
-	"entry.id, entry.thread_id, entry.seq, entry.type, entry.state, entry.error, entry.size, entry.created_at, entry.updated_at";
+	"entry.id, entry.thread_id, entry.seq, entry.type, entry.state, entry.model_provider, entry.model_id, entry.error, entry.size, entry.created_at, entry.updated_at";
 
 /** Entry rows as the wire's entries, with their parts. */
 const withParts = (rows: ReadonlyArray<EntryRow>) =>
@@ -315,11 +330,14 @@ const withParts = (rows: ReadonlyArray<EntryRow>) =>
 			list.push(yield* decodePart(part.data));
 			byEntry.set(part.entryId, list);
 		}
-		return yield* Effect.forEach(rows, ({ type, error, ...row }) =>
+		return yield* Effect.forEach(rows, ({ type, modelProvider, modelId, error, ...row }) =>
 			decodeEntry({
 				...row,
 				role: type,
 				parts: byEntry.get(row.id) ?? [],
+				...(typeof modelProvider === "string" && typeof modelId === "string"
+					? { model: { provider: modelProvider, id: modelId } }
+					: {}),
 				...(error === null ? {} : { error }),
 			}),
 		);
@@ -394,7 +412,7 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 			limit <= 0
 				? []
 				: yield* sql<EntryRow>`
-					SELECT id, thread_id, seq, type, state, error, size, created_at, updated_at FROM (
+					SELECT id, thread_id, seq, type, state, model_provider, model_id, error, size, created_at, updated_at FROM (
 						SELECT *, SUM(size) OVER newest AS total, ROW_NUMBER() OVER newest AS n FROM (
 							${lineOf}
 							SELECT ${sql.literal(ENTRY_COLUMNS)}
@@ -424,9 +442,10 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 			id: string;
 			delivery: string;
 			text: string;
+			skills: string | null;
 			admittedSeq: number;
 			createdAt: number;
-		}>`SELECT id, delivery, text, admitted_seq, created_at FROM inbox WHERE thread_id = ${row.id} ORDER BY admitted_seq`;
+		}>`SELECT id, delivery, text, skills, admitted_seq, created_at FROM inbox WHERE thread_id = ${row.id} ORDER BY admitted_seq`;
 		const lastRun =
 			row.runStartedAt === null
 				? {}
@@ -457,7 +476,13 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 		return {
 			thread,
 			entries: yield* withParts(page),
-			inbox: yield* Effect.forEach(inbox, (prompt) => decodePrompt(prompt)),
+			inbox: yield* Effect.forEach(inbox, ({ skills, ...prompt }) => {
+				const parsed = skills === null ? Option.none() : decodeSkillsJson(skills);
+				return decodePrompt({
+					...prompt,
+					...(Option.isSome(parsed) && parsed.value.length > 0 ? { skills: parsed.value } : {}),
+				});
+			}),
 			more: older !== undefined && older.found === 1,
 			floor: row.floor,
 		} satisfies ThreadLine;

@@ -1,22 +1,22 @@
+import {
+	Command,
+	CommandEmpty,
+	CommandGroup,
+	CommandInput,
+	CommandItem,
+	CommandList,
+	menuSurfaceClass,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@codeworksh/ui";
 import type { ServerStatus } from "@codeworksh/contract";
 import { useAtomValue } from "@effect/atom-react";
-import {
-	CaretDownIcon,
-	CaretRightIcon,
-	CheckIcon,
-	DesktopIcon,
-	GearSixIcon,
-	HardDrivesIcon,
-	LaptopIcon,
-	MagnifyingGlassIcon,
-	PlusIcon,
-} from "@phosphor-icons/react";
-import { useNavigate } from "@tanstack/react-router";
-import { Command as CommandPrimitive } from "cmdk";
+import { ChevronDown, ChevronRight, Check, Monitor, Settings, HardDrive, Laptop, Search, Plus } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, type Ref, useRef, useState } from "react";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { useNowMinute } from "@/hooks/now";
 import { serversAtom } from "../kernel/servers";
 import {
@@ -28,6 +28,7 @@ import {
 	useWorkspaceMachines,
 } from "../settings/machines/shared";
 import { machineAtom } from "../landing/place";
+import { openInShell } from "../shell/shell";
 import { projectsAtom } from "../widgets/session/projects";
 import { ago } from "../widgets/time";
 
@@ -59,10 +60,11 @@ export interface MachineEntry {
 const RECENT = 3;
 // Long enough to cross a neighbouring row on the way to the open submenu.
 const SWITCH_DELAY = 150;
-// A row is h-7; the submenu adds its padding and border, and lists at most this much before scrolling.
+// A row is min-h-7 (28px); SUB_CHROME is 4px padding + 1px border on top and bottom.
 const ROW_HEIGHT = 28;
 const SUB_CHROME = 10;
 const SUB_LIST = 288;
+const SUB_WIDTH = 256;
 const EDGE = 8;
 
 const isReady = (machine: MachineEntry) => machine.availability.kind === "ready";
@@ -241,20 +243,19 @@ function MachineIcon({
 }) {
 	const classes = `shrink-0 ${className}`;
 	if (machine.os === "darwin" || (machine.relation === "local" && machine.os === null))
-		return <LaptopIcon className={classes} aria-hidden />;
-	if (machine.os === "win32") return <DesktopIcon className={classes} aria-hidden />;
-	return <HardDrivesIcon className={classes} aria-hidden />;
+		return <Laptop className={classes} aria-hidden />;
+	if (machine.os === "win32") return <Monitor className={classes} aria-hidden />;
+	return <HardDrive className={classes} aria-hidden />;
 }
 
 /** A quiet selector above the composer: no fill until hovered or open. */
 export const headerTrigger =
-	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] data-[state=open]:bg-selection data-[state=open]:text-ink";
+	"group flex h-7 min-w-0 max-w-64 shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-selection data-open:text-ink";
 
-const panel = "rounded-xl border-ink/10 bg-popover/95 p-0 shadow-(--cw-menu-shadow) backdrop-blur-xl";
 const heading =
-	"**:[[cmdk-group-heading]]:truncate **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:pt-2 **:[[cmdk-group-heading]]:pb-0.5 **:[[cmdk-group-heading]]:text-3xs **:[[cmdk-group-heading]]:text-ink-muted";
+	"**:[[data-slot=command-group-label]]:truncate **:[[data-slot=command-group-label]]:px-2 **:[[data-slot=command-group-label]]:py-1 **:[[data-slot=command-group-label]]:text-xs **:[[data-slot=command-group-label]]:font-medium **:[[data-slot=command-group-label]]:text-ink-muted";
 const row =
-	"flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[12px] text-ink outline-none select-none data-[disabled=true]:text-ink-muted/50 data-[selected=true]:bg-selection";
+	"flex h-7 min-h-7 cursor-default items-center gap-2 rounded-sm px-2 py-1 text-ui text-ink outline-none select-none data-[disabled=true]:text-ink-muted/50 data-highlighted:bg-accent data-highlighted:text-accent-foreground";
 
 const matches = (machine: MachineEntry, needle: string) =>
 	needle === "" || `${machine.name} ${machine.host ?? ""} ${machine.os ?? ""}`.toLowerCase().includes(needle);
@@ -270,7 +271,7 @@ function MachineItem({
 }: {
 	readonly machine: MachineEntry;
 	readonly current: boolean;
-	/** cmdk's key for the row; a machine listed twice needs two. */
+	/** Command's key for the row; a machine listed twice needs two. */
 	readonly itemValue: string;
 	readonly onSelect: () => void;
 	readonly onPointerEnter?: () => void;
@@ -279,8 +280,10 @@ function MachineItem({
 	const reason = useReason(machine);
 	const fix = fixOf(machine);
 	return (
-		<CommandPrimitive.Item
+		<CommandItem
 			value={itemValue}
+			aria-current={current}
+			label={machine.name}
 			disabled={!ready && fix === null}
 			onSelect={onSelect}
 			{...(onPointerEnter === undefined ? {} : { onPointerEnter })}
@@ -296,8 +299,8 @@ function MachineItem({
 					{machine.rtt} ms
 				</span>
 			)}
-			{current && <CheckIcon weight="bold" className="size-3 shrink-0 text-ink-muted" aria-hidden />}
-		</CommandPrimitive.Item>
+			{current && <Check strokeWidth={2.25} className="size-3.5 shrink-0 text-ink" aria-hidden />}
+		</CommandItem>
 	);
 }
 
@@ -320,26 +323,27 @@ function SectionItem({
 	readonly itemRef: Ref<HTMLDivElement>;
 }) {
 	return (
-		<CommandPrimitive.Item
+		<CommandItem
 			ref={itemRef}
 			value={`section:${section}`}
+			label={title}
 			onSelect={onSelect}
 			onPointerEnter={onPointerEnter}
 			data-open={open ? "" : undefined}
-			className={`${row} data-open:bg-selection`}
+			className={`${row} data-open:bg-accent data-open:text-accent-foreground`}
 		>
 			<span className="min-w-0 flex-1 truncate">{title}</span>
-			<span className="shrink-0 text-2xs text-ink-muted tabular-nums">{count}</span>
-			<CaretRightIcon weight="bold" className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
-		</CommandPrimitive.Item>
+			<span className="shrink-0 text-xs text-ink-muted tabular-nums">{count}</span>
+			<ChevronRight strokeWidth={2} className="size-3.5 shrink-0 text-ink-muted opacity-80" aria-hidden />
+		</CommandItem>
 	);
 }
 
 function Group({ title, children }: { readonly title: string; readonly children: ReactNode }) {
 	return (
-		<CommandPrimitive.Group heading={title} className={heading}>
+		<CommandGroup heading={title} className={heading}>
 			{children}
-		</CommandPrimitive.Group>
+		</CommandGroup>
 	);
 }
 
@@ -357,11 +361,10 @@ export function MachinePicker({
 	readonly value: MachineEntry;
 	readonly onChange: (machine: MachineEntry) => void;
 }) {
-	const navigate = useNavigate();
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
-	const [active, setActive] = useState("");
-	const [sub, setSub] = useState<{ section: Section; top: number; height: number } | null>(null);
+	const [active, setActive] = useState<string | null>("");
+	const [sub, setSub] = useState<{ section: Section; top: number; maxHeight: number; flip: boolean } | null>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const search = useRef<HTMLInputElement>(null);
 	const subInput = useRef<HTMLInputElement>(null);
@@ -383,7 +386,7 @@ export function MachinePicker({
 	const pick = (machine: MachineEntry) => {
 		const fix = fixOf(machine);
 		if (isReady(machine)) onChange(machine);
-		else if (fix !== null) void navigate({ to: "/settings/machines/$id", params: { id: fix.page } });
+		else if (fix !== null) openInShell(`codework://settings/machines/${fix.page}`, { smart: true, focus: true });
 		else return;
 		close();
 	};
@@ -395,10 +398,13 @@ export function MachinePicker({
 		if (at === null || at === undefined || box === undefined) return;
 		// Its first row lines up with the row that opened it: up by its padding and border. One that
 		// would run past the window moves up, and scrolls once taller than the window itself.
-		const top = at.getBoundingClientRect().top - SUB_CHROME / 2;
-		const height = Math.min(count * ROW_HEIGHT, SUB_LIST, window.innerHeight - 2 * EDGE - SUB_CHROME);
-		const over = Math.max(0, top + height + SUB_CHROME - (window.innerHeight - EDGE));
-		setSub({ section, top: top - over - box.top, height });
+		const atRect = at.getBoundingClientRect();
+		const maxHeight = Math.max(ROW_HEIGHT + 8, Math.min(SUB_LIST, window.innerHeight - 2 * EDGE - SUB_CHROME));
+		const estimated = Math.min(count * Math.max(atRect.height, ROW_HEIGHT), maxHeight) + SUB_CHROME;
+		const idealTop = atRect.top - SUB_CHROME / 2;
+		const clampedTop = Math.max(EDGE, Math.min(idealTop, window.innerHeight - EDGE - estimated));
+		const flip = box.right + SUB_WIDTH + EDGE > window.innerWidth && box.left - SUB_WIDTH - EDGE >= 0;
+		setSub({ section, top: clampedTop - box.top - (content.current?.clientTop ?? 0), maxHeight, flip });
 		if (focus) requestAnimationFrame(() => subInput.current?.focus());
 	};
 	// Hovering moves the submenu only once the pointer settles, so a diagonal path keeps it.
@@ -423,62 +429,59 @@ export function MachinePicker({
 	];
 
 	const button =
-		"flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-muted transition-colors duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
+		"flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]";
 
 	return (
 		<Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
 			<PopoverTrigger className={headerTrigger} title={value.host ?? value.name}>
 				<MachineIcon machine={value} />
 				<span className="truncate">{value.name}</span>
-				<span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
-				<CaretDownIcon
-					className="size-3 shrink-0 text-ink-muted transition-transform duration-150 ease-out group-data-[state=open]:rotate-180"
+				<span
 					aria-hidden
+					className={`size-1.5 shrink-0 rounded-full ${isReady(value) ? "bg-[var(--machine-ready,var(--cw-ink-muted))]" : "bg-ink-muted"}`}
 				/>
+				<ChevronDown className="size-3 shrink-0 text-ink-muted group-data-open:rotate-180" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				ref={content}
 				align="start"
 				collisionPadding={8}
-				onOpenAutoFocus={(event) => {
+				initialFocus={() => search.current}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || sub === null) return;
 					event.preventDefault();
-					search.current?.focus();
-				}}
-				onEscapeKeyDown={(event) => {
-					if (sub === null) return;
-					event.preventDefault();
+					event.stopPropagation();
 					back();
 				}}
-				className={`${panel} w-60 overflow-visible`}
+				className="cw-picker w-60 overflow-visible p-0"
 			>
-				<CommandPrimitive
-					shouldFilter={false}
+				<Command
+					filter={false}
 					value={active}
 					onValueChange={setActive}
+					query={query}
+					onQueryChange={(next) => {
+						setQuery(next);
+						setSub(null);
+					}}
 					onKeyDown={(event) => {
-						if (event.key !== "ArrowRight" || !active.startsWith("section:")) return;
+						if (event.key !== "ArrowRight" || active === null || !active.startsWith("section:")) return;
 						event.preventDefault();
 						openSub(active.slice("section:".length) as Section, true);
 					}}
 					className="flex flex-col"
 				>
-					<div className="flex h-8 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
-						<MagnifyingGlassIcon className="size-3.5 shrink-0" aria-hidden />
-						<CommandPrimitive.Input
+					<div className="flex h-9 shrink-0 items-center gap-2 border-b border-edge px-2.5 text-ink-muted">
+						<Search className="size-3.5 shrink-0" aria-hidden />
+						<CommandInput
 							ref={search}
-							value={query}
-							onValueChange={(next) => {
-								setQuery(next);
-								setSub(null);
-							}}
-							placeholder="Search machines"
-							className="min-w-0 flex-1 bg-transparent text-[12px] text-ink outline-none placeholder:text-ink-muted/70"
+							aria-label="Search machines"
+							placeholder="Search machines…"
+							className="h-full min-w-0 flex-1 border-none bg-transparent p-0 text-[12px] text-ink outline-none placeholder:text-ink-muted"
 						/>
 					</div>
-					<CommandPrimitive.List className="max-h-80 overflow-y-auto p-1 scrollbar-thin">
-						<CommandPrimitive.Empty className="px-2 py-3 text-[12px] text-ink-muted">
-							No Machines Match
-						</CommandPrimitive.Empty>
+					<CommandList className="max-h-80 overflow-y-auto p-1 [scrollbar-width:thin]">
+						<CommandEmpty className="px-2 py-3 text-[12px] text-ink-muted">No Machines Match</CommandEmpty>
 						{needle !== "" ? (
 							results.map(([title, list]) => {
 								const found = list.filter((machine) => matches(machine, needle));
@@ -525,7 +528,7 @@ export function MachinePicker({
 									</Group>
 								)}
 								{sections.length > 0 && (
-									<CommandPrimitive.Group className="mt-1 border-t border-edge pt-1">
+									<CommandGroup className="mt-1 border-t border-edge pt-1">
 										{sections.map((each) => (
 											<SectionItem
 												key={each.section}
@@ -540,23 +543,23 @@ export function MachinePicker({
 												onPointerEnter={() => hover(each.section)}
 											/>
 										))}
-									</CommandPrimitive.Group>
+									</CommandGroup>
 								)}
 							</>
 						)}
-					</CommandPrimitive.List>
-				</CommandPrimitive>
-				{/* Outside cmdk's root, which would turn Enter on these into the highlighted row's. */}
+					</CommandList>
+				</Command>
+				{/* Outside Command's root, which would turn Enter on these into the highlighted row's. */}
 				<div className="flex items-center gap-1 border-t border-edge p-1">
 					<button
 						type="button"
 						onClick={() => {
 							close();
-							void navigate({ to: "/settings/machines", search: { register: true } });
+							openInShell("codework://settings/machines?register=true", { smart: true, focus: true });
 						}}
 						className={`${button} flex-1`}
 					>
-						<PlusIcon className="size-3.5" aria-hidden />
+						<Plus className="size-3.5" aria-hidden />
 						Add Machine
 					</button>
 					<button
@@ -565,32 +568,37 @@ export function MachinePicker({
 						title="Manage Machines"
 						onClick={() => {
 							close();
-							void navigate({ to: "/settings/machines" });
+							openInShell("codework://settings/machines", { smart: true, focus: true });
 						}}
 						className={`${button} w-7 justify-center px-0`}
 					>
-						<GearSixIcon className="size-3.5" aria-hidden />
+						<Settings className="size-3.5" aria-hidden />
 					</button>
 				</div>
 				{sub !== null && shown !== undefined && (
 					<div
 						onPointerEnter={() => window.clearTimeout(timer.current)}
 						style={{ top: sub.top }}
-						className={`${panel} absolute left-full ml-1 w-56 overflow-hidden border`}
+						className={cn(
+							menuSurfaceClass,
+							"absolute w-64 p-0 before:absolute before:inset-y-0 before:w-2",
+							sub.flip ? "right-full mr-1 before:-right-2" : "left-full ml-1 before:-left-2",
+						)}
 					>
-						<CommandPrimitive
+						<Command
 							key={sub.section}
+							className="overflow-hidden rounded-lg"
 							onKeyDown={(event) => {
 								if (event.key !== "ArrowLeft") return;
 								event.preventDefault();
 								back();
 							}}
 						>
-							{/* Holds focus for cmdk's arrow keys; the main search does the searching. */}
-							<CommandPrimitive.Input ref={subInput} className="sr-only" aria-label={shown.title} />
-							<CommandPrimitive.List
-								style={{ maxHeight: sub.height + SUB_CHROME - 2 }}
-								className="overflow-y-auto p-1 scrollbar-thin"
+							{/* Holds focus for keyboard navigation; the main search does the searching. */}
+							<CommandInput ref={subInput} className="sr-only" aria-label={shown.title} />
+							<CommandList
+								style={{ maxHeight: sub.maxHeight }}
+								className="overflow-y-auto p-1 [scrollbar-width:thin]"
 							>
 								{shown.items.map((machine) => (
 									<MachineItem
@@ -601,8 +609,8 @@ export function MachinePicker({
 										onSelect={() => pick(machine)}
 									/>
 								))}
-							</CommandPrimitive.List>
-						</CommandPrimitive>
+							</CommandList>
+						</Command>
 					</div>
 				)}
 			</PopoverContent>

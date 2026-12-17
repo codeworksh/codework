@@ -1,8 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { SlidersHorizontalIcon } from "@phosphor-icons/react";
+import { Button } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuTrigger } from "@codeworksh/ui";
+import { SlidersHorizontal } from "lucide-react";
 
 /** A view's display options: a dense menu whose choices open to the side, as an OS menu's do. */
 export function DisplayMenu({
@@ -12,26 +12,26 @@ export function DisplayMenu({
 	triggerClassName,
 }: {
 	readonly children: ReactNode;
-	readonly align?: ComponentProps<typeof DropdownMenuContent>["align"];
-	readonly side?: ComponentProps<typeof DropdownMenuContent>["side"];
+	readonly align?: ComponentProps<typeof MenuContent>["align"];
+	readonly side?: ComponentProps<typeof MenuContent>["side"];
 	readonly triggerClassName?: string;
 }) {
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
+		<Menu>
+			<MenuTrigger asChild>
 				<Button
 					variant="ghost"
 					size="icon-xs"
 					aria-label="Display Options"
 					title="Display Options"
-					className={triggerClassName}
+					className={triggerClassName ?? "data-open:bg-selection data-open:text-ink"}
 				>
-					<SlidersHorizontalIcon aria-hidden />
+					<SlidersHorizontal aria-hidden />
 				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align} side={side} className="min-w-44">
+			</MenuTrigger>
+			<MenuContent align={align} side={side} className="min-w-44">
 				{children}
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</MenuContent>
+		</Menu>
 	);
 }

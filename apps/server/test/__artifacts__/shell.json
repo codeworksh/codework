@@ -1,0 +1,108 @@
+{
+	"tabs": [
+		{
+			"id": "tab-5",
+			"pos": 0,
+			"pinned": true
+		},
+		{
+			"id": "tab-10",
+			"pos": 1,
+			"pinned": true
+		},
+		{
+			"id": "tab-0",
+			"pos": 2,
+			"pinned": false
+		},
+		{
+			"id": "tab-1",
+			"pos": 3,
+			"pinned": false,
+			"label": "Renamed"
+		},
+		{
+			"id": "tab-2",
+			"pos": 4,
+			"pinned": false
+		},
+		{
+			"id": "tab-3",
+			"pos": 5,
+			"pinned": false
+		},
+		{
+			"id": "tab-6",
+			"pos": 6,
+			"pinned": false
+		},
+		{
+			"id": "tab-7",
+			"pos": 7,
+			"pinned": false
+		},
+		{
+			"id": "tab-8",
+			"pos": 8,
+			"pinned": false
+		},
+		{
+			"id": "tab-9",
+			"pos": 9,
+			"pinned": false
+		}
+	],
+	"docks": [
+		{
+			"context": "session",
+			"rp": {
+				"opened": true,
+				"size": 380,
+				"panes": [
+					{
+						"tabs": [
+							"changes:main"
+						],
+						"active": "changes:main",
+						"ratio": 1
+					}
+				],
+				"focused": 0
+			},
+			"bp": {
+				"opened": false,
+				"size": 220,
+				"panes": [
+					{
+						"tabs": [],
+						"ratio": 1
+					}
+				],
+				"focused": 0
+			}
+		}
+	],
+	"prefs": {
+		"activeTabId": "tab-5",
+		"lpWidth": 250,
+		"lpOpened": true,
+		"theme": "light",
+		"skin": "monochrome",
+		"framing": "hybrid",
+		"tabStyle": "capsule",
+		"trayGap": 6,
+		"sheetRadius": 10,
+		"titlebarHeight": 40,
+		"extrasHeaderHeight": 30,
+		"inactiveDim": 14,
+		"focusStrength": 100,
+		"shortcuts": {},
+		"dockOverrides": {
+			"changes:main": "bottom"
+		}
+	},
+	"badFocused": {
+		"tag": "Server.TabError",
+		"message": "Tab tab-1 focused pane missing-pane is not in its layout"
+	}
+}

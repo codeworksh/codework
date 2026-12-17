@@ -3,8 +3,8 @@ import { Relay } from "@codeworksh/schema/relay";
 import { useContext, useEffect, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@codeworksh/ui";
+import { Switch } from "@codeworksh/ui";
 import { linkMachineAtom, machinesAtom, relayFailure, unlinkMachineAtom } from "../../kernel/relay";
 import { useConnect } from "../../shell/connect";
 import { Group, Row, Section } from "../blocks";
@@ -110,7 +110,7 @@ function Registering({
 	useEffect(() => {
 		if (ended !== undefined) onEnd(ended);
 		else if (phase === "code") act();
-	});
+	}, [ended, phase, act, onEnd]);
 	return null;
 }
 
@@ -124,7 +124,7 @@ function Share({ workspace, machineId }: { readonly workspace: Relay.Workspace; 
 	const [error, setError] = useState<string | null>(null);
 	const known = typeof listed === "object" && !listed.stale;
 	const shared = typeof listed === "object" && listed.machines.some((machine) => machine.id === machineId);
-	const label = `Share With ${workspace.name}`;
+	const label = `Share with ${workspace.name}`;
 	// The switch holds its new place until Relay's list agrees, so it doesn't flick back on the way.
 	useEffect(() => {
 		if (pending !== null && shared === pending) setPending(null);

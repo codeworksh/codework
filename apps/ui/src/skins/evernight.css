@@ -1,0 +1,73 @@
+/* Evernight — soft blush light mode and pitch-dark plum-rose dark mode with a rose accent. */
+
+[data-skin="evernight"][data-theme="light"],
+[data-theme="light"] [data-skin="evernight"] {
+	color-scheme: light;
+	--ui-background: oklch(0.985 0.006 340);
+	--ui-foreground: oklch(0.23 0.02 335);
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
+	--ui-muted-foreground: oklch(0.49 0.022 340);
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+	--ui-primary: oklch(0.58 0.185 358);
+	--ui-primary-foreground: oklch(0.99 0.003 350);
+	--ui-ring: oklch(0.58 0.185 358);
+	--ui-ring-border: oklch(0.58 0.185 358);
+
+	--cw-card: oklch(0.995 0.003 340);
+	--cw-popover: oklch(0.997 0.002 340);
+	--cw-desktop: oklch(0.95 0.014 335);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 3.5%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 11%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+}
+
+[data-skin="evernight"][data-theme="dark"],
+[data-theme="dark"] [data-skin="evernight"] {
+	color-scheme: dark;
+	--ui-background: oklch(0.125 0.014 340);
+	--ui-foreground: oklch(0.945 0.009 345);
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 5%, transparent);
+	--ui-muted-foreground: oklch(0.65 0.02 342);
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+	--ui-primary: oklch(0.73 0.165 356);
+	--ui-primary-foreground: oklch(0.14 0.02 340);
+	--ui-ring: oklch(0.73 0.165 356);
+	--ui-ring-border: oklch(0.73 0.165 356);
+
+	--cw-card: oklch(0.158 0.016 340);
+	--cw-popover: oklch(0.182 0.018 340);
+	--cw-desktop: oklch(0.088 0.01 340);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 7%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 8.5%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+}

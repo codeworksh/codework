@@ -1,11 +1,14 @@
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { StopIcon } from "@phosphor-icons/react";
+import { Square } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 
-import { Composer, ComposerButton, ComposerSubmit, type Submit } from "@/components/composer";
+import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
+import { draftFromPrompt, extractPrompt, isDraftEmpty, type SkillOption } from "@/components/skill";
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
+import { registerPaneComposer } from "../../shell/store";
+import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -14,7 +17,26 @@ const decodeReply = Schema.decodeUnknownOption(Json.Reply);
 const encodePrompt = Schema.encodeSync(Json.Prompt);
 const encodeConfigure = Schema.encodeSync(Json.Configure);
 
-const draftKey = (instanceId: string) => `widget/${instanceId}/draft`;
+const draftKey = (key: string) => `draft/${key}`;
+const localDraftKey = (key: string) => `codework:draft:${key}`;
+
+function readLocalDraft(key: string): string | undefined {
+	try {
+		const raw = localStorage.getItem(localDraftKey(key));
+		return raw === null ? undefined : raw;
+	} catch {
+		return undefined;
+	}
+}
+
+function writeLocalDraft(key: string, value: string): void {
+	try {
+		if (value === "") localStorage.removeItem(localDraftKey(key));
+		else localStorage.setItem(localDraftKey(key), value);
+	} catch {
+		// Storage unavailable; KV still handles persistence.
+	}
+}
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
 const deliveryFor = (running: boolean, submit: Submit): Delivery | undefined =>
@@ -32,7 +54,7 @@ const unreachable = "The CodeWork server is not reachable.";
  */
 export const SessionComposer = memo(function SessionComposer({
 	thread,
-	instanceId,
+	paneId,
 	running,
 	stopping,
 	info,
@@ -40,9 +62,10 @@ export const SessionComposer = memo(function SessionComposer({
 	onSending,
 	onUnsent,
 	restored,
+	skills,
 }: {
 	readonly thread: ThreadRef;
-	readonly instanceId: string;
+	readonly paneId: string;
 	readonly running: boolean;
 	/** A stop is drawn on its way: the run has not ended yet. */
 	readonly stopping: boolean;
@@ -50,19 +73,31 @@ export const SessionComposer = memo(function SessionComposer({
 	/** A send or configure the backend refused, or undefined as a new one starts; the view shows it. */
 	readonly onError: (message: string | undefined) => void;
 	/** A prompt sent while idle, so the view shows it before the backend echoes it. */
-	readonly onSending: (prompt: { readonly id: string; readonly text: string; readonly createdAt: number }) => void;
+	readonly onSending: (prompt: {
+		readonly id: string;
+		readonly text: string;
+		readonly skills?: ReadonlyArray<string>;
+		readonly createdAt: number;
+	}) => void;
 	/** That prompt was refused; the view drops it again. */
 	readonly onUnsent: (id: string) => void;
 	/** A queued prompt taken back: its text goes above the draft, once per `key`. */
-	readonly restored?: { readonly text: string; readonly key: number } | undefined;
+	readonly restored?:
+		| { readonly text: string; readonly skills?: ReadonlyArray<string>; readonly key: number }
+		| undefined;
+	readonly skills: ReadonlyArray<SkillOption>;
 }) {
-	const input = useRef<HTMLTextAreaElement>(null);
+	const input = useRef<ComposerHandle>(null);
 	const bus = useBus();
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
-	const [text, setText] = useState("");
+	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
+	const latestRef = useRef({ kv, key, text, loaded });
+	useEffect(() => {
+		latestRef.current = { kv, key, text, loaded };
+	});
 	// Prompts on their way: the same text twice is a double press, a different one is a new prompt.
 	const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
 	// Picks not yet reflected in the session's info; the info wins once it carries them.
@@ -72,10 +107,14 @@ export const SessionComposer = memo(function SessionComposer({
 
 	useEffect(() => {
 		let active = true;
+		const local = readLocalDraft(key);
+		if (local !== undefined) setText((current) => (current === "" ? local : current));
 		void kv
-			.get(draftKey(instanceId))
+			.get(draftKey(key))
 			.then((draft) => {
-				if (active && typeof draft === "string") setText((current) => (current === "" ? draft : current));
+				if (active && typeof draft === "string" && local === undefined) {
+					setText((current) => (current === "" ? draft : current));
+				}
 			})
 			.finally(() => {
 				if (active) setLoaded(true);
@@ -83,20 +122,53 @@ export const SessionComposer = memo(function SessionComposer({
 		return () => {
 			active = false;
 		};
-	}, [kv, instanceId]);
+	}, [kv, key]);
+
+	useEffect(() => {
+		const onDraftSync = (event: Event) => {
+			const detail = (event as CustomEvent<{ readonly key?: string; readonly text?: string }>).detail;
+			if (detail?.key === key && typeof detail.text === "string") {
+				setText(detail.text);
+			}
+		};
+		window.addEventListener(DRAFT_SYNC_EVENT, onDraftSync);
+		return () => window.removeEventListener(DRAFT_SYNC_EVENT, onDraftSync);
+	}, [key]);
 
 	useEffect(() => {
 		if (restored === undefined) return;
-		setText((current) => (current.trim() === "" ? restored.text : `${restored.text}\n\n${current}`));
+		const draft = draftFromPrompt(restored.text, restored.skills);
+		setText((current) => (current.trim() === "" ? draft : `${draft}\n\n${current}`));
 		input.current?.focus();
 	}, [restored]);
 
-	// Saved only once loaded, so the empty initial text never overwrites a stored draft.
+	// Saved only once loaded, with synchronous localStorage fallback on unmount and beforeunload so drafts survive eviction/quit.
 	useEffect(() => {
 		if (!loaded) return;
-		const timer = setTimeout(() => void kv.set(draftKey(instanceId), text), 400);
-		return () => clearTimeout(timer);
-	}, [kv, instanceId, loaded, text]);
+		const timer = setTimeout(() => {
+			writeLocalDraft(key, text);
+			void kv.set(draftKey(key), text);
+		}, 400);
+		return () => {
+			clearTimeout(timer);
+		};
+	}, [kv, key, loaded, text]);
+
+	useEffect(() => {
+		const flush = () => {
+			const cur = latestRef.current;
+			if (!cur.loaded) return;
+			writeLocalDraft(cur.key, cur.text);
+			void cur.kv.set(draftKey(cur.key), cur.text);
+		};
+		window.addEventListener("beforeunload", flush);
+		window.addEventListener("pagehide", flush);
+		return () => {
+			window.removeEventListener("beforeunload", flush);
+			window.removeEventListener("pagehide", flush);
+			flush();
+		};
+	}, []);
 
 	const ask = async (topic: string, payload: Schema.Json) => {
 		onError(undefined);
@@ -114,7 +186,8 @@ export const SessionComposer = memo(function SessionComposer({
 	};
 
 	const send = async (submit: Submit) => {
-		const prompt = text.trim();
+		const rawDraft = text;
+		const { text: prompt, skills: attachedSkills } = extractPrompt(rawDraft);
 		if (prompt === "" || sending.has(prompt)) return;
 		const delivery = deliveryFor(running, submit);
 		const messageId = crypto.randomUUID();
@@ -122,14 +195,25 @@ export const SessionComposer = memo(function SessionComposer({
 		// steer or follow-up waits in the queue, so its text stays until the backend accepts it.
 		const immediate = delivery === undefined;
 		if (immediate) {
-			onSending({ id: messageId, text: prompt, createdAt: Date.now() });
+			onSending({
+				id: messageId,
+				text: prompt,
+				...(attachedSkills.length === 0 ? {} : { skills: attachedSkills }),
+				createdAt: Date.now(),
+			});
 			setText("");
 		}
 		setSending((current) => new Set(current).add(prompt));
 		inFlight.prompt(key, messageId);
 		const sent = await ask(
 			topics.prompt,
-			encodePrompt({ ...thread, messageId, text: prompt, ...(delivery === undefined ? {} : { delivery }) }),
+			encodePrompt({
+				...thread,
+				messageId,
+				text: prompt,
+				...(attachedSkills.length === 0 ? {} : { skills: attachedSkills }),
+				...(delivery === undefined ? {} : { delivery }),
+			}),
 		);
 		setSending((current) => {
 			const next = new Set(current);
@@ -138,14 +222,14 @@ export const SessionComposer = memo(function SessionComposer({
 		});
 		if (sent) {
 			// Only what was sent leaves: anything typed while it was on its way stays.
-			if (!immediate) setText((current) => (current.trim() === prompt ? "" : current));
+			if (!immediate) setText((current) => (extractPrompt(current).text === prompt ? "" : current));
 			return;
 		}
 		// Refused: never pending again.
 		inFlight.landed(key, [messageId]);
 		if (immediate) {
 			onUnsent(messageId);
-			setText((current) => (current.trim() === "" ? text : `${text}\n\n${current}`));
+			setText((current) => (current.trim() === "" ? rawDraft : `${rawDraft}\n\n${current}`));
 		}
 	};
 
@@ -159,14 +243,43 @@ export const SessionComposer = memo(function SessionComposer({
 		void ask(topics.configure, encodeConfigure({ ...thread, ...change }));
 	};
 
-	const empty = text.trim() === "";
+	const sendRef = useRef(send);
+	useEffect(() => {
+		sendRef.current = send;
+	});
+	useEffect(
+		() =>
+			registerPaneComposer(paneId, {
+				available: true,
+				quote: (snippet) => {
+					setText((current) => (current.trim() === "" ? snippet : `${current}\n\n${snippet}`));
+				},
+				attach: (filePath) => {
+					setText((current) => (current.trim() === "" ? `@${filePath} ` : `${current} @${filePath} `));
+				},
+				send: (promptText) => {
+					setText(promptText);
+					queueMicrotask(() => void sendRef.current({ alternate: false }));
+				},
+				focus: () => {
+					input.current?.focus();
+				},
+			}),
+		[paneId],
+	);
+
+	const empty = isDraftEmpty(text);
+	const currentPromptText = empty ? "" : extractPrompt(text).text;
 	return (
 		<Composer
 			inputRef={input}
 			value={text}
 			onChange={setText}
+			skills={skills}
 			onSubmit={(submit) => void send(submit)}
-			placeholder={running ? "Steer the agent, or queue a follow-up…" : "Ask for changes or send a follow-up…"}
+			placeholder={
+				running ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"
+			}
 			tray={<SessionPlace thread={thread} info={info} />}
 			controls={
 				<>
@@ -186,22 +299,17 @@ export const SessionComposer = memo(function SessionComposer({
 				</>
 			}
 			actions={
-				<>
-					{running && (
-						<ComposerButton
-							label={stopping ? "Stopping" : "Stop"}
-							disabled={stopping}
-							onClick={() => void stop()}
-						>
-							<StopIcon className="size-3.5" aria-hidden />
-						</ComposerButton>
-					)}
+				running && empty ? (
+					<ComposerButton label={stopping ? "Stopping" : "Stop"} disabled={stopping} onClick={() => void stop()}>
+						<Square className="size-3.5" fill="currentColor" aria-hidden />
+					</ComposerButton>
+				) : (
 					<ComposerSubmit
 						label={running ? "Steer" : "Reply"}
-						disabled={empty || sending.has(text.trim())}
+						disabled={empty || sending.has(currentPromptText)}
 						title={running ? "Steer now; Mod+Enter queues a follow-up" : "Reply (Enter)"}
 					/>
-				</>
+				)
 			}
 		/>
 	);

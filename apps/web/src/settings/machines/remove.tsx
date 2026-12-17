@@ -10,8 +10,8 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
 import { relayFailure, removeMachineAtom } from "../../kernel/relay";
 import { disconnectAtom, useMachineAtom } from "../../shell/connect";
 import { Failure } from "./shared";
@@ -74,6 +74,7 @@ export function ConfirmRemove({
 	const [shown, setShown] = useState({ title, description });
 	if (open && (shown.title !== title || shown.description !== description)) setShown({ title, description });
 	const confirm = () => {
+		if (busy) return;
 		setBusy(true);
 		setError(null);
 		run()

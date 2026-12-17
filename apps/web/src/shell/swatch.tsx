@@ -1,14 +1,15 @@
-import type { ThemeId } from "../theme";
+import type { ResolvedThemeId, SkinId } from "../theme";
 
-/** A theme's own colours: its tokens apply under its data-theme, whatever the app's theme is. */
-export function Swatch({ theme }: { theme: ThemeId }) {
+/** Miniature color swatch scoped to its own skin + color scheme independent of the active root. */
+export function Swatch({ theme, skin }: { readonly theme: ResolvedThemeId; readonly skin?: SkinId }) {
 	return (
 		<span
 			data-theme={theme}
+			data-skin={skin}
 			aria-hidden
-			className="flex h-5 shrink-0 items-center gap-1 border border-(--t-border-strong) bg-(--t-bg) px-1.5 text-2xs text-(--t-text)"
+			className="flex h-5 shrink-0 items-center gap-1 rounded-[var(--cw-radius-xs)] border border-edge bg-desktop px-1.5 text-2xs text-ink"
 		>
-			<span className="size-1.5 rounded-full bg-(--t-brand)" />
+			<span className="size-1.5 rounded-full bg-brand" />
 			Aa
 		</span>
 	);

@@ -15,7 +15,7 @@ The SDK for CodeWork desktop widgets. A widget has two halves: a view, a React c
 
 - Topics are `<package>/<name>`, and a widget publishes only under its own package. A backend that tries another package dies, because that is a bug.
 - A backend reaches CodeWork through the `Codework` service, the app's one long-lived connection, rather than its own socket. `run` is given only `Bus`, `Kv`, `Codework` and `Sync`.
-- `react`, `effect` and `@phosphor-icons/react` are peer dependencies, so a widget shares the app's copies.
+- `react`, `effect` and `lucide-react` are peer dependencies, so a widget shares the app's copies.
 
 ## Code Map
 

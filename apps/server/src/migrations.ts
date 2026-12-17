@@ -419,6 +419,48 @@ export const migrations: MigrationRecord = {
 			createdAt: now,
 		})}`;
 	}),
+	"2_shell": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`DROP TABLE widget`;
+		yield* sql`DROP TABLE tab`;
+		yield* sql`
+			CREATE TABLE tab (
+				id TEXT PRIMARY KEY,
+				pos INTEGER NOT NULL,
+				pinned INTEGER NOT NULL,
+				label TEXT,
+				layout TEXT NOT NULL,
+				focused TEXT NOT NULL,
+				zoomed TEXT,
+				updated INTEGER NOT NULL
+			)
+		`;
+		yield* sql`
+			CREATE TABLE dock (
+				context TEXT PRIMARY KEY,
+				rp TEXT NOT NULL,
+				bp TEXT NOT NULL,
+				updated INTEGER NOT NULL
+			)
+		`;
+		yield* sql`
+			CREATE TABLE prefs (
+				id INTEGER PRIMARY KEY CHECK (id = 1),
+				value TEXT NOT NULL,
+				updated INTEGER NOT NULL
+			)
+		`;
+		yield* sql`DELETE FROM kv WHERE key LIKE 'widget/%'`;
+	}),
+	"3_entry_model": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE entry ADD COLUMN model_provider TEXT`;
+		yield* sql`ALTER TABLE entry ADD COLUMN model_id TEXT`;
+	}),
+	"4_inbox_skills": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE inbox ADD COLUMN skills TEXT`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

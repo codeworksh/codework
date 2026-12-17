@@ -21,12 +21,14 @@
 			// Vite+ pack bundles each by path; package.mjs hands electron-builder its config.
 			"entry": ["src/main.ts!", "src/preload.ts!", "electron.config.ts"],
 		},
-		"apps/web": {
-			// index.html links the themes stylesheet.
-			"entry": ["src/themes.css"],
-			// shadcn modules are copied as cohesive sets: keep their subcomponents before they have callers.
+		"apps/ui": {
 			"ignoreIssues": {
-				"src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
+				"src/*.tsx": ["exports", "nsExports", "duplicates"],
+				"src/*.ts": ["exports", "nsExports", "duplicates"],
+			},
+		},
+		"apps/web": {
+			"ignoreIssues": {
 				// Topic payloads named for their topic, though several share one shape.
 				"src/widgets/session/schema.ts": ["duplicates"],
 			},

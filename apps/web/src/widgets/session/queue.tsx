@@ -1,12 +1,4 @@
-import {
-	ArrowBendDownRightIcon,
-	ArrowCounterClockwiseIcon,
-	type Icon,
-	ListPlusIcon,
-	PaperPlaneRightIcon,
-	PencilSimpleIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { CornerDownRight, RotateCcw, type LucideIcon as Icon, ListPlus, Send, Pencil, Trash2 } from "lucide-react";
 import type { Delivery, QueuedPrompt } from "@codeworksh/widget/codework";
 import { useBus } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
@@ -19,8 +11,7 @@ const decodeCancelled = Schema.decodeUnknownOption(Json.Cancelled);
 const unreachable = "The CodeWork server is not reachable.";
 
 /** The shape of a card stacked on the composer's top edge, a queued prompt or a notice; each brings its own colors. */
-export const trayCard =
-	"border border-b-0 px-3 text-ui text-ink shadow-[0_-2px_6px_-3px_rgb(0_0_0/0.12)] backdrop-blur-xl";
+export const trayCard = "border border-b-0 bg-frame px-3 text-ui text-ink";
 
 /** A card's height, how much of each card behind the front one shows, and how many show at most. */
 const ROW = 32;
@@ -58,8 +49,8 @@ export const Queue = memo(function Queue({
 	/** A notice holds the front: every prompt sits behind it, and the stack opens above it. */
 	readonly behind: boolean;
 	readonly onError: (message: string | undefined) => void;
-	/** Puts a withdrawn prompt's text back in the composer. */
-	readonly onRestore: (text: string) => void;
+	/** Puts a withdrawn prompt's text (and attached skills) back in the composer. */
+	readonly onRestore: (prompt: { readonly text: string; readonly skills?: ReadonlyArray<string> }) => void;
 }) {
 	const bus = useBus();
 	const [hovered, setHovered] = useState(false);
@@ -90,7 +81,10 @@ export const Queue = memo(function Queue({
 		});
 	};
 
-	const change = (prompt: QueuedPrompt, patch: { readonly delivery?: Delivery; readonly text?: string }) =>
+	const change = (
+		prompt: QueuedPrompt,
+		patch: { readonly delivery?: Delivery; readonly text?: string; readonly skills?: ReadonlyArray<string> },
+	) =>
 		act(prompt.id, async () => {
 			const answer = await bus.request({
 				topic: topics.change,
@@ -106,7 +100,11 @@ export const Queue = memo(function Queue({
 			const answer = await bus.request({ topic: topics.cancel, payload: { ...thread, messageId: prompt.id } });
 			const reply = Option.getOrUndefined(decodeCancelled(answer.payload));
 			if (reply?._tag === "Failed") onError(reply.message);
-			else if (reply?._tag === "Cancelled" && restore) onRestore(prompt.text);
+			else if (reply?._tag === "Cancelled" && restore)
+				onRestore({
+					text: prompt.text,
+					...(prompt.skills === undefined || prompt.skills.length === 0 ? {} : { skills: prompt.skills }),
+				});
 			else if (reply?._tag === "Sent" && restore) onError("That message was already sent.");
 		});
 
@@ -115,7 +113,10 @@ export const Queue = memo(function Queue({
 		close();
 		const trimmed = text.trim();
 		if (trimmed === "" || trimmed === prompt.text) return;
-		void change(prompt, { text: trimmed });
+		void change(prompt, {
+			text: trimmed,
+			...(prompt.skills === undefined || prompt.skills.length === 0 ? {} : { skills: prompt.skills }),
+		});
 	};
 
 	// Collapsed, the next prompts peek above the front one as a stack; open, every card shows. Open
@@ -151,10 +152,10 @@ export const Queue = memo(function Queue({
 					const draft = editing?.id === prompt.id ? editing.text : undefined;
 					// While idle both lanes wait for a wake, so the lane action is "send now".
 					const lane: { readonly label: string; readonly icon: Icon; readonly delivery: Delivery } = !running
-						? { label: "Send Now", icon: PaperPlaneRightIcon, delivery: "steer" }
+						? { label: "Send Now", icon: Send, delivery: "steer" }
 						: steer
-							? { label: "Queue as Follow Up", icon: ListPlusIcon, delivery: "followUp" }
-							: { label: "Steer Now", icon: ArrowBendDownRightIcon, delivery: "steer" };
+							? { label: "Queue as Follow Up", icon: ListPlus, delivery: "followUp" }
+							: { label: "Steer Now", icon: CornerDownRight, delivery: "steer" };
 					return (
 						<li
 							key={prompt.id}
@@ -174,7 +175,7 @@ export const Queue = memo(function Queue({
 											clipPath: `inset(0 0 ${ROW - PEEK}px 0)`,
 										}),
 							}}
-							className={`group relative flex h-8 min-w-0 items-center ${trayCard} border-ink/10 bg-(--cw-composer) transition-[margin,opacity,border-radius,background-color,clip-path] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none ${spread && index > 0 ? "rounded-t-none" : "rounded-t-lg"} ${spread && behind && last ? "rounded-b-lg border-b" : ""} ${hidden ? "opacity-0" : ""} ${pending ? "text-ink-muted" : ""}`}
+							className={`group relative flex h-8 min-w-0 items-center ${trayCard} border-ink/10 bg-(--cw-composer) transition-[translate,opacity] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none ${spread && index > 0 ? "rounded-t-none" : "rounded-t-lg"} ${spread && behind && last ? "rounded-b-lg border-b" : ""} ${hidden ? "opacity-0" : ""} ${pending ? "text-ink-muted" : ""}`}
 						>
 							<div
 								className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-200 ease-out ${spread || depth === 0 ? "" : "opacity-0"}`}
@@ -185,7 +186,7 @@ export const Queue = memo(function Queue({
 										role="img"
 										aria-label="Parked: runs with your next message"
 										title="Runs with your next message"
-										className="size-1.5 shrink-0 animate-pulse rounded-full bg-ink-muted motion-reduce:animate-none"
+										className="size-1.5 shrink-0 bg-ink-muted"
 									/>
 								)}
 								{draft !== undefined ? (
@@ -237,19 +238,19 @@ export const Queue = memo(function Queue({
 											/>
 											<Action
 												label="Edit"
-												icon={PencilSimpleIcon}
+												icon={Pencil}
 												disabled={pending}
 												onClick={() => edit(prompt.id, prompt.text)}
 											/>
 											<Action
 												label="Back to Composer"
-												icon={ArrowCounterClockwiseIcon}
+												icon={RotateCcw}
 												disabled={pending}
 												onClick={() => void cancel(prompt, true)}
 											/>
 											<Action
 												label="Remove"
-												icon={TrashIcon}
+												icon={Trash2}
 												danger
 												disabled={pending}
 												onClick={() => void cancel(prompt, false)}

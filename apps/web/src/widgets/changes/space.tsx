@@ -5,20 +5,20 @@ import { useShell } from "@codeworksh/widget/view";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
-	CaretDownIcon,
-	ChatsCircleIcon,
-	CloudIcon,
-	DesktopIcon,
-	FolderIcon,
-	GitBranchIcon,
-	GitForkIcon,
-	type Icon,
-} from "@phosphor-icons/react";
+	ChevronDown,
+	MessagesSquare,
+	Cloud,
+	Monitor,
+	Folder,
+	GitBranch,
+	GitFork,
+	type LucideIcon as Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useMachineName } from "@/components/machine";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useNowMinute } from "@/hooks/now";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
+import { minuteClock, useTickText } from "../../lib/clock";
 import { capitalized } from "@/lib/utils";
 import { threadAddress } from "../session/address";
 import { useRunDisplay } from "../session/display";
@@ -37,11 +37,11 @@ const environmentOf = (
 ): { readonly label: string; readonly title: string; readonly icon: Icon } => {
 	if (env !== null) {
 		const label = env.driver === undefined ? "Sandbox" : `${capitalized(env.driver)} Sandbox`;
-		return { label, title: label, icon: CloudIcon };
+		return { label, title: label, icon: Cloud };
 	}
 	const on = machine ?? "This Machine";
-	if (kind === "linked") return { label: "Worktree", title: `Worktree on ${on}`, icon: GitForkIcon };
-	return { label: on, title: on, icon: DesktopIcon };
+	if (kind === "linked") return { label: "Worktree", title: `Worktree on ${on}`, icon: GitFork };
+	return { label: on, title: on, icon: Monitor };
 };
 
 const refOf = (thread: SpaceThread) =>
@@ -53,23 +53,29 @@ const refOf = (thread: SpaceThread) =>
  */
 export function Space({ space, status }: { readonly space: string; readonly status: SpaceChanges }) {
 	const where = Option.getOrNull(AsyncResult.value(useAtomValue(spaceAtom(space))));
-	const span = ago(status.observedAt, useNowMinute());
+	const formatUpdated = (now: number) => {
+		const span = ago(status.observedAt, now);
+		return `Updated ${span === "now" ? "Just Now" : `${span} Ago`}`;
+	};
+	const updatedRef = useTickText<HTMLSpanElement>(formatUpdated, true, minuteClock);
 	const branch = status.branch ?? status.head?.slice(0, 7);
 	const cut = branch !== undefined && branch.length > TAIL * 2 ? branch.length - TAIL : branch?.length;
 	const machine = useMachineName(space.split("/")[0] ?? "");
 	const environment = where === null ? undefined : environmentOf(where, machine);
 	return (
 		// Narrow, the freshness goes first, then the environment's name; the branch is cut; the folder stays.
-		<div className="flex h-7 shrink-0 items-center gap-3 border-b border-edge px-3 text-2xs whitespace-nowrap text-ink-muted">
+		<div className="flex h-7 shrink-0 items-center gap-2 border-b border-edge px-2 @sm:gap-3 @sm:px-3 text-2xs whitespace-nowrap text-ink-muted">
 			{where !== null && (
-				<span title={where.location} className="flex shrink-0 items-center gap-1.5 font-medium text-ink">
-					<FolderIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
-					{where.location.split(/[\\/]/).findLast((part) => part !== "") ?? where.location}
+				<span title={where.location} className="flex min-w-0 max-w-1/3 items-center gap-1.5 font-medium text-ink">
+					<Folder className="size-3 shrink-0 text-ink-muted" aria-hidden />
+					<span className="truncate">
+						{where.location.split(/[\\/]/).findLast((part) => part !== "") ?? where.location}
+					</span>
 				</span>
 			)}
 			{branch !== undefined && (
 				<span title={branch} className="flex min-w-0 items-center gap-1.5 text-ink-secondary">
-					<GitBranchIcon className="size-3 shrink-0 text-ink-muted" aria-hidden />
+					<GitBranch className="size-3 shrink-0 text-ink-muted" aria-hidden />
 					<span className="flex min-w-0">
 						<span className="truncate">{branch.slice(0, cut)}</span>
 						<span className="shrink-0">{branch.slice(cut)}</span>
@@ -77,13 +83,13 @@ export function Space({ space, status }: { readonly space: string; readonly stat
 				</span>
 			)}
 			{environment !== undefined && (
-				<span title={environment.title} className="flex shrink-0 items-center gap-1.5">
+				<span title={environment.title} className="flex shrink-0 items-center gap-1.5 @max-xs:hidden">
 					<environment.icon className="size-3 shrink-0" aria-hidden />
 					<span className="@max-lg:sr-only">{environment.label}</span>
 				</span>
 			)}
-			<span className="shrink-0 tabular-nums @max-lg:hidden">
-				Updated {span === "now" ? "Just Now" : `${span} Ago`}
+			<span ref={updatedRef} className="shrink-0 tabular-nums @max-lg:hidden">
+				{formatUpdated(minuteClock.getSnapshot())}
 			</span>
 			{where !== null && where.threads.length > 0 && <Threads threads={where.threads} />}
 		</div>
@@ -96,14 +102,14 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 	const shared = threads.length > 1;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-ink">
-				<ChatsCircleIcon className="size-3 shrink-0" aria-hidden />
+			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-ink/10 data-open:text-ink">
+				<MessagesSquare className="size-3 shrink-0" aria-hidden />
 				<span className="tabular-nums">{shared ? `Shared by ${threads.length} Threads` : "1 Thread"}</span>
-				<CaretDownIcon className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
+				<ChevronDown className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="max-h-80 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-1 data-[state=closed]:zoom-out-[0.96] data-[state=open]:zoom-in-[0.96]"
+				className="max-h-80 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-1"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
 				<p className="truncate px-2 pt-1 pb-1 text-2xs text-ink-muted">
@@ -115,7 +121,7 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 						thread={thread}
 						onClick={() => {
 							setOpen(false);
-							shell.open(threadAddress(refOf(thread)), { placement: "next" });
+							shell.open(threadAddress(refOf(thread)), { where: "tab", focus: true });
 						}}
 					/>
 				))}

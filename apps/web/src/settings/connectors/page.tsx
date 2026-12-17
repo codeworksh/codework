@@ -1,18 +1,8 @@
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ConnectionSummary, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
 import { isPersonalWorkspace } from "@codeworksh/schema/records";
-import {
-	ArrowClockwiseIcon,
-	ArrowsClockwiseIcon,
-	DotsThreeIcon,
-	PencilSimpleIcon,
-	PlugIcon,
-	PlugsConnectedIcon,
-	PlusIcon,
-	StarIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { Ellipsis, Pencil, Plug, PlugZap, Plus, RefreshCw, RotateCw, Star, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -20,6 +10,7 @@ import { MachinePicker, useSelectedMachine } from "@/components/machine";
 import { MENU_ROW } from "@/components/menu";
 import { Monogram } from "@/components/monogram";
 import { ProviderIcon } from "@/components/provider";
+import { codeworkKey } from "@/kernel/servers";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -29,16 +20,13 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
-import { codeworkKey } from "@/kernel/servers";
+	Button,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
+	Switch,
+} from "@codeworksh/ui";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
 import { Failure, useWorkspace } from "../machines/shared";
@@ -55,8 +43,8 @@ import {
 import {
 	AddCustomModelPanel,
 	CustomAddToggle,
-	CustomProviderPanel,
 	customModelsSummary,
+	CustomProviderPanel,
 	monogramLabel,
 } from "./custom";
 import { ConnectorsDirectory, type DirectoryDrill, noMatchTitle } from "./directory";
@@ -149,7 +137,7 @@ function ConnectorMark({
 	return (
 		<div
 			aria-hidden
-			className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink"
+			className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink select-none"
 		>
 			{providerId !== undefined ? (
 				<ProviderIcon id={providerId} name={monogramLabel(label)} icon={spec?.icon} className="size-4.5" large />
@@ -173,12 +161,14 @@ function ConnectorRow({
 	readonly children?: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-15 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
-			<div className="flex min-w-0 flex-1 items-center gap-3">
+		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
+			<div className="flex w-full min-w-0 flex-1 items-center gap-3 @min-[560px]:w-auto">
 				{mark}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<span className="font-medium">{title}</span>
-					{description !== undefined && <span className="text-xs font-book text-ink-muted">{description}</span>}
+					{description !== undefined && (
+						<span className="text-xs leading-relaxed text-ink-muted">{description}</span>
+					)}
 				</div>
 			</div>
 			{children}
@@ -358,6 +348,7 @@ export function ConnectorsPage({
 			? ""
 			: (removeShown.label ?? catalogById.get(removeShown.connectorId)?.name ?? removeShown.connectorId);
 	const useDirectory = kind !== "provider";
+	const emptyDirectory = useDirectory && catalog?.connectors.length === 0 && connections?.length === 0;
 
 	if (useDirectory && drill !== null && catalog !== undefined) {
 		return (
@@ -386,7 +377,7 @@ export function ConnectorsPage({
 			title={title}
 			description={description}
 			actions={
-				<div className="flex items-center gap-2">
+				<div className="flex max-w-full items-center gap-2 [--machine-ready:var(--cw-success)] [&>button:first-child]:shrink">
 					{machine !== undefined && (
 						<MachinePicker
 							machines={machines}
@@ -406,7 +397,7 @@ export function ConnectorsPage({
 						disabled={refreshing}
 						onClick={refreshAll}
 					>
-						<ArrowClockwiseIcon
+						<RotateCw
 							size={14}
 							className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined}
 							aria-hidden
@@ -419,12 +410,14 @@ export function ConnectorsPage({
 			{loadError && <Failure>{loadError}</Failure>}
 
 			<Section
-				title="Connected"
+				title={emptyDirectory ? "Catalog" : "Connected"}
 				count={connections?.length}
 				description={
-					machine !== undefined
-						? `Stored on ${machine.name}. Secrets never leave that machine.`
-						: "Stored on this machine. Secrets never leave your machine."
+					emptyDirectory
+						? undefined
+						: machine !== undefined
+							? `Stored on ${machine.name}. Secrets never leave that machine`
+							: "Stored on this machine. Secrets never leave your machine"
 				}
 			>
 				{connections === undefined ? (
@@ -433,9 +426,13 @@ export function ConnectorsPage({
 					<div className="flex flex-col gap-3">
 						{connections.length === 0 ? (
 							<EmptyState
-								icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
-								title={emptyConnectedTitle(kind)}
-								description={`Choose a ${oneOf(kind)} below to sign in, paste an API key, or use a host environment variable.`}
+								icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
+								title={emptyDirectory ? emptyTitle : emptyConnectedTitle(kind)}
+								description={
+									emptyDirectory
+										? emptyDescription
+										: `Choose a ${oneOf(kind)} below to connect it to this machine`
+								}
 							/>
 						) : (
 							<Group>
@@ -465,7 +462,7 @@ export function ConnectorsPage({
 													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 														<span className="truncate">{displayName}</span>
 														<code
-															className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted"
+															className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
 															title={conn.uid}
 														>
 															{conn.uid}
@@ -477,7 +474,7 @@ export function ConnectorsPage({
 														<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
 														{modelSummary !== undefined && (
 															<code
-																className="max-w-full truncate font-mono text-2xs text-ink-muted/80 tabular-nums"
+																className="max-w-full truncate rounded-sm bg-selection px-1.5 py-0.5 font-mono text-2xs text-ink-muted tabular-nums"
 																title={modelSummary.title}
 															>
 																{modelSummary.label}
@@ -529,8 +526,8 @@ export function ConnectorsPage({
 															/>
 														)}
 													{!conn.readOnly && (
-														<DropdownMenu>
-															<DropdownMenuTrigger asChild>
+														<Menu>
+															<MenuTrigger asChild>
 																<Button
 																	type="button"
 																	variant="ghost"
@@ -538,13 +535,13 @@ export function ConnectorsPage({
 																	aria-label={`Actions for ${conn.uid}`}
 																	className="relative before:absolute before:-inset-1.5 before:content-['']"
 																>
-																	<DotsThreeIcon weight="bold" aria-hidden />
+																	<Ellipsis strokeWidth={2.25} aria-hidden />
 																</Button>
-															</DropdownMenuTrigger>
-															<DropdownMenuContent align="end">
+															</MenuTrigger>
+															<MenuContent align="end">
 																{isCustom ? (
 																	<>
-																		<DropdownMenuItem
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({
@@ -554,10 +551,10 @@ export function ConnectorsPage({
 																				})
 																			}
 																		>
-																			<PlusIcon aria-hidden />
+																			<Plus aria-hidden />
 																			<span>Add Model</span>
-																		</DropdownMenuItem>
-																		<DropdownMenuItem
+																		</MenuItem>
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({
@@ -567,51 +564,51 @@ export function ConnectorsPage({
 																				})
 																			}
 																		>
-																			<PencilSimpleIcon aria-hidden />
+																			<Pencil aria-hidden />
 																			<span>Edit</span>
-																		</DropdownMenuItem>
+																		</MenuItem>
 																	</>
 																) : (
 																	spec !== undefined && (
-																		<DropdownMenuItem
+																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
 																				setExpanded({ kind: "connection", connectionId: conn.id })
 																			}
 																		>
-																			<ArrowsClockwiseIcon aria-hidden />
+																			<RefreshCw aria-hidden />
 																			<span>Reconnect</span>
-																		</DropdownMenuItem>
+																		</MenuItem>
 																	)
 																)}
 																{!conn.isDefault && (
-																	<DropdownMenuItem
+																	<MenuItem
 																		className={MENU_DENSE}
 																		onSelect={() => void handleMakeDefault(conn)}
 																	>
-																		<StarIcon aria-hidden />
+																		<Star aria-hidden />
 																		<span>Set as Default</span>
-																	</DropdownMenuItem>
+																	</MenuItem>
 																)}
 																{conn.status === "active" && (
-																	<DropdownMenuItem
+																	<MenuItem
 																		className={MENU_DENSE}
 																		onSelect={() => void handleDisconnect(conn)}
 																	>
-																		<PlugIcon aria-hidden />
+																		<Plug aria-hidden />
 																		<span>Disconnect</span>
-																	</DropdownMenuItem>
+																	</MenuItem>
 																)}
-																<DropdownMenuItem
+																<MenuItem
 																	className={MENU_DENSE}
 																	variant="destructive"
 																	onSelect={() => setRemoving(conn)}
 																>
-																	<TrashIcon aria-hidden />
+																	<Trash2 aria-hidden />
 																	<span>Remove</span>
-																</DropdownMenuItem>
-															</DropdownMenuContent>
-														</DropdownMenu>
+																</MenuItem>
+															</MenuContent>
+														</Menu>
 													)}
 												</div>
 											</ConnectorRow>
@@ -682,11 +679,11 @@ export function ConnectorsPage({
 												aria-hidden
 												className="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg bg-selection-subtle text-ink-muted"
 											>
-												<PlusIcon size={15} aria-hidden />
+												<Plus size={15} aria-hidden />
 											</div>
 										}
 										title="Add Custom Provider"
-										description="A base URL, a protocol, and the model the endpoint serves."
+										description="Enter the endpoint URL, protocol, and model name"
 									>
 										<CustomAddToggle
 											open={expanded?.kind === "custom-add"}
@@ -725,12 +722,12 @@ export function ConnectorsPage({
 				)}
 			</Section>
 
-			{useDirectory ? (
+			{emptyDirectory ? null : useDirectory ? (
 				catalog === undefined ? (
 					<Placeholder rows={3} />
 				) : catalog.connectors.length === 0 ? (
 					<EmptyState
-						icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+						icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
 						title={emptyTitle}
 						description={emptyDescription}
 					/>
@@ -759,7 +756,7 @@ export function ConnectorsPage({
 						<Placeholder rows={3} />
 					) : catalog.connectors.length === 0 ? (
 						<EmptyState
-							icon={<PlugsConnectedIcon size={20} className="pointer-events-none" aria-hidden />}
+							icon={<PlugZap size={20} className="pointer-events-none" aria-hidden />}
 							title={emptyTitle}
 							description={emptyDescription}
 						/>
@@ -780,6 +777,7 @@ export function ConnectorsPage({
 											type="button"
 											size="sm"
 											variant={selectedCategory === null ? "secondary" : "ghost"}
+											aria-pressed={selectedCategory === null}
 											onClick={() => setSelectedCategory(null)}
 										>
 											All
@@ -790,6 +788,7 @@ export function ConnectorsPage({
 												type="button"
 												size="sm"
 												variant={selectedCategory === cat.id ? "secondary" : "ghost"}
+												aria-pressed={selectedCategory === cat.id}
 												onClick={() => setSelectedCategory(cat.id)}
 											>
 												{cat.name}
@@ -802,7 +801,7 @@ export function ConnectorsPage({
 							{filteredConnectors.length === 0 ? (
 								<EmptyState
 									title={noMatchTitle(nounFor(kind))}
-									description={`No ${nounFor(kind)} match “${query}”.`}
+									description={`No ${nounFor(kind)} match “${query}”`}
 								/>
 							) : (
 								<Group>
@@ -815,17 +814,17 @@ export function ConnectorsPage({
 														<ConnectorMark spec={spec} fallbackId={spec.id} fallbackName={spec.name} />
 													}
 													title={
-														<span className="inline-flex flex-wrap items-center gap-2">
-															<span>{spec.name}</span>
-															<code className="font-mono text-2xs font-normal text-ink-muted">
+														<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+															<span className="truncate">{spec.name}</span>
+															<code className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted">
 																{spec.id}
 															</code>
 														</span>
 													}
 													description={
-														<span className="flex flex-col gap-1">
-															<span className="text-pretty">{spec.description}</span>
-															<span className="text-2xs text-ink-muted/80">
+														<span className="flex min-w-0 flex-col gap-1">
+															<span className="text-pretty wrap-anywhere">{spec.description}</span>
+															<span className="text-2xs text-ink-muted tabular-nums">
 																{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 															</span>
 														</span>
@@ -872,8 +871,8 @@ export function ConnectorsPage({
 					<AlertDialogHeader>
 						<AlertDialogTitle className="wrap-break-word">Remove {removeName}?</AlertDialogTitle>
 						<AlertDialogDescription>
-							<code className="font-mono text-xs">{removeShown?.uid}</code> and its stored credentials are
-							deleted from {machine?.name ?? "this machine"}.
+							<code className="font-mono text-xs break-all">{removeShown?.uid}</code> and its stored credentials
+							are deleted from {machine?.name ?? "this machine"}.
 						</AlertDialogDescription>
 						{removeError !== null && <Failure>{removeError}</Failure>}
 					</AlertDialogHeader>

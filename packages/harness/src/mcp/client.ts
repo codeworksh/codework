@@ -47,7 +47,12 @@ export interface Http {
 	readonly headers: Record<string, string>;
 }
 
-export type Endpoint = Stdio | Http;
+export interface Bridge {
+	readonly _tag: "Bridge";
+	readonly transport: () => Effect.Effect<Transport, ConnectError>;
+}
+
+export type Endpoint = Stdio | Http | Bridge;
 
 export interface Progress {
 	readonly progress: number;
@@ -524,6 +529,10 @@ export const connect = Effect.fn("McpClient.connect")(function* (input: ConnectI
 			});
 			stderr = stdio.stderr;
 			return yield* initialize(stdio.transport, startupTimeout);
+		}
+		if (endpoint._tag === "Bridge") {
+			const transport = yield* endpoint.transport();
+			return yield* initialize(transport, startupTimeout);
 		}
 		// Every attempt opens a fresh transport and gets what is left of the startup timeout.
 		const deadline = (yield* Clock.currentTimeMillis) + startupTimeout;

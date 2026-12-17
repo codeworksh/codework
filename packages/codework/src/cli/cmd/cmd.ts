@@ -428,6 +428,10 @@ export const Cmd = Spec.make("codework", {
 					Flag.withDescription("Reasoning effort the model uses before answering"),
 					Flag.optional,
 				),
+				skill: Flag.String("skill").pipe(
+					Flag.withDescription("Attach a skill by name to the prompt (repeatable)"),
+					Flag.atLeast(0),
+				),
 			},
 			examples: [
 				{ command: 'codework run "Inspect the failing tests"', description: "Create a session" },

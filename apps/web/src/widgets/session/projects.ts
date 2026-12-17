@@ -7,7 +7,6 @@ import {
 	SyncTracking,
 	syncTopics,
 } from "@codeworksh/contract";
-import type { RunState } from "@codeworksh/widget/codework";
 import type { Event } from "@codeworksh/widget/event";
 import { Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -39,12 +38,30 @@ const touches = (event: Event) =>
 					(edit._tag === "Thread" && (edit.priority !== undefined || edit.color !== undefined)),
 			));
 
+const sameRunError = (a: SidebarSession["runError"], b: SidebarSession["runError"]) => {
+	if (a === b) return true;
+	if (a === undefined || b === undefined || a._tag !== b._tag) return false;
+	if (a._tag === "failed" && b._tag === "failed") {
+		return a.error.type === b.error.type && a.error.message === b.error.message && a.error.status === b.error.status;
+	}
+	if (a._tag === "runFailed" && b._tag === "runFailed") {
+		return a.reason === b.reason && a.message === b.message;
+	}
+	if (a._tag === "interrupted" && b._tag === "interrupted") {
+		return a.reason === b.reason;
+	}
+	return false;
+};
+
 const sameSession = (a: SidebarSession, b: SidebarSession) =>
 	a.title === b.title &&
 	a.runState === b.runState &&
+	a.runOutcome === b.runOutcome &&
+	sameRunError(a.runError, b.runError) &&
 	a.status === b.status &&
 	a.priority === b.priority &&
-	a.updated === b.updated &&
+	// Ignore streaming updated-timestamp jitter while a session stays running (quiet sidebar shells).
+	((a.runState === "running" && b.runState === "running") || a.updated === b.updated) &&
 	a.color === b.color &&
 	a.path === b.path &&
 	a.threadId === b.threadId &&
@@ -52,15 +69,38 @@ const sameSession = (a: SidebarSession, b: SidebarSession) =>
 	a.model?.provider === b.model?.provider &&
 	a.model?.id === b.model?.id;
 
-/** `next` with every session that did not change kept as the object `previous` had, so its sidebar row skips rendering. */
+const sameProject = (a: SidebarProject, b: SidebarProject, nextSessions: ReadonlyArray<SidebarSession>) =>
+	a.id === b.id &&
+	a.machine.id === b.machine.id &&
+	a.machine.name === b.machine.name &&
+	a.name === b.name &&
+	a.path === b.path &&
+	a.onHost === b.onHost &&
+	a.created === b.created &&
+	a.sessions.length === nextSessions.length &&
+	a.sessions.every((session, index) => session === nextSessions[index]);
+
+/** `next` with unchanged projects and sessions kept by reference, returning `previous` itself when nothing changed. */
 const reuse = (previous: ReadonlyArray<SidebarProject> | undefined, next: ReadonlyArray<SidebarProject>) => {
 	if (previous === undefined) return next;
-	const session = keeper(
+	const keepSession = keeper(
 		previous.flatMap((project) => project.sessions),
 		(item) => item.id,
 		sameSession,
 	);
-	return next.map((project) => ({ ...project, sessions: project.sessions.map(session) }));
+	const prevProjects = new Map(previous.map((p) => [`${p.machine.id}/${p.id}`, p] as const));
+	let allSame = previous.length === next.length;
+	const kept = next.map((project, index) => {
+		const nextSessions = project.sessions.map(keepSession);
+		const prev = prevProjects.get(`${project.machine.id}/${project.id}`);
+		if (prev !== undefined && sameProject(prev, project, nextSessions)) {
+			if (allSame && previous[index] !== prev) allSame = false;
+			return prev;
+		}
+		allSame = false;
+		return { ...project, sessions: nextSessions };
+	});
+	return allSame ? previous : kept;
 };
 
 /**
@@ -116,62 +156,6 @@ export const spacesAtom = Atom.family((key: string) => {
 	);
 });
 
-/** Each session's main thread's run state, as synced. */
-const mainRunStatesAtom = Atom.make((get) => {
-	const result = get(projectsAtom);
-	if (!AsyncResult.isSuccess(result)) return new Map<string, RunState>();
-	return new Map(
-		result.value.flatMap((project) => project.sessions.map((session) => [session.id, session.runState] as const)),
-	);
-});
-
-/** The run state of a thread other than its session's main one: its own synced row, read again as it changes. */
-const threadRunStateAtom = Atom.family((key: string) => {
-	const [sessionId = "", threadId = ""] = key.split("/");
-	return Server.runtime.atom(
-		Stream.unwrap(
-			Server.use((client) =>
-				Effect.succeed(
-					client("event.subscribe", { topics: [syncTopics.changed] }).pipe(
-						Stream.filter(
-							(item) =>
-								"_tag" in item ||
-								Option.exists(decodeChanged(item.payload), (notice) => notice.thread.includes(threadId)),
-						),
-						Stream.mapEffect(() =>
-							client("threads.line", { sessionId, threadId, limit: 0 }).pipe(
-								Effect.map((line) => line.thread.runState),
-								Effect.orElseSucceed((): RunState => "idle"),
-							),
-						),
-						Stream.changes,
-					),
-				),
-			),
-		).pipe(Stream.retry(Schedule.spaced("1 second"))),
-	);
-});
-
-/**
- * The run state of each thread named by these {@link threadKey}s, one per line: a main thread as
- * the sidebar has it, any other by its own row; idle until read.
- */
-export const runStatesAtom = Atom.family((keys: string) =>
-	Atom.make((get) => {
-		const mains = get(mainRunStatesAtom);
-		return new Map(
-			keys
-				.split("\n")
-				.filter((key) => key !== "")
-				.map((key): [string, RunState] => {
-					if (!key.includes("/")) return [key, mains.get(key) ?? "idle"];
-					const thread = get(threadRunStateAtom(key));
-					return [key, AsyncResult.isSuccess(thread) ? thread.value : "idle"];
-				}),
-		);
-	}),
-);
-
 interface Listed {
 	readonly title: string;
 	readonly project: { readonly id: string; readonly name: string };
@@ -194,8 +178,38 @@ const listedAtom = Atom.family((id: string) =>
 			return previous !== undefined && sameListed(previous, next) ? previous : next;
 		}
 		return undefined;
-	}),
+	}).pipe(Atom.setIdleTTL(0)),
 );
 
 /** What the list already says about a session: its title and project name, before it is loaded. */
 export const useListedSession = (id: string) => useAtomValue(listedAtom(id));
+
+export interface SessionLocationMeta {
+	readonly machineId: string;
+	readonly projectId: string;
+	readonly hostDir: string;
+}
+
+const sameLocationMeta = (a: SessionLocationMeta, b: SessionLocationMeta) =>
+	a.machineId === b.machineId && a.projectId === b.projectId && a.hostDir === b.hostDir;
+
+/** Narrow per-session lookup (`machineId`/`projectId`/`hostDir`) so panes never subscribe to the full projects list. */
+export const sessionLocationAtom = Atom.family((sessionId: string) =>
+	Atom.make((get): SessionLocationMeta | undefined => {
+		if (sessionId === "") return undefined;
+		const result = get(projectsAtom);
+		if (!AsyncResult.isSuccess(result)) return undefined;
+		for (const project of result.value) {
+			const match = project.sessions.find((candidate) => candidate.id === sessionId);
+			if (match === undefined) continue;
+			const next: SessionLocationMeta = {
+				machineId: project.machine.id,
+				projectId: project.id,
+				hostDir: match.path,
+			};
+			const previous = Option.getOrUndefined(get.self<SessionLocationMeta | undefined>());
+			return previous !== undefined && sameLocationMeta(previous, next) ? previous : next;
+		}
+		return undefined;
+	}).pipe(Atom.setIdleTTL(0)),
+);

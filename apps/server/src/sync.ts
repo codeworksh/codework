@@ -19,7 +19,7 @@ import {
 } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Publish } from "@codeworksh/widget/event";
-import { CodeworkUnavailable, SyncError, type SyncThread, syncTopics } from "@codeworksh/contract";
+import { CodeworkUnavailable, SyncError, type SyncThread, type ThreadLine, syncTopics } from "@codeworksh/contract";
 import { Codework } from "./codework.ts";
 import { Event } from "./event.ts";
 import { Mirror } from "./mirror.ts";
@@ -73,6 +73,8 @@ export interface Interface {
 	 * has applied its index up to the head its store has now; at once while that machine is away.
 	 */
 	readonly settle: (sessionId: string) => Effect.Effect<void>;
+	/** Overlays in-memory live draft text onto a stored `ThreadLine` so remounted tabs match subsequent deltas. */
+	readonly overlayDrafts: (line: ThreadLine) => ThreadLine;
 }
 
 /**
@@ -140,7 +142,10 @@ export const layer = Layer.effect(
 		// Done once a thread's stream applied its first `Synced`; present while its stream runs.
 		const readiness = new Map<string, Deferred.Deferred<void>>();
 		// The open drafts of opened threads, by thread, entry and part: their text as last known.
-		const drafts = new Map<string, Map<string, Map<number, string>>>();
+		const drafts = new Map<
+			string,
+			Map<string, Map<number, { readonly kind: "text" | "thinking"; readonly text: string }>>
+		>();
 		// Each live machine's index cursor as last applied, including batches that carried no rows.
 		const applied = yield* SubscriptionRef.make<ReadonlyMap<string, number>>(new Map());
 
@@ -175,7 +180,7 @@ export const layer = Layer.effect(
 		const draftsOf = (threadId: string) => {
 			const found = drafts.get(threadId);
 			if (found !== undefined) return found;
-			const made = new Map<string, Map<number, string>>();
+			const made = new Map<string, Map<number, { readonly kind: "text" | "thinking"; readonly text: string }>>();
 			drafts.set(threadId, made);
 			return made;
 		};
@@ -186,10 +191,13 @@ export const layer = Layer.effect(
 			Effect.sync(() => {
 				const held = draftsOf(threadId);
 				if (entry.state !== "draft") return held.delete(entry.id);
-				const parts = held.get(entry.id) ?? new Map<number, string>();
+				const parts =
+					held.get(entry.id) ?? new Map<number, { readonly kind: "text" | "thinking"; readonly text: string }>();
 				entry.parts.forEach((part, index) => {
 					const text = part.type === "text" ? part.text : part.type === "thinking" ? part.thinking : undefined;
-					if (text !== undefined && text.length >= (parts.get(index)?.length ?? 0)) parts.set(index, text);
+					if (text !== undefined && text.length >= (parts.get(index)?.text.length ?? 0)) {
+						parts.set(index, { kind: part.type as "text" | "thinking", text });
+					}
 				});
 				held.set(entry.id, parts);
 			});
@@ -198,10 +206,14 @@ export const layer = Layer.effect(
 		const fold = (threadId: string, delta: Wire.LiveDelta) =>
 			Effect.suspend(() => {
 				const held = draftsOf(threadId);
-				const parts = held.get(delta.entryId) ?? (delta.offset === 0 ? new Map<number, string>() : undefined);
-				const text = parts?.get(delta.partIndex) ?? "";
+				const parts =
+					held.get(delta.entryId) ??
+					(delta.offset === 0
+						? new Map<number, { readonly kind: "text" | "thinking"; readonly text: string }>()
+						: undefined);
+				const text = parts?.get(delta.partIndex)?.text ?? "";
 				if (parts === undefined || text.length !== delta.offset) return Effect.void;
-				parts.set(delta.partIndex, text + delta.delta);
+				parts.set(delta.partIndex, { kind: delta.kind, text: text + delta.delta });
 				held.set(delta.entryId, parts);
 				return events.publish({
 					topic: syncTopics.delta(threadId),
@@ -210,6 +222,48 @@ export const layer = Layer.effect(
 					ephemeral: true,
 				});
 			});
+
+		const overlayDrafts = (line: ThreadLine): ThreadLine => {
+			const heldByEntry = drafts.get(line.thread.id);
+			if (heldByEntry === undefined || heldByEntry.size === 0) return line;
+			let changed = false;
+			const entries = line.entries.map((entry) => {
+				if (entry.state !== "draft") return entry;
+				const heldParts = heldByEntry.get(entry.id);
+				if (heldParts === undefined || heldParts.size === 0) return entry;
+				const parts = [...entry.parts];
+				let entryChanged = false;
+				const indices = [...heldParts.keys()].sort((a, b) => a - b);
+				for (const index of indices) {
+					const held = heldParts.get(index)!;
+					if (index < parts.length) {
+						const existing = parts[index]!;
+						if (existing.type === "text" && held.kind === "text" && held.text.length > existing.text.length) {
+							parts[index] = { ...existing, text: held.text };
+							entryChanged = true;
+						} else if (
+							existing.type === "thinking" &&
+							held.kind === "thinking" &&
+							held.text.length > existing.thinking.length
+						) {
+							parts[index] = { ...existing, thinking: held.text };
+							entryChanged = true;
+						}
+					} else if (index === parts.length) {
+						parts.push(
+							held.kind === "text"
+								? { type: "text", text: held.text }
+								: { type: "thinking", thinking: held.text },
+						);
+						entryChanged = true;
+					}
+				}
+				if (!entryChanged) return entry;
+				changed = true;
+				return { ...entry, parts };
+			});
+			return changed ? { ...line, entries } : line;
+		};
 
 		const syncThread = (machineId: string, live: Live, sessionId: string, threadId: string) =>
 			Effect.gen(function* () {
@@ -591,6 +645,7 @@ export const layer = Layer.effect(
 		return Service.of({
 			machineOf,
 			isDuplicate: (machineId) => duplicates.has(machineId),
+			overlayDrafts,
 			// The default machine by its id now, so a later change of default does not move the session.
 			claim: Effect.fn("Sync.claim")(function* (sessionId, machineId) {
 				const id =

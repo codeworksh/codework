@@ -1,18 +1,9 @@
 import { useAtomSet } from "@effect/atom-react";
-import {
-	ArrowsClockwiseIcon,
-	ArrowSquareOutIcon,
-	ArrowUpIcon,
-	CheckIcon,
-	DownloadSimpleIcon,
-	ExclamationMarkIcon,
-} from "@phosphor-icons/react";
+import { Hourglass, RefreshCw, ExternalLink, ArrowUp, Check, Download, AlertCircle } from "lucide-react";
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { menuSurface } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { cn, messageOf } from "@/lib/utils";
 import { checkServersAtom, installAtom } from "../kernel/servers";
 import { SidebarUpdateCapsule } from "./update-capsule";
@@ -267,17 +258,18 @@ export function SidebarUpdateButton() {
 			type="button"
 			aria-label={tooltipLabel}
 			aria-disabled={!canInteract}
+			aria-busy={pending || isChecking || desktopDownloading}
 			onClick={() => void onClick()}
 			onMouseEnter={showReleaseNotes ? openNotes : undefined}
 			onMouseLeave={showReleaseNotes ? scheduleCloseNotes : undefined}
 			onFocus={showReleaseNotes ? openNotes : undefined}
 			onBlur={showReleaseNotes ? handleTriggerBlur : undefined}
 			className={cn(
-				"relative grid size-7 shrink-0 place-items-center rounded-full outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default",
+				"relative grid size-7 shrink-0 place-items-center rounded-md outline-none transition-[background-color,color,scale] duration-150 ease-out before:absolute before:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring aria-disabled:cursor-default",
 				canInteract && "active:scale-[0.96]",
 				highlighted
 					? cn(
-							"bg-selection-subtle text-ink ring-1 ring-edge data-[state=open]:bg-selection-hover",
+							"bg-selection-subtle text-ink ring-1 ring-edge data-open:bg-selection-hover",
 							canInteract && "hover:bg-selection-hover",
 						)
 					: cn("text-ink-muted", canInteract && "hover:bg-selection-subtle hover:text-ink"),
@@ -308,27 +300,23 @@ export function SidebarUpdateButton() {
 							className="transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none"
 						/>
 					</svg>
-					<DownloadSimpleIcon size={11} weight="bold" className="absolute" aria-hidden />
+					<Download size={11} strokeWidth={2.25} className="absolute" aria-hidden />
 				</span>
 			) : iconState === "downloaded" ? (
 				<>
-					<ArrowsClockwiseIcon
-						size={15}
-						className={`text-ink ${pending ? "animate-spin motion-reduce:animate-none" : ""}`}
-						aria-hidden
-					/>
+					<RefreshCw size={15} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
-						className={`pointer-events-none absolute right-0 bottom-0 grid size-3 place-items-center rounded-full text-white ring-[1.5px] ring-sidebar ${
-							hasError ? "bg-destructive" : "bg-success"
+						className={`pointer-events-none absolute right-0 bottom-0 grid size-3 place-items-center rounded-full ring-[1.5px] ring-sidebar ${
+							hasError ? "bg-destructive text-destructive-ink" : "bg-success text-success-ink"
 						}`}
 					>
-						{hasError ? <ExclamationMarkIcon size={8} weight="bold" /> : <CheckIcon size={8} weight="bold" />}
+						{hasError ? <AlertCircle size={8} strokeWidth={2.25} /> : <Check size={8} strokeWidth={2.25} />}
 					</span>
 				</>
 			) : iconState === "everything" ? (
 				<>
-					<ArrowUpIcon size={15} weight="bold" className="text-ink" aria-hidden />
+					<ArrowUp size={15} strokeWidth={2.25} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
 						className={`pointer-events-none absolute top-0 right-0 size-2 rounded-full ring-[1.5px] ring-sidebar ${
@@ -338,7 +326,7 @@ export function SidebarUpdateButton() {
 				</>
 			) : iconState === "available" ? (
 				<>
-					<DownloadSimpleIcon size={15} className="text-ink" aria-hidden />
+					<Download size={15} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
 						className={`pointer-events-none absolute top-0 right-0 size-2 rounded-full ring-[1.5px] ring-sidebar ${
@@ -347,13 +335,11 @@ export function SidebarUpdateButton() {
 					/>
 				</>
 			) : iconState === "up-to-date" ? (
-				<CheckIcon size={15} className="text-success" aria-hidden />
+				<Check size={15} className="text-success" aria-hidden />
+			) : iconState === "checking" ? (
+				<Hourglass size={15} aria-hidden />
 			) : (
-				<ArrowsClockwiseIcon
-					size={15}
-					className={iconState === "checking" ? "animate-spin motion-reduce:animate-none" : undefined}
-					aria-hidden
-				/>
+				<RefreshCw size={15} aria-hidden />
 			)}
 		</button>
 	);
@@ -371,16 +357,13 @@ export function SidebarUpdateButton() {
 						align="end"
 						sideOffset={8}
 						collisionPadding={8}
-						onOpenAutoFocus={(event) => event.preventDefault()}
-						onCloseAutoFocus={(event) => event.preventDefault()}
+						initialFocus="none"
+						finalFocus="none"
 						onMouseEnter={openNotes}
 						onMouseLeave={scheduleCloseNotes}
 						onFocus={openNotes}
 						onBlur={handleNotesBlur}
-						className={cn(
-							menuSurface,
-							"w-72 border-edge p-3 text-xs data-[side=bottom]:slide-in-from-top-1! data-[side=top]:slide-in-from-bottom-1! data-[state=closed]:zoom-out-100! data-[state=open]:zoom-in-100!",
-						)}
+						className="w-72 p-3 text-xs"
 					>
 						<div className="flex items-center justify-between gap-2">
 							<p className="font-medium text-ink">
@@ -407,7 +390,7 @@ export function SidebarUpdateButton() {
 							className="relative mt-2.5 inline-flex items-center gap-1 rounded-sm text-2xs font-medium text-ink-muted outline-none transition-colors duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 						>
 							Release notes
-							<ArrowSquareOutIcon size={11} aria-hidden />
+							<ExternalLink size={11} aria-hidden />
 						</a>
 					</PopoverContent>
 				</Popover>

@@ -1,9 +1,11 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { Button } from "@codeworksh/ui";
 import { type AllThreads as Board, type ListedThread, type Priority } from "@codeworksh/contract";
-import { isMac, openMode, useShell, type WidgetProps } from "@codeworksh/widget/view";
+import { type OpenWhere, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { AsyncResult } from "effect/reactivity";
 import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { isEditableFocused } from "../../lib/focus";
 import { threadAddress } from "../session/address";
 import { failed, refOf } from "./common";
 import {
@@ -43,8 +45,9 @@ import { Toolbar } from "./toolbar";
  * the chosen order. Dragging a thread moves it in the one manual order, and into the section it is
  * dropped on.
  */
-export function AllThreads({ instanceId }: WidgetProps<unknown>) {
-	const [options, change] = useOptions(instanceId);
+export function AllThreads({ paneId }: ViewRenderProps) {
+	useViewMeta({ title: "Threads" });
+	const [options, change] = useOptions(paneId);
 	const result = useAtomValue(threadsAtom(byOf(options)));
 	const create = useAtomSet(createGroup, { mode: "promise" });
 	const [renaming, setRenaming] = useState<string>();
@@ -71,13 +74,17 @@ export function AllThreads({ instanceId }: WidgetProps<unknown>) {
 				onNewGroup={() => void newGroup()}
 			/>
 			{AsyncResult.isFailure(result) && board === undefined ? (
-				<p className="p-3 text-ink-muted">Could Not Load the Threads</p>
+				<div className="m-auto flex flex-col items-center gap-1 p-6 text-center text-ui">
+					<p className="font-medium text-ink">Could not load threads</p>
+					<p className="text-ink-muted">Try again in a moment.</p>
+				</div>
 			) : shown === undefined ? null : (
 				<List
 					board={shown}
 					sections={drawn}
 					options={options}
 					showMachine={machines.length > 1}
+					onClearFilters={() => change({ status: [], priority: [], machine: [] })}
 					onOptimistic={(value) => board !== undefined && setOptimistic(value && { base: board, value })}
 					renaming={renaming}
 					onRename={setRenaming}
@@ -97,6 +104,7 @@ function List({
 	sections,
 	options,
 	showMachine,
+	onClearFilters,
 	onOptimistic,
 	renaming,
 	onRename,
@@ -106,6 +114,7 @@ function List({
 	readonly sections: ReadonlyArray<Section>;
 	readonly options: Options;
 	readonly showMachine: boolean;
+	readonly onClearFilters: () => void;
 	readonly onOptimistic: (value: Board | undefined) => void;
 	readonly renaming: string | undefined;
 	readonly onRename: (groupingId: string) => void;
@@ -121,7 +130,12 @@ function List({
 	const [drop, setDrop] = useState<Drop>();
 	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 	const [selected, setSelected] = useState<string>();
-	const [menu, setMenu] = useState<{ readonly id: string; readonly kind: Kind; readonly anchor: HTMLElement }>();
+	const [menu, setMenu] = useState<{
+		readonly id: string;
+		readonly kind: Kind;
+		readonly anchor: HTMLElement;
+		readonly source: "pointer" | "keyboard";
+	}>();
 	const body = useRef<HTMLDivElement>(null);
 	const manual = options.order === "manual";
 	const groups = new Map(board.groups.map((candidate) => [candidate.id, candidate]));
@@ -130,13 +144,16 @@ function List({
 	const ordered = () => board.lists.flatMap((list) => list.threads).toSorted((a, b) => a.ordering - b.ordering);
 
 	/** Opens `kind` at its button in the thread's row, or closes it when it is the one open. */
-	const openMenu = (id: string, kind: Kind) => {
+	const openMenu = (id: string, kind: Kind, source: "pointer" | "keyboard" = "pointer") => {
 		setSelected(id);
 		if (menu?.id === id && menu.kind === kind) return setMenu(undefined);
 		const anchor = body.current?.querySelector<HTMLElement>(
 			`[data-thread="${CSS.escape(id)}"] [data-picker="${kind}"]`,
 		);
-		if (anchor !== null && anchor !== undefined) setMenu({ id, kind, anchor });
+		if (anchor !== null && anchor !== undefined) {
+			anchor.scrollIntoView({ block: "nearest" });
+			setMenu({ id, kind, anchor, source });
+		}
 	};
 
 	// A row that moved to another section while its picker is open is a new button: follow it, or
@@ -147,7 +164,7 @@ function List({
 			`[data-thread="${CSS.escape(menu.id)}"] [data-picker="${menu.kind}"]`,
 		);
 		setMenu(anchor === null || anchor === undefined ? undefined : { ...menu, anchor });
-	});
+	}, [menu, board, collapsed]);
 
 	// Every drag ends here, inside the list or out (Escape, a drop elsewhere).
 	useEffect(() => {
@@ -159,21 +176,42 @@ function List({
 		return () => window.removeEventListener("dragend", clear);
 	}, []);
 
-	// A closed picker hands the keyboard back to the list.
+	// A closed picker hands the keyboard back to the list without scrolling.
 	const hadMenu = useRef(false);
 	useEffect(() => {
-		if (menu === undefined && hadMenu.current) body.current?.focus();
+		if (menu === undefined && hadMenu.current) body.current?.focus({ preventScroll: true });
 		hadMenu.current = menu !== undefined;
+	}, [menu]);
+
+	// Close an open picker when the list scrolls, so it cannot drift over sticky headers or the titlebar.
+	useEffect(() => {
+		const el = body.current;
+		if (menu === undefined || el === null) return;
+		let startTop = el.scrollTop;
+		let armed = false;
+		const frame = requestAnimationFrame(() => {
+			startTop = el.scrollTop;
+			armed = true;
+		});
+		const onScroll = () => {
+			if (armed && Math.abs(el.scrollTop - startTop) > 1) setMenu(undefined);
+		};
+		el.addEventListener("scroll", onScroll, { passive: true });
+		return () => {
+			cancelAnimationFrame(frame);
+			el.removeEventListener("scroll", onScroll);
+		};
 	}, [menu]);
 	useEffect(() => {
 		if (selected === undefined) return;
 		body.current?.querySelector(`[data-thread="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
 
-	const open = (thread: ListedThread, mode: "new" | "replace") => shell.open(threadAddress(refOf(thread)), { mode });
+	const open = (thread: ListedThread, where: OpenWhere) =>
+		shell.open(threadAddress(refOf(thread)), { where, focus: true });
 
 	const keyDown = (event: KeyboardEvent) => {
-		if (event.target instanceof HTMLInputElement || event.altKey) return;
+		if (isEditableFocused(event.target) || event.altKey) return;
 		const at = visible.findIndex((thread) => thread.id === selected);
 		const step = (by: number) => {
 			event.preventDefault();
@@ -185,15 +223,15 @@ function List({
 		if (event.key === "ArrowUp" || event.key === "k") return step(-1);
 		const thread = visible[at];
 		if (thread === undefined) return;
-		if (event.key === "Enter") {
+		if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) {
 			event.preventDefault();
-			return open(thread, (isMac ? event.metaKey : event.ctrlKey) ? "new" : "replace");
+			return open(thread, event.shiftKey ? "split-right" : "tab");
 		}
 		if (event.key === "Escape") return setSelected(undefined);
 		const kind = event.metaKey || event.ctrlKey ? undefined : PICKER_KEYS[event.key.toLowerCase()];
 		if (kind !== undefined) {
 			event.preventDefault();
-			openMenu(thread.id, kind);
+			openMenu(thread.id, kind, "keyboard");
 		}
 	};
 
@@ -293,7 +331,9 @@ function List({
 		() => ({
 			select: (id) => setSelected(id),
 			open: (thread, event) => {
-				if (event.button <= 1) latest.current.open(thread, openMode(event));
+				if (event.button <= 1) {
+					latest.current.open(thread, event.shiftKey ? "split-right" : "tab");
+				}
 			},
 			menu: (id, kind) => latest.current.openMenu(id, kind),
 			dragStart: (id) => setDrag({ kind: "thread", id }),
@@ -307,123 +347,138 @@ function List({
 		!sections.some((section) => section.list?._tag === "Grouping")
 	)
 		return (
-			<p className="p-6 text-center text-xs text-ink-muted">
-				{filtering(options) ? "No Threads Match the Filters" : "No Threads Yet"}
-			</p>
+			<div className="m-auto flex flex-col items-center gap-1 p-6 text-center text-ui">
+				<p className="font-medium text-ink">{filtering(options) ? "No matching threads" : "No threads yet"}</p>
+				<p className="text-ink-muted">
+					{filtering(options)
+						? "Change the filters to see more threads."
+						: "Start a new session to see its threads here."}
+				</p>
+				{filtering(options) && (
+					<Button variant="outline" size="xs" onClick={onClearFilters} className="mt-2">
+						Clear Filters
+					</Button>
+				)}
+			</div>
 		);
 
 	return (
-		<div
-			ref={body}
-			// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the list takes the keyboard, as Linear's does.
-			tabIndex={0}
-			role="listbox"
-			aria-label="Threads"
-			aria-activedescendant={selected === undefined ? undefined : `thread-${selected}`}
-			onKeyDown={keyDown}
-			className="min-h-0 flex-1 overflow-auto pb-3 outline-none"
-		>
-			{sections.map((section) => {
-				const key = section.key;
-				const groupId = section.list?._tag === "Grouping" ? section.list.groupingId : null;
-				// The dragged thread's index here, found once: each row's place without it follows from it.
-				const from =
-					drag?.kind === "thread" ? section.threads.findIndex((candidate) => candidate.id === drag.id) : -1;
-				const length = from === -1 ? section.threads.length : section.threads.length - 1;
-				const isCollapsed = collapsed.has(key);
-				const target = drag?.kind === "thread" && drop?.key === key;
-				const source = from !== -1;
-				// Outside the manual order a drop only moves a thread between sections: the section shows it.
-				const highlight = target && !manual && !source;
-				return (
-					<section
-						key={key}
-						aria-label={heading(section, groups).name}
-						className={highlight ? "bg-ring/10" : undefined}
-						onDragOver={(event) => {
-							if (drag?.kind !== "thread") return;
-							event.preventDefault();
-							if (drop?.key !== key) setDrop({ key, index: length });
-						}}
-						onDrop={(event) => {
-							event.preventDefault();
-							if (drag?.kind === "thread" && drop?.key === key) void dropThread(section, drop.index);
-							end();
-						}}
-					>
-						<SectionHeader
-							section={section}
-							groups={groups}
-							collapsed={isCollapsed}
-							onCollapse={() =>
-								setCollapsed((current) => {
-									const next = new Set(current);
-									if (!next.delete(key)) next.add(key);
-									return next;
-								})
-							}
-							renaming={renaming}
-							onRename={onRename}
-							onRenamed={onRenamed}
-							onDragStart={() => groupId !== null && setDrag({ kind: "group", id: groupId })}
+		<>
+			<div
+				ref={body}
+				// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the list takes the keyboard, as Linear's does.
+				tabIndex={0}
+				role="listbox"
+				aria-label="Threads"
+				aria-activedescendant={selected === undefined ? undefined : `thread-${selected}`}
+				onKeyDown={keyDown}
+				className="min-h-0 flex-1 overflow-auto scroll-pt-9 pb-3 outline-none group/list focus-visible:[&:not(:has([aria-selected=true]))]:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+			>
+				{sections.map((section) => {
+					const key = section.key;
+					const groupId = section.list?._tag === "Grouping" ? section.list.groupingId : null;
+					// The dragged thread's index here, found once: each row's place without it follows from it.
+					const from =
+						drag?.kind === "thread" ? section.threads.findIndex((candidate) => candidate.id === drag.id) : -1;
+					const length = from === -1 ? section.threads.length : section.threads.length - 1;
+					const isCollapsed = collapsed.has(key);
+					const target = drag?.kind === "thread" && drop?.key === key;
+					const source = from !== -1;
+					// Outside the manual order a drop only moves a thread between sections: the section shows it.
+					const highlight = target && !manual && !source;
+					return (
+						<section
+							key={key}
+							aria-label={heading(section, groups).name}
+							className={highlight ? "bg-ring/10" : undefined}
 							onDragOver={(event) => {
-								// A thread over the header lands at the top of the section; its drop is the section's.
-								if (drag?.kind === "thread") {
-									event.preventDefault();
-									event.stopPropagation();
-									if (drop?.key !== key || drop.index !== 0) setDrop({ key, index: 0 });
-									return;
-								}
-								if (drag?.kind !== "group" || groupId === null) return;
+								if (drag?.kind !== "thread") return;
 								event.preventDefault();
-								event.stopPropagation();
+								if (drop?.key !== key) setDrop({ key, index: length });
 							}}
 							onDrop={(event) => {
-								if (drag?.kind !== "group" || groupId === null) return;
 								event.preventDefault();
-								event.stopPropagation();
-								dropGroup(event, groupId);
+								if (drag?.kind === "thread" && drop?.key === key) void dropThread(section, drop.index);
 								end();
 							}}
-						/>
-						{!isCollapsed && (
-							<ul>
-								{section.threads.map((thread, at) => {
-									const index = from === -1 || at < from ? at : at === from ? -1 : at - 1;
-									return (
-										<Row
-											key={thread.id}
-											thread={thread}
-											grouping={thread.groupingId === null ? undefined : groups.get(thread.groupingId)}
-											showMachine={showMachine}
-											selected={selected === thread.id}
-											dragging={drag?.id === thread.id}
-											above={manual && target && index !== -1 && drop.index === index}
-											sectionKey={key}
-											at={at}
-											actions={actions}
-										/>
-									);
-								})}
-								{manual && target && drop.index === length && (
-									<li aria-hidden className="mx-3 h-0.5 rounded bg-ring" />
-								)}
-							</ul>
-						)}
-					</section>
-				);
-			})}
+						>
+							<SectionHeader
+								section={section}
+								groups={groups}
+								collapsed={isCollapsed}
+								onCollapse={() =>
+									setCollapsed((current) => {
+										const next = new Set(current);
+										if (!next.delete(key)) next.add(key);
+										return next;
+									})
+								}
+								renaming={renaming}
+								onRename={onRename}
+								onRenamed={onRenamed}
+								onDragStart={() => groupId !== null && setDrag({ kind: "group", id: groupId })}
+								onDragOver={(event) => {
+									// A thread over the header lands at the top of the section; its drop is the section's.
+									if (drag?.kind === "thread") {
+										event.preventDefault();
+										event.stopPropagation();
+										if (drop?.key !== key || drop.index !== 0) setDrop({ key, index: 0 });
+										return;
+									}
+									if (drag?.kind !== "group" || groupId === null) return;
+									event.preventDefault();
+									event.stopPropagation();
+								}}
+								onDrop={(event) => {
+									if (drag?.kind !== "group" || groupId === null) return;
+									event.preventDefault();
+									event.stopPropagation();
+									dropGroup(event, groupId);
+									end();
+								}}
+							/>
+							{!isCollapsed && (
+								<ul>
+									{section.threads.map((thread, at) => {
+										const index = from === -1 || at < from ? at : at === from ? -1 : at - 1;
+										return (
+											<Row
+												key={thread.id}
+												thread={thread}
+												grouping={thread.groupingId === null ? undefined : groups.get(thread.groupingId)}
+												showMachine={showMachine}
+												selected={selected === thread.id}
+												openPicker={menu?.id === thread.id ? menu.kind : undefined}
+												dragging={drag?.id === thread.id}
+												above={manual && target && index !== -1 && drop.index === index}
+												sectionKey={key}
+												at={at}
+												actions={actions}
+											/>
+										);
+									})}
+									{manual && target && drop.index === length && (
+										<li aria-hidden className="mx-3 h-0.5 rounded bg-ring" />
+									)}
+								</ul>
+							)}
+						</section>
+					);
+				})}
+			</div>
+			{/* Rendered outside the scrollable listbox so top-layer popovers stay out of its scroll container and ARIA tree. */}
 			{menu !== undefined && (
 				<ThreadPicker
 					key={`${menu.id}:${menu.kind}`}
 					thread={board.lists.flatMap((list) => list.threads).find((candidate) => candidate.id === menu.id)}
 					kind={menu.kind}
 					anchor={menu.anchor}
+					instant={menu.source === "keyboard"}
 					groups={board.groups}
 					onClose={() => setMenu(undefined)}
 				/>
 			)}
-		</div>
+		</>
 	);
 }
 
@@ -432,12 +487,14 @@ function ThreadPicker({
 	thread,
 	kind,
 	anchor,
+	instant,
 	groups,
 	onClose,
 }: {
 	readonly thread: ListedThread | undefined;
 	readonly kind: Kind;
 	readonly anchor: HTMLElement;
+	readonly instant: boolean;
 	readonly groups: Board["groups"];
 	readonly onClose: () => void;
 }) {
@@ -450,7 +507,7 @@ function ThreadPicker({
 	};
 	if (thread === undefined) return null;
 	const threadId = thread.id;
-	const common = { anchor, onClose };
+	const common = { anchor, instant, onClose };
 	if (kind === "status")
 		return (
 			<Picker

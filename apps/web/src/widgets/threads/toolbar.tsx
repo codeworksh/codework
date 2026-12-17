@@ -1,55 +1,55 @@
 import {
-	ArrowsDownUpIcon,
-	CheckIcon,
-	ClockIcon,
-	DotsSixVerticalIcon,
-	FlagIcon,
-	FunnelSimpleIcon,
-	MinusIcon,
-	PlusIcon,
-	PulseIcon,
-	SquaresFourIcon,
-	TagIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+	Activity,
+	ArrowUpDown,
+	Clock,
+	Flag,
+	GripVertical,
+	Laptop,
+	LayoutGrid,
+	ListFilter,
+	Minus,
+	Plus,
+	Tag,
+	X,
+} from "lucide-react";
 import type { Priority, ThreadStatus } from "@codeworksh/contract";
 import type { ReactNode } from "react";
 
 import { DisplayMenu } from "@/components/display";
-import { marked, MenuChoice } from "@/components/menu";
-import { Button } from "@/components/ui/button";
+import { marked, MENU_ROW, MenuCheck, MenuChoice } from "@/components/menu";
+import { Button } from "@codeworksh/ui";
 import {
-	DropdownMenu,
-	DropdownMenuCheckboxItem,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+	Menu,
+	MenuCheckboxItem,
+	MenuContent,
+	MenuItem,
+	MenuSeparator,
+	MenuSub,
+	MenuSubContent,
+	MenuSubTrigger,
+	MenuTrigger,
+} from "@codeworksh/ui";
 import { MachineAvatar, PRIORITIES, PRIORITY, PriorityIcon, STATUS, STATUSES, StatusIcon } from "./marks";
-import type { Options } from "./options";
+import { filtering, type Options } from "./options";
 
 const GROUPS: ReadonlyArray<{
 	readonly value: Options["group"];
 	readonly label: string;
-	readonly icon: typeof PulseIcon;
+	readonly icon: typeof Activity;
 }> = [
-	{ value: "status", label: "Status", icon: PulseIcon },
-	{ value: "priority", label: "Priority", icon: FlagIcon },
-	{ value: "grouping", label: "Group", icon: TagIcon },
-	{ value: "none", label: "No Grouping", icon: MinusIcon },
+	{ value: "status", label: "Status", icon: Activity },
+	{ value: "priority", label: "Priority", icon: Flag },
+	{ value: "grouping", label: "Group", icon: Tag },
+	{ value: "none", label: "No Grouping", icon: Minus },
 ];
 const ORDERS: ReadonlyArray<{
 	readonly value: Options["order"];
 	readonly label: string;
-	readonly icon: typeof PulseIcon;
+	readonly icon: typeof Activity;
 }> = [
-	{ value: "manual", label: "Manual", icon: DotsSixVerticalIcon },
-	{ value: "updated", label: "Last Updated", icon: ClockIcon },
-	{ value: "priority", label: "Priority", icon: FlagIcon },
+	{ value: "manual", label: "Manual", icon: GripVertical },
+	{ value: "updated", label: "Last Updated", icon: Clock },
+	{ value: "priority", label: "Priority", icon: Flag },
 ];
 
 const toggled = <A,>(values: ReadonlyArray<A>, value: A) =>
@@ -68,28 +68,44 @@ export function Toolbar({
 	readonly count: number;
 	readonly onNewGroup: () => void;
 }) {
+	const active = filtering(options);
 	return (
 		<div className="flex shrink-0 flex-col border-b border-edge">
 			<div className="flex h-10 items-center gap-1.5 px-3">
-				<span className="mr-auto text-xs text-ink-muted tabular-nums">
+				<span className="mr-auto text-ui font-medium text-ink tabular-nums">
 					{count} {count === 1 ? "thread" : "threads"}
 				</span>
 				{options.group === "grouping" && (
 					<Button variant="ghost" size="xs" onClick={onNewGroup}>
-						<PlusIcon aria-hidden />
+						<Plus aria-hidden />
 						New Group
 					</Button>
 				)}
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="ghost" size="icon-xs" aria-label="Filter" title="Filter">
-							<FunnelSimpleIcon aria-hidden />
+				<Menu>
+					<MenuTrigger asChild>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="Filter"
+							title="Filter"
+							className={
+								active
+									? "bg-selection text-ink data-open:bg-selection"
+									: "data-open:bg-selection data-open:text-ink"
+							}
+						>
+							<ListFilter aria-hidden />
 						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end" className="w-44">
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Status</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
+					</MenuTrigger>
+					<MenuContent align="end" className="min-w-44">
+						<MenuSub>
+							<MenuSubTrigger className={MENU_ROW}>
+								<span className="grid size-[15px] shrink-0 place-items-center">
+									<Activity aria-hidden />
+								</span>
+								Status
+							</MenuSubTrigger>
+							<MenuSubContent alignOffset={-5} className="min-w-44">
 								{STATUSES.map((status) => (
 									<FilterItem
 										key={status}
@@ -99,11 +115,16 @@ export function Toolbar({
 										label={STATUS[status].label}
 									/>
 								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Priority</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
+							</MenuSubContent>
+						</MenuSub>
+						<MenuSub>
+							<MenuSubTrigger className={MENU_ROW}>
+								<span className="grid size-[15px] shrink-0 place-items-center">
+									<Flag aria-hidden />
+								</span>
+								Priority
+							</MenuSubTrigger>
+							<MenuSubContent alignOffset={-5} className="min-w-44">
 								{PRIORITIES.map((priority) => (
 									<FilterItem
 										key={priority}
@@ -113,35 +134,43 @@ export function Toolbar({
 										label={PRIORITY[priority].label}
 									/>
 								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSub>
-							<DropdownMenuSubTrigger className="text-xs">Machine</DropdownMenuSubTrigger>
-							<DropdownMenuSubContent className="min-w-44">
-								{machines.map((machine) => (
-									<FilterItem
-										key={machine.id}
-										checked={options.machine.includes(machine.id)}
-										onToggle={() => onChange({ machine: toggled(options.machine, machine.id) })}
-										mark={<MachineAvatar id={machine.id} name={machine.name} />}
-										label={machine.name}
-									/>
-								))}
-							</DropdownMenuSubContent>
-						</DropdownMenuSub>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							className="text-xs"
+							</MenuSubContent>
+						</MenuSub>
+						{machines.length > 0 && (
+							<MenuSub>
+								<MenuSubTrigger className={MENU_ROW}>
+									<span className="grid size-[15px] shrink-0 place-items-center">
+										<Laptop aria-hidden />
+									</span>
+									Machine
+								</MenuSubTrigger>
+								<MenuSubContent alignOffset={-5} className="min-w-44">
+									{machines.map((machine) => (
+										<FilterItem
+											key={machine.id}
+											checked={options.machine.includes(machine.id)}
+											onToggle={() => onChange({ machine: toggled(options.machine, machine.id) })}
+											mark={<MachineAvatar id={machine.id} name={machine.name} />}
+											label={machine.name}
+										/>
+									))}
+								</MenuSubContent>
+							</MenuSub>
+						)}
+						<MenuSeparator />
+						<MenuItem
+							className={MENU_ROW}
+							disabled={!active}
 							onSelect={() => onChange({ status: [], priority: [], machine: [] })}
 						>
 							Clear Filters
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 				<DisplayMenu>
 					<MenuChoice
 						label="Grouping"
-						mark={<SquaresFourIcon aria-hidden />}
+						mark={<LayoutGrid aria-hidden />}
 						value={options.group}
 						current={GROUPS.find(({ value }) => value === options.group)?.label}
 						options={marked(GROUPS)}
@@ -149,21 +178,22 @@ export function Toolbar({
 					/>
 					<MenuChoice
 						label="Ordering"
-						mark={<ArrowsDownUpIcon aria-hidden />}
+						mark={<ArrowUpDown aria-hidden />}
 						value={options.order}
 						current={ORDERS.find(({ value }) => value === options.order)?.label}
 						options={marked(ORDERS)}
 						onChange={(order) => onChange({ order })}
 					/>
-					<DropdownMenuSeparator />
-					<DropdownMenuCheckboxItem
+					<MenuSeparator />
+					<MenuCheckboxItem
+						value="show-empty"
 						className="py-1 text-[13px]"
 						checked={options.empty}
 						onCheckedChange={(empty) => onChange({ empty })}
-						onSelect={(event) => event.preventDefault()}
+						closeOnSelect={false}
 					>
 						Show Empty Groups
-					</DropdownMenuCheckboxItem>
+					</MenuCheckboxItem>
 				</DisplayMenu>
 			</div>
 			<Chips options={options} onChange={onChange} machines={machines} />
@@ -184,19 +214,19 @@ function FilterItem({
 	readonly label: string;
 }) {
 	return (
-		<DropdownMenuItem
+		<MenuItem
 			onSelect={(event) => {
 				event.preventDefault();
 				onToggle();
 			}}
 			aria-checked={checked}
 			role="menuitemcheckbox"
-			className="text-xs"
+			className={MENU_ROW}
 		>
-			{mark}
+			<span className="grid size-[15px] shrink-0 place-items-center">{mark}</span>
 			<span className="truncate">{label}</span>
-			{checked && <CheckIcon className="ml-auto size-3.5" aria-hidden />}
-		</DropdownMenuItem>
+			{checked && <MenuCheck />}
+		</MenuItem>
 	);
 }
 
@@ -239,9 +269,9 @@ function Chips({
 						size="icon-xs"
 						aria-label={`Clear ${chip.label} filter`}
 						onClick={() => onChange(chip.clear)}
-						className="size-5"
+						className="relative size-5 before:absolute before:-inset-1.5 before:content-['']"
 					>
-						<XIcon aria-hidden />
+						<X aria-hidden />
 					</Button>
 				</span>
 			))}

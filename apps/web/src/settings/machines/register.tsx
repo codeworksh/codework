@@ -1,14 +1,13 @@
 import type { Relay } from "@codeworksh/schema/relay";
 import { useAtomSet } from "@effect/atom-react";
-import { ShieldWarningIcon } from "@phosphor-icons/react";
+import { ShieldAlert } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { approveAtom, inspectAtom, relayFailure } from "../../kernel/relay";
-import { quietField } from "../blocks";
 import { Failure, osName } from "./shared";
 
 const LABEL = "text-xs font-medium text-ink-muted";
@@ -84,7 +83,15 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 		return (
 			<form
 				noValidate
+				data-escape-scope=""
 				className="flex flex-col gap-4"
+				onKeyDown={(event) => {
+					if (event.key === "Escape" && !busy) {
+						event.preventDefault();
+						event.stopPropagation();
+						cancel();
+					}
+				}}
 				onSubmit={(event) => {
 					event.preventDefault();
 					confirm();
@@ -94,7 +101,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 					<span className={LABEL}>Verify Machine Identity</span>
 					<p className="text-xs font-book text-ink-muted">
 						Confirm these details match the machine running{" "}
-						<code className="font-mono">codework machine register</code> before approving.
+						<code className="font-mono">codework machine register</code> before approving
 					</p>
 				</div>
 				{pending.replaces && (
@@ -102,23 +109,23 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 						role="status"
 						className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-warning"
 					>
-						<ShieldWarningIcon size={15} weight="fill" className="mt-0.5 shrink-0" aria-hidden />
+						<ShieldAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
 						<span>
 							This replaces an existing machine with the same ID. Its identity key will be swapped while
-							workspace links stay intact.
+							workspace links stay intact
 						</span>
 					</div>
 				)}
 				<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-edge bg-frame-top px-3.5 py-3 text-xs">
 					<dt className="font-medium text-ink-muted">Host</dt>
-					<dd className="min-w-0 font-medium text-ink">
+					<dd className="min-w-0 font-medium wrap-anywhere text-ink">
 						{displayName}
 						{machine.givenName !== null && machine.givenName !== machine.localHostName && (
 							<span className="ml-1.5 font-normal text-ink-muted">({machine.localHostName})</span>
 						)}
 					</dd>
 					<dt className="font-medium text-ink-muted">System</dt>
-					<dd className="min-w-0 text-ink">
+					<dd className="min-w-0 truncate text-ink tabular-nums">
 						{osName(machine.os)} · {machine.arch} · v{machine.version}
 					</dd>
 					<dt className="font-medium text-ink-muted">Requesting IP</dt>
@@ -174,7 +181,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 					autoComplete="off"
 					spellCheck={false}
 					readOnly={busy}
-					className={`h-8 bg-frame-top ${quietField} font-mono tracking-widest uppercase`}
+					className="h-8 bg-frame-top font-mono tracking-widest uppercase"
 					onChange={(event) => {
 						setCode(event.target.value);
 						setError(null);

@@ -1,12 +1,13 @@
-import { InfoIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { Clone } from "@codeworksh/contract";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Button, Spinner } from "@codeworksh/ui";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
 
 import { useRowId } from "@/components/machine";
+import { resolvedThemeAtom } from "../theme";
 import { serversAtom } from "../kernel/servers";
 import { machineAtom, placeAtom } from "../landing/place";
 import {
@@ -17,6 +18,8 @@ import {
 	useCloneActions,
 	useClones,
 } from "./clones";
+import { openInShell } from "./shell";
+import { activeTabIdAtom, findPane, NEWTAB_ADDRESS, tabsListAtom } from "./store";
 import { MigrationToasts } from "./migration-toast";
 import { clearSavedUpdateResult, consumeSavedUpdateResult, saveUpdateResult, useUpdateRun } from "./update-run";
 import {
@@ -39,23 +42,34 @@ const renderKey = (clone: Clone) =>
 
 /** The app's toasts, and the clones they follow. */
 export function Toasts() {
+	const theme = useAtomValue(resolvedThemeAtom);
 	return (
 		<>
 			<Toaster
+				theme={theme}
 				position="bottom-right"
+				gap={8}
+				offset={16}
+				icons={{
+					success: <CheckCircle2 size={15} className="text-success" aria-hidden />,
+					error: <AlertCircle size={15} className="text-destructive" aria-hidden />,
+					warning: <AlertTriangle size={15} className="text-warning" aria-hidden />,
+					info: <Info size={15} className="text-info" aria-hidden />,
+					loading: <Spinner size={15} className="text-ink-muted" aria-hidden />,
+				}}
 				toastOptions={{
 					// The menus' surface, so a toast reads as one more floating panel; only the icon carries colour.
 					classNames: {
-						toast: "gap-2.5! rounded-[12px]! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-[250ms]! ease-(--ease-out)! motion-reduce:transition-none!",
-						title: "font-medium!",
-						description: "text-xs! text-ink-muted!",
-						// The app's own extra-small buttons, primary and quiet.
-						actionButton: "h-6! rounded-md! bg-primary! px-2! text-xs! font-medium! text-primary-foreground!",
-						cancelButton: "h-6! rounded-md! bg-ink/6! px-2! text-xs! font-medium! text-ink!",
-						success: "[&_[data-icon]]:text-success",
-						error: "[&_[data-icon]]:text-destructive",
-						warning: "[&_[data-icon]]:text-warning",
-						info: "[&_[data-icon]]:text-ink-muted",
+						toast: "items-start! gap-2.5! rounded-lg! tabular-nums! [overflow-wrap:anywhere]! border! border-edge! bg-popover! px-3.5! py-3! text-ui! text-ink! shadow-(--cw-menu-shadow)! duration-200! ease-(--ease-out)! motion-reduce:transition-none!",
+						title: "font-medium! leading-snug! text-pretty! text-ink!",
+						content: "min-w-0! flex-1! gap-0.5!",
+						icon: "mt-0.5! m-0! size-4! shrink-0! items-center! justify-center!",
+						description: "text-xs! leading-relaxed! text-pretty! text-ink-muted!",
+						// The app's own small buttons, primary and outline.
+						actionButton:
+							"h-7! shrink-0! self-center! rounded-md! bg-primary! px-2.5! text-xs! font-medium! text-primary-foreground! transition-[background-color,transform]! duration-100! hover:bg-primary/85! motion-safe:active:scale-[0.97]!",
+						cancelButton:
+							"h-7! shrink-0! self-center! rounded-md! border! border-edge! bg-transparent! px-2.5! text-xs! font-medium! text-ink! transition-[background-color,transform]! duration-100! hover:bg-selection! motion-safe:active:scale-[0.97]!",
 					},
 				}}
 			/>
@@ -253,32 +267,37 @@ function UpdatePromptToast({
 	return (
 		<div className="flex w-full items-start gap-2.5 text-ui font-normal text-ink">
 			{tone === "error" ? (
-				<WarningCircleIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-destructive" aria-hidden />
+				<AlertCircle size={15} className="mt-0.5 shrink-0 text-destructive" aria-hidden />
 			) : (
-				<InfoIcon size={16} weight="fill" className="mt-0.5 shrink-0 text-ink-muted" aria-hidden />
+				<Info size={15} className="mt-0.5 shrink-0 text-info" aria-hidden />
 			)}
 			<div className="min-w-0 flex-1">
 				<div className="flex items-start justify-between gap-2">
-					<p className="font-medium text-ink">{title}</p>
+					<p className="leading-snug font-medium text-pretty text-ink">{title}</p>
 					<button
 						type="button"
 						aria-label="Dismiss"
 						onPointerDown={(event) => event.stopPropagation()}
 						onClick={onDismiss}
-						className="relative -mt-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-2 hover:bg-selection-subtle hover:text-ink active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
+						className="relative -mt-0.5 -mr-1 grid size-6 shrink-0 place-items-center text-ink-muted outline-none transition-[background-color,color,transform] duration-100 ease-out before:absolute before:-inset-2 hover:bg-selection hover:text-ink motion-safe:active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
 					>
-						<XIcon size={13} className="pointer-events-none" aria-hidden />
+						<X size={13} className="pointer-events-none" aria-hidden />
 					</button>
 				</div>
-				<p className="mt-0.5 text-xs leading-relaxed text-ink-muted [overflow-wrap:anywhere]">{description}</p>
-				<button
-					type="button"
-					onPointerDown={(event) => event.stopPropagation()}
-					onClick={onAction}
-					className="relative mt-2.5 inline-flex h-7 items-center rounded-full border border-edge bg-ink/5 px-3 text-xs font-medium text-ink outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-y-1.5 before:inset-x-0 hover:bg-ink/10 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					{actionLabel}
-				</button>
+				<p className="mt-0.5 text-xs leading-relaxed text-pretty text-ink-muted [overflow-wrap:anywhere]">
+					{description}
+				</p>
+				<div className="mt-2.5 flex items-center gap-2">
+					<Button
+						type="button"
+						size="sm"
+						variant="primary"
+						onPointerDown={(event) => event.stopPropagation()}
+						onClick={onAction}
+					>
+						{actionLabel}
+					</Button>
+				</div>
 			</div>
 		</div>
 	);
@@ -304,9 +323,13 @@ function MachineCloneToasts({ machineId }: { readonly machineId: string | undefi
 	const rowId = useRowId(machineId);
 	const setPicked = useAtomSet(machineAtom);
 	const setPlace = useAtomSet(placeAtom);
-	const navigate = useNavigate();
 	const place = useAtomValue(placeAtom);
-	const onStart = useLocation({ select: (location) => location.pathname === "/" });
+	const tabs = useAtomValue(tabsListAtom);
+	const activeTabId = useAtomValue(activeTabIdAtom);
+	const activeTab = tabs.find((t) => t.id === activeTabId);
+	const onStart =
+		activeTab !== undefined &&
+		(findPane(activeTab.layout, activeTab.focused)?.address.startsWith(NEWTAB_ADDRESS) ?? false);
 	const rendered = useRef(new Map<string, { key: string; phase: Clone["phase"] }>());
 	const silenced = useRef(new Set<string>());
 
@@ -358,7 +381,10 @@ function MachineCloneToasts({ machineId }: { readonly machineId: string | undefi
 									setPicked(machineId);
 									setPlace({ kind: "folder", path: clone.path, machineId: rowId });
 								}
-								void navigate({ to: "/" });
+								openInShell(`${NEWTAB_ADDRESS}?project=${encodeURIComponent(clone.path)}`, {
+									where: "tab",
+									focus: true,
+								});
 							},
 						},
 					});

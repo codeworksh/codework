@@ -76,7 +76,7 @@ const pattern = (glob: string) =>
 	);
 
 /** One tool's exposure: its `toolExposure` entry (exact name first, then patterns), else the server's. */
-export const exposure = (config: ServerConfig, tool: string): Exposure => {
+export const exposure = (config: Pick<ServerConfig, "exposure" | "toolExposure">, tool: string): Exposure => {
 	const overrides = config.toolExposure ?? {};
 	const exact = overrides[tool];
 	if (exact !== undefined) return exact;

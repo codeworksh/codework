@@ -102,6 +102,7 @@ export default Runtime.handler(
 		provider,
 		model,
 		thinking,
+		skill,
 		server,
 	}) {
 		const shared = yield* Cmd.spec;
@@ -187,7 +188,16 @@ export default Runtime.handler(
 				}),
 			);
 			if (info.session.sandbox !== undefined) yield* writeError(`sandbox-id: ${info.session.sandbox.id}\n`);
-			yield* Client.run(rpc, { sessionId: info.session.id, threadId: info.id, text: prompt }, render(state)).pipe(
+			yield* Client.run(
+				rpc,
+				{
+					sessionId: info.session.id,
+					threadId: info.id,
+					text: prompt,
+					...(skill.length === 0 ? {} : { skills: skill }),
+				},
+				render(state),
+			).pipe(
 				Effect.onInterrupt(() =>
 					rpc["thread.interrupt"]({ sessionId: info.session.id, threadId: info.id }).pipe(
 						Effect.timeout("5 seconds"),
@@ -233,11 +243,13 @@ export default Runtime.handler(
 			);
 			// The local command joins execution to retain typed error details. Ctrl+C is the user stopping
 			// the run, as on the remote path: named so, the next server start does not resume it.
-			const execution = yield* handle.prompt({ text: prompt, delivery: "followUp" }).pipe(
-				Effect.andThen(handle.resume()),
-				Effect.onInterrupt(() => handle.interrupt().pipe(Effect.timeout("5 seconds"), Effect.ignore)),
-				Effect.exit,
-			);
+			const execution = yield* handle
+				.prompt({ text: prompt, delivery: "followUp", ...(skill.length === 0 ? {} : { skills: skill }) })
+				.pipe(
+					Effect.andThen(handle.resume()),
+					Effect.onInterrupt(() => handle.interrupt().pipe(Effect.timeout("5 seconds"), Effect.ignore)),
+					Effect.exit,
+				);
 			yield* handle.wait();
 			if (Exit.isFailure(execution)) return yield* Effect.failCause(execution.cause);
 			const leaf = (yield* handle.history()).at(-1);

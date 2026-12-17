@@ -1,18 +1,12 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { CaretDownIcon, SignOutIcon } from "@phosphor-icons/react";
+import { ChevronDown, LogOut } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { Frame } from "./frame";
 import { createWorkspaceAtom, meAtom, relayFailure } from "./kernel/relay";
 import { useSignOut } from "./shell/relay-sync";
@@ -57,7 +51,7 @@ export function Join() {
 				>
 					<div className="flex flex-col items-center gap-2 text-center">
 						<h1 className="text-xl font-semibold tracking-tight text-balance">Create a Workspace</h1>
-						<p className="text-ui text-ink-muted text-balance">Start a Workspace for your Team &amp; Projects</p>
+						<p className="text-ui text-ink-muted text-balance">Bring your team and projects together.</p>
 					</div>
 					<div className="flex flex-col gap-6">
 						<div className="flex flex-col gap-2">
@@ -66,7 +60,7 @@ export function Join() {
 							</label>
 							<Input
 								id="workspace-name"
-								size="lg"
+								className="h-10"
 								value={name}
 								onChange={(event) => {
 									setName(event.target.value);
@@ -90,7 +84,7 @@ export function Join() {
 								</p>
 							)}
 						</div>
-						<Button type="submit" size="lg" disabled={pending}>
+						<Button type="submit" variant="primary" size="lg" className="h-10" disabled={pending}>
 							{pending ? "Creating…" : "Create Workspace"}
 						</Button>
 					</div>
@@ -107,18 +101,20 @@ export function Account() {
 	if (!AsyncResult.isSuccess(me)) return null;
 	const { email } = me.value.account;
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger className="relative flex h-7 max-w-64 touch-manipulation items-center gap-1.5 rounded-md px-2 text-2xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-out outline-none [-webkit-app-region:no-drag] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-selection-subtle data-[state=open]:duration-0">
+		<Menu>
+			<MenuTrigger className="relative flex h-7 max-w-64 touch-manipulation items-center gap-1.5 rounded-md px-2 text-2xs text-ink-muted transition-[background-color,color,transform] duration-150 ease-out outline-none [-webkit-app-region:no-drag] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-selection-subtle data-open:duration-0">
 				<span className="truncate">{email}</span>
-				<CaretDownIcon size={11} className="shrink-0" aria-hidden />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-56">
-				<DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
-				<DropdownMenuItem onSelect={() => void signOut()}>
-					<SignOutIcon size={15} aria-hidden />
-					Sign Out
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
+				<ChevronDown size={11} className="shrink-0" aria-hidden />
+			</MenuTrigger>
+			<MenuContent align="end" className="w-56">
+				<MenuGroup>
+					<MenuGroupLabel className="truncate">{email}</MenuGroupLabel>
+					<MenuItem onSelect={() => void signOut()}>
+						<LogOut size={15} aria-hidden />
+						Sign Out
+					</MenuItem>
+				</MenuGroup>
+			</MenuContent>
+		</Menu>
 	);
 }

@@ -16,6 +16,7 @@
 		"@clerk/electron": "0.1.10",
 		"@types/node": "catalog:",
 		"bumpp": "^12.3.0",
+		"dbus-next": "0.10.2",
 		"electron": "44.4.2",
 		"electron-builder": "^26.15.3",
 		"electron-store": "8.2.0",

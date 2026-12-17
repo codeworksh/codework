@@ -40,7 +40,7 @@ export type EntryState = (typeof entryStates)[number];
 
 // Part discriminant: aikit wire literals, verbatim — the column value always
 // equals json_extract(data, '$.type').
-export const partTypes = ["text", "image", "thinking", "toolCall"] as const;
+export const partTypes = ["text", "image", "thinking", "toolCall", "skill"] as const;
 export type PartType = (typeof partTypes)[number];
 
 // aikit ToolStatusEnum, verbatim. "running" is never persisted in v0 (live-UI only)

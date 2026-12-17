@@ -1,5 +1,5 @@
 import { shellQuoted } from "@codeworksh/schema/shell";
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { RotateCcw } from "lucide-react";
 import { useAtomSet } from "@effect/atom-react";
 import { type CliAction, type CliChannel, type LocalServerStatus, type ServerUpdate } from "@codeworksh/contract";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
@@ -15,11 +15,11 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+} from "@codeworksh/ui";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { cleanupStoreAtom, installAtom, serviceAtom, setCliChannelAtom, updateAtom } from "../../kernel/servers";
-import { quietField as field, SavingInput } from "../blocks";
+import { SavingInput } from "../blocks";
 
 /** The pieces of this machine's CodeWork server that its page and Setup share. */
 
@@ -47,6 +47,7 @@ export function useServerAction() {
 	const [running, setRunning] = useState<CliAction | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const act = (id: string, action: CliAction) => {
+		if (running !== null) return Promise.resolve(false);
 		setError(null);
 		setRunning(action);
 		return service({ payload: { id, action } })
@@ -203,7 +204,11 @@ export function CliChannelSelector({
 						);
 					})}
 				</div>
-				{error !== null && !confirmDowngrade && <span className="text-xs text-destructive">{error}</span>}
+				{error !== null && !confirmDowngrade && (
+					<span role="alert" className="text-xs text-destructive">
+						{error}
+					</span>
+				)}
 			</div>
 			<AlertDialog
 				open={confirmDowngrade}
@@ -215,12 +220,16 @@ export function CliChannelSelector({
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle className="text-balance">Switch CLI channel to Latest?</AlertDialogTitle>
+						<AlertDialogTitle className="text-balance">Switch CLI Channel to Latest?</AlertDialogTitle>
 						<AlertDialogDescription>
 							Latest installs the stable CLI release. If Dev already migrated your local store, an older CLI
 							won’t start until you switch back to Dev or reset the local store.
 						</AlertDialogDescription>
-						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+						{error !== null && (
+							<p role="alert" className="text-xs text-destructive">
+								{error}
+							</p>
+						)}
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
@@ -304,7 +313,11 @@ export function StoreRecoveryActions({
 						Reset Local Store…
 					</Button>
 				</span>
-				{error !== null && !confirmReset && <span className="text-xs text-destructive">{error}</span>}
+				{error !== null && !confirmReset && (
+					<span role="alert" className="text-xs text-destructive">
+						{error}
+					</span>
+				)}
 			</span>
 			<AlertDialog
 				open={confirmReset}
@@ -316,13 +329,17 @@ export function StoreRecoveryActions({
 			>
 				<AlertDialogContent>
 					<AlertDialogHeader>
-						<AlertDialogTitle className="text-balance">Reset local store?</AlertDialogTitle>
+						<AlertDialogTitle className="text-balance">Reset Local Store?</AlertDialogTitle>
 						<AlertDialogDescription>
 							This deletes your local SQLite store (sessions, threads, and backups) using{" "}
 							<code className="font-mono text-ink">codework cleanup store --force</code> and restarts the server.
 							Your credentials, settings, and machine identity stay intact.
 						</AlertDialogDescription>
-						{error !== null && <p className="text-xs text-destructive">{error}</p>}
+						{error !== null && (
+							<p role="alert" className="text-xs text-destructive">
+								{error}
+							</p>
+						)}
 					</AlertDialogHeader>
 					<AlertDialogFooter>
 						<AlertDialogCancel disabled={busy === "reset"}>Cancel</AlertDialogCancel>
@@ -431,11 +448,12 @@ export function SettingInput({
 					placeholder={placeholder}
 					// Paths run longer than the field; the whole one shows on hover.
 					title={hover}
-					className={`${field} font-mono text-xs md:text-xs`}
+					className="font-mono text-xs md:text-xs"
 					onCommit={save}
 				/>
 				{resettable && value !== "" && (
 					<Button
+						type="button"
 						size="icon-xs"
 						variant="ghost"
 						aria-label={`Reset ${label} to default`}
@@ -443,11 +461,15 @@ export function SettingInput({
 						disabled={saving}
 						onClick={() => save("")}
 					>
-						<ArrowCounterClockwiseIcon />
+						<RotateCcw aria-hidden />
 					</Button>
 				)}
 			</span>
-			{error !== undefined && <span className="text-sm text-destructive">{error}</span>}
+			{error !== undefined && (
+				<span role="alert" className="text-xs wrap-anywhere text-destructive">
+					{error}
+				</span>
+			)}
 		</>
 	);
 }
@@ -485,7 +507,11 @@ export function Install({
 			>
 				<BusyLabel busy={installing} idle={idle} working={working} />
 			</Button>
-			{error !== null && <span className="text-sm text-destructive">{error}</span>}
+			{error !== null && (
+				<span role="alert" className="text-xs wrap-anywhere text-destructive">
+					{error}
+				</span>
+			)}
 			{cliChannel !== undefined && isDatabaseNewerError(error) && (
 				<StoreRecoveryActions serverId={id} cliChannel={cliChannel} onRecovered={() => setError(null)} />
 			)}

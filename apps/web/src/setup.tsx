@@ -1,18 +1,19 @@
 import { shellQuoted } from "@codeworksh/schema/shell";
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Relay } from "@codeworksh/schema/relay";
 import type { LocalServerStatus } from "@codeworksh/contract";
-import { CaretRightIcon, CheckIcon, WarningIcon } from "@phosphor-icons/react";
+import { ChevronRight, Check, AlertTriangle } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { Collapse } from "@/components/collapse";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Frame } from "./frame";
+import { openInShell } from "./shell/shell";
 import { linkMachineAtom, machinesAtom, machinesKey, relayFailure, workspaceAtom } from "./kernel/relay";
 import { defaultServerAtom, installAtom, installCommand, serviceAtom } from "./kernel/servers";
 import { type Membership, useMembership } from "./settings/machines/shared";
@@ -28,77 +29,11 @@ import {
 	versionOf,
 } from "./settings/machines/service";
 import { Variables } from "./settings/machines/variables";
+import { setUpLater } from "./setup-gate";
 import { approveLabel, canAct, CodeSlot, useMachineAtom, useConnect } from "./shell/connect";
-
-/** Set Up Later or Skip, per workspace: the app stops opening this page for it. */
-const laterKey = (workspaceId: string) => `codework.setup.later.${workspaceId}`;
-
-const setUpLater = (workspaceId: string) => {
-	try {
-		localStorage.setItem(laterKey(workspaceId), "1");
-	} catch {
-		// Unsaved, the page opens again on the next launch.
-	}
-};
-
-const putOff = (workspaceId: string) => {
-	try {
-		return localStorage.getItem(laterKey(workspaceId)) !== null;
-	} catch {
-		return false;
-	}
-};
 
 /** Set up for the workspace: the relay lists this machine under a key it holds, and it isn't leaving. */
 const isLinked = (membership: Membership) => membership.state === "linked" && membership.held && !membership.leaving;
-
-// Once per sign-in: after that, the app stays where the person goes. The atom registry is mounted inside
-// the auth gate, so it starts over for each account that signs in.
-const checkedAtom = Atom.make(false).pipe(Atom.keepAlive);
-
-/** Whether the first page is the one to show: the check ran, and setup, if needed, is open. */
-export const settledAtom = Atom.make(false).pipe(Atom.keepAlive);
-
-/**
- * Opens setup when this machine isn't set up for the workspace the app opens in: the CLI missing, its
- * server not running, or the relay not listing it. Not for a workspace set up later, never while the
- * local server is still unknown, and not for the link while the relay can't be reached; local work
- * never waits on it.
- */
-export function SetupGate() {
-	const navigate = useNavigate();
-	const [checked, setChecked] = useAtom(checkedAtom);
-	const settle = useAtomSet(settledAtom);
-	const current = useAtomValue(workspaceAtom);
-	const status = useAtomValue(defaultServerAtom);
-	const machineAtom = useMachineAtom();
-	const machine = useAtomValue(machineAtom);
-	const workspace = AsyncResult.isSuccess(current) ? current.value : undefined;
-	const membership = useMembership(
-		AsyncResult.isSuccess(machine) ? machine.value.id : null,
-		AsyncResult.isSuccess(machine) ? machine.value.relay : null,
-		workspace,
-	);
-	const running = status?.server._tag === "Running";
-	const needs =
-		workspace === undefined || status === undefined
-			? undefined
-			: status.cli === null || !("version" in status.cli) || !running
-				? true
-				: !AsyncResult.isSuccess(machine) || membership === undefined || membership.state === "loading"
-					? undefined
-					: membership.state === "unknown" || membership.stale
-						? false
-						: !isLinked(membership);
-	useEffect(() => {
-		if (checked || workspace === undefined || needs === undefined) return;
-		setChecked(true);
-		if (needs && !putOff(workspace.id)) {
-			void navigate({ to: "/settings/machines/setup", replace: true }).finally(() => settle(true));
-		} else settle(true);
-	}, [checked, setChecked, settle, needs, workspace, navigate]);
-	return null;
-}
 
 /** Setup for the workspace the app works in, started over when another is picked. */
 export function SetupPage() {
@@ -196,7 +131,7 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							Setting up <span className="text-ink">{name}</span>
 						</p>
 					</header>
-					<ol className="flex flex-col rounded-[10px] bg-frame-top shadow-(--cw-card-shadow)">
+					<ol className="flex flex-col overflow-hidden rounded-lg border border-edge bg-frame-top shadow-(--cw-card-shadow)">
 						<Step
 							index={0}
 							current={current}
@@ -371,7 +306,10 @@ function Setup({ workspace }: { readonly workspace: Relay.Workspace | undefined 
 							onClick={() => {
 								if (workspaceId !== undefined) setUpLater(workspaceId);
 								// Skipping the link leaves a machine ready to use.
-								void navigate({ to: current === 2 ? "/" : "/settings/machines" });
+								void navigate({ to: "/" });
+								if (current !== 2) {
+									openInShell("codework://settings/machines", { smart: true, focus: true });
+								}
 							}}
 						>
 							{current === 2 ? "Skip" : "Set Up Later"}
@@ -457,7 +395,7 @@ function Step({
 				<span>{title}</span>
 				{notice !== undefined && (
 					<span title={notice} aria-label={notice} className="inline-flex items-center text-ink-muted">
-						<WarningIcon className="size-3.5 shrink-0" weight="bold" aria-hidden />
+						<AlertTriangle className="size-3.5 shrink-0" strokeWidth={2.25} aria-hidden />
 					</span>
 				)}
 			</span>
@@ -465,9 +403,9 @@ function Step({
 				<span className="flex animate-in items-center gap-1 text-xs font-book text-ink-muted duration-200 fade-in-0 motion-reduce:animate-none">
 					{summary}
 					{toggles && (
-						<CaretRightIcon
+						<ChevronRight
 							size={10}
-							weight="bold"
+							strokeWidth={2.25}
 							className={`transition-transform duration-150 ease-out motion-reduce:transition-none ${reopened ? "rotate-90" : ""}`}
 							aria-hidden
 						/>
@@ -482,13 +420,13 @@ function Step({
 			aria-current={index === current ? "step" : undefined}
 		>
 			<span
-				className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors duration-200 ease-out ${done ? "bg-success text-white" : open ? "bg-ink text-frame" : "border border-edge text-ink-muted"}`}
+				className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors duration-200 ease-out ${done ? "bg-success text-success-ink" : open ? "bg-ink text-frame" : "border border-edge text-ink-muted"}`}
 				aria-hidden
 			>
 				{done ? (
-					<CheckIcon
+					<Check
 						size={12}
-						weight="bold"
+						strokeWidth={2.25}
 						className="animate-in duration-200 ease-(--ease-out) fade-in-0 zoom-in-50 motion-reduce:animate-none"
 					/>
 				) : (
@@ -558,9 +496,9 @@ function Disclosure({
 			onClick={onToggle}
 			className="relative flex min-h-6 items-center gap-1 rounded-md text-xs text-ink-muted outline-none before:absolute before:-inset-x-2 before:-inset-y-1.5 before:content-[''] hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 		>
-			<CaretRightIcon
+			<ChevronRight
 				size={10}
-				weight="bold"
+				strokeWidth={2.25}
 				className={`transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
 				aria-hidden
 			/>

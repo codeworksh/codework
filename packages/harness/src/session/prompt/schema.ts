@@ -33,15 +33,44 @@ export type ImagePart = typeof ImagePart.Type;
 export const Part = Schema.Union([TextPart, ImagePart]);
 export type Part = typeof Part.Type;
 
+/** A skill body materialized at promotion time and stored with the promoted user entry. */
+export const MaterializedSkill = Schema.Struct({
+	name: Schema.String,
+	text: Schema.String,
+});
+export type MaterializedSkill = typeof MaterializedSkill.Type;
+
+export const normalizeSkills = (skills: ReadonlyArray<string> | undefined): ReadonlyArray<string> => {
+	if (skills === undefined || skills.length === 0) return [];
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const raw of skills) {
+		const name = raw.trim();
+		if (name !== "" && !seen.has(name)) {
+			seen.add(name);
+			out.push(name);
+		}
+	}
+	return out;
+};
+
 /** A user prompt: aikit user-message parts, in the order they were written. */
 export const Prompt = Schema.Struct({
 	parts: Schema.Array(Part).check(Schema.isMinLength(1)),
+	/** Explicit skill names attached to this prompt; materialized at promotion time. */
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 	.annotate({ identifier: "Prompt" })
 	.pipe(
 		withStatics((schema) => ({
 			equivalence: Schema.toEquivalence(schema),
-			fromText: (text: string) => schema.make({ parts: [{ type: "text", text }] }),
+			fromText: (text: string, skills?: ReadonlyArray<string>) => {
+				const normalized = normalizeSkills(skills);
+				return schema.make({
+					parts: [{ type: "text", text }],
+					...(normalized.length === 0 ? {} : { skills: normalized }),
+				});
+			},
 			text: (prompt: Prompt) =>
 				prompt.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n"),
 		})),

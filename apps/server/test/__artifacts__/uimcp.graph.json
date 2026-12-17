@@ -1,0 +1,66 @@
+{
+	"protocol": {
+		"serverName": "codework-ui",
+		"resources": [
+			"ui://commands",
+			"ui://controls",
+			"ui://pane/focused",
+			"ui://prefs",
+			"ui://self",
+			"ui://workspace"
+		],
+		"tools": [
+			"act",
+			"command",
+			"confirm",
+			"input",
+			"notify",
+			"open",
+			"pick",
+			"prefs",
+			"query",
+			"snapshot",
+			"status"
+		],
+		"authEnforced": true,
+		"tokenRotated": true,
+		"secretRedacted": true
+	},
+	"multiModel": {
+		"turn1Model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+		"turn2Model": "github-copilot/claude-haiku-5.5",
+		"turn1Label": "DeepSeek V4.1 Flash 1214",
+		"turn2Label": "Claude Haiku 5.5",
+		"distinctTurnLabelsPreserved": true,
+		"modelPickerDrivenViaAct": true
+	},
+	"coverage": {
+		"resourcesExercised": [
+			"ui://commands",
+			"ui://controls",
+			"ui://pane/focused",
+			"ui://prefs",
+			"ui://self",
+			"ui://workspace"
+		],
+		"toolsExercised": [
+			"act",
+			"command",
+			"confirm",
+			"input",
+			"notify",
+			"open",
+			"pick",
+			"prefs",
+			"query",
+			"snapshot",
+			"status"
+		],
+		"rpChangesTabs": [
+			"changes:main"
+		],
+		"handoffChip": "From Add look command tests",
+		"memberRefused": true,
+		"consoleErrors": 0
+	}
+}

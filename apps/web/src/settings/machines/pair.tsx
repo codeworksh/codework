@@ -5,13 +5,12 @@ import { type ComponentProps, type FormEvent, useId, useRef, useState } from "re
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { bindEndpointAtom, meAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { updateAtom } from "../../kernel/servers";
-import { quietField } from "../blocks";
 import { Failure } from "./shared";
 
 const addAtom = Server.mutation("servers.add");
@@ -181,7 +180,7 @@ function CodeInput({
 			value={value}
 			placeholder="XXXXX-XXXXX"
 			maxLength={11}
-			className={`${quietField} font-mono tracking-widest uppercase ${className ?? ""}`}
+			className={`font-mono tracking-widest uppercase ${className ?? ""}`}
 			onChange={(event) => onChange(formatCode(event.target.value))}
 		/>
 	);
@@ -190,7 +189,7 @@ function CodeInput({
 /** A field's small label, stacked above it, as the Providers forms have them. */
 const LABEL = "text-xs font-medium text-ink-muted";
 const HINT = "text-2xs text-ink-muted";
-const FIELD = `h-8 bg-frame-top ${quietField}`;
+const FIELD = "h-8 bg-frame-top";
 
 /** Pairs a new machine by direct address or Iroh endpoint ID; nothing is stored until its code is accepted. */
 export function PairForm({ onPaired }: { onPaired: (id: string) => void }) {
@@ -294,7 +293,7 @@ export function PairAgain({ server, autoFocus = false }: { server: RemoteServerS
 	return (
 		<div className="flex flex-col gap-3 py-3.5 pr-4 pl-11">
 			<span className="text-xs font-book text-ink-muted">
-				Run this on {server.name}, then enter the code it prints. Valid 10 minutes.
+				Run this on {server.name}, then enter the code it prints. Valid 10 minutes
 			</span>
 			<CopyCommand command={PAIR_COMMAND} />
 			<form noValidate onSubmit={submit} className="flex min-w-0 flex-col gap-1.5">
@@ -313,7 +312,7 @@ export function PairAgain({ server, autoFocus = false }: { server: RemoteServerS
 						}}
 					/>
 					<Button type="submit" size="sm" className="min-w-24" disabled={form.busy}>
-						{form.busy ? "Pairing…" : "Pair Again"}
+						<BusyLabel busy={form.busy} idle="Pair Again" working="Pairing…" />
 					</Button>
 				</div>
 				{form.error("code")}

@@ -1,39 +1,42 @@
-import { ChartBarIcon, GearSixIcon } from "@phosphor-icons/react";
-import { Link, useLocation } from "@tanstack/react-router";
+import { ChartNoAxesColumn, Settings } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
 
-import { SidebarFooter } from "@/components/ui/sidebar";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { isSettingsPath } from "../settings/sections";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
+import { openInShell } from "./shell";
 import { ConnectionStatus } from "./status";
+import { settingsAddressAtom, workspaceViewAtom } from "./store";
 import { SidebarUpdateButton } from "./update-pill";
 
 const FOOTER_ICON_LINK =
-	"relative grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring data-[active=true]:bg-selection-current data-[active=true]:text-ink";
+	"relative grid size-7 shrink-0 place-items-center rounded-[var(--cw-radius-sm)] text-ink-muted outline-none before:absolute before:-inset-y-1.5 hover:bg-selection-subtle hover:text-ink transition-[background-color,color,transform] duration-100 ease-out motion-safe:active:scale-[0.96] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[active=true]:bg-selection-hover data-[active=true]:text-ink";
 
 /**
- * Predictable utility row shared by the sessions and settings sidebars:
- * Settings and Usage anchored on the left so they never jump, with the circular update control
- * (or expanded progress capsule) pinned to the far right. Offline status stacks cleanly above.
+ * Predictable utility row at the bottom of LP: Settings, Usage, and the update control.
+ * Offline status stacks cleanly above.
  */
 export function SidebarFooterBar() {
-	const pathname = useLocation({ select: (location) => location.pathname });
-	const inSettings = isSettingsPath(pathname);
-	const inMetrics = pathname === "/metrics";
+	const settingsAddress = useAtomValue(settingsAddressAtom);
+	const workspaceView = useAtomValue(workspaceViewAtom);
+	const inSettings = settingsAddress !== null;
+	const inMetrics = workspaceView === "codework://metrics";
+
 	return (
-		<SidebarFooter className="flex-col items-stretch gap-1.5 p-2">
+		<div className="flex shrink-0 flex-col items-stretch gap-1.5 border-t border-edge/70 p-[var(--cw-space-2)]">
 			<ConnectionStatus />
-			<div className="relative z-30 flex min-w-0 items-center gap-2">
+			<div className="relative z-30 flex min-w-0 items-center gap-1.5">
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<Link
-							to="/settings"
+						<button
+							type="button"
 							aria-label="Settings"
 							aria-current={inSettings ? "page" : undefined}
 							data-active={inSettings || undefined}
+							onPointerEnter={() => void import("../settings/layout")}
+							onClick={() => openInShell("codework://settings/appearance", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-1 before:-left-2`}
 						>
-							<GearSixIcon size={15} aria-hidden />
-						</Link>
+							<Settings size={15} aria-hidden />
+						</button>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>
 						Settings
@@ -41,15 +44,17 @@ export function SidebarFooterBar() {
 				</Tooltip>
 				<Tooltip>
 					<TooltipTrigger asChild>
-						<Link
-							to="/metrics"
+						<button
+							type="button"
 							aria-label="Usage"
 							aria-current={inMetrics ? "page" : undefined}
 							data-active={inMetrics || undefined}
+							onPointerEnter={() => void import("../metrics/page")}
+							onClick={() => openInShell("codework://metrics", { smart: true, focus: true })}
 							className={`${FOOTER_ICON_LINK} before:-right-2 before:-left-1`}
 						>
-							<ChartBarIcon size={15} aria-hidden />
-						</Link>
+							<ChartNoAxesColumn size={15} aria-hidden />
+						</button>
 					</TooltipTrigger>
 					<TooltipContent side="top" align="start" sideOffset={6}>
 						Usage
@@ -59,6 +64,6 @@ export function SidebarFooterBar() {
 					<SidebarUpdateButton />
 				</div>
 			</div>
-		</SidebarFooter>
+		</div>
 	);
 }

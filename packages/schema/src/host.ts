@@ -44,7 +44,17 @@ import {
 import { MessageID, SessionID, ThreadID } from "./ids.ts";
 import { DirectoryNotFoundError, NotDirectoryError } from "./location.ts";
 import { Machine } from "./machine.ts";
-import { McpEdit, McpEditError, McpSkipped, McpState, McpView, UnknownServerError } from "./mcp.ts";
+import {
+	McpBridgeError,
+	McpBridgeEvent,
+	McpBridgeExposure,
+	McpEdit,
+	McpEditError,
+	McpSkipped,
+	McpState,
+	McpView,
+	UnknownServerError,
+} from "./mcp.ts";
 import { ModelCatalogError } from "./model.ts";
 import { ProjectCheckoutError, ProjectNotFoundError } from "./project.ts";
 import {
@@ -461,6 +471,7 @@ export const Api = RpcGroup.make(
 		payload: {
 			...ThreadRef,
 			text: Schema.String,
+			skills: optional(Schema.Array(Schema.String)),
 			delivery: optional(Delivery),
 			id: optional(MessageID),
 		},
@@ -487,6 +498,7 @@ export const Api = RpcGroup.make(
 			messageId: MessageID,
 			delivery: optional(Delivery),
 			text: optional(Schema.String),
+			skills: optional(Schema.Array(Schema.String)),
 		},
 		success: Schema.Struct({ updated: Schema.Boolean }),
 		error: ThreadErrors,
@@ -504,6 +516,15 @@ export const Api = RpcGroup.make(
 	Rpc.make("thread.message", {
 		payload: { ...ThreadRef, messageId: MessageID },
 		success: Schema.Struct({ found: Schema.Boolean }),
+		error: ThreadErrors,
+	}),
+	/**
+	 * The materialized instructions snapshot of a skill attached to a committed user entry on the
+	 * thread's line, read straight from SQLite without waking a sandbox.
+	 */
+	Rpc.make("thread.skill", {
+		payload: { ...ThreadRef, entryId: Schema.String, name: Schema.String },
+		success: Schema.Struct({ text: optional(Schema.String), createdAt: optional(Schema.Finite) }),
 		error: ThreadErrors,
 	}),
 	Rpc.make("thread.wait", {
@@ -573,6 +594,35 @@ export const Api = RpcGroup.make(
 			SettingsError,
 			McpEditError,
 		]),
+	}),
+	/**
+	 * Attaches a reverse MCP bridge (such as Desktop UI's `ui` server) for the life of this stream.
+	 * Only one active bridge owner exists per `(host, name)` (last-writer-wins takeover); ending the
+	 * stream detaches the server immediately without touching `mcp.json`.
+	 */
+	Rpc.make("mcp.bridge.attach", {
+		payload: {
+			name: Schema.String,
+			exposure: optional(McpBridgeExposure),
+			timeout: optional(Schema.Int),
+			description: optional(Schema.String),
+		},
+		success: McpBridgeEvent,
+		error: Schema.Union([Forbidden, McpBridgeError]),
+		stream: true,
+	}),
+	/**
+	 * Sends a JSON-RPC response or notification from an attached reverse MCP bridge back to a session's
+	 * bridge transport. Refused unless the caller's connection matches the active `mcp.bridge.attach` owner.
+	 */
+	Rpc.make("mcp.bridge.send", {
+		payload: {
+			name: Schema.String,
+			sessionId: SessionID,
+			message: Schema.Json,
+		},
+		success: Schema.Void,
+		error: Schema.Union([Forbidden, McpBridgeError]),
 	}),
 	/** This machine and its Relay registration. */
 	Rpc.make("machine.info", {

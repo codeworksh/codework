@@ -4,9 +4,9 @@ import { Effect, Option, Schedule, Schema, Stream } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { type ReactNode, useId, useState } from "react";
 
-import { CaretDownIcon } from "@phosphor-icons/react";
+import { ChevronDown } from "lucide-react";
 import { Server } from "../../kernel/rpc";
-import { useElementSize } from "../../wm/size";
+import { useElementSize } from "../../hooks/size";
 import { useNowMinute } from "@/hooks/now";
 import { capitalized } from "@/lib/utils";
 import { ago } from "../time";
@@ -18,7 +18,7 @@ const decodeState = Schema.decodeUnknownOption(SyncState);
  * A project's skills by `<machine id>/<project id>`: read when subscribed, and again whenever a
  * skills daemon of that machine published a new list.
  */
-const skillsAtom = Atom.family((key: string) => {
+export const skillsAtom = Atom.family((key: string) => {
 	const [machineId = "", projectId = ""] = key.split("/");
 	return Server.runtime
 		.atom(
@@ -128,12 +128,12 @@ function Grow({ children }: { readonly children: ReactNode }) {
  * only after a moment, so a quick load goes straight to the list without a flash of bars.
  */
 function Placeholder() {
-	const bar = "rounded-sm bg-ink/6 motion-safe:animate-pulse";
+	const bar = "rounded-sm bg-ink/6";
 	return (
 		<div
 			aria-busy="true"
 			aria-label="Loading skills"
-			className="flex flex-col divide-y divide-edge/60 animate-in fade-in-0 delay-300 duration-500 ease-out fill-mode-both motion-reduce:animate-none"
+			className="flex flex-col divide-y divide-edge/60 animate-in fade-in-0 delay-150 duration-150 ease-out fill-mode-both motion-reduce:animate-none"
 		>
 			<div className="flex flex-col gap-1.5 bg-ink/2 px-4 py-2.5">
 				<span className={`h-3 w-24 ${bar}`} />
@@ -160,7 +160,7 @@ function SpaceGroup({ entry }: { readonly entry: SpaceSkills }) {
 		<div
 			role="group"
 			aria-labelledby={id}
-			className="flex flex-col divide-y divide-edge/60 transition-opacity duration-300 ease-out starting:opacity-0 motion-reduce:transition-none"
+			className="flex flex-col divide-y divide-edge/60 transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"
 		>
 			{/* Where the space is, then its folder; a sandbox says when it was last read, any space that it never was. */}
 			<div className="flex flex-col gap-0.5 bg-ink/2 px-4 py-2 text-xs text-ink-muted">
@@ -223,7 +223,7 @@ function Fold(props: {
 			onClick={props.onToggle}
 			className={`flex h-10 w-full items-center gap-1.5 px-4 text-left text-xs text-ink-muted outline-none transition-[background-color,color] duration-150 ease-out hover:bg-ink/4 hover:text-ink focus-visible:bg-ink/4 focus-visible:text-ink ${props.section === true ? "bg-ink/2" : ""}`}
 		>
-			<CaretDownIcon
+			<ChevronDown
 				className={`size-3.5 transition-transform duration-200 ease-(--ease-out) ${props.open ? "rotate-180" : ""}`}
 				aria-hidden
 			/>

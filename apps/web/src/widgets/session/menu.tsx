@@ -3,8 +3,10 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { MENU_ROW, MenuChoice } from "@/components/menu";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
-import { ChatTextIcon, GearSixIcon, GitDiffIcon } from "@phosphor-icons/react";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
+import { useScreen, useShell } from "@codeworksh/widget/view";
+import { MessageSquareText, Ellipsis, Settings, Diff } from "lucide-react";
+import { useState } from "react";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
 import {
@@ -19,14 +21,14 @@ import {
 	STATUS,
 	StatusIcon,
 } from "../threads/marks";
-import { threadRef } from "./address";
+import { threadAddress, threadRef } from "./address";
 import { threadKey } from "./schema";
 
 /**
  * The list the menu reads its thread from. Its frame keeps it mounted, so the menu opens with its
  * rows instead of growing by them a read later.
  */
-export const menuThreads = threadsAtom("status");
+const menuThreads = threadsAtom("status");
 
 /** The session frames showing their project's settings in place of their thread, by instance id. */
 const settingsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
@@ -35,7 +37,22 @@ const settingsAtom = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
  * The address of the changes in each thread's space, by thread key: known once a view has loaded the
  * thread, which the menu, outside the view, cannot do itself.
  */
-export const changesAtom = Atom.family((_key: string) => Atom.make<string | undefined>(undefined).pipe(Atom.keepAlive));
+export const changesAtom = Atom.family((_key: string) =>
+	Atom.make<string | undefined>(undefined).pipe(Atom.setIdleTTL("30 seconds")),
+);
+
+interface InspectedSkill {
+	readonly sessionId: string;
+	readonly threadId?: string | undefined;
+	readonly entryId: string;
+	readonly name: string;
+	readonly hidden: boolean;
+}
+
+/** The skill snapshot currently open in the Right Panel for a thread, by thread key. */
+export const inspectedSkillAtom = Atom.family((_key: string) =>
+	Atom.make<InspectedSkill | undefined>(undefined).pipe(Atom.keepAlive),
+);
 
 /** Whether a session frame shows its project's settings, and the switch between them and its thread. */
 export function useSettings(instanceId: string) {
@@ -46,10 +63,50 @@ export function useSettings(instanceId: string) {
 }
 
 /**
+ * Slot contribution for `session.header`: hosts the `⋯` Session menu (ThreadMenu: status/priority/group/color,
+ * Changes, and Project Settings) without cluttering the MP header with standalone icon buttons.
+ */
+export function SessionHeaderSlot({
+	sessionId,
+	threadId,
+}: {
+	readonly sessionId: string;
+	readonly threadId?: string;
+	readonly compact: boolean;
+}) {
+	const screen = useScreen();
+	const shell = useShell();
+	const address = threadAddress({ sessionId, ...(threadId === undefined ? {} : { threadId }) });
+	const [menuOpen, setMenuOpen] = useState(false);
+
+	return (
+		<div className="flex items-center">
+			<Menu open={menuOpen} onOpenChange={setMenuOpen}>
+				<MenuTrigger
+					aria-label="Session menu"
+					className="inline-flex size-7 items-center justify-center rounded-md text-ink-muted hover:bg-selection hover:text-ink data-open:bg-selection data-open:text-ink"
+				>
+					<Ellipsis size={15} strokeWidth={2.25} aria-hidden />
+				</MenuTrigger>
+				<MenuContent align="end" className="w-52">
+					{menuOpen && (
+						<ThreadMenu
+							address={address}
+							instanceId={screen.paneId}
+							onOpen={(target) => shell.open(target, { where: "right", focus: true })}
+						/>
+					)}
+				</MenuContent>
+			</Menu>
+		</div>
+	);
+}
+
+/**
  * A session frame's menu rows: its thread's, then its space's changes and its project's settings
  * below a divider. `onOpen` opens an address beside the frame.
  */
-export function ThreadMenu({
+function ThreadMenu({
 	address,
 	instanceId,
 	onOpen,
@@ -64,21 +121,21 @@ export function ThreadMenu({
 	return (
 		<>
 			<ThreadRows address={address} />
-			<DropdownMenuSeparator />
+			<MenuSeparator />
 			{changes !== undefined && (
-				<DropdownMenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
+				<MenuItem className={MENU_ROW} onSelect={() => onOpen(changes)}>
 					<span className="grid size-[15px] shrink-0 place-items-center">
-						<GitDiffIcon aria-hidden />
+						<Diff aria-hidden />
 					</span>
-					Git Changes
-				</DropdownMenuItem>
+					Changes
+				</MenuItem>
 			)}
-			<DropdownMenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
+			<MenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
 				<span className="grid size-[15px] shrink-0 place-items-center">
-					{settings ? <ChatTextIcon aria-hidden /> : <GearSixIcon aria-hidden />}
+					{settings ? <MessageSquareText aria-hidden /> : <Settings aria-hidden />}
 				</span>
 				{settings ? "Back to Thread" : "Settings"}
-			</DropdownMenuItem>
+			</MenuItem>
 		</>
 	);
 }
@@ -157,13 +214,13 @@ function ThreadRows({ address }: { readonly address: string | undefined }) {
 				onChange={(next) => void color({ payload: { threadId, color: next } }).catch(failed)}
 				after={
 					thread.color === null ? undefined : (
-						<DropdownMenuItem
+						<MenuItem
 							className={MENU_ROW}
 							onSelect={() => void color({ payload: { threadId, color: null } }).catch(failed)}
 						>
 							<Dot color={null} />
 							Remove
-						</DropdownMenuItem>
+						</MenuItem>
 					)
 				}
 			/>

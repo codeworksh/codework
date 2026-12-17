@@ -1,0 +1,133 @@
+{
+	"hostCommands": [
+		"models.list",
+		"session.configure",
+		"session.create",
+		"session.prompt",
+		"session.read",
+		"session.wait",
+		"session.draft",
+		"session.stop",
+		"thread.fork"
+	],
+	"selfA0": {
+		"sessionId": "<ses 1>",
+		"threadId": "<thr 1>",
+		"paneId": null,
+		"tabId": null,
+		"machineId": "<id 1>",
+		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": null,
+		"model": null,
+		"thinkingLevel": null,
+		"handoff": null
+	},
+	"createB": {
+		"ok": true,
+		"runState": "idle",
+		"outcome": "succeeded",
+		"reply": "reply to check git commits"
+	},
+	"selfB1": {
+		"sessionId": "<ses 2>",
+		"threadId": "<thr 2>",
+		"paneId": null,
+		"tabId": null,
+		"machineId": "<id 1>",
+		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
+		"handoff": {
+			"sessionId": "<ses 1>",
+			"threadId": "<thr 1>",
+			"title": "Session A",
+			"hop": 1
+		}
+	},
+	"promptBack": {
+		"ok": true,
+		"runState": "idle",
+		"outcome": "succeeded",
+		"reply": "reply to last 3 commits ready",
+		"hop": 2
+	},
+	"readB": {
+		"ok": true,
+		"runState": "idle",
+		"outcome": "succeeded",
+		"lastReply": "reply to check git commits",
+		"messageCount": 2
+	},
+	"waitB": {
+		"ok": true,
+		"runState": "idle",
+		"outcome": "succeeded",
+		"reply": "reply to check git commits"
+	},
+	"selfBAfterRestart": {
+		"sessionId": "<ses 2>",
+		"threadId": "<thr 2>",
+		"paneId": null,
+		"tabId": null,
+		"machineId": "<id 1>",
+		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
+		"handoff": {
+			"sessionId": "<ses 1>",
+			"threadId": "<thr 1>",
+			"title": "Session A",
+			"hop": 1
+		}
+	},
+	"selfBAfterHuman": {
+		"sessionId": "<ses 2>",
+		"threadId": "<thr 2>",
+		"paneId": null,
+		"tabId": null,
+		"machineId": "<id 1>",
+		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Alpha"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>",
+		"hostDir": "<home>",
+		"model": null,
+		"thinkingLevel": null,
+		"handoff": null
+	},
+	"capped": {
+		"ok": false,
+		"why": "failed",
+		"detail": "Agent handoff hop cap (5) exceeded."
+	},
+	"orphanedSessionCreated": false,
+	"timedOut": {
+		"ok": false,
+		"why": "timeout",
+		"runState": "running"
+	},
+	"prunedSessionHandoff": true
+}

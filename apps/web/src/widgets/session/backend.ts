@@ -14,6 +14,7 @@ import {
 	Create,
 	type Created,
 	Follow,
+	type FollowReply,
 	Fork,
 	type Forked,
 	Info,
@@ -22,6 +23,8 @@ import {
 	Page,
 	Prompt,
 	type Reply,
+	SkillRequest,
+	type SkillSnapshot,
 	threadKey,
 	topics,
 	type ThreadRef,
@@ -96,7 +99,9 @@ const encodeReply = Schema.encodeEffect(Json.Reply);
 const encodeCancelled = Schema.encodeEffect(Json.Cancelled);
 const encodeCreated = Schema.encodeEffect(Json.Created);
 const encodeForked = Schema.encodeEffect(Json.Forked);
+const encodeSkillSnapshot = Schema.encodeEffect(Json.SkillSnapshot);
 const encodeWindow = Schema.encodeEffect(Json.Window);
+const encodeFollowReply = Schema.encodeEffect(Json.FollowReply);
 const encodeUpdate = Schema.encodeEffect(Json.Update);
 
 /**
@@ -128,14 +133,10 @@ export const session = defineBackend({
 				: Effect.all({ sessionId: decodeSessionId(ref.sessionId), threadId: decodeThreadId(threadId) });
 		};
 
-		const publish = (key: string, update: Update, ephemeral = false) =>
-			encodeUpdate(update).pipe(
-				Effect.orDie,
-				Effect.flatMap((payload) =>
-					bus.publish({ topic: topics.thread(key), payload, ...(ephemeral ? { ephemeral: true } : {}) }),
-				),
-				Effect.asVoid,
-			);
+		const publish = Effect.fnUntraced(function* (key: string, update: Update, ephemeral = false) {
+			const payload = yield* encodeUpdate(update).pipe(Effect.orDie);
+			yield* bus.publish({ topic: topics.thread(key), payload, ...(ephemeral ? { ephemeral: true } : {}) });
+		});
 
 		/** The bus head now: a page read after it is followed by every update published past it. */
 		const head = bus
@@ -181,25 +182,37 @@ export const session = defineBackend({
 			});
 
 		/** Forwards a sync notice or delta for the followed thread as the updates its view applies. */
-		const forward = (key: string, event: Event) =>
-			Effect.gen(function* () {
-				const followed = open.get(key);
-				if (followed === undefined) return;
-				if (event.topic !== syncTopics.changed) {
-					const delta = decodeDelta(event.payload);
-					if (Option.isSome(delta)) yield* publish(key, { _tag: "Delta", delta: delta.value }, true);
-					return;
+		const forward = Effect.fnUntraced(function* (key: string, event: Event) {
+			const followed = open.get(key);
+			if (followed === undefined) return;
+			if (event.topic !== syncTopics.changed) {
+				const delta = decodeDelta(event.payload);
+				if (Option.isSome(delta)) {
+					yield* bus.publish({
+						topic: topics.thread(key),
+						payload: { _tag: "Delta", delta: delta.value },
+						ephemeral: true,
+					});
 				}
-				const notice = Option.getOrUndefined(decodeChanged(event.payload));
-				if (notice === undefined) return;
-				const detail = notice.threadId === followed.threadId;
-				// Messages first, so a promoted prompt is in the conversation before it leaves the queue. A
-				// draft is a checkpoint the next one replaces, so only settled messages are stored.
-				if (detail && notice.entry.length > 0)
-					for (const message of yield* sync.entries(notice.entry))
-						yield* publish(key, { _tag: "Message", message }, message.state === "draft");
-				if (detail || notice.thread.length > 0 || notice.removed.length > 0) yield* refresh(key);
-			});
+				return;
+			}
+			const notice = Option.getOrUndefined(decodeChanged(event.payload));
+			if (notice === undefined) return;
+			const detail = notice.threadId === followed.threadId;
+			// Messages first, so a promoted prompt is in the conversation before it leaves the queue. A
+			// draft is a checkpoint the next one replaces, so only settled messages are stored.
+			if (detail && notice.entry.length > 0)
+				for (const message of yield* sync.entries(notice.entry))
+					yield* publish(key, { _tag: "Message", message }, message.state === "draft");
+			// Filter strictly to notices that actually touch this followed thread or session (avoiding N×SQLite queries on unrelated thread changes).
+			const affectsFollowed =
+				detail ||
+				notice.full ||
+				notice.thread.includes(followed.threadId) ||
+				notice.session.includes(followed.sessionId) ||
+				notice.removed.includes(followed.sessionId);
+			if (affectsFollowed) yield* refresh(key);
+		});
 
 		/** Opens the thread's sync, answers `ready` once its notices are followed, then forwards them. */
 		const follow = (ref: ThreadRef, ready: Deferred.Deferred<Reply>) => {
@@ -248,7 +261,43 @@ export const session = defineBackend({
 				Effect.andThen(Fiber.interrupt(syncing)),
 			);
 
-		yield* handle(topics.follow, Follow, (ref) =>
+		/** Shared page reader used by both `topics.page` and 1-RTT `topics.follow` with `limit`. */
+		const readWindow = (ref: ThreadRef, limit: number, before?: number) =>
+			Effect.gen(function* () {
+				const followed = open.get(threadKey(ref));
+				if (followed === undefined) {
+					return { _tag: "Failed", message: "Follow the session before paging it." } satisfies Window;
+				}
+				const target = { sessionId: followed.sessionId, threadId: followed.threadId };
+				const request = { ...target, limit, ...(before === undefined ? {} : { before }) };
+				const seq = yield* head;
+				return yield* Effect.gen(function* () {
+					let line = yield* sync.line(request);
+					let more = line.more;
+					if (!more && line.floor !== null) {
+						if (line.entries.length >= limit) more = true;
+						else {
+							const fetched = yield* sync
+								.page({ ...target, limit: limit - line.entries.length })
+								.pipe(Effect.orElseSucceed(() => ({ entries: 0, floor: null })));
+							if (fetched.entries > 0) {
+								line = yield* sync.line(request);
+								more = true;
+							}
+						}
+					}
+					return {
+						_tag: "Window",
+						info: toInfo(line.thread),
+						messages: line.entries,
+						queued: line.inbox,
+						seq,
+						more,
+					} satisfies Window;
+				}).pipe(Effect.catch((error) => Effect.succeed<Window>({ _tag: "Failed", message: error.message })));
+			});
+
+		yield* handle(topics.follow, Follow, ({ limit, ...ref }) =>
 			Effect.gen(function* () {
 				const key = threadKey(ref);
 				let ready = following.get(key);
@@ -258,7 +307,13 @@ export const session = defineBackend({
 					const syncing = yield* Effect.forkIn(follow(ref, ready), scope);
 					yield* Effect.forkIn(release(key, syncing), scope);
 				}
-				return yield* encodeReply(yield* Deferred.await(ready)).pipe(Effect.orDie);
+				const result = yield* Deferred.await(ready);
+				if (result._tag === "Failed" || limit === undefined) {
+					return yield* encodeReply(result).pipe(Effect.orDie);
+				}
+				const window = yield* readWindow(ref, limit);
+				const reply: FollowReply = { _tag: "Done", window };
+				return yield* encodeFollowReply(reply).pipe(Effect.orDie);
 			}),
 		);
 
@@ -267,41 +322,7 @@ export const session = defineBackend({
 			topics.page,
 			Page,
 			({ before, limit, ...ref }) =>
-				Effect.gen(function* () {
-					const followed = open.get(threadKey(ref));
-					if (followed === undefined)
-						return yield* encodeWindow({ _tag: "Failed", message: "Follow the session before paging it." }).pipe(
-							Effect.orDie,
-						);
-					const target = { sessionId: followed.sessionId, threadId: followed.threadId };
-					const request = { ...target, limit, ...(before === undefined ? {} : { before }) };
-					const seq = yield* head;
-					const window = yield* Effect.gen(function* () {
-						let line = yield* sync.line(request);
-						let more = line.more;
-						if (!more && line.floor !== null) {
-							if (line.entries.length >= limit) more = true;
-							else {
-								const fetched = yield* sync
-									.page({ ...target, limit: limit - line.entries.length })
-									.pipe(Effect.orElseSucceed(() => ({ entries: 0, floor: null })));
-								if (fetched.entries > 0) {
-									line = yield* sync.line(request);
-									more = true;
-								}
-							}
-						}
-						return {
-							_tag: "Window",
-							info: toInfo(line.thread),
-							messages: line.entries,
-							queued: line.inbox,
-							seq,
-							more,
-						} satisfies Window;
-					}).pipe(Effect.catch((error) => Effect.succeed<Window>({ _tag: "Failed", message: error.message })));
-					return yield* encodeWindow(window).pipe(Effect.orDie);
-				}),
+				readWindow(ref, limit, before).pipe(Effect.flatMap((window) => encodeWindow(window).pipe(Effect.orDie))),
 			{ ephemeral: true },
 		);
 
@@ -317,12 +338,13 @@ export const session = defineBackend({
 				Effect.flatMap(([client, target]) => use(client, target)),
 			);
 
-		const prompt = ({ messageId, text, delivery, ...ref }: Prompt) =>
+		const prompt = ({ messageId, text, skills, delivery, ...ref }: Prompt) =>
 			on(ref, (client, target) =>
 				client("thread.prompt", {
 					...target,
 					text,
 					id: MessageID.make(messageId),
+					...(skills === undefined || skills.length === 0 ? {} : { skills }),
 					...(delivery === undefined ? {} : { delivery }),
 				}),
 			);
@@ -339,7 +361,7 @@ export const session = defineBackend({
 		// A folder anchors the session on the host and is where its tools run. A memory sandbox has
 		// no folder to name its project after, so it is named here. A session opens on the machine
 		// asked for, else the default one, and is claimed there so its first prompt follows it.
-		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, model, thinkingLevel }) =>
+		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, skills, model, thinkingLevel }) =>
 			Effect.all([
 				machineId === undefined ? Effect.succeed(codework) : sync.client(machineId),
 				place._tag === "Folder"
@@ -357,7 +379,12 @@ export const session = defineBackend({
 				),
 				Effect.tap((info) => sync.claim(info.session.id, machineId)),
 				Effect.flatMap((info) =>
-					prompt({ sessionId: info.session.id, messageId, text }).pipe(Effect.as(info.session.id)),
+					prompt({
+						sessionId: info.session.id,
+						messageId,
+						text,
+						...(skills === undefined || skills.length === 0 ? {} : { skills }),
+					}).pipe(Effect.as(info.session.id)),
 				),
 				Effect.map((sessionId): Created => ({ _tag: "Created", sessionId })),
 				Effect.catch((error) => Effect.succeed<Created>({ _tag: "Failed", message: describe(error) })),
@@ -390,13 +417,14 @@ export const session = defineBackend({
 			),
 		);
 
-		yield* handle(topics.change, Change, ({ messageId, delivery, text, ...ref }) =>
+		yield* handle(topics.change, Change, ({ messageId, delivery, text, skills, ...ref }) =>
 			on(ref, (client, target) =>
 				client("thread.update", {
 					...target,
 					messageId: MessageID.make(messageId),
 					...(delivery === undefined ? {} : { delivery }),
 					...(text === undefined ? {} : { text }),
+					...(skills === undefined ? {} : { skills }),
 				}),
 			).pipe(
 				Effect.map(({ updated }): Reply =>
@@ -414,6 +442,22 @@ export const session = defineBackend({
 				Effect.map(({ thread }): Forked => ({ _tag: "Forked", threadId: thread.id })),
 				Effect.catch((error) => Effect.succeed<Forked>({ _tag: "Failed", message: describe(error) })),
 				Effect.flatMap((reply) => encodeForked(reply).pipe(Effect.orDie)),
+			),
+		);
+
+		yield* handle(topics.skill, SkillRequest, ({ entryId, name, ...ref }) =>
+			on(ref, (client, target) => client("thread.skill", { ...target, entryId, name })).pipe(
+				Effect.map((result): SkillSnapshot =>
+					result.text === undefined
+						? { _tag: "Missing" }
+						: {
+								_tag: "Found",
+								text: result.text,
+								...(result.createdAt === undefined ? {} : { createdAt: result.createdAt }),
+							},
+				),
+				Effect.catch((error) => Effect.succeed<SkillSnapshot>({ _tag: "Failed", message: describe(error) })),
+				Effect.flatMap((reply) => encodeSkillSnapshot(reply).pipe(Effect.orDie)),
 			),
 		);
 

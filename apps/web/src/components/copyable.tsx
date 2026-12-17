@@ -1,7 +1,7 @@
-import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
+import { Check, Copy } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { cn } from "@/lib/utils";
 
 /**
@@ -46,7 +46,7 @@ export function CopyButton({ value, label, className }: { value: string; label: 
 				})
 			}
 		>
-			{copied ? <CheckIcon /> : <CopyIcon />}
+			{copied ? <Check /> : <Copy />}
 		</Button>
 	);
 }

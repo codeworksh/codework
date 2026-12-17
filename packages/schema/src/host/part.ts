@@ -6,6 +6,8 @@ import { Schema } from "effect";
  * `details` are left out, so decoding a stored part drops them.
  */
 
+const SkillContent = Schema.Struct({ type: Schema.Literal("skill"), name: Schema.String });
+
 const TextContent = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String });
 const ImageContent = Schema.Struct({
 	type: Schema.Literal("image"),
@@ -40,7 +42,7 @@ export const ToolCall = Schema.Struct({
 });
 export type ToolCall = typeof ToolCall.Type;
 
-export const Part = Schema.Union([TextContent, ImageContent, ThinkingContent, ToolCall]);
+export const Part = Schema.Union([TextContent, ImageContent, ThinkingContent, ToolCall, SkillContent]);
 export type Part = typeof Part.Type;
 
 export * as HostPart from "./part.ts";

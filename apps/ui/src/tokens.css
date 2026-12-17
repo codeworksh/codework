@@ -1,0 +1,85 @@
+@import "@ui-sdk/core/web.css";
+@import "./skins/monochrome.css";
+@import "./skins/oled.css";
+@import "./skins/grove.css";
+@import "./skins/ocean.css";
+@import "./skins/ember.css";
+@import "./skins/iris.css";
+@import "./skins/evernight.css";
+@import "./skins/catppuccin.css";
+@import "./skins/tokyonight.css";
+
+/* Prevent per-frame splitter resizing from cascading style recalculation through panel subtrees. */
+@property --resizable-panel-size {
+	syntax: "<length-percentage>";
+	inherits: false;
+	initial-value: 50%;
+}
+
+/* Base layout geometry & spacing tokens shared by every skin.
+   Each skin file (`skins/<id>.css`) defines its own structure tokens (radii, shadows, tray gap)
+   and color tokens for `[data-theme="light"]` and `[data-theme="dark"]`. */
+:root {
+	/* Layout geometry */
+	--cw-tray-gap: 0px;
+	--cw-sheet-radius: var(--cw-skin-sheet-radius);
+	--cw-lp-width: 236px;
+	--cw-titlebar-height: 40px;
+	--cw-extras-header-height: 30px;
+	--cw-inactive-dim: 0.14;
+	--cw-focus-strength: 1;
+
+	/* Structural spacing scale */
+	--cw-space-1: var(--ui-spacing);
+	--cw-space-2: calc(var(--ui-spacing) * 2);
+	--cw-space-3: calc(var(--ui-spacing) * 3);
+	--cw-space-4: calc(var(--ui-spacing) * 4);
+	--cw-space-5: calc(var(--ui-spacing) * 5);
+	--cw-space-6: calc(var(--ui-spacing) * 6);
+}
+
+/* Electron Top Layer rule: dialogs, popovers, and backdrops must never inherit drag regions. */
+dialog,
+[popover],
+dialog::backdrop,
+[popover]::backdrop {
+	-webkit-app-region: no-drag;
+}
+
+/* Keep @ui-sdk/core/web.css dialog centering intact over Tailwind Preflight's `* { margin: 0 }`. */
+@layer components {
+	[data-slot="dialog-content"],
+	[data-slot="alert-dialog-content"] {
+		margin: auto;
+	}
+}
+
+/* Disable transitions while dragging splitters so resize tracks 1:1 with the pointer. */
+[data-resizing],
+[data-resizing] * {
+	transition: none !important;
+	user-select: none !important;
+}
+
+/* Resizable panel sizing driven directly by @ui-sdk's --resizable-panel-size variable. */
+@layer components {
+	[data-slot="resizable-panel"] {
+		flex: 0 0 var(--resizable-panel-size, 50%);
+		min-width: 0;
+		min-height: 0;
+		padding: 0;
+	}
+}
+
+/* Focus rings use box-shadow, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+	:focus-visible {
+		outline: 2px solid;
+	}
+}
+
+/* Keep Sonner toasts clickable and visible above UI surfaces. */
+[data-sonner-toaster] {
+	-webkit-app-region: no-drag;
+	z-index: 2147483647 !important;
+}

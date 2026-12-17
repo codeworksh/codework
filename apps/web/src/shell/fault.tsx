@@ -1,10 +1,10 @@
-import { CaretRightIcon } from "@phosphor-icons/react";
+import { ChevronRight } from "lucide-react";
 import { type ErrorComponentProps, useNavigate, useRouter } from "@tanstack/react-router";
 import { Component, type ReactNode, useEffect, useState } from "react";
 
 import { CopyButton } from "@/components/copyable";
 import { GLOW, onScreen, spritePath, TERMINAL_HEIGHT, TERMINAL_WIDTH } from "@/components/pixel";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { reveal } from "../splash";
 
@@ -70,7 +70,7 @@ export function AppError({ error }: { readonly error: unknown }) {
 	useEffect(reveal, []);
 	return (
 		<div className="fixed inset-0 flex flex-col bg-desktop text-ink">
-			<div className="h-titlebar shrink-0 [-webkit-app-region:drag]" />
+			<div className="drag-region h-titlebar shrink-0" />
 			<Crashed title="CodeWork Crashed" error={error}>
 				<Button size="sm" onClick={() => window.location.reload()}>
 					Reload
@@ -125,13 +125,13 @@ function Crashed({
 					onClick={() => setOpen((value) => !value)}
 					className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs text-ink-muted outline-none transition-colors duration-150 ease-out hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<CaretRightIcon size={10} aria-hidden className={open ? "rotate-90" : ""} />
+					<ChevronRight size={10} aria-hidden className={open ? "rotate-90" : ""} />
 					{open ? "Hide Details" : "Show Details"}
 				</button>
 				{open && (
 					<div className="relative w-full rounded-lg border border-edge bg-desktop/60 text-left">
 						<CopyButton value={reportOf(trace)} label="Copy Details" className="absolute top-1.5 right-1.5" />
-						<div className="max-h-80 overflow-auto p-3 pr-10">
+						<div className="max-h-80 overflow-auto p-3 pr-10 tabular-nums [scrollbar-color:var(--cw-scrollbar)_transparent]">
 							<TraceLines trace={trace} />
 						</div>
 					</div>
@@ -241,7 +241,7 @@ function Folded({ frames }: { readonly frames: ReadonlyArray<Frame> }) {
 			<button
 				type="button"
 				onClick={() => setOpen(true)}
-				className="rounded-sm text-ink-muted/60 outline-none hover:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring"
+				className="rounded-sm text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 			>
 				… {frames.length} library {frames.length === 1 ? "frame" : "frames"}
 			</button>

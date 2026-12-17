@@ -174,7 +174,7 @@ function Calendar({
 				<span className="text-ink tabular-nums">{format(metrics.totals[measure])}</span> {many} in the Last 12
 				Months
 			</p>
-			<div ref={scroller} className="overflow-x-auto pb-1">
+			<div ref={scroller} className="overflow-x-auto pb-1 [scrollbar-color:var(--cw-scrollbar)_transparent]">
 				<div className="flex w-max" style={{ gap: LABEL_GAP }}>
 					<div
 						ref={labels}
@@ -399,7 +399,7 @@ function DayDetail({
 										<span className="flex min-w-0 items-center gap-1.5">
 											<span
 												aria-hidden
-												className="size-2 shrink-0 rounded-[2px]"
+												className="size-2 shrink-0 rounded-sm"
 												style={{ backgroundColor: row.color }}
 											/>
 											<ProviderIcon id={row.provider} name={row.provider} className="size-3" />
@@ -531,7 +531,7 @@ export function Weeks({ metrics }: { readonly metrics: Metrics }) {
 											<span className="h-px w-full bg-ink/15" />
 										) : (
 											<span
-												className="w-full rounded-[1px]"
+												className="w-full rounded-sm"
 												style={{
 													height: Math.max(2, (slot.steps / max) * BAR_HEIGHT),
 													backgroundColor: SINGLE,

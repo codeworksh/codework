@@ -1,0 +1,136 @@
+{
+	"selfMain": {
+		"sessionId": "<ses 1>",
+		"threadId": "<thr 1>",
+		"paneId": null,
+		"tabId": null,
+		"machineId": "<id 1>",
+		"readOnly": false,
+		"project": {
+			"id": "<id 2>",
+			"name": "Main"
+		},
+		"spaceId": "<id 3>",
+		"directory": "<home>/main/sub",
+		"hostDir": "<home>/main",
+		"model": {
+			"provider": "openrouter",
+			"id": "<id 4>"
+		},
+		"thinkingLevel": "high",
+		"handoff": null
+	},
+	"unboundMissing": {
+		"ok": false,
+		"why": "failed",
+		"detail": "session.create requires directory or projectId (or memory: true if the user explicitly asked for an in-memory session)."
+	},
+	"unboundConflict": {
+		"ok": false,
+		"why": "failed",
+		"detail": "session.create cannot combine memory: true with directory or projectId."
+	},
+	"unboundMissingProject": {
+		"ok": false,
+		"why": "unsupported",
+		"detail": "Project 'proj-does-not-exist' was not found."
+	},
+	"badThinking": {
+		"ok": false,
+		"why": "failed",
+		"detail": "Invalid thinkingLevel 'galaxy'."
+	},
+	"inherited": {
+		"ok": true,
+		"machineId": "<id 1>",
+		"project": {
+			"id": "<id 2>",
+			"name": "Main"
+		},
+		"directory": "<home>/main/sub",
+		"hostDir": "<home>/main",
+		"sandbox": "local",
+		"model": {
+			"provider": "openrouter",
+			"id": "<id 4>"
+		},
+		"thinkingLevel": "high"
+	},
+	"overridden": {
+		"ok": true,
+		"machineId": "<id 1>",
+		"project": {
+			"id": "<id 5>",
+			"name": "Other"
+		},
+		"directory": "<home>/other",
+		"hostDir": "<home>/other",
+		"sandbox": "local",
+		"model": {
+			"provider": "anthropic",
+			"id": "<id 6>"
+		},
+		"thinkingLevel": "low"
+	},
+	"byProject": {
+		"ok": true,
+		"machineId": "<id 1>",
+		"project": {
+			"id": "<id 5>",
+			"name": "Other"
+		},
+		"directory": "<home>/other",
+		"hostDir": "<home>/other",
+		"sandbox": "local",
+		"model": {
+			"provider": "openrouter",
+			"id": "<id 4>"
+		},
+		"thinkingLevel": "high"
+	},
+	"crossMachine": {
+		"ok": false,
+		"why": "failed",
+		"detail": "session.create targeting machine 'remote-box' cannot inherit the caller's directory from 'local'. Pass directory or projectId, or memory: true if the user explicitly asked for an in-memory session."
+	},
+	"fromNoHost": {
+		"ok": true,
+		"machineId": "<id 1>",
+		"project": {
+			"id": "<id 7>",
+			"name": "NoHost"
+		},
+		"directory": "<home>/nohost",
+		"hostDir": null,
+		"sandbox": "local",
+		"model": null,
+		"thinkingLevel": null
+	},
+	"mem": {
+		"ok": true,
+		"machineId": "<id 1>",
+		"project": {
+			"id": "<id 8>",
+			"name": "Memory"
+		},
+		"directory": "/",
+		"hostDir": null,
+		"sandbox": "memory",
+		"model": {
+			"provider": "openrouter",
+			"id": "<id 4>"
+		},
+		"thinkingLevel": "high"
+	},
+	"fromMem": {
+		"ok": false,
+		"why": "failed",
+		"detail": "Caller session has no host directory to inherit (it is in a memory or sandbox space). Pass directory or projectId, or memory: true if the user explicitly asked for an in-memory session."
+	},
+	"memByProject": {
+		"ok": false,
+		"why": "unsupported",
+		"hasNoLocalDetail": true
+	},
+	"memoryProjectCount": 1
+}

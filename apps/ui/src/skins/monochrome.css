@@ -1,0 +1,246 @@
+/* Monochrome — coss default neutral palette (white/black with translucent borders and subtle surface lifts)
+   paired with a dense desktop radius scale (`--radius: 0.5rem`). */
+
+:root,
+[data-skin="monochrome"] {
+	--radius: 0.5rem;
+	--ui-radius: var(--radius);
+	--cw-radius-xs: calc(var(--radius) - 6px);
+	--cw-radius-sm: calc(var(--radius) - 4px);
+	--cw-radius-md: calc(var(--radius) - 2px);
+	--cw-radius-lg: var(--radius);
+	--cw-radius-xl: calc(var(--radius) + 4px);
+	--cw-radius-2xl: calc(var(--radius) + 8px);
+	--cw-radius-3xl: calc(var(--radius) + 12px);
+	--cw-skin-sheet-radius: 0px;
+	--cw-button-solid-radius: var(--cw-radius-md);
+	--cw-tab-radius: var(--cw-radius-sm);
+	--cw-focus-width: 2px;
+	--cw-focus-offset: 1px;
+	--cw-sheet-shadow: none;
+
+	/* Round @ui-sdk's built-in square-capped indicator icons to match rounded geometry. */
+	--ui-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+	--ui-icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.252 12.7 10.2 18.63 18.748 5.37'/%3E%3C/svg%3E");
+	--ui-icon-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E");
+	--ui-icon-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M12 5v14'/%3E%3C/svg%3E");
+	--ui-icon-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E");
+}
+
+[data-theme="light"],
+[data-skin="monochrome"][data-theme="light"],
+[data-theme="light"] [data-skin="monochrome"] {
+	color-scheme: light;
+	--lightningcss-light: initial;
+	--lightningcss-dark: ;
+
+	--ui-background: var(--color-white);
+	--ui-foreground: var(--color-neutral-800);
+	--ui-muted: --alpha(var(--color-black) / 4%);
+	--ui-muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+	--ui-border: --alpha(var(--color-black) / 8%);
+	--ui-input: --alpha(var(--color-black) / 10%);
+	--ui-primary: var(--color-neutral-800);
+	--ui-primary-foreground: var(--color-neutral-50);
+	--ui-destructive: var(--color-red-500);
+	--ui-ring: var(--color-neutral-400);
+	--ui-ring-border: var(--color-neutral-400);
+	--ui-overlay: --alpha(var(--color-black) / 32%);
+	--ui-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+
+	--cw-card: var(--color-white);
+	--cw-popover: var(--color-white);
+	--cw-desktop: var(--color-neutral-50);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-popover);
+	--cw-sidebar-border: --alpha(var(--color-black) / 6%);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-danger: var(--ui-destructive);
+	--cw-danger-foreground: var(--color-red-700);
+	--cw-danger-ink: var(--color-white);
+	--cw-warning: var(--color-amber-500);
+	--cw-warning-foreground: var(--color-amber-700);
+	--cw-success: var(--color-emerald-500);
+	--cw-success-foreground: var(--color-emerald-700);
+	--cw-success-ink: var(--color-white);
+	--cw-info: var(--color-blue-500);
+	--cw-info-foreground: var(--color-blue-700);
+	--cw-selection-subtle: --alpha(var(--color-black) / 3%);
+	--cw-selection: --alpha(var(--color-black) / 5%);
+	--cw-selection-strong: --alpha(var(--color-black) / 8%);
+	--cw-selection-hover: --alpha(var(--color-black) / 6%);
+	--cw-menu-border: --alpha(var(--color-black) / 10%);
+	--cw-menu-shadow:
+		0 16px 40px -18px rgb(0 0 0 / 0.35), 0 4px 12px -4px rgb(0 0 0 / 0.08), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+	--cw-dialog-shadow:
+		0 10px 15px -3px rgb(0 0 0 / 0.05), 0 4px 6px -4px rgb(0 0 0 / 0.05), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+	--cw-tooltip-shadow:
+		0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.05), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+	--cw-composer-shadow: 0 1px 2px rgb(0 0 0 / 0.05), inset 0 -1px 0 rgb(0 0 0 / 0.04);
+	--cw-inactive-tint: rgb(0 0 0 / calc(var(--cw-inactive-dim) * 0.25));
+}
+
+[data-theme="dark"],
+[data-skin="monochrome"][data-theme="dark"],
+[data-theme="dark"] [data-skin="monochrome"] {
+	color-scheme: dark;
+	--lightningcss-light: ;
+	--lightningcss-dark: initial;
+
+	--ui-background: color-mix(in srgb, var(--color-neutral-950) 96%, var(--color-white));
+	--ui-foreground: var(--color-neutral-100);
+	--ui-muted: --alpha(var(--color-white) / 4%);
+	--ui-muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
+	--ui-border: --alpha(var(--color-white) / 6%);
+	--ui-input: --alpha(var(--color-white) / 8%);
+	--ui-primary: var(--color-neutral-100);
+	--ui-primary-foreground: var(--color-neutral-800);
+	--ui-destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
+	--ui-ring: var(--color-neutral-500);
+	--ui-ring-border: var(--color-neutral-500);
+	--ui-overlay: --alpha(var(--color-black) / 32%);
+	--ui-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.28), 0 4px 6px -4px rgb(0 0 0 / 0.2);
+
+	--cw-card: color-mix(in srgb, var(--ui-background) 98%, var(--color-white));
+	--cw-popover: color-mix(in srgb, var(--ui-background) 96%, var(--color-white));
+	--cw-desktop: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-popover);
+	--cw-sidebar-border: --alpha(var(--color-white) / 5%);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-foreground);
+	--cw-danger: var(--ui-destructive);
+	--cw-danger-foreground: var(--color-red-400);
+	--cw-danger-ink: var(--color-white);
+	--cw-warning: var(--color-amber-500);
+	--cw-warning-foreground: var(--color-amber-400);
+	--cw-success: var(--color-emerald-500);
+	--cw-success-foreground: var(--color-emerald-400);
+	--cw-success-ink: var(--color-white);
+	--cw-info: var(--color-blue-500);
+	--cw-info-foreground: var(--color-blue-400);
+	--cw-selection-subtle: --alpha(var(--color-white) / 3%);
+	--cw-selection: --alpha(var(--color-white) / 5%);
+	--cw-selection-strong: --alpha(var(--color-white) / 8%);
+	--cw-selection-hover: --alpha(var(--color-white) / 6%);
+	--cw-menu-border: --alpha(var(--color-white) / 10%);
+	--cw-menu-shadow:
+		0 18px 44px -18px rgb(0 0 0 / 0.8), 0 4px 12px -4px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--cw-dialog-shadow:
+		0 20px 36px -12px rgb(0 0 0 / 0.45), 0 6px 12px -4px rgb(0 0 0 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--cw-tooltip-shadow:
+		0 4px 6px -1px rgb(0 0 0 / 0.28), 0 2px 4px -2px rgb(0 0 0 / 0.2), inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--cw-composer-shadow: 0 1px 2px rgb(0 0 0 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.06);
+	--cw-inactive-tint: rgb(0 0 0 / calc(var(--cw-inactive-dim) * 1.2));
+}
+
+/* Keep @ui-sdk baseline chrome out of the way of custom trigger/component styling while preserving
+   top-layer layout, positioning, and accessibility from `@layer ui-sdk`. */
+@layer components {
+	:is(
+		[data-slot="tooltip-trigger"],
+		[data-slot="popover-trigger"],
+		[data-slot="menu-trigger"],
+		[data-slot="dialog-trigger"],
+		[data-slot="alert-dialog-trigger"]
+	):not([data-ui-button], [role="menuitem"]) {
+		height: auto;
+		padding-inline: 0;
+		border: 0;
+		background: transparent;
+		font-weight: inherit;
+	}
+
+	/* Preserve explicit custom icon `size={n}` over @ui-sdk's 1rem default,
+	   while keeping unsized Lucide defaults (`width="24"`) at @ui-sdk's 1rem (16px). */
+	[data-slot] > svg[width][height]:not([width="24"]) {
+		width: revert;
+		height: revert;
+	}
+
+	:where(svg.lucide[stroke-width="2"]) {
+		stroke-width: 1.75;
+	}
+
+	:where([data-slot]):focus-visible {
+		outline: var(--cw-focus-width) solid var(--cw-ring);
+		outline-offset: var(--cw-focus-offset);
+	}
+
+	:is([data-slot="popover-content"], [data-slot="dialog-content"]) > [data-slot="command"] {
+		border: 0;
+	}
+
+	/* Highlighted menu/command rows use the accent fill alone instead of a 2px keyboard box outline. */
+	:is(
+		[data-slot="menu-item"],
+		[data-slot="menu-checkbox-item"],
+		[data-slot="menu-radio-item"],
+		[data-slot="command-item"],
+		:where([data-slot="menu-content"]) [data-slot="menu-trigger"]
+	):is(:focus-visible, [data-highlighted], [data-active], [aria-selected="true"]) {
+		outline: none;
+	}
+
+	[data-slot="command-input"]:focus-visible {
+		outline: none;
+	}
+
+	/* Prevent @ui-sdk's `transition: filter 0s linear 0.3s` pending-delay rule from leaking a 300ms
+	   transition-delay into Tailwind `transition-*` utilities on buttons, menu items, and command options. */
+	:where(button[data-slot], [data-slot][role="menuitem"], [data-slot][role="option"]):not([data-pending]) {
+		transition-delay: 0s;
+	}
+}
+
+/* Crisp GPU-composited modal entrance for regular dialogs; Command Palette (`[data-instant]`) stays 0ms instant. */
+@media (prefers-reduced-motion: no-preference) {
+	@keyframes cw-backdrop-enter {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes cw-dialog-enter {
+		from {
+			opacity: 0;
+			transform: scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	:is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"]):not([data-instant]) {
+		animation: cw-backdrop-enter 160ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not([data-instant]) {
+		animation: cw-dialog-enter 180ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+}
+
+@layer utilities {
+	[data-slot="command-empty"]:empty {
+		padding-block: 0;
+	}
+}

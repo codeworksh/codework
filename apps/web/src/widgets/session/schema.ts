@@ -34,17 +34,24 @@ export const topics = {
 	fork: "codework/session.fork",
 	/** Requests: a window of a followed thread's conversation, newest first back from `before`. */
 	page: "codework/session.page",
+	/** Requests: the materialized instructions snapshot of a skill attached to a user entry. */
+	skill: "codework/session.skill",
 	/** Updates to one thread's conversation, by its {@link threadKey}. */
 	thread: (key: string) => `codework/session/${key}`,
 };
 
-export const Follow = ThreadRef;
+export const Follow = Schema.Struct({
+	...ThreadRef.fields,
+	/** When supplied, the follow reply embeds the newest page so cold session open completes in 1 RTT. */
+	limit: Schema.optionalKey(Schema.Int),
+});
 
 export const Prompt = Schema.Struct({
 	...ThreadRef.fields,
 	/** Chosen by the view: the id of the user message this prompt becomes. */
 	messageId: Schema.String,
 	text: Schema.String,
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 	delivery: Schema.optionalKey(Delivery),
 });
 export type Prompt = typeof Prompt.Type;
@@ -63,6 +70,7 @@ export const Create = Schema.Struct({
 	/** Chosen by the view: the id of the first user message. */
 	messageId: Schema.String,
 	text: Schema.String,
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 	/** The session's model; omitted leaves it to settings. */
 	model: Schema.optionalKey(Schema.Struct({ provider: Schema.String, id: Schema.String })),
 	/** How hard the model reasons; omitted leaves it to settings. */
@@ -95,6 +103,7 @@ export const Change = Schema.Struct({
 	messageId: Schema.String,
 	delivery: Schema.optionalKey(Delivery),
 	text: Schema.optionalKey(Schema.String),
+	skills: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 
 /** A model or thinking level chosen for a thread; an absent key is left as it is. */
@@ -113,6 +122,19 @@ export const Forked = Schema.Union([
 	Schema.TaggedStruct("Failed", { message: Schema.String }),
 ]);
 export type Forked = typeof Forked.Type;
+
+export const SkillRequest = Schema.Struct({
+	...ThreadRef.fields,
+	entryId: Schema.String,
+	name: Schema.String,
+});
+
+export const SkillSnapshot = Schema.Union([
+	Schema.TaggedStruct("Found", { text: Schema.String, createdAt: Schema.optionalKey(Schema.Finite) }),
+	Schema.TaggedStruct("Missing", {}),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+]);
+export type SkillSnapshot = typeof SkillSnapshot.Type;
 
 export const Page = Schema.Struct({
 	...ThreadRef.fields,
@@ -170,6 +192,13 @@ export const Window = Schema.Union([
 ]);
 export type Window = typeof Window.Type;
 
+/** Follow reply: wire-compatible with `Reply`, optionally embedding the initial `Window` when `limit` was requested. */
+export const FollowReply = Schema.Union([
+	Schema.TaggedStruct("Done", { window: Schema.optionalKey(Window) }),
+	Schema.TaggedStruct("Failed", { message: Schema.String }),
+]);
+export type FollowReply = typeof FollowReply.Type;
+
 /** Published on a thread's topic as its conversation changes. */
 export const Update = Schema.Union([
 	Schema.TaggedStruct("Info", { info: Info }),
@@ -195,7 +224,10 @@ export const Json = {
 	Configure: Schema.toCodecJson(Configure),
 	Fork: Schema.toCodecJson(Fork),
 	Forked: Schema.toCodecJson(Forked),
+	SkillRequest: Schema.toCodecJson(SkillRequest),
+	SkillSnapshot: Schema.toCodecJson(SkillSnapshot),
 	Window: Schema.toCodecJson(Window),
+	FollowReply: Schema.toCodecJson(FollowReply),
 	Reply: Schema.toCodecJson(Reply),
 	Update: Schema.toCodecJson(Update),
 };

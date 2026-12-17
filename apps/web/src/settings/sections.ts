@@ -1,57 +1,55 @@
-import {
-	CpuIcon,
-	DesktopTowerIcon,
-	type Icon,
-	PaletteIcon,
-	PlugsConnectedIcon,
-	PuzzlePieceIcon,
-	UserIcon,
-	UsersIcon,
-} from "@phosphor-icons/react";
+import { Cpu, Server, type LucideIcon as Icon, Palette, PlugZap, Cable, Puzzle, User, Users } from "lucide-react";
 
-/** Whether a path is a settings page: the app's own, or the account's and workspace's under a workspace. */
-export const isSettingsPath = (pathname: string) =>
-	pathname.startsWith("/settings") || /^\/workspaces\/[^/]+\/settings(\/|$)/.test(pathname);
+export type SettingsSectionId =
+	| "profile"
+	| "members"
+	| "providers"
+	| "mcp"
+	| "integrations"
+	| "appearance"
+	| "machines"
+	| "connect";
 
 export interface SettingsSection {
-	readonly to:
-		| "/workspaces/$workspaceId/settings/account/profile"
-		| "/workspaces/$workspaceId/settings/members"
-		| "/settings/providers"
-		| "/settings/mcp"
-		| "/settings/integrations"
-		| "/settings/themes"
-		| "/settings/machines";
+	readonly id: SettingsSectionId;
+	readonly address: `codework://settings/${SettingsSectionId}`;
 	readonly label: string;
 	readonly icon: Icon;
 	/** Sidebar heading the section sits under. */
 	readonly group: "Personal" | "Workspace" | "Connectors" | "Application";
 	/** Only shown for shared workspaces (hidden for the personal local workspace). */
 	readonly sharedOnly?: boolean;
+	/** Needs workspace to be resolved before showing. */
+	readonly needsWorkspace?: boolean;
 	/** Extra words the search matches, beyond the label. */
 	readonly keywords: readonly string[];
 }
 
-const sections: readonly SettingsSection[] = [
+const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{
-		to: "/workspaces/$workspaceId/settings/account/profile",
+		id: "profile",
+		address: "codework://settings/profile",
 		label: "Profile",
-		icon: UserIcon,
+		icon: User,
 		group: "Personal",
+		needsWorkspace: true,
 		keywords: ["account", "name", "email", "picture", "photo", "avatar"],
 	},
 	{
-		to: "/workspaces/$workspaceId/settings/members",
+		id: "members",
+		address: "codework://settings/members",
 		label: "Members",
-		icon: UsersIcon,
+		icon: Users,
 		group: "Workspace",
 		sharedOnly: true,
+		needsWorkspace: true,
 		keywords: ["members", "team", "invite", "invites", "roles", "owner", "admin", "remove", "leave", "people"],
 	},
 	{
-		to: "/settings/providers",
+		id: "providers",
+		address: "codework://settings/providers",
 		label: "Providers",
-		icon: CpuIcon,
+		icon: Cpu,
 		group: "Connectors",
 		keywords: [
 			"providers",
@@ -67,30 +65,60 @@ const sections: readonly SettingsSection[] = [
 		],
 	},
 	{
-		to: "/settings/mcp",
+		id: "mcp",
+		address: "codework://settings/mcp",
 		label: "MCP Connectors",
-		icon: PlugsConnectedIcon,
+		icon: PlugZap,
 		group: "Connectors",
 		keywords: ["mcp", "connectors", "linear", "tools", "oauth", "api key", "server"],
 	},
 	{
-		to: "/settings/integrations",
+		id: "integrations",
+		address: "codework://settings/integrations",
 		label: "Integrations",
-		icon: PuzzlePieceIcon,
+		icon: Puzzle,
 		group: "Connectors",
 		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
 	},
 	{
-		to: "/settings/themes",
-		label: "Themes",
-		icon: PaletteIcon,
+		id: "appearance",
+		address: "codework://settings/appearance",
+		label: "Appearance",
+		icon: Palette,
 		group: "Application",
-		keywords: ["appearance", "colors", "dark", "light"],
+		keywords: [
+			"appearance",
+			"themes",
+			"theme",
+			"skin",
+			"colors",
+			"dark",
+			"light",
+			"system",
+			"monochrome",
+			"oled",
+			"grove",
+			"ocean",
+			"ember",
+			"iris",
+			"evernight",
+			"catppuccin",
+			"tokyo night",
+		],
 	},
 	{
-		to: "/settings/machines",
+		id: "connect",
+		address: "codework://settings/connect",
+		label: "Desktop Connect",
+		icon: Cable,
+		group: "Application",
+		keywords: ["desktop", "connect", "ui", "mcp", "bridge", "loopback", "http", "remote", "tools"],
+	},
+	{
+		id: "machines",
+		address: "codework://settings/machines",
 		label: "Machines",
-		icon: DesktopTowerIcon,
+		icon: Server,
 		group: "Application",
 		keywords: [
 			"machines",
@@ -145,7 +173,7 @@ const sections: readonly SettingsSection[] = [
 /** Sections whose label or keywords contain every word of the query, in sidebar order. */
 export function search(query: string): readonly SettingsSection[] {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-	return sections.filter((section) => {
+	return SETTINGS_SECTIONS.filter((section) => {
 		const text = [section.label, ...section.keywords].join(" ").toLowerCase();
 		return words.every((word) => text.includes(word));
 	});

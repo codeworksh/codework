@@ -1,13 +1,13 @@
 import { MetricsError, type MetricsUsage } from "@codeworksh/contract";
 import { useAtom, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { ChartBarIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { BarChart3, AlertCircle } from "lucide-react";
 import { Option } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
-import { Skeleton } from "@/components/ui/skeleton";
-import { minuteTick } from "../kernel/clock";
-import { Page } from "../shell/page";
+import { useViewMeta } from "@codeworksh/widget/view";
+import { Skeleton } from "@codeworksh/ui";
+import { minuteClock } from "../lib/clock";
 import { Segmented } from "./charts";
 import {
 	localDay,
@@ -54,13 +54,17 @@ function useYear(scope: Scope, today: string) {
 	return { year, failure, retry };
 }
 
+const subscribeMinute = (cb: () => void) => minuteClock.subscribe(() => cb());
+const getLocalDay = () => localDay(new Date(minuteClock.getSnapshot()));
+
 /** Usage across machines and projects; the header's filters and period scope everything below. */
 export function MetricsPage() {
+	useViewMeta({ title: "Usage" });
 	const [{ range, machineId: picked, projectId }, setView] = useAtom(viewAtom);
 	const setRange = (next: RangeKey) => setView((view) => ({ ...view, range: next }));
 	const setMachineId = (next: string | null) => setView((view) => ({ ...view, machineId: next }));
 	const setProjectId = (next: string | null) => setView((view) => ({ ...view, projectId: next }));
-	const today = localDay(new Date(useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot)));
+	const today = useSyncExternalStore(subscribeMinute, getLocalDay, getLocalDay);
 	// Filtered reads name only what they cover, so the filters list from the unfiltered year: the same read when nothing is filtered.
 	const unfiltered = useYear(EVERYTHING, today).year;
 	// A machine removed since it was picked is no longer listed: every machine shows instead.
@@ -77,19 +81,19 @@ export function MetricsPage() {
 	const machines = everything?.machines ?? [];
 
 	return (
-		<Page
-			instanceId="metrics"
-			title="Metrics"
-			icon={ChartBarIcon}
-			actions={
-				<>
+		<div className="flex h-full min-h-0 flex-col tabular-nums">
+			<header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-edge px-4">
+				<div className="flex min-w-0 items-center gap-2 text-ui font-medium text-ink">
+					<BarChart3 size={15} className="shrink-0 text-ink-muted" aria-hidden />
+					<span className="truncate">Usage</span>
+				</div>
+				<div className="flex shrink-0 items-center gap-2">
 					{machines.length > 1 && <MachineSelect value={machineId} onChange={setMachineId} machines={machines} />}
 					<ProjectSelect value={projectId} onChange={setProjectId} options={projects} />
 					<Segmented options={RANGES} value={range} onChange={setRange} label="Period" />
-				</>
-			}
-		>
-			<div className="@container h-full overflow-y-auto">
+				</div>
+			</header>
+			<div className="@container min-h-0 flex-1 overflow-y-auto">
 				{failure !== undefined && <Failed detail={failure} onRetry={retry} alone={metrics === undefined} />}
 				{metrics !== undefined && whole !== undefined ? (
 					<MetricsBody
@@ -103,7 +107,7 @@ export function MetricsPage() {
 					failure === undefined && <Loading />
 				)}
 			</div>
-		</Page>
+		</div>
 	);
 }
 
@@ -129,7 +133,7 @@ function Failed({
 		>
 			<span className={alone ? "flex flex-col items-center gap-1" : "flex min-w-0 items-center gap-1.5"}>
 				<span className="flex shrink-0 items-center gap-1.5 text-ui font-medium text-ink">
-					<WarningCircleIcon size={16} className="shrink-0 text-ink-muted" aria-hidden />
+					<AlertCircle size={16} className="shrink-0 text-ink-muted" aria-hidden />
 					Could Not Load Metrics
 				</span>
 				<span title={detail} className="min-w-0 truncate text-2xs text-ink-muted">
@@ -151,7 +155,10 @@ function Failed({
 function Loading() {
 	const card = "flex flex-col gap-4 rounded-lg border border-edge p-4";
 	return (
-		<div aria-hidden className="mx-auto flex max-w-metrics flex-col gap-4 px-6 py-6">
+		<div
+			aria-hidden
+			className="[&_[data-slot=skeleton]]:animate-none mx-auto flex max-w-metrics flex-col gap-4 px-6 py-6"
+		>
 			<div className="grid grid-cols-1 gap-4 @lg:grid-cols-3">
 				{[0, 1, 2].map((tile) => (
 					<div key={tile} className="flex h-[146px] flex-col gap-2 rounded-lg border border-edge p-4">

@@ -53,6 +53,9 @@ export interface DesktopBridge {
 	readonly installUpdate?: () => Promise<DesktopUpdateActionResult>;
 	readonly onUpdateState?: (listener: (state: DesktopUpdateState) => void) => () => void;
 	readonly onOpenSettings?: (listener: () => void) => () => void;
+	readonly onCloseActive?: (listener: () => void) => () => void;
+	readonly setTitlebarHeight?: (height: number) => void;
+	readonly setTheme?: (theme: "system" | "light" | "dark", background?: string) => void;
 }
 
 declare global {

@@ -6,13 +6,13 @@ import type {
 	HeaderInjection,
 	ProviderModelSpec,
 } from "@codeworksh/contract";
-import { CaretRightIcon, PlusIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ChevronRight, Plus, XCircle, X } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input, Textarea } from "@codeworksh/ui";
+import { BusyLabel } from "@/components/busy";
 import { codeworkKey } from "@/kernel/servers";
-import { quietField } from "../blocks";
+import { SegmentedRadioGroup } from "../controls";
 import { Failure } from "../machines/shared";
 import { createCustomConnectionAtom, errorMessage, setApiKeyAtom, updateCustomConnectionAtom } from "./atoms";
 
@@ -455,8 +455,8 @@ function Field({
 			</div>
 			{children}
 			{error !== undefined && (
-				<p role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
-					<XCircleIcon size={14} weight="fill" className="mt-px shrink-0" aria-hidden />
+				<p id={`${htmlFor}-error`} role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
+					<XCircle size={14} className="mt-px shrink-0" aria-hidden />
 					<span>{error}</span>
 				</p>
 			)}
@@ -467,7 +467,7 @@ function Field({
 function AdvancedJsonField({
 	label = "Advanced",
 	placeholder = '{\n  "name": "DeepSeek",\n  "contextWindow": 262144,\n  "maxTokens": 32768,\n  "reasoning": true,\n  "input": ["text", "image"]\n}',
-	description = "Optional JSON overrides for model limits, reasoning, cost, headers, or compat.",
+	description = "Optional JSON overrides for model limits, reasoning, cost, headers, or compat",
 	open,
 	onToggle,
 	value,
@@ -492,11 +492,11 @@ function AdvancedJsonField({
 			<button
 				type="button"
 				aria-expanded={open}
-				aria-controls={`${id}-json`}
+				aria-controls={open ? `${id}-json` : undefined}
 				onClick={onToggle}
-				className="-ml-1 inline-flex h-6 w-fit items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[color,transform] duration-150 ease-(--ease-out) outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
+				className="-ml-1 inline-flex h-6 w-fit items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted outline-none transition-[color,scale] duration-150 ease-(--ease-out) hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
 			>
-				<CaretRightIcon
+				<ChevronRight
 					size={12}
 					className={`shrink-0 transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none ${open ? "rotate-90" : ""}`}
 					aria-hidden
@@ -509,7 +509,7 @@ function AdvancedJsonField({
 					<label htmlFor={`${id}-json`} className="sr-only">
 						{label} JSON
 					</label>
-					<textarea
+					<Textarea
 						id={`${id}-json`}
 						aria-label={`${label} JSON`}
 						value={value}
@@ -517,8 +517,9 @@ function AdvancedJsonField({
 						spellCheck={false}
 						autoComplete="off"
 						aria-invalid={error !== undefined}
+						aria-describedby={error !== undefined ? `${id}-json-error` : undefined}
 						placeholder={placeholder}
-						className={`w-full resize-y border bg-frame-top p-2.5 font-mono text-xs leading-relaxed transition-[color,box-shadow] outline-none placeholder:text-ink-muted/60 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 ${quietField} ${error !== undefined ? "border-destructive" : ""}`}
+						className={`p-2.5 font-mono text-xs leading-relaxed ${error !== undefined ? "border-destructive" : ""}`}
 						onChange={(event) => onChange(event.target.value)}
 						onKeyDown={(event) => {
 							if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -528,8 +529,8 @@ function AdvancedJsonField({
 						}}
 					/>
 					{error !== undefined ? (
-						<p role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
-							<XCircleIcon size={14} weight="fill" className="mt-px shrink-0" aria-hidden />
+						<p id={`${id}-json-error`} role="alert" className="flex items-start gap-1.5 text-xs text-destructive">
+							<XCircle size={14} className="mt-px shrink-0" aria-hidden />
 							<span>{error}</span>
 						</p>
 					) : (
@@ -540,11 +541,6 @@ function AdvancedJsonField({
 		</div>
 	);
 }
-
-const segmentedButton = (active: boolean) =>
-	`inline-flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${
-		active ? "bg-frame-top text-ink shadow-xs" : "text-ink-muted hover:text-ink"
-	}`;
 
 export function CustomAddToggle({
 	open,
@@ -567,7 +563,7 @@ export function CustomAddToggle({
 			className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
 			onClick={onClick}
 		>
-			{open ? <XIcon size={13} aria-hidden /> : <PlusIcon size={13} aria-hidden />}
+			{open ? <X size={13} aria-hidden /> : <Plus size={13} aria-hidden />}
 			<span>{open ? "Close" : label}</span>
 		</Button>
 	);
@@ -629,7 +625,15 @@ export function AddCustomModelPanel({
 		const opener = container?.querySelector<HTMLElement>('button[aria-expanded="true"]');
 		const hadFocus = root.current?.contains(document.activeElement) ?? false;
 		onClose();
-		if (hadFocus) opener?.focus({ preventScroll: true });
+		if (hadFocus) {
+			if (opener?.isConnected) {
+				opener.focus({ preventScroll: true });
+			} else {
+				window.setTimeout(() => {
+					container?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+				}, 0);
+			}
+		}
 	};
 
 	const handleSubmit = async () => {
@@ -678,6 +682,7 @@ export function AddCustomModelPanel({
 		<form
 			ref={root}
 			noValidate
+			data-escape-scope=""
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) {
 					event.preventDefault();
@@ -688,7 +693,7 @@ export function AddCustomModelPanel({
 				event.preventDefault();
 				if (!submitting) void handleSubmit();
 			}}
-			className={`flex flex-col gap-4 border-t border-edge/60 bg-selection-subtle px-4 py-4 ${roundedBottom ? "rounded-b-[10px]" : ""}`}
+			className={`flex flex-col gap-4 border-t border-edge/60 bg-selection-subtle px-4 py-4 ${roundedBottom ? "rounded-b-lg" : ""}`}
 		>
 			<Field label="Model" htmlFor={`${id}-model`} error={modelError}>
 				<Input
@@ -699,7 +704,7 @@ export function AddCustomModelPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={modelError !== undefined}
-					className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+					className={`h-8 bg-frame-top font-mono text-xs`}
 					onChange={(event) => {
 						setModelId(event.target.value);
 						setSubmitError(null);
@@ -738,7 +743,7 @@ export function AddCustomModelPanel({
 						Cancel
 					</Button>
 					<Button type="submit" size="sm" disabled={submitting}>
-						{submitting ? "Adding…" : "Add Model"}
+						<BusyLabel busy={submitting} idle="Add Model" working="Adding…" />
 					</Button>
 				</div>
 			</div>
@@ -852,7 +857,15 @@ export function CustomProviderPanel({
 		const opener = container?.querySelector<HTMLElement>('button[aria-expanded="true"]');
 		const hadFocus = root.current?.contains(document.activeElement) ?? false;
 		onClose();
-		if (hadFocus) opener?.focus({ preventScroll: true });
+		if (hadFocus) {
+			if (opener?.isConnected) {
+				opener.focus({ preventScroll: true });
+			} else {
+				window.setTimeout(() => {
+					container?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
+				}, 0);
+			}
+		}
 	};
 
 	const handleSubmit = async () => {
@@ -936,6 +949,7 @@ export function CustomProviderPanel({
 		<form
 			ref={root}
 			noValidate
+			data-escape-scope=""
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) {
 					event.preventDefault();
@@ -946,7 +960,7 @@ export function CustomProviderPanel({
 				event.preventDefault();
 				if (!submitting) void handleSubmit();
 			}}
-			className={`flex flex-col gap-4 border-t border-edge/60 bg-selection-subtle px-4 py-4 ${roundedBottom ? "rounded-b-[10px]" : ""}`}
+			className={`flex flex-col gap-4 border-t border-edge/60 bg-selection-subtle px-4 py-4 ${roundedBottom ? "rounded-b-lg" : ""}`}
 		>
 			<Field label="Name" htmlFor={`${id}-name`} hint={previewUid} hintMono error={errorFor("name")}>
 				<Input
@@ -957,7 +971,7 @@ export function CustomProviderPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={errorFor("name") !== undefined}
-					className={`h-8 bg-frame-top ${quietField}`}
+					className={`h-8 bg-frame-top`}
 					onChange={(event) =>
 						patch({
 							name: event.target.value,
@@ -984,7 +998,7 @@ export function CustomProviderPanel({
 								})
 							}
 						>
-							<PlusIcon size={12} aria-hidden />
+							<Plus size={12} aria-hidden />
 							<span>Add Model</span>
 						</Button>
 					</div>
@@ -1006,7 +1020,7 @@ export function CustomProviderPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={errorFor("baseUrl") !== undefined}
-					className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+					className={`h-8 bg-frame-top font-mono text-xs`}
 					onChange={(event) => patch({ baseUrl: event.target.value })}
 				/>
 			</Field>
@@ -1020,7 +1034,7 @@ export function CustomProviderPanel({
 					autoComplete="off"
 					spellCheck={false}
 					aria-invalid={errorFor("apiKey") !== undefined}
-					className={`h-8 bg-frame-top font-mono ${quietField}`}
+					className={`h-8 bg-frame-top font-mono`}
 					onChange={(event) => patch({ apiKey: event.target.value })}
 				/>
 			</Field>
@@ -1029,25 +1043,14 @@ export function CustomProviderPanel({
 				<span id={`${id}-protocol-label`} className="text-xs font-medium text-ink-muted">
 					Protocol
 				</span>
-				<div
-					role="radiogroup"
-					aria-labelledby={`${id}-protocol-label`}
+				<SegmentedRadioGroup
+					ariaLabelledBy={`${id}-protocol-label`}
+					idPrefix={`${id}-protocol`}
+					value={draft.protocol}
+					onChange={(protocol) => patch({ protocol })}
+					options={CUSTOM_PROTOCOLS.map((one) => ({ value: one.id, label: one.label }))}
 					className="flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-selection p-0.5"
-				>
-					{CUSTOM_PROTOCOLS.map((one) => (
-						<button
-							key={one.id}
-							id={`${id}-protocol-${one.id}`}
-							type="button"
-							role="radio"
-							aria-checked={draft.protocol === one.id}
-							onClick={() => patch({ protocol: one.id })}
-							className={segmentedButton(draft.protocol === one.id)}
-						>
-							{one.label}
-						</button>
-					))}
-				</div>
+				/>
 			</div>
 
 			{existing !== undefined ? (
@@ -1057,7 +1060,7 @@ export function CustomProviderPanel({
 						placeholder={
 							'{\n  "icon": "https://example.com/favicon.ico",\n  "headers": { "X-Title": "CodeWork" }\n}'
 						}
-						description="Optional provider-wide JSON for icon URL, headers, allowedHosts, options, or authHeader."
+						description="Optional provider-wide JSON for icon URL, headers, allowedHosts, options, or authHeader"
 						open={providerAdvancedOpen}
 						onToggle={() => setProviderAdvancedOpen((current) => !current)}
 						value={draft.providerAdvanced}
@@ -1075,7 +1078,7 @@ export function CustomProviderPanel({
 								<span className="font-normal text-ink-muted/80 tabular-nums">· {draft.models.length}</span>
 							</span>
 							<Button type="button" variant="ghost" size="xs" onClick={appendModel}>
-								<PlusIcon size={12} aria-hidden />
+								<Plus size={12} aria-hidden />
 								<span>Add Model</span>
 							</Button>
 						</div>
@@ -1103,7 +1106,7 @@ export function CustomProviderPanel({
 												}}
 												className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left text-xs transition-colors duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring"
 											>
-												<CaretRightIcon
+												<ChevronRight
 													size={11}
 													className={`shrink-0 text-ink-muted transition-transform duration-150 ease-(--ease-out) motion-reduce:transition-none ${active ? "rotate-90" : ""}`}
 													aria-hidden
@@ -1124,9 +1127,9 @@ export function CustomProviderPanel({
 													type="button"
 													aria-label={`Remove ${display}`}
 													onClick={() => removeModelAt(index)}
-													className="relative grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none before:absolute before:-inset-1.5 before:content-[''] hover:bg-selection hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
+													className="relative grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) before:absolute before:-inset-1.5 before:content-[''] hover:bg-selection hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
 												>
-													<XIcon size={12} aria-hidden />
+													<X size={12} aria-hidden />
 												</button>
 											)}
 										</div>
@@ -1140,7 +1143,7 @@ export function CustomProviderPanel({
 														spellCheck={false}
 														autoComplete="off"
 														aria-invalid={errorFor("model") !== undefined}
-														className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+														className={`h-8 bg-frame-top font-mono text-xs`}
 														onChange={(event) => patchActiveModel({ id: event.target.value })}
 													/>
 												</Field>
@@ -1172,7 +1175,7 @@ export function CustomProviderPanel({
 							spellCheck={false}
 							autoComplete="off"
 							aria-invalid={errorFor("model") !== undefined}
-							className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+							className={`h-8 bg-frame-top font-mono text-xs`}
 							onChange={(event) => patchActiveModel({ id: event.target.value })}
 						/>
 					</Field>
@@ -1194,7 +1197,7 @@ export function CustomProviderPanel({
 
 			<div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
 				<div className="flex min-w-0 flex-col gap-0.5 text-2xs text-ink-muted">
-					<span>Stored Locally on {targetHost}</span>
+					<span>Stored locally on {targetHost}</span>
 					{host !== undefined && (
 						<span className="truncate text-ink-muted/80">
 							Allowed host <code className="font-mono">{host}</code>
@@ -1206,7 +1209,11 @@ export function CustomProviderPanel({
 						Cancel
 					</Button>
 					<Button type="submit" size="sm" disabled={submitting}>
-						{submitting ? "Saving…" : existing !== undefined ? "Save Changes" : "Save"}
+						<BusyLabel
+							busy={submitting}
+							idle={existing !== undefined ? "Save Changes" : "Save"}
+							working="Saving…"
+						/>
 					</Button>
 				</div>
 			</div>

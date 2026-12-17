@@ -1,4 +1,4 @@
-import { CircleNotchIcon } from "@phosphor-icons/react";
+import { Spinner } from "@codeworksh/ui";
 
 /** A button label that swaps to its working form, a spinner and words, without changing width. */
 export function BusyLabel({
@@ -16,7 +16,7 @@ export function BusyLabel({
 			<span
 				className={`col-start-1 row-start-1 flex items-center justify-center gap-1.5 ${busy ? "" : "invisible"}`}
 			>
-				<CircleNotchIcon className="animate-spin motion-reduce:animate-none" aria-hidden />
+				<Spinner aria-hidden />
 				{working}
 			</span>
 		</span>

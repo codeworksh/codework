@@ -1,9 +1,9 @@
 import type { ConnectorCategory, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Monogram } from "@/components/monogram";
-import { Button } from "@/components/ui/button";
+import { Button } from "@codeworksh/ui";
 import { BACK_CLASS, Page } from "../blocks";
 import { EmptyState, SearchField } from "../controls";
 import { authSummary, CollapsiblePanel, ConnectToggle, InlineConnectPanel } from "./inline";
@@ -51,22 +51,24 @@ function ShelfHeader({
 }) {
 	return (
 		<div className="flex items-center justify-between gap-3">
-			<h2 className="flex items-center text-section font-medium">
+			<h2 className="flex items-center text-section font-semibold tracking-tight text-balance">
 				<span>{title}</span>
 				{count !== undefined && count > 0 && (
-					<span className="whitespace-pre text-ink-muted tabular-nums"> · {count}</span>
+					<span className="ml-2 rounded-sm bg-selection px-1.5 py-0.5 text-xs font-medium tracking-normal text-ink-muted tabular-nums">
+						{count}
+					</span>
 				)}
 			</h2>
 			{onAction !== undefined && (
 				<button
 					type="button"
 					onClick={onAction}
-					className="group -mr-2 inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-ink-muted transition-[background-color,color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]"
+					className="group -mr-2 inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-medium text-ink-muted outline-none transition-[background-color,color,scale] duration-150 ease-(--ease-out) hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
 				>
 					<span>{actionLabel}</span>
-					<CaretRightIcon
+					<ChevronRight
 						size={12}
-						className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
+						className="transition-transform duration-150 ease-(--ease-out) motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
 						aria-hidden
 					/>
 				</button>
@@ -136,13 +138,13 @@ function TwoColShelfGrid({
 							<DirectoryMark spec={spec} />
 							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span className="truncate text-ui font-medium text-ink">{spec.name}</span>
-								<span className="truncate text-xs font-book text-ink-muted">{spec.description}</span>
+								<span className="line-clamp-2 text-xs leading-relaxed text-ink-muted">{spec.description}</span>
 							</div>
 							<Button
 								type="button"
 								variant="outline"
 								size="xs"
-								className="h-7 w-[4.75rem] shrink-0 justify-center rounded-lg text-xs"
+								className="h-8 w-[4.75rem] shrink-0 justify-center rounded-lg text-xs"
 								aria-label={`${isOpen ? "Close" : "Connect"} ${spec.name}`}
 								aria-expanded={isOpen}
 								onClick={() => onToggle(isOpen ? null : key)}
@@ -155,7 +157,7 @@ function TwoColShelfGrid({
 
 				return (
 					<div key={left.id} data-connector className="border-b border-edge/50 py-1">
-						<div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+						<div className={right ? "grid grid-cols-1 gap-x-6 gap-y-1 @min-[560px]:grid-cols-2" : undefined}>
 							{renderCell(left, leftKey)}
 							{right !== undefined && rightKey !== null && renderCell(right, rightKey)}
 						</div>
@@ -163,13 +165,15 @@ function TwoColShelfGrid({
 						<CollapsiblePanel open={activeSpec !== null}>
 							{activeSpec !== null && (
 								<div className="pt-2 pb-2.5">
-									<div className="overflow-hidden rounded-[10px] bg-frame-top p-4 shadow-(--cw-card-shadow)">
+									<div className="overflow-hidden rounded-lg border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)">
 										<div className="mb-3 flex items-center justify-between gap-2 border-b border-edge/50 pb-2.5">
 											<div className="flex min-w-0 items-center gap-2">
 												<span className="truncate text-xs font-medium text-ink">
 													Connect {activeSpec.name}
 												</span>
-												<code className="truncate font-mono text-2xs text-ink-muted">{activeSpec.id}</code>
+												<code className="truncate bg-transparent p-0 font-mono text-2xs text-ink-muted">
+													{activeSpec.id}
+												</code>
 											</div>
 											<span className="shrink-0 text-2xs text-ink-muted">{authSummary(activeSpec)}</span>
 										</div>
@@ -222,7 +226,7 @@ function DrillPage({
 	return (
 		<div className="relative">
 			<button ref={back} type="button" onClick={onBack} className={BACK_CLASS}>
-				<CaretLeftIcon size={14} className="shrink-0" aria-hidden />
+				<ChevronLeft size={14} className="shrink-0" aria-hidden />
 				{backLabel}
 			</button>
 			<Page title={title} count={count} description={description}>
@@ -319,13 +323,13 @@ export function ConnectorsDirectory({
 							<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 								<span className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
 									<span className="truncate">{spec.name}</span>
-									<code className="max-w-full truncate font-mono text-2xs font-normal text-ink-muted">
+									<code className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted">
 										{spec.id}
 									</code>
 								</span>
 								<span className="flex flex-col gap-0.5 text-xs font-book text-ink-muted">
 									<span className="line-clamp-1 text-pretty">{spec.description}</span>
-									<span className="text-2xs text-ink-muted/80">
+									<span className="text-2xs text-ink-muted tabular-nums">
 										{authSummary(spec, slugsByConnector.get(spec.id)?.size)}
 									</span>
 								</span>
@@ -338,7 +342,7 @@ export function ConnectorsDirectory({
 						</div>
 						<CollapsiblePanel open={isOpen}>
 							<div className="pt-2 pb-2.5">
-								<div className="overflow-hidden rounded-[10px] bg-frame-top p-4 shadow-(--cw-card-shadow)">
+								<div className="overflow-hidden rounded-lg border border-edge bg-frame-top p-4 shadow-(--cw-card-shadow)">
 									<InlineConnectPanel
 										key={`${machineId ?? "default"}-${spec.id}-new`}
 										open={isOpen}
@@ -367,21 +371,21 @@ export function ConnectorsDirectory({
 				{pairs.map(([left, right]) => (
 					<div
 						key={left.id}
-						className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-edge/50 py-1 sm:grid-cols-2"
+						className="grid grid-cols-1 gap-x-6 gap-y-1 border-b border-edge/50 py-1 @min-[560px]:grid-cols-2"
 					>
 						{[left, ...(right ? [right] : [])].map((cat) => (
 							<button
 								key={cat.id}
 								type="button"
 								onClick={() => openDrill({ kind: "category", categoryId: cat.id })}
-								className="group -mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left transition-[background-color,transform] duration-150 ease-(--ease-out) outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98]"
+								className="group -mx-2 flex min-w-0 items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left outline-none transition-[background-color,scale] duration-150 ease-(--ease-out) hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
 							>
 								<span className="truncate font-medium text-ink">{cat.name}</span>
 								<div className="flex shrink-0 items-center gap-1.5 text-xs text-ink-muted">
 									<span className="tabular-nums">{categoryCounts.get(cat.id) ?? 0}</span>
-									<CaretRightIcon
+									<ChevronRight
 										size={12}
-										className="transition-transform duration-150 ease-(--ease-out) group-hover:translate-x-0.5 motion-reduce:transition-none"
+										className="transition-transform duration-150 ease-(--ease-out) motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
 										aria-hidden
 									/>
 								</div>
@@ -408,7 +412,7 @@ export function ConnectorsDirectory({
 						onBack={closeDrill}
 						title="All Categories"
 						count={cats.length}
-						description={`Choose a category to browse its ${noun}.`}
+						description={`Choose a category to browse its ${noun}`}
 					>
 						<div className="flex flex-col gap-4">
 							<SearchField
@@ -419,7 +423,7 @@ export function ConnectorsDirectory({
 							/>
 
 							{cats.length === 0 ? (
-								<EmptyState title="No Matching Categories" description={`No categories match “${subQuery}”.`} />
+								<EmptyState title="No Matching Categories" description={`No categories match “${subQuery}”`} />
 							) : (
 								renderCategoryGrid(cats)
 							)}
@@ -465,12 +469,12 @@ export function ConnectorsDirectory({
 								setSubQuery(next);
 								setLimit(PAGE_SIZE);
 							}}
-							label={`Search ${title.toLowerCase()}`}
-							placeholder={`Search ${title.toLowerCase()}…`}
+							label={`Search ${drill.kind === "all" ? `all ${noun}` : title.toLowerCase()}`}
+							placeholder={`Search ${drill.kind === "all" ? `all ${noun}` : title.toLowerCase()}…`}
 						/>
 
 						{visible.length === 0 ? (
-							<EmptyState title={noMatchTitle(noun)} description={`No ${noun} match “${subQuery}”.`} />
+							<EmptyState title={noMatchTitle(noun)} description={`No ${noun} match “${subQuery}”`} />
 						) : (
 							<>
 								{renderFullRows(`drill-${drill.kind}`, visible)}
@@ -505,22 +509,35 @@ export function ConnectorsDirectory({
 				onChange={(next) => {
 					setGlobalQuery(next);
 					setExpandedKey(null);
+					setLimit(PAGE_SIZE);
 				}}
 				label={`Search ${noun}`}
 				placeholder={connectors.length > 6 ? `Search all ${connectors.length} ${noun}…` : `Search ${noun}…`}
-				className="h-9"
+				className="h-9 sm:h-9"
 			/>
 
 			{searching ? (
 				globalResults.length === 0 ? (
-					<EmptyState title={noMatchTitle(noun)} description={`No ${noun} match “${globalQuery}”.`} />
+					<EmptyState title={noMatchTitle(noun)} description={`No ${noun} match “${globalQuery}”`} />
 				) : (
 					<div className="flex flex-col gap-3">
 						<span className="text-xs text-ink-muted">
 							<span className="font-medium text-ink tabular-nums">{globalResults.length}</span>{" "}
 							{globalResults.length === 1 ? "match" : "matches"}
 						</span>
-						{renderFullRows("search", globalResults.slice(0, 30))}
+						{renderFullRows("search", globalResults.slice(0, limit))}
+						{globalResults.length > limit && (
+							<div className="flex justify-center pt-1">
+								<Button
+									type="button"
+									variant="outline"
+									size="sm"
+									onClick={() => setLimit((n) => n + PAGE_SIZE)}
+								>
+									Show More (<span className="tabular-nums">{globalResults.length - limit}</span> Remaining)
+								</Button>
+							</div>
+						)}
 					</div>
 				)
 			) : (

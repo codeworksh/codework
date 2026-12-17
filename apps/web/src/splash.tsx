@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useEffect } from "react";
 
 import { serversAtom } from "./kernel/servers";
-import { settledAtom } from "./setup";
+import { settledAtom } from "./setup-gate";
 
 // A status that is slow to come is shown when it comes; the app does not wait longer for it.
 const LONGEST = 2_000;

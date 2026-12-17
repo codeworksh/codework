@@ -1,14 +1,15 @@
 import type { SettingsFile } from "@codeworksh/contract";
+import { Input, Textarea } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { ModelPicker, ThinkingPicker } from "@/components/model";
+import { infoAtom } from "../../kernel/host-info";
 import { Server } from "../../kernel/rpc";
 import { codeworkKey } from "../../kernel/servers";
 import { tilde } from "../../shell/paths";
-import { infoAtom } from "../../shell/sources";
 import { failed } from "../threads/common";
 
 type File = "settings" | "mcp";
@@ -95,7 +96,7 @@ export function Section(props: {
 					{props.action}
 				</div>
 			)}
-			<div className="flex flex-col divide-y divide-edge/60 overflow-hidden rounded-[10px] border border-edge/60">
+			<div className="flex flex-col divide-y divide-edge/60 overflow-hidden rounded-lg border border-edge/60">
 				{children}
 			</div>
 		</section>
@@ -232,7 +233,7 @@ function Count(props: {
 					Whole number, 0 or more
 				</span>
 			)}
-			<input
+			<Input
 				id={props.id}
 				// Text, not `number`: a number field reads "1e" as empty, which here means "remove the setting".
 				type="text"
@@ -259,7 +260,7 @@ function Count(props: {
 						setInvalid(false);
 					}
 				}}
-				className="h-7 w-20 rounded-md border border-edge/60 bg-transparent px-2 text-right text-xs tabular-nums outline-none transition-colors duration-150 ease-out placeholder:text-ink-muted/70 hover:bg-ink/4 focus:bg-ink/4 focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+				className="h-7 w-20 px-2 text-right text-xs tabular-nums sm:h-7"
 			/>
 		</div>
 	);
@@ -371,7 +372,7 @@ function Editor(props: {
 	};
 	return (
 		<div className="flex flex-col gap-2 border-t border-edge/60 p-4">
-			<textarea
+			<Textarea
 				aria-label={nameOf(props.current.path)}
 				value={draft}
 				spellCheck={false}
@@ -389,7 +390,7 @@ function Editor(props: {
 					}
 				}}
 				placeholder="{}"
-				className="min-h-64 w-full resize-y rounded-md border border-edge/60 bg-ink/3 p-3 font-mono text-xs/5 outline-none [tab-size:2] focus:border-edge"
+				className="min-h-64 p-3 font-mono text-xs/5 [tab-size:2]"
 			/>
 			<div className="flex items-center gap-2">
 				<span className="min-w-0 flex-1 truncate text-xs text-destructive" title={problem?.message}>

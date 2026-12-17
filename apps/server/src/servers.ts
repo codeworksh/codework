@@ -41,9 +41,7 @@ export const cliHome = Config.String("CODEWORK_HOME_DIR").pipe(
 );
 
 // Stored with every value; only the app server reads the sensitive ones.
-export const StoredEnv = Schema.Array(
-	Schema.Struct({ name: Schema.String, value: Schema.String, sensitive: Schema.Boolean }),
-);
+const StoredEnv = Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String, sensitive: Schema.Boolean }));
 export type StoredEnv = typeof StoredEnv.Type;
 
 /** Splits typed arguments as a shell would for plain words and quotes: `--name "a b"` is two. */

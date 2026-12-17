@@ -6,13 +6,14 @@ import { useState } from "react";
 
 import { BusyLabel } from "@/components/busy";
 import { CopyCommand } from "@/components/copyable";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, installCommand } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
-import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
+import { Group, Placeholder, Row, SavingInput, Section } from "../blocks";
+import { MachineDesktopConnectRow } from "../connect";
 import { StatusDot } from "../controls";
 import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
 import {
@@ -96,6 +97,7 @@ export function ThisMachine() {
 			<Section title="Machine">
 				<Group>
 					<Identity status={status} identity={identity} endpointId={listing?.endpointId} onRenamed={refresh} />
+					<MachineDesktopConnectRow machineId={status.id} />
 				</Group>
 			</Section>
 			<Sharing
@@ -107,7 +109,7 @@ export function ThisMachine() {
 			{registered === true && machineId !== null && (
 				<Section title="Remove">
 					<Group>
-						<Row title="Remove From Your Account" description="Your other computers lose access">
+						<Row title="Remove from Your Account" description="Your other computers lose access">
 							<RemoveButton onClick={() => setRemoving(true)} />
 						</Row>
 					</Group>
@@ -123,7 +125,7 @@ export function ThisMachine() {
 			</Section>
 			<ConfirmRemove
 				open={removing}
-				title={`Remove ${name} from your account?`}
+				title={`Remove ${name} from Your Account?`}
 				description="Your other computers lose access. You can add it again anytime."
 				run={() => (machineId === null ? Promise.resolve() : deregister(machineId, { kind: "local" }))}
 				onClose={() => setRemoving(false)}
@@ -159,8 +161,15 @@ function Identity({
 			<Row
 				title="Name"
 				description={
-					error ??
-					(editable ? "Stored on the machine and shown wherever it appears" : "Start the server to change it")
+					error !== null ? (
+						<span role="alert" className="text-destructive">
+							{error}
+						</span>
+					) : editable ? (
+						"Stored on the machine and shown wherever it appears"
+					) : (
+						"Start the server to change it"
+					)
 				}
 			>
 				{!editable ? (
@@ -170,14 +179,14 @@ function Identity({
 						readOnly
 						value={identity?.givenName ?? ""}
 						placeholder={hostname ?? undefined}
-						className={`w-full @min-[560px]:w-64 ${quietField}`}
+						className="w-full @min-[560px]:w-64"
 					/>
 				) : (
 					<SavingInput
 						label="Name"
 						value={identity.givenName ?? ""}
 						placeholder={identity.localHostName}
-						className={`w-full @min-[560px]:w-64 ${quietField}`}
+						className="w-full @min-[560px]:w-64"
 						onCommit={(givenName) => {
 							setError(null);
 							rename({ payload: { givenName } })

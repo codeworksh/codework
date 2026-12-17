@@ -11,37 +11,14 @@ import {
 
 /* Chart pieces and the card they sit in. Marks carry color; text stays in ink tokens. */
 
-/** Categorical slots, assigned in this order and never cycled; what is past the last folds into Other. */
-const SERIES = [
-	"light-dark(#2a78d6, #3987e5)",
-	"light-dark(#eb6834, #d95926)",
-	"light-dark(#1baf7a, #199e70)",
-	"light-dark(#eda100, #c98500)",
-	"light-dark(#e87ba4, #d55181)",
-] as const;
-export const OTHER = "light-dark(#b4b3ad, #5c5b56)";
-/** One hue for a lone series: magnitude, not identity. */
+export const ink = (percent: number) => `color-mix(in oklch, var(--cw-ink) ${percent}%, var(--cw-frame))`;
+
+/** Alternate dark and light marks so adjacent series stay distinct in a stack. */
+const SERIES = [ink(90), ink(42), ink(74), ink(30), ink(58)] as const;
+export const OTHER = ink(18);
 export const SINGLE = SERIES[0];
-/** Neutral ink at `percent` over the surface: for parts of one thing, never confused with a series. */
-export const ink = (percent: number) => `color-mix(in oklab, var(--cw-ink) ${percent}%, var(--cw-frame))`;
-/** An ordered scale in one hue, least to most; the first step is "none" and stays neutral. */
-export const RAMP = [
-	"light-dark(#d9d8d3, #3a3936)",
-	"light-dark(#cfe1f9, #16406f)",
-	"light-dark(#a3c6f2, #184f95)",
-	"light-dark(#6da7ec, #1c5cab)",
-	"light-dark(#2a78d6, #3987e5)",
-	"light-dark(#1a5bb0, #6ea8ee)",
-	"light-dark(#104281, #9ec5f4)",
-] as const;
-/** Quiet to busy, one hue; the first step is an empty day. */
-const HEAT = [
-	"color-mix(in oklab, var(--cw-ink) 7%, transparent)",
-	"light-dark(#b7d3f6, #184f95)",
-	"light-dark(#6da7ec, #1c5cab)",
-	"light-dark(#2a78d6, #3987e5)",
-	"light-dark(#104281, #9ec5f4)",
-] as const;
+export const RAMP = [ink(12), ink(24), ink(36), ink(50), ink(64), ink(78), ink(92)] as const;
+const HEAT = [ink(7), ink(28), ink(48), ink(70), ink(92)] as const;
 
 /** A color for each of the first `SERIES.length` keys, in order; the rest get none and fold into Other. */
 export const palette = (keys: ReadonlyArray<string>): ReadonlyMap<string, string> =>
@@ -103,7 +80,7 @@ export function Card({
 	return (
 		<section className={`flex min-w-0 flex-col gap-4 rounded-lg border border-edge p-4 ${className}`}>
 			<header className="flex min-h-5 min-w-0 items-center gap-2">
-				<h2 className="shrink-0 text-ui font-medium text-ink">{title}</h2>
+				<h2 className="shrink-0 text-sm font-medium text-ink">{title}</h2>
 				{caption !== undefined && (
 					<span className={`truncate text-2xs text-ink-muted ${info === undefined ? "mr-auto" : ""}`}>
 						{caption}
@@ -135,7 +112,7 @@ export function Segmented<Key extends string>({
 		<div
 			role="radiogroup"
 			aria-label={label}
-			className={`flex h-7 shrink-0 items-center rounded-md border border-edge p-0.5 ${className}`}
+			className={`flex h-8 shrink-0 items-center rounded-md border border-edge bg-selection-subtle p-0.5 ${className}`}
 		>
 			{options.map((option) => (
 				<button
@@ -144,7 +121,7 @@ export function Segmented<Key extends string>({
 					role="radio"
 					aria-checked={value === option.key}
 					onClick={() => onChange(option.key)}
-					className="h-full rounded-[4px] px-2 text-xs font-medium text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] aria-checked:bg-selection-strong aria-checked:text-ink"
+					className="h-full rounded-sm px-2 text-xs font-medium text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring hover:bg-selection motion-safe:transition-colors motion-safe:duration-150 aria-checked:bg-frame aria-checked:shadow-xs aria-checked:text-ink"
 				>
 					{option.label}
 				</button>
@@ -203,7 +180,7 @@ function TipLayer({ store }: { readonly store: TipStore }) {
 	return (
 		<div
 			role="tooltip"
-			className="pointer-events-none fixed top-0 left-0 z-50 max-w-60 rounded-lg border border-edge bg-popover px-2.5 py-2 text-2xs text-ink shadow-[var(--cw-menu-shadow)]"
+			className="pointer-events-none fixed top-0 left-0 z-50 max-w-60 tabular-nums rounded-lg border border-edge bg-popover px-2.5 py-2 text-2xs text-ink shadow-[var(--cw-menu-shadow)]"
 			style={{
 				transform: `translate(${tip.x}px, ${tip.y}px) translate(${flip ? "calc(-100% - 12px)" : "12px"}, 12px)`,
 			}}
@@ -227,7 +204,7 @@ export function TipRows({
 			{rows.map((row) => (
 				<span key={row.label} className="flex items-center gap-1.5 text-ink-secondary">
 					{row.color !== undefined && (
-						<span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: row.color }} />
+						<span aria-hidden className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
 					)}
 					<span className="min-w-0 flex-1 truncate">{row.label}</span>
 					<span className="pl-3 text-ink tabular-nums">{row.value}</span>
@@ -312,7 +289,7 @@ export function Columns({
 						}
 					>
 						<div
-							className="flex w-full max-w-6 flex-col-reverse gap-0.5 overflow-hidden rounded-t-[4px]"
+							className="flex w-full max-w-6 flex-col-reverse gap-0.5 overflow-hidden rounded-t-sm"
 							style={{ height: `${(sum / top) * 100}%`, marginInline: count > 120 ? 0 : "12%" }}
 						>
 							{stacks.map((stack) =>
@@ -561,7 +538,7 @@ export function Legend({
 		<ul className="flex flex-wrap gap-x-3 gap-y-1 text-2xs text-ink-secondary">
 			{items.map((item) => (
 				<li key={item.label} className="flex min-w-0 items-center gap-1.5">
-					<span aria-hidden className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: item.color }} />
+					<span aria-hidden className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
 					<span className="max-w-40 truncate">{item.label}</span>
 				</li>
 			))}
@@ -627,13 +604,13 @@ export function Share({
 	return (
 		<div role="img" aria-label={label} className="flex h-2 w-full gap-0.5" onMouseLeave={tip.hide}>
 			{sum === 0 ? (
-				<span className="h-full w-full rounded-[3px]" style={{ backgroundColor: HEAT[0] }} />
+				<span className="h-full w-full rounded-sm" style={{ backgroundColor: HEAT[0] }} />
 			) : (
 				parts.map((part) =>
 					part.value === 0 ? null : (
 						<span
 							key={part.label}
-							className="h-full min-w-0.5 first:rounded-l-[3px] last:rounded-r-[3px]"
+							className="h-full min-w-0.5 first:rounded-l-sm last:rounded-r-sm"
 							style={{ flexGrow: (part.value / sum) * 100, flexBasis: 0, backgroundColor: part.color }}
 							onMouseMove={(event) =>
 								tip.show(
@@ -669,9 +646,9 @@ export function Meter({
 	readonly color?: string;
 }) {
 	return (
-		<span aria-hidden className="block h-1.5 w-full overflow-hidden rounded-full bg-ink/6">
+		<span aria-hidden className="block h-1.5 w-full overflow-hidden rounded-sm bg-ink/6">
 			<span
-				className="block h-full rounded-full"
+				className="block h-full rounded-sm"
 				style={{
 					width: `${max === 0 ? 0 : Math.max((value / max) * 100, value > 0 ? 2 : 0)}%`,
 					backgroundColor: color,
@@ -711,6 +688,7 @@ export function Heat({
 	const tip = useTip();
 	const level = (value: number) => (value === 0 ? 0 : 1 + cuts.filter((threshold) => value > threshold).length);
 	const lead = days[0]?.weekday ?? 0;
+	const [cursor, setCursor] = useState(picked ?? 0);
 	return (
 		<div
 			className="grid grid-flow-col gap-0.5"
@@ -720,9 +698,9 @@ export function Heat({
 			{Array.from({ length: lead }, (_, index) => (
 				<span key={`lead-${index}`} aria-hidden />
 			))}
-			{days.map((day) => {
+			{days.map((day, index) => {
 				const style = { backgroundColor: HEAT[level(day.value)] };
-				const className = `rounded-[2px] ${picked === day.ago ? "outline-2 outline-offset-1 outline-ink" : ""}`;
+				const className = `rounded-sm ${picked === day.ago ? "outline-2 outline-offset-1 outline-ink" : ""}`;
 				return onPick === undefined ? (
 					<span
 						key={day.ago}
@@ -734,10 +712,18 @@ export function Heat({
 					<button
 						key={day.ago}
 						type="button"
-						tabIndex={-1}
-						aria-label={`Day ${day.ago} days ago`}
+						tabIndex={day.ago === cursor ? 0 : -1}
+						onFocus={() => setCursor(day.ago)}
+						aria-label={day.ago === 0 ? "Today" : day.ago === 1 ? "Yesterday" : `${day.ago} days ago`}
+						onKeyDown={(event) => {
+							const delta = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[event.key];
+							if (delta === undefined) return;
+							event.preventDefault();
+							const next = event.currentTarget.parentElement?.children[lead + index + delta];
+							if (next instanceof HTMLButtonElement) next.focus();
+						}}
 						aria-pressed={picked === day.ago}
-						className={`${className} cursor-pointer outline-ink hover:outline-1 hover:outline-offset-1`}
+						className={`${className} cursor-pointer outline-ink focus-visible:outline-2 focus-visible:outline-offset-1 hover:outline-1 hover:outline-offset-1`}
 						style={style}
 						onClick={() => onPick(day.ago)}
 						onMouseMove={(event) => tip.show(event, title(day))}
@@ -772,7 +758,7 @@ export function HeatScale({
 				<span
 					key={color}
 					title={ranges[index]}
-					className="size-2.5 rounded-[2px]"
+					className="size-2.5 rounded-sm"
 					style={{ backgroundColor: color }}
 				/>
 			))}

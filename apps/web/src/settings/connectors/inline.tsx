@@ -6,25 +6,16 @@ import type {
 	Ownership,
 	StoredAuthType,
 } from "@codeworksh/contract";
-import {
-	ArrowSquareOutIcon,
-	CheckIcon,
-	CopyIcon,
-	KeyIcon,
-	PlusIcon,
-	ShieldCheckIcon,
-	ShuffleIcon,
-	SignInIcon,
-	XIcon,
-} from "@phosphor-icons/react";
+import { ExternalLink, Check, Copy, Key, Plus, ShieldCheck, Shuffle, LogIn, X } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { BusyLabel } from "@/components/busy";
 import { Collapse } from "@/components/collapse";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { quietField } from "../blocks";
+import { Button } from "@codeworksh/ui";
+import { Input } from "@codeworksh/ui";
 import { Failure } from "../machines/shared";
+import { SegmentedRadioGroup } from "../controls";
 import {
 	createConnectionAtom,
 	devicePollAtom,
@@ -127,7 +118,7 @@ export function ConnectToggle({
 	readonly onClick: () => void;
 }) {
 	const label = action === "connect" ? "Connect" : "Sign In";
-	const Icon = action === "connect" ? PlusIcon : SignInIcon;
+	const Icon = action === "connect" ? Plus : LogIn;
 	return (
 		<Button
 			type="button"
@@ -138,7 +129,7 @@ export function ConnectToggle({
 			className="w-[5.75rem] shrink-0 justify-center pr-2.5 pl-2"
 			onClick={onClick}
 		>
-			{open ? <XIcon size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
+			{open ? <X size={13} aria-hidden /> : <Icon size={13} aria-hidden />}
 			<span>{open ? "Close" : label}</span>
 		</Button>
 	);
@@ -152,11 +143,6 @@ const availableStoredAuths = (spec: ConnectorSpec): ReadonlyArray<StoredAuthType
 const openExternal = (url: string) => {
 	window.open(url, "_blank", "noopener,noreferrer");
 };
-
-const segmentedButton = (active: boolean) =>
-	`inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-[background-color,color,box-shadow,transform] duration-150 ease-(--ease-out) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] ${
-		active ? "bg-frame-top text-ink shadow-xs" : "text-ink-muted hover:text-ink"
-	}`;
 
 export function InlineConnectPanel({
 	open,
@@ -324,6 +310,7 @@ export function InlineConnectPanel({
 	return (
 		<div
 			ref={root}
+			data-escape-scope=""
 			onKeyDown={(event) => {
 				if (event.key === "Escape" && !event.defaultPrevented) {
 					event.preventDefault();
@@ -339,29 +326,24 @@ export function InlineConnectPanel({
 							<span id={`${authId}-label`} className="text-xs font-medium text-ink-muted">
 								Authentication
 							</span>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-label`}
-								className="inline-flex items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								{methods.map((method) => (
-									<button
-										key={method}
-										type="button"
-										role="radio"
-										aria-checked={authType === method}
-										onClick={() => handleSelectAuth(method)}
-										className={segmentedButton(authType === method)}
-									>
-										{method === "oauth" ? (
-											<ShieldCheckIcon size={13} aria-hidden />
-										) : (
-											<KeyIcon size={13} aria-hidden />
-										)}
-										<span>{method === "oauth" ? "OAuth" : "API Key"}</span>
-									</button>
-								))}
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-label`}
+								value={authType}
+								onChange={handleSelectAuth}
+								options={methods.map((method) => ({
+									value: method,
+									label: (
+										<>
+											{method === "oauth" ? (
+												<ShieldCheck size={13} aria-hidden />
+											) : (
+												<Key size={13} aria-hidden />
+											)}
+											<span>{method === "oauth" ? "OAuth" : "API Key"}</span>
+										</>
+									),
+								}))}
+							/>
 						</div>
 					)}
 
@@ -379,7 +361,7 @@ export function InlineConnectPanel({
 										className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap text-xs text-ink-muted outline-none transition-colors duration-150 ease-(--ease-out) hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<span>Get Key</span>
-										<ArrowSquareOutIcon size={12} aria-hidden />
+										<ExternalLink size={12} aria-hidden />
 									</a>
 								)}
 							</div>
@@ -393,7 +375,7 @@ export function InlineConnectPanel({
 								placeholder={connector.auth.apikey?.placeholder ?? "Paste API key…"}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -423,7 +405,7 @@ export function InlineConnectPanel({
 									placeholder="e.g. Work Account"
 									autoComplete="off"
 									spellCheck={false}
-									className={`h-8 flex-1 ${fieldBg} ${quietField}`}
+									className={`h-8 flex-1 ${fieldBg}`}
 									onKeyDown={(e) => {
 										if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 									}}
@@ -437,7 +419,7 @@ export function InlineConnectPanel({
 									onClick={handleRollSlug}
 									className={`relative shrink-0 ${fieldBg} before:absolute before:-inset-1.5`}
 								>
-									<ShuffleIcon size={14} aria-hidden />
+									<Shuffle size={14} aria-hidden />
 								</Button>
 							</div>
 						</div>
@@ -451,28 +433,19 @@ export function InlineConnectPanel({
 								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{ownership === "personal"
-										? "Each workspace member signs in with their own account."
-										: "Shared across members of this workspace."}
+										? "Each workspace member signs in with their own account"
+										: "Shared across members of this workspace"}
 								</span>
 							</div>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-access`}
-								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								{(["personal", "shared"] as const).map((mode) => (
-									<button
-										key={mode}
-										type="button"
-										role="radio"
-										aria-checked={ownership === mode}
-										onClick={() => setOwnership(mode)}
-										className={segmentedButton(ownership === mode)}
-									>
-										{mode === "personal" ? "Personal" : "Shared"}
-									</button>
-								))}
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-access`}
+								value={ownership}
+								onChange={setOwnership}
+								options={[
+									{ value: "personal", label: "Personal" },
+									{ value: "shared", label: "Shared" },
+								]}
+							/>
 						</div>
 					)}
 
@@ -484,34 +457,19 @@ export function InlineConnectPanel({
 								</span>
 								<span className="text-2xs text-ink-muted/80">
 									{useDevice
-										? "One-time device code without a local callback port."
-										: "Sign in via browser redirect."}
+										? "One-time device code without a local callback port"
+										: "Sign in via browser redirect"}
 								</span>
 							</div>
-							<div
-								role="radiogroup"
-								aria-labelledby={`${authId}-method`}
-								className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-selection p-0.5"
-							>
-								<button
-									type="button"
-									role="radio"
-									aria-checked={!useDevice}
-									onClick={() => setUseDevice(false)}
-									className={segmentedButton(!useDevice)}
-								>
-									Browser
-								</button>
-								<button
-									type="button"
-									role="radio"
-									aria-checked={useDevice}
-									onClick={() => setUseDevice(true)}
-									className={segmentedButton(useDevice)}
-								>
-									Device Code
-								</button>
-							</div>
+							<SegmentedRadioGroup
+								ariaLabelledBy={`${authId}-method`}
+								value={useDevice ? "device" : "browser"}
+								onChange={(next) => setUseDevice(next === "device")}
+								options={[
+									{ value: "browser", label: "Browser" },
+									{ value: "device", label: "Device Code" },
+								]}
+							/>
 						</div>
 					)}
 
@@ -531,7 +489,7 @@ export function InlineConnectPanel({
 								placeholder={field.placeholder}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -559,13 +517,17 @@ export function InlineConnectPanel({
 						</div>
 						<div className="flex shrink-0 items-center gap-2">
 							<Button type="button" size="sm" disabled={submitting} onClick={() => void handleSubmitConfigure()}>
-								{submitting
-									? "Connecting…"
-									: authType === "apikey"
-										? "Save API Key"
-										: useDevice
-											? "Get Device Code"
-											: "Continue with OAuth"}
+								<BusyLabel
+									busy={submitting}
+									idle={
+										authType === "apikey"
+											? "Save API Key"
+											: useDevice
+												? "Get Device Code"
+												: "Continue with OAuth"
+									}
+									working="Connecting…"
+								/>
 							</Button>
 						</div>
 					</div>
@@ -642,8 +604,12 @@ function OAuthBrowserStep({
 	}, [copied]);
 
 	const handleCopy = async (url: string) => {
-		await navigator.clipboard.writeText(url);
-		setCopied(true);
+		try {
+			await navigator.clipboard.writeText(url);
+			setCopied(true);
+		} catch {
+			// Clipboard write can be denied in restricted contexts.
+		}
 	};
 
 	const handleManualSubmit = async () => {
@@ -687,16 +653,16 @@ function OAuthBrowserStep({
 								onClick={() => openExternal(event.authorizeUrl)}
 							>
 								<span>Open Browser</span>
-								<ArrowSquareOutIcon size={13} aria-hidden />
+								<ExternalLink size={13} aria-hidden />
 							</Button>
 							<Button
 								type="button"
 								variant="outline"
 								size="sm"
-								className="bg-frame-top pr-2.5 pl-2"
+								className="min-w-[6.25rem] justify-center bg-frame-top pr-2.5 pl-2"
 								onClick={() => void handleCopy(event.authorizeUrl)}
 							>
-								{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
+								{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
 								<span aria-live="polite">{copied ? "Copied" : "Copy Link"}</span>
 							</Button>
 						</div>
@@ -714,7 +680,7 @@ function OAuthBrowserStep({
 								placeholder="http://127.0.0.1:…/oauth/callback?code=…"
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !finishing && manualInput.trim().length > 0) {
 										void handleManualSubmit();
@@ -821,8 +787,12 @@ function OAuthDeviceStep({
 
 	const copyCode = async () => {
 		if (!device) return;
-		await navigator.clipboard.writeText(device.userCode);
-		setCopied(true);
+		try {
+			await navigator.clipboard.writeText(device.userCode);
+			setCopied(true);
+		} catch {
+			// Clipboard write can be denied in restricted contexts.
+		}
 	};
 
 	return (
@@ -839,10 +809,10 @@ function OAuthDeviceStep({
 							type="button"
 							variant="outline"
 							size="sm"
-							className="pr-2.5 pl-2"
+							className="min-w-[4.75rem] justify-center pr-2.5 pl-2"
 							onClick={() => void copyCode()}
 						>
-							{copied ? <CheckIcon size={13} aria-hidden /> : <CopyIcon size={13} aria-hidden />}
+							{copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
 							<span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
 						</Button>
 					</div>
@@ -855,7 +825,7 @@ function OAuthDeviceStep({
 							onClick={() => openExternal(device.verificationUri)}
 						>
 							<span>Open Verification</span>
-							<ArrowSquareOutIcon size={13} aria-hidden />
+							<ExternalLink size={13} aria-hidden />
 						</Button>
 					</div>
 				</div>

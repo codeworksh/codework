@@ -1,25 +1,19 @@
 import type { ReactNode } from "react";
 
-import {
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
-} from "@/components/ui/dropdown-menu";
-import { CheckIcon } from "@phosphor-icons/react";
+import { MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "@codeworksh/ui";
+import { Check } from "lucide-react";
 
 /** Menu rows read as an OS menu's: 13px text and a 15px leading mark. */
 export const MENU_ROW = "text-[13px] [&_svg:not([class*='size-'])]:size-[15px]";
 
 /** Options named with an icon, as `MenuChoice` takes them: each icon drawn as its mark. */
 export const marked = <A extends string>(
-	options: ReadonlyArray<{ readonly value: A; readonly label: string; readonly icon: typeof CheckIcon }>,
+	options: ReadonlyArray<{ readonly value: A; readonly label: string; readonly icon: typeof Check }>,
 ) => options.map(({ icon: Icon, ...option }) => ({ ...option, mark: <Icon aria-hidden /> }));
 
 /** The current pick of a list, at the end of its row. */
 export function MenuCheck() {
-	return <CheckIcon weight="bold" className="ml-auto size-3.5" aria-label="Current" />;
+	return <Check strokeWidth={2.25} className="ml-auto size-3.5" aria-label="Current" />;
 }
 
 /**
@@ -45,8 +39,8 @@ export function MenuChoice<A extends string>({
 	readonly after?: ReactNode;
 }) {
 	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger
+		<MenuSub>
+			<MenuSubTrigger
 				className={`${MENU_ROW} [&>svg:last-child]:size-3.5 ${current === undefined ? "" : "[&>svg:last-child]:ml-0"}`}
 			>
 				{/* One width for every mark, so a dot's label lines up with an icon's. */}
@@ -55,29 +49,29 @@ export function MenuChoice<A extends string>({
 				{current !== undefined && (
 					<span className="ml-auto max-w-28 truncate pl-4 text-[12px] text-ink-muted">{current}</span>
 				)}
-			</DropdownMenuSubTrigger>
+			</MenuSubTrigger>
 			{/* Shifted up by its padding and border, so its first row lines up with the trigger. */}
-			<DropdownMenuSubContent alignOffset={-5} className="min-w-40">
+			<MenuSubContent alignOffset={-5} className="min-w-40">
 				{options.map((option) => (
-					<DropdownMenuItem
+					<MenuItem
 						key={option.value}
 						role="menuitemradio"
 						aria-checked={option.value === value}
 						onSelect={() => onChange(option.value)}
 						className={MENU_ROW}
 					>
-						{option.mark}
+						<span className="grid size-[15px] shrink-0 place-items-center">{option.mark}</span>
 						{option.label}
 						{option.value === value && <MenuCheck />}
-					</DropdownMenuItem>
+					</MenuItem>
 				))}
 				{after !== undefined && (
 					<>
-						<DropdownMenuSeparator />
+						<MenuSeparator />
 						{after}
 					</>
 				)}
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
+			</MenuSubContent>
+		</MenuSub>
 	);
 }

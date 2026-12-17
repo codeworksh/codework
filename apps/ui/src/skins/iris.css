@@ -1,0 +1,73 @@
+/* Iris — soft lilac-tinted neutrals with a muted violet accent. */
+
+[data-skin="iris"][data-theme="light"],
+[data-theme="light"] [data-skin="iris"] {
+	color-scheme: light;
+	--ui-background: oklch(0.984 0.004 303);
+	--ui-foreground: oklch(0.235 0.022 294);
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
+	--ui-muted-foreground: oklch(0.495 0.02 298);
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
+	--ui-primary: oklch(0.525 0.154 294);
+	--ui-primary-foreground: oklch(0.99 0.003 294);
+	--ui-ring: oklch(0.525 0.154 294);
+	--ui-ring-border: oklch(0.525 0.154 294);
+
+	--cw-card: oklch(0.995 0.002 303);
+	--cw-popover: oklch(0.997 0.001 303);
+	--cw-desktop: oklch(0.95 0.011 300);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 3.5%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 11%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+}
+
+[data-skin="iris"][data-theme="dark"],
+[data-theme="dark"] [data-skin="iris"] {
+	color-scheme: dark;
+	--ui-background: oklch(0.18 0.024 294);
+	--ui-foreground: oklch(0.935 0.009 298);
+	--ui-muted: color-mix(in oklab, var(--ui-foreground) 5%, transparent);
+	--ui-muted-foreground: oklch(0.67 0.022 298);
+	--ui-border: color-mix(in oklab, var(--ui-foreground) 9%, transparent);
+	--ui-input: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--ui-primary: oklch(0.7 0.158 294);
+	--ui-primary-foreground: oklch(0.18 0.025 294);
+	--ui-ring: oklch(0.7 0.158 294);
+	--ui-ring-border: oklch(0.7 0.158 294);
+
+	--cw-card: oklch(0.21 0.026 294);
+	--cw-popover: oklch(0.232 0.027 294);
+	--cw-desktop: oklch(0.148 0.022 294);
+	--cw-frame: var(--ui-background);
+	--cw-frame-top: var(--cw-card);
+	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 7%, transparent);
+	--cw-edge: var(--ui-border);
+	--cw-edge-focus: var(--ui-ring);
+	--cw-ink: var(--ui-foreground);
+	--cw-ink-secondary: var(--ui-foreground);
+	--cw-ink-muted: var(--ui-muted-foreground);
+	--cw-brand: var(--ui-primary);
+	--cw-brand-ink: var(--ui-primary-foreground);
+	--cw-ring: var(--ui-ring);
+	--cw-link: var(--ui-primary);
+	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4%, transparent);
+	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6.5%, transparent);
+	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
+	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+}

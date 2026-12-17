@@ -205,6 +205,16 @@ export const index = (
 				case "Removed":
 					yield* sql`UPDATE session SET deleted_at = ${now} WHERE id = ${row.id} AND deleted_at IS NULL`;
 					yield* sql`UPDATE thread SET deleted_at = ${now} WHERE session_id = ${row.id} AND deleted_at IS NULL`;
+					yield* sql`
+						DELETE FROM kv WHERE package = 'codework' AND (
+							key = ${`handoff/session/${row.id}`}
+							OR key IN (
+								SELECT 'handoff/' || entry.id FROM entry
+								JOIN thread ON thread.id = entry.thread_id
+								WHERE thread.session_id = ${row.id}
+							)
+						)
+					`;
 					changes.removed.add(row.id);
 					break;
 			}
@@ -226,6 +236,20 @@ export const unseen = (machineId: string, seen: Changes, now: number) =>
 			${sessions.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(sessions)}`}
 		`;
 		for (const { id } of gone) seen.removed.add(id);
+		if (gone.length > 0) {
+			const goneIds = gone.map((row) => row.id);
+			const sessionKeys = goneIds.map((id) => `handoff/session/${id}`);
+			yield* sql`
+				DELETE FROM kv WHERE package = 'codework' AND (
+					key IN ${sql.in(sessionKeys)}
+					OR key IN (
+						SELECT 'handoff/' || entry.id FROM entry
+						JOIN thread ON thread.id = entry.thread_id
+						WHERE thread.session_id IN ${sql.in(goneIds)}
+					)
+				)
+			`;
+		}
 		yield* sql`
 			UPDATE session SET deleted_at = ${now} WHERE machine_id = ${machineId} AND deleted_at IS NULL
 			${sessions.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(sessions)}`}
@@ -296,6 +320,8 @@ export const entries = (list: ReadonlyArray<Codework.HistoryEntry>, changes: Cha
 				seq: entry.seq,
 				type: entry.role,
 				state: entry.state,
+				modelProvider: entry.model?.provider ?? null,
+				modelId: entry.model?.id ?? null,
 				error: entry.error ?? null,
 				size: entry.size,
 				createdAt: entry.createdAt,
@@ -336,6 +362,7 @@ export const thread = (threadId: string, rows: ReadonlyArray<ThreadRow>) =>
 					threadId,
 					delivery: prompt.delivery,
 					text: prompt.text,
+					skills: prompt.skills === undefined || prompt.skills.length === 0 ? null : JSON.stringify(prompt.skills),
 					admittedSeq: prompt.admittedSeq,
 					createdAt: prompt.createdAt,
 				});

@@ -24,19 +24,21 @@ import {
 	type ServerUpdate,
 	syncTopics,
 } from "@codeworksh/contract";
-import { Desk } from "./desk.ts";
+import { Dock } from "./dock.ts";
 import { Event } from "./event.ts";
 import { Health } from "./health.ts";
 import { Kv } from "./kv.ts";
 import { Metrics } from "./metrics.ts";
 import { Migrator } from "./migrator.ts";
 import { acquireLoopback } from "./oauth-loopback.ts";
+import { Prefs } from "./prefs.ts";
 import { Reads } from "./reads.ts";
 import { Skills } from "./skills.ts";
 import { Servers } from "./servers.ts";
 import { Sync } from "./sync.ts";
 import { Tabs } from "./tabs.ts";
 import { Tracking } from "./tracking.ts";
+import { UiMcp } from "./uimcp.ts";
 
 type SettingsRefusal =
 	| Mirror.SettingsError
@@ -75,7 +77,8 @@ const refusal = (error: SettingsRefusal) => {
 export const layer = Contract.Api.toLayer(
 	Effect.gen(function* () {
 		const tabs = yield* Tabs.handlers;
-		const desk = yield* Desk.handlers;
+		const dock = yield* Dock.handlers;
+		const prefs = yield* Prefs.handlers;
 		const tracking = yield* Tracking.handlers;
 		const events = yield* Event.Service;
 		const kv = yield* Kv.Service;
@@ -83,6 +86,7 @@ export const layer = Contract.Api.toLayer(
 		const health = yield* Health.Service;
 		const migrator = yield* Migrator.Service;
 		const sync = yield* Sync.Service;
+		const uiMcp = yield* UiMcp.Service;
 		const sql = yield* SqlClient.SqlClient;
 		// A failed call is the first sign the default server went down.
 		const call = <A, E>(use: Parameters<typeof Codework.call<A, E>>[0], options?: Codework.CallOptions) =>
@@ -257,8 +261,16 @@ export const layer = Contract.Api.toLayer(
 
 		return Contract.Api.of({
 			...tabs,
-			...desk,
+			...dock,
+			...prefs,
 			...tracking,
+			"uiMcp.status": () => uiMcp.status,
+			"uiMcp.watch": () => uiMcp.watch,
+			"uiMcp.setEnabled": ({ enabled }) => uiMcp.setEnabled(enabled),
+			"uiMcp.setHttpEnabled": ({ enabled }) => uiMcp.setHttpEnabled(enabled),
+			"uiMcp.setMachineEnabled": ({ machineId, enabled }) => uiMcp.setMachineEnabled(machineId, enabled),
+			"uiMcp.rotateToken": () => uiMcp.rotateToken,
+			"uiMcp.mintSessionToken": (input) => uiMcp.mintSessionToken(input),
 			"sessions.setColor": (input) =>
 				migrator.ensureSession(input.sessionId).pipe(Effect.andThen(tracking["sessions.setColor"](input))),
 
@@ -274,7 +286,11 @@ export const layer = Contract.Api.toLayer(
 			"threads.line": (input) =>
 				migrator
 					.ensureSession(input.sessionId)
-					.pipe(Effect.andThen(Reads.line(input)), Effect.provideService(SqlClient.SqlClient, sql)),
+					.pipe(
+						Effect.andThen(Reads.line(input)),
+						Effect.map(sync.overlayDrafts),
+						Effect.provideService(SqlClient.SqlClient, sql),
+					),
 			"metrics.usage": (input) => Metrics.usage(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"metrics.hours": (input) => Metrics.hours(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 

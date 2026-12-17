@@ -1,4 +1,4 @@
-import { CubeIcon, TagIcon } from "@phosphor-icons/react";
+import { Folder, Tag } from "lucide-react";
 import type { Grouping, ListedThread } from "@codeworksh/contract";
 import { isMac } from "@codeworksh/widget/view";
 import { type DragEvent, memo, type MouseEvent, type ReactNode } from "react";
@@ -41,6 +41,7 @@ export const Row = memo(function Row({
 	grouping,
 	showMachine,
 	selected,
+	openPicker,
 	dragging,
 	above,
 	sectionKey,
@@ -51,6 +52,7 @@ export const Row = memo(function Row({
 	readonly grouping: Grouping | undefined;
 	readonly showMachine: boolean;
 	readonly selected: boolean;
+	readonly openPicker: Picker | undefined;
 	readonly dragging: boolean;
 	/** The drop would land just above it. */
 	readonly above: boolean;
@@ -63,11 +65,12 @@ export const Row = memo(function Row({
 			type="button"
 			tabIndex={-1}
 			data-picker={kind}
+			data-open={openPicker === kind ? "" : undefined}
 			aria-label={label}
 			title={`${label} (${shortcut})`}
 			onClick={() => actions.menu(thread.id, kind)}
-			className={`flex h-6 shrink-0 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink ${
-				narrow ? "w-3" : "min-w-6 px-1"
+			className={`flex h-9 shrink-0 items-center justify-center rounded-md text-ink-muted outline-none transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink data-open:bg-ink/8 data-open:text-ink ${
+				narrow ? "w-5" : "min-w-8 px-1"
 			}`}
 		>
 			{icon}
@@ -88,12 +91,14 @@ export const Row = memo(function Row({
 			data-thread={thread.id}
 			aria-selected={selected}
 			// Off-screen rows skip layout and paint (it clips, so the drop line sits inside), so a long list needs no virtualizer.
-			className={`relative [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)] ${dragging ? "opacity-40" : ""}`}
+			className={`relative [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(10)] ${dragging ? "opacity-40" : ""}`}
 		>
 			{above && <span aria-hidden className="absolute inset-x-3 top-0 z-10 h-0.5 rounded bg-ring" />}
 			<div
-				className={`group/row flex h-9 items-center gap-2 border-b border-edge/50 pr-3 pl-2 ${
-					selected ? "bg-ink/7" : "hover:bg-ink/4"
+				className={`group/row flex h-10 items-center gap-1 border-b border-edge/50 pr-3 pl-1 ${
+					selected
+						? "bg-selection group-focus-visible/list:ring-1 group-focus-visible/list:ring-inset group-focus-visible/list:ring-ring"
+						: "hover:bg-ink/4"
 				}`}
 			>
 				{pick(
@@ -102,7 +107,8 @@ export const Row = memo(function Row({
 					"C",
 					<span
 						aria-hidden
-						className={`h-4 w-1 rounded-full ${thread.color === null ? "bg-ink/20 opacity-0 group-hover/row:opacity-100" : ""}`}
+						className={`h-4 w-1 rounded-sm ${thread.color === null ? "bg-ink/20 opacity-0 transition-opacity duration-150 ease-out group-hover/row:opacity-100 data-open:opacity-100" : ""}`}
+						data-open={openPicker === "color" ? "" : undefined}
 						style={thread.color === null ? undefined : { backgroundColor: thread.color }}
 					/>,
 					true,
@@ -120,7 +126,7 @@ export const Row = memo(function Row({
 					title={`Open thread (${isMac ? "⌘" : "Ctrl"}-click or middle-click opens a new one)`}
 					onClick={(event) => actions.open(thread, event)}
 					onAuxClick={(event) => actions.open(thread, event)}
-					className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
+					className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
 				>
 					<span className="min-w-0 truncate text-body text-ink">{thread.title}</span>
 					{thread.originKind !== "main" && (
@@ -133,9 +139,12 @@ export const Row = memo(function Row({
 					`Group: ${grouping?.name ?? "No Group"}`,
 					"L",
 					grouping === undefined ? (
-						<TagIcon className="size-3.5 opacity-0 group-hover/row:opacity-100" aria-hidden />
+						<Tag
+							className={`size-3.5 transition-opacity duration-150 ease-out ${openPicker === "group" ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"}`}
+							aria-hidden
+						/>
 					) : (
-						<span className="flex max-w-32 items-center gap-1.5 rounded-full border border-edge px-2 py-0.5 text-2xs text-ink-secondary">
+						<span className="flex max-w-32 items-center gap-1.5 rounded-sm border border-edge px-2 py-0.5 text-2xs text-ink-secondary">
 							<Dot color={grouping.color} />
 							<span className="truncate">{grouping.name}</span>
 						</span>
@@ -143,15 +152,15 @@ export const Row = memo(function Row({
 				)}
 				<span
 					title={thread.project.name}
-					className="hidden max-w-36 shrink-0 items-center gap-1.5 rounded-full border border-edge px-2 py-0.5 text-2xs text-ink-secondary @2xl:flex"
+					className="hidden max-w-36 shrink-0 items-center gap-1.5 rounded-sm border border-edge px-2 py-0.5 text-2xs text-ink-secondary @2xl:flex"
 				>
-					<CubeIcon className="size-3 shrink-0" aria-hidden />
+					<Folder className="size-3 shrink-0" aria-hidden />
 					<span className="truncate">{thread.project.name}</span>
 				</span>
 				{showMachine && <MachineAvatar id={thread.machine.id} name={thread.machine.name} />}
 				<span
 					title={fullDate(thread.updatedAt)}
-					className="w-12 shrink-0 text-right text-2xs text-ink-muted tabular-nums"
+					className="w-14 shrink-0 text-right text-xs text-ink-muted tabular-nums"
 				>
 					{shortDate(thread.updatedAt)}
 				</span>

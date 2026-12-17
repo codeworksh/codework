@@ -1,10 +1,15 @@
-import { ArrowsClockwiseIcon, CheckIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import {
+	Button,
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@codeworksh/ui";
+import { RefreshCw, Check, AlertCircle } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
-import { Button } from "@/components/ui/button";
-import { menuSurface } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { DesktopUpdateState } from "../env";
 import {
@@ -38,6 +43,7 @@ export function SidebarUpdateCapsule({
 }) {
 	const [popoverOpen, setPopoverOpen] = useState(false);
 	const [tooltipOpen, setTooltipOpen] = useState(false);
+	const [anchorEl, setAnchorEl] = useState<HTMLDivElement | null>(null);
 	const now = useTick(run.phase === "countdown" ? 1_000 : null);
 	const secondsLeft =
 		run.phase === "countdown" && run.restartAt !== null ? Math.max(0, Math.ceil((run.restartAt - now) / 1000)) : null;
@@ -61,81 +67,71 @@ export function SidebarUpdateCapsule({
 
 	return (
 		<Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-			<PopoverAnchor asChild>
-				<div
-					className={cn(
-						"flex h-7 min-w-0 items-center gap-1 rounded-full border text-2xs font-medium",
-						hasInlineAction && "pr-1",
-						failed
-							? "border-destructive/35 bg-destructive/10 text-destructive"
-							: "border-edge bg-selection-subtle text-ink",
-					)}
-				>
-					<Tooltip open={!popoverOpen && tooltipOpen} onOpenChange={setTooltipOpen}>
-						<TooltipTrigger asChild>
-							<PopoverTrigger asChild>
-								<button
-									type="button"
-									className={cn(
-										"relative flex h-full min-w-0 items-center gap-1.5 rounded-full pl-2 outline-none transition-[background-color,transform] duration-150 ease-out before:absolute before:-inset-y-[7px] before:inset-x-0 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring",
-										hasInlineAction ? "pr-1" : "pr-2.5",
-										failed ? "hover:bg-destructive/15" : "hover:bg-selection-hover",
-									)}
-								>
-									{failed ? (
-										<WarningCircleIcon
-											size={13}
-											weight="fill"
-											className="shrink-0 text-destructive"
-											aria-hidden
-										/>
-									) : (
-										<ArrowsClockwiseIcon
-											size={13}
-											className={cn(
-												"shrink-0",
-												busy ? "animate-spin text-brand motion-reduce:animate-none" : "text-ink",
-											)}
-											aria-hidden
-										/>
-									)}
-									<span className="truncate tabular-nums">{summary}</span>
-								</button>
-							</PopoverTrigger>
-						</TooltipTrigger>
-						<TooltipContent side="top" align="end" sideOffset={6}>
-							View update progress
-						</TooltipContent>
-					</Tooltip>
-					{secondsLeft !== null && (
-						<button
-							type="button"
-							onClick={postponeUpdateRestart}
-							className="relative shrink-0 rounded-full bg-ink/8 px-2 py-0.5 text-2xs font-medium text-ink outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-ink/14 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
-						>
-							Later
-						</button>
-					)}
-					{failed && (
-						<button
-							type="button"
-							onClick={retryFailedUpdateRun}
-							className="relative shrink-0 rounded-full bg-destructive/15 px-2 py-0.5 text-2xs font-medium text-destructive outline-none transition-[background-color,color,transform] duration-150 ease-out before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-destructive/25 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-ring"
-						>
-							Retry
-						</button>
-					)}
-				</div>
-			</PopoverAnchor>
+			<div
+				ref={setAnchorEl}
+				className={cn(
+					"flex h-7 min-w-0 items-center gap-1 rounded-md border text-2xs font-medium",
+					hasInlineAction && "pr-1",
+					failed
+						? "border-destructive/35 bg-destructive/10 text-destructive"
+						: "border-edge bg-selection-subtle text-ink",
+				)}
+			>
+				<Tooltip open={!popoverOpen && tooltipOpen} onOpenChange={setTooltipOpen}>
+					<TooltipTrigger
+						render={
+							<PopoverTrigger
+								render={
+									<button
+										type="button"
+										aria-busy={busy}
+										className={cn(
+											"relative flex h-full min-w-0 items-center gap-1.5 rounded-md pl-2 outline-none before:absolute before:-inset-y-[7px] before:inset-x-0 focus-visible:ring-2 focus-visible:ring-ring",
+											hasInlineAction ? "pr-1" : "pr-2.5",
+											failed ? "hover:bg-destructive/15" : "hover:bg-selection-hover",
+										)}
+									>
+										{failed ? (
+											<AlertCircle size={13} className="shrink-0 text-destructive" aria-hidden />
+										) : (
+											<RefreshCw size={13} className="shrink-0 text-ink" aria-hidden />
+										)}
+										<span className="truncate tabular-nums">{summary}</span>
+									</button>
+								}
+							/>
+						}
+					/>
+					<TooltipContent side="top" align="end" sideOffset={6}>
+						View update progress
+					</TooltipContent>
+				</Tooltip>
+				{secondsLeft !== null && (
+					<button
+						type="button"
+						onClick={postponeUpdateRestart}
+						className="relative shrink-0 rounded-md bg-ink/8 px-2 py-0.5 text-2xs font-medium text-ink outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-ink/14 focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						Later
+					</button>
+				)}
+				{failed && (
+					<button
+						type="button"
+						onClick={retryFailedUpdateRun}
+						className="relative shrink-0 rounded-md bg-destructive/15 px-2 py-0.5 text-2xs font-medium text-destructive outline-none before:absolute before:-inset-y-2.5 before:-right-1 before:left-0 hover:bg-destructive/25 focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						Retry
+					</button>
+				)}
+			</div>
 			<PopoverContent
+				anchor={anchorEl}
 				side="top"
 				align="end"
 				sideOffset={8}
 				collisionPadding={8}
-				className={cn(
-					menuSurface,
-					"w-64 overflow-hidden border-edge p-3 data-[side=bottom]:slide-in-from-top-1! data-[side=top]:slide-in-from-bottom-1! data-[state=closed]:zoom-out-100! data-[state=open]:zoom-in-100!",
-				)}
+				className="w-64 overflow-hidden p-3"
 			>
 				<div className="flex flex-col gap-2.5">
 					<p className="text-xs font-medium text-ink">Update Progress</p>
@@ -155,7 +151,7 @@ export function SidebarUpdateCapsule({
 										"Updating…"
 									) : run.cli.status === "done" ? (
 										<span className="inline-flex items-center gap-1 text-success">
-											<CheckIcon size={11} weight="bold" aria-hidden />
+											<Check size={11} strokeWidth={2.25} aria-hidden />
 											Done
 										</span>
 									) : (

@@ -18,3 +18,9 @@ export const UPDATE_INSTALL_CHANNEL = "codework:update-install";
 export const UPDATE_STATE_CHANNEL = "codework:update-state";
 /** Push (main -> renderer): asks the active window to open Settings (e.g. from the native menu). */
 export const OPEN_SETTINGS_CHANNEL = "codework:open-settings";
+/** Push (main -> renderer): closes the active RP/BP tab or MP pane/tab on CmdOrCtrl+W. */
+export const CLOSE_ACTIVE_CHANNEL = "codework:close-active";
+/** Send (renderer -> main): syncs macOS traffic light vertical centering when titlebarHeight changes. */
+export const SET_TITLEBAR_HEIGHT_CHANNEL = "codework:set-titlebar-height";
+/** Send (renderer -> main): syncs Electron nativeTheme source and main window background color. */
+export const SET_THEME_CHANNEL = "codework:set-theme";

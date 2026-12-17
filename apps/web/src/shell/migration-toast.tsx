@@ -92,7 +92,7 @@ export function MigrationToasts() {
 			showingSuccess.current = true;
 			toast.success("Local Data Updated", {
 				id: MIGRATION_TOAST_ID,
-				description: "Sync complete. You're all set.",
+				description: "Sync complete. You’re all set.",
 				duration: DONE_TIMEOUT_MS,
 				action: undefined,
 				onDismiss: () => {

@@ -17,15 +17,28 @@
 		"@codeworksh/schema": "workspace:*"
 	},
 	"devDependencies": {
-		"@phosphor-icons/react": "2.1.10",
+		"@codeworksh/ui": "workspace:*",
 		"@types/react": "^19.3.0",
 		"effect": "4.0.5",
+		"lucide-react": "^1.92.0",
 		"react": "^19.3.0",
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {
-		"@phosphor-icons/react": "2.1.10",
+		"@codeworksh/ui": "workspace:*",
 		"effect": "4.0.5",
+		"lucide-react": "^1.0.0",
 		"react": "^19.3.0"
+	},
+	"peerDependenciesMeta": {
+		"@codeworksh/ui": {
+			"optional": true
+		},
+		"lucide-react": {
+			"optional": true
+		},
+		"react": {
+			"optional": true
+		}
 	}
 }

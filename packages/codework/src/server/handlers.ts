@@ -8,6 +8,7 @@ import {
 	EventRegistry,
 	EventSchema,
 	Mcp,
+	McpBridge,
 	McpConfig,
 	McpLayers,
 	McpStore,
@@ -173,6 +174,18 @@ const runtimeInput = (runtime: RuntimeConfig | undefined): Session.RuntimeInput 
 	...(runtime?.foundation == null ? {} : { foundation: runtime.foundation }),
 });
 
+// Assistant entry envelopes carry the provider and model that produced the reply.
+const decodeReplyModel = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Struct({
+			provider: Schema.Struct({ id: Schema.String }),
+			model: Schema.String,
+		}),
+	),
+);
+const replyModel = (data: string) =>
+	Option.map(decodeReplyModel(data), (reply) => ({ provider: reply.provider.id, id: reply.model }));
+
 // A failed reply's envelope keeps the provider's reason; it reads as the live failure does.
 const decodeFailedReply = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
@@ -184,6 +197,10 @@ const decodeFailedReply = Schema.decodeUnknownOption(
 		}),
 	),
 );
+const decodeStoredSkill = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Struct({ name: Schema.String, text: Schema.String })),
+);
+
 const replyError = (data: string) =>
 	Option.map(decodeFailedReply(data), (reply) => `${reply.provider.id}/${reply.model}: ${reply.errorMessage}`);
 
@@ -202,6 +219,10 @@ const toHistoryEntries = ({ entry, parts, size }: ThreadStore.HydratedEntry): Re
 					// A part this schema does not render (a future aikit type) is skipped, not fatal.
 					parts: parts.flatMap((part) => Option.toArray(MessagePart.decode(part.data))),
 					size,
+					...Option.match(entry.type === "assistant" ? replyModel(entry.data) : Option.none(), {
+						onNone: () => ({}),
+						onSome: (model) => ({ model }),
+					}),
 					...Option.match(entry.type === "assistant" ? replyError(entry.data) : Option.none(), {
 						onNone: () => ({}),
 						onSome: (error) => ({ error }),
@@ -214,6 +235,7 @@ const toQueuedPrompt = (input: Extract<Sync.ThreadChange, { _tag: "Inbox" }>["pr
 	id: input.id,
 	delivery: input.delivery,
 	text: PromptSchema.Prompt.text(input.prompt),
+	...(input.prompt.skills === undefined || input.prompt.skills.length === 0 ? {} : { skills: input.prompt.skills }),
 	admittedSeq: input.admittedSeq,
 	createdAt: DateTime.toEpochMillis(input.timeCreated),
 });
@@ -295,6 +317,7 @@ export const layer = Contract.Api.toLayer(
 		const events = yield* Event.Service;
 		const registry = yield* EventRegistry.Service;
 		const mcp = yield* Mcp.Service;
+		const mcpBridge = yield* McpBridge.Service;
 		const host = yield* Host.Service;
 		const clones = yield* Clones.Service;
 		const store = yield* Store.Service;
@@ -555,6 +578,23 @@ export const layer = Contract.Api.toLayer(
 					yield* mcpInput(sessionId === undefined ? { projectId: gathered.projectId } : { sessionId }),
 				);
 			}),
+			"mcp.bridge.attach": ({ name, exposure, timeout, description }) =>
+				Stream.unwrap(
+					Effect.gen(function* () {
+						const connectionKey = yield* Principal.ConnectionKey;
+						return mcpBridge.attach({
+							name,
+							connectionKey,
+							...(exposure === undefined ? {} : { exposure }),
+							...(timeout === undefined ? {} : { timeout }),
+							...(description === undefined ? {} : { description }),
+						});
+					}),
+				),
+			"mcp.bridge.send": Effect.fnUntraced(function* ({ name, sessionId, message }) {
+				const connectionKey = yield* Principal.ConnectionKey;
+				return yield* mcpBridge.send({ name, connectionKey, sessionId, message });
+			}),
 			"plugin.reload": Effect.fnUntraced(function* () {
 				return yield* state.reload;
 			}),
@@ -697,10 +737,10 @@ export const layer = Contract.Api.toLayer(
 				});
 				return { entries: entries.toReversed().flatMap(toHistoryEntries) };
 			}),
-			"thread.prompt": Effect.fnUntraced(function* ({ text, delivery, id, ...ref }) {
+			"thread.prompt": Effect.fnUntraced(function* ({ text, skills, delivery, id, ...ref }) {
 				const admitted = yield* control.prompt({
 					...ref,
-					prompt: PromptSchema.Prompt.fromText(text),
+					prompt: PromptSchema.Prompt.fromText(text, skills),
 					...(delivery === undefined ? {} : { delivery }),
 					...(id === undefined ? {} : { id }),
 				});
@@ -714,10 +754,23 @@ export const layer = Contract.Api.toLayer(
 			"thread.cancel": Effect.fnUntraced(function* ({ messageId, ...ref }) {
 				return { cancelled: yield* control.cancel(yield* resolve(ref), messageId) };
 			}),
-			"thread.update": Effect.fnUntraced(function* ({ messageId, delivery, text, ...ref }) {
-				const updated = yield* control.update(yield* resolve(ref), messageId, {
+			"thread.update": Effect.fnUntraced(function* ({ messageId, delivery, text, skills, ...ref }) {
+				const threadId = yield* resolve(ref);
+				let prompt: PromptSchema.Prompt | undefined;
+				if (text !== undefined && skills !== undefined) {
+					prompt = PromptSchema.Prompt.fromText(text, skills);
+				} else if (text !== undefined || skills !== undefined) {
+					const current = (yield* control.pending(threadId)).find((item) => item.id === messageId);
+					if (current === undefined) return { updated: false };
+					const normalized = PromptSchema.normalizeSkills(skills ?? current.prompt.skills);
+					prompt = PromptSchema.Prompt.make({
+						parts: text !== undefined ? [{ type: "text", text }] : current.prompt.parts,
+						...(normalized.length === 0 ? {} : { skills: normalized }),
+					});
+				}
+				const updated = yield* control.update(threadId, messageId, {
 					...(delivery === undefined ? {} : { delivery }),
-					...(text === undefined ? {} : { prompt: PromptSchema.Prompt.fromText(text) }),
+					...(prompt === undefined ? {} : { prompt }),
 				});
 				return { updated };
 			}),
@@ -726,6 +779,19 @@ export const layer = Contract.Api.toLayer(
 				// about conversations it did not ask for. An inherited prompt is in the thread's.
 				const line = yield* threads.line(yield* resolve(ref));
 				return { found: line.some(({ entry }) => entry.id === messageId) };
+			}),
+			"thread.skill": Effect.fnUntraced(function* ({ entryId, name, ...ref }) {
+				const line = yield* threads.line(yield* resolve(ref));
+				const found = line.find(({ entry }) => entry.id === entryId);
+				if (found === undefined || found.entry.type !== "user") return {};
+				for (const part of found.parts) {
+					if (part.type !== "skill") continue;
+					const parsed = decodeStoredSkill(part.data);
+					if (Option.isSome(parsed) && parsed.value.name === name) {
+						return { text: parsed.value.text, createdAt: DateTime.toEpochMillis(found.entry.createdAt) };
+					}
+				}
+				return {};
 			}),
 			"thread.wait": Effect.fnUntraced(function* (ref) {
 				yield* control.wait(yield* resolve(ref));

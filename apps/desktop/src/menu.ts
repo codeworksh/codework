@@ -94,10 +94,12 @@ export function setupApplicationMenu({
 	updater,
 	activateWindow,
 	openSettings,
+	closeActive,
 }: {
 	readonly updater: DesktopUpdater;
 	readonly activateWindow: () => void;
 	readonly openSettings: () => void;
+	readonly closeActive: () => void;
 }): void {
 	const name = app.getName();
 	const isMac = process.platform === "darwin";
@@ -137,7 +139,9 @@ export function setupApplicationMenu({
 							{ type: "separator" as const },
 						]
 					: []),
-				isMac ? { role: "close" } : { role: "quit" },
+				{ label: "Close Tab", accelerator: "CmdOrCtrl+W", click: closeActive },
+				{ label: "Close Window", accelerator: "CmdOrCtrl+Shift+W", role: "close" },
+				...(!isMac ? [{ type: "separator" as const }, { role: "quit" as const }] : []),
 			],
 		},
 		{

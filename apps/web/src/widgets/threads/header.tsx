@@ -1,23 +1,10 @@
-import {
-	CaretRightIcon,
-	DotsSixVerticalIcon,
-	DotsThreeIcon,
-	PaletteIcon,
-	PencilSimpleIcon,
-	TrashIcon,
-} from "@phosphor-icons/react";
+import { ChevronRight, GripVertical, Ellipsis, Palette, Pencil, Trash2 } from "lucide-react";
 import { useAtomSet } from "@effect/atom-react";
 import type { Grouping } from "@codeworksh/contract";
 import type { DragEvent, ReactNode } from "react";
 
 import { MENU_ROW, MenuChoice } from "@/components/menu";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { failed } from "./common";
 import { deleteGroup, updateGroup } from "./data";
 import { COLORS, Dot, PRIORITY, PriorityIcon, STATUS, StatusIcon } from "./marks";
@@ -84,10 +71,10 @@ export function SectionHeader({
 				aria-label={collapsed ? `Expand ${name}` : `Collapse ${name}`}
 				aria-expanded={!collapsed}
 				onClick={onCollapse}
-				className="grid size-5 place-items-center rounded-md text-ink-muted hover:bg-ink/8"
+				className="grid size-7 place-items-center rounded-md text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink"
 			>
-				<CaretRightIcon
-					className={`size-3.5 transition-transform motion-reduce:transition-none ${collapsed ? "" : "rotate-90"}`}
+				<ChevronRight
+					className={`size-3.5 transition-transform duration-150 ease-out ${collapsed ? "" : "rotate-90"}`}
 					aria-hidden
 				/>
 			</button>
@@ -105,11 +92,17 @@ export function SectionHeader({
 					}}
 					defaultValue={group.name}
 					aria-label="Group name"
-					onBlur={(event) => rename(event.currentTarget.value)}
+					onBlur={(event) => {
+						if (event.currentTarget.dataset.cancelled === "true") return;
+						rename(event.currentTarget.value);
+					}}
 					onKeyDown={(event) => {
 						event.stopPropagation();
 						if (event.key === "Enter") event.currentTarget.blur();
-						if (event.key === "Escape") onRenamed();
+						if (event.key === "Escape") {
+							event.currentTarget.dataset.cancelled = "true";
+							onRenamed();
+						}
 					}}
 					className="min-w-0 rounded-sm bg-ink/5 px-1 outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				/>
@@ -118,34 +111,36 @@ export function SectionHeader({
 					{name}
 				</span>
 			)}
-			<span className="text-ink-muted tabular-nums">{section.threads.length}</span>
+			<span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm bg-selection px-1.5 text-2xs leading-none text-ink-muted tabular-nums">
+				{section.threads.length}
+			</span>
 			{group !== undefined && (
 				<>
-					<DotsSixVerticalIcon
-						weight="bold"
-						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 group-hover/header:opacity-100"
+					<GripVertical
+						strokeWidth={2.25}
+						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 transition-opacity duration-150 ease-out group-hover/header:opacity-100"
 						aria-hidden
 					/>
-					<DropdownMenu>
-						<DropdownMenuTrigger
+					<Menu>
+						<MenuTrigger
 							aria-label={`${group.name} actions`}
-							className="grid size-5 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
+							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-150 ease-out group-hover/header:opacity-100 hover:bg-ink/8 hover:text-ink focus-visible:opacity-100 data-open:opacity-100 data-open:bg-ink/8 data-open:text-ink"
 						>
-							<DotsThreeIcon className="size-3.5" aria-hidden />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent
+							<Ellipsis className="size-3.5" aria-hidden />
+						</MenuTrigger>
+						<MenuContent
 							align="end"
 							className="min-w-40"
 							// Rename opens a field that takes focus; the menu must not take it back as it closes.
-							onCloseAutoFocus={(event) => event.preventDefault()}
+							finalFocus="none"
 						>
-							<DropdownMenuItem className={MENU_ROW} onSelect={() => onRename(group.id)}>
-								<PencilSimpleIcon aria-hidden />
+							<MenuItem className={MENU_ROW} onSelect={() => onRename(group.id)}>
+								<Pencil aria-hidden />
 								Rename
-							</DropdownMenuItem>
+							</MenuItem>
 							<MenuChoice
 								label="Color"
-								mark={<PaletteIcon aria-hidden />}
+								mark={<Palette aria-hidden />}
 								value={group.color ?? undefined}
 								options={COLORS.map(({ name, hex }) => ({
 									value: hex,
@@ -155,7 +150,7 @@ export function SectionHeader({
 								onChange={(color) => void update({ payload: { groupingId: group.id, color } }).catch(failed)}
 								after={
 									group.color === null ? undefined : (
-										<DropdownMenuItem
+										<MenuItem
 											className={MENU_ROW}
 											onSelect={() =>
 												void update({ payload: { groupingId: group.id, color: null } }).catch(failed)
@@ -163,22 +158,22 @@ export function SectionHeader({
 										>
 											<Dot color={null} />
 											Remove
-										</DropdownMenuItem>
+										</MenuItem>
 									)
 								}
 							/>
 							{/* Apart from the rest, so a delete is never one row away from a rename. */}
-							<DropdownMenuSeparator />
-							<DropdownMenuItem
+							<MenuSeparator />
+							<MenuItem
 								variant="destructive"
 								className={MENU_ROW}
 								onSelect={() => void remove({ payload: { groupingId: group.id } }).catch(failed)}
 							>
-								<TrashIcon aria-hidden />
+								<Trash2 aria-hidden />
 								Delete
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
+							</MenuItem>
+						</MenuContent>
+					</Menu>
 				</>
 			)}
 		</div>

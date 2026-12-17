@@ -15,6 +15,8 @@ import * as Event from "../event/event.ts";
 import * as EventList from "../event/list.ts";
 import * as Inbox from "../inbox/inbox.ts";
 import * as McpSection from "../mcp/section.ts";
+import * as SkillPrompt from "../plugin/builtin/prompt/skill.ts";
+import { SandboxIO } from "../sandbox/io.ts";
 import * as SessionMessageSchema from "../session/message/schema.ts";
 import * as SessionSchema from "../session/schema.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
@@ -437,8 +439,11 @@ export const layer = (options: Options = {}) =>
 			) {
 				const { sessionId, threadId } = snapshot;
 				if (promotion !== undefined) {
+					const fs = yield* SandboxIO.FileSystem;
 					const cutoff = yield* events.latestSequence(sessionId);
-					const promoted = yield* inputs.promote(threadId, cutoff, promotion);
+					const promoted = yield* inputs.promote(threadId, cutoff, promotion, (skills) =>
+						SkillPrompt.materialize(fs, snapshot.location.directory, skills),
+					);
 					// The pending input this turn was started for was cancelled before promotion: with no
 					// earlier work to continue there is nothing to answer, so no provider request.
 					if (!continuing && promoted === 0) return undefined;

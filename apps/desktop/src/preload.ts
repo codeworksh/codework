@@ -1,11 +1,14 @@
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import {
+	CLOSE_ACTIVE_CHANNEL,
 	HOME_CHANNEL,
 	OPEN_SETTINGS_CHANNEL,
 	PICK_FOLDER_CHANNEL,
 	REVEAL_CHANNEL,
 	SERVER_CHANNEL,
+	SET_THEME_CHANNEL,
+	SET_TITLEBAR_HEIGHT_CHANNEL,
 	UPDATE_CHECK_CHANNEL,
 	UPDATE_DOWNLOAD_CHANNEL,
 	UPDATE_GET_STATE_CHANNEL,
@@ -43,6 +46,21 @@ contextBridge.exposeInMainWorld("desktopBridge", {
 			ipcRenderer.off(OPEN_SETTINGS_CHANNEL, handler);
 		};
 	},
+	onCloseActive: (listener: () => void) => {
+		const handler = () => listener();
+		ipcRenderer.on(CLOSE_ACTIVE_CHANNEL, handler);
+		return () => {
+			ipcRenderer.off(CLOSE_ACTIVE_CHANNEL, handler);
+		};
+	},
+	setTheme: (theme: "system" | "light" | "dark", background?: string) => {
+		ipcRenderer.send(SET_THEME_CHANNEL, theme, background);
+	},
+	...(process.platform === "darwin" && {
+		setTitlebarHeight: (height: number) => {
+			ipcRenderer.send(SET_TITLEBAR_HEIGHT_CHANNEL, height);
+		},
+	}),
 });
 
 // The narrow bridge @clerk/electron/react uses for token storage and OAuth.

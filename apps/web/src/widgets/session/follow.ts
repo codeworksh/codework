@@ -1,6 +1,8 @@
 import type { AnchoredEndSpaceConfig, LegendListRef, MaintainScrollAtEndOptions } from "@legendapp/list/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { observeResize } from "../../lib/observers";
+
 /** The anchored prompt's distance from the top of the viewport. */
 const ANCHOR_OFFSET = 20;
 /** How far from the end still counts as at it. */
@@ -15,7 +17,6 @@ const END_SMOOTH = { ...END, animated: true } as const satisfies MaintainScrollA
 const CANCEL = Object.freeze({});
 
 const PROMPT_RISE_MS = 220;
-const PROMPT_REVEAL_MS = 180;
 const PROMPT_RISE_FROM = 0.3;
 const PROMPT_RISE_MAX_PX = 24;
 
@@ -89,10 +90,19 @@ function releases(navigation: Navigation, el: HTMLElement) {
 	}
 }
 
+/** Cached reduced-motion media query so wheel/render paths avoid repeated matchMedia allocations. */
+const reducedMotionQuery =
+	typeof window !== "undefined" && typeof window.matchMedia === "function"
+		? window.matchMedia("(prefers-reduced-motion: reduce)")
+		: undefined;
+const prefersReducedMotion = () => reducedMotionQuery?.matches === true;
+
 /** Whether a wheel at `target` scrolls the transcript itself rather than a scroller nested in it. */
 function scrollsTranscript(target: EventTarget | null, el: HTMLElement, deltaY: number) {
 	if (!(target instanceof Element) || !el.contains(target) || deltaY === 0) return false;
 	for (let node: Element | null = target; node !== null && node !== el; node = node.parentElement) {
+		// Cheap geometry gate before calling getComputedStyle() — skips 95%+ of non-scrollable ancestors.
+		if (node.scrollHeight <= node.clientHeight + 1 && node.scrollTop === 0) continue;
 		const style = getComputedStyle(node);
 		if (style.overflowY !== "auto" && style.overflowY !== "scroll") continue;
 		const canScroll = deltaY < 0 ? node.scrollTop > 0 : node.scrollTop < node.scrollHeight - node.clientHeight;
@@ -165,7 +175,7 @@ function riseIntoAnchor(scroller: HTMLElement | undefined, promptId: string) {
 	if (scroller === undefined) return undefined;
 	const row = scroller.querySelector<HTMLElement>(`[data-prompt-anchor="${CSS.escape(promptId)}"]`);
 	if (row === null || typeof row.animate !== "function") return undefined;
-	if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
+	if (prefersReducedMotion()) return undefined;
 	const view = scroller.getBoundingClientRect();
 	const dy = Math.min(PROMPT_RISE_MAX_PX, view.top + view.height * PROMPT_RISE_FROM - row.getBoundingClientRect().top);
 	if (dy <= 1) return undefined;
@@ -179,17 +189,84 @@ function riseIntoAnchor(scroller: HTMLElement | undefined, promptId: string) {
 			easing: "cubic-bezier(0.23, 1, 0.32, 1)",
 		},
 	);
-	const turn = row.closest<HTMLElement>(".transcript-turn");
-	let revealTimer: ReturnType<typeof setTimeout> | undefined;
-	turn?.setAttribute("data-prompt-rise", "rising");
-	animation.onfinish = () => {
-		turn?.setAttribute("data-prompt-rise", "revealing");
-		revealTimer = setTimeout(() => turn?.removeAttribute("data-prompt-rise"), PROMPT_REVEAL_MS);
-	};
 	return () => {
 		animation.cancel();
-		clearTimeout(revealTimer);
-		turn?.removeAttribute("data-prompt-rise");
+	};
+}
+
+/** Keeps the top visible text line anchored when the transcript width changes while scrolled up. */
+function preserveReadingPosition(scroller: HTMLElement, enabled: () => boolean): () => void {
+	let width: number | null = null;
+	let anchor: { readonly range: Range; readonly top: number; readonly container: Node } | null = null;
+	let frame: number | null = null;
+
+	const capture = () => {
+		width ??= scroller.clientWidth;
+		if (frame !== null || scroller.clientWidth !== width) return;
+		anchor = null;
+		if (!enabled() || scroller.scrollTop === 0) return;
+		const box = scroller.getBoundingClientRect();
+		const x = box.left + box.width / 2;
+		const doc = document as Document & {
+			caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+			caretRangeFromPoint?: (x: number, y: number) => Range | null;
+		};
+		for (let inset = Math.min(24, box.height / 2); inset < Math.min(64, box.height); inset += 8) {
+			const y = box.top + inset;
+			const pos = doc.caretPositionFromPoint?.(x, y);
+			const fallback = pos ? null : doc.caretRangeFromPoint?.(x, y);
+			const node = pos?.offsetNode ?? fallback?.startContainer;
+			if (!node || node.nodeType !== Node.TEXT_NODE || !scroller.contains(node)) continue;
+			const range = document.createRange();
+			range.setStart(node, pos?.offset ?? fallback?.startOffset ?? 0);
+			range.collapse(true);
+			const top = range.getBoundingClientRect().top - box.top;
+			if (top >= 0 && top < scroller.clientHeight) {
+				anchor = { range, top, container: node };
+				break;
+			}
+		}
+	};
+
+	const restore = () => {
+		if (
+			!enabled() ||
+			!anchor ||
+			anchor.range.startContainer !== anchor.container ||
+			!scroller.contains(anchor.container)
+		) {
+			return;
+		}
+		const rect = anchor.range.getBoundingClientRect();
+		if (rect.height === 0) return;
+		const delta = rect.top - scroller.getBoundingClientRect().top - anchor.top;
+		if (Math.abs(delta) > 0.5) scroller.scrollTo({ top: scroller.scrollTop + delta });
+	};
+
+	const stopResize = observeResize(scroller, () => {
+		const nextWidth = scroller.clientWidth;
+		if (width === null) {
+			width = nextWidth;
+			return;
+		}
+		if (nextWidth === width) {
+			capture();
+			return;
+		}
+		width = nextWidth;
+		if (frame !== null) cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(() => {
+			frame = null;
+			restore();
+			capture();
+		});
+	});
+	const onScroll = () => capture();
+	scroller.addEventListener("scroll", onScroll, { passive: true });
+	return () => {
+		if (frame !== null) cancelAnimationFrame(frame);
+		stopResize();
+		scroller.removeEventListener("scroll", onScroll);
 	};
 }
 
@@ -220,7 +297,8 @@ export function useFollow({
 	const list = useRef<LegendListRef | null>(null);
 	const viewport = useRef<ReturnType<typeof attachViewport>>(undefined);
 	const [store] = useState(followStore);
-	const following = useSyncExternalStore(store.subscribe, store.read).mode === "following";
+	// Select the boolean directly so `atEnd` flips while scrolling don't re-render Transcript.
+	const following = useSyncExternalStore(store.subscribe, () => store.read().mode === "following");
 	const [settled, setSettled] = useState(false);
 	const [anchor, setAnchor] = useState(() => (anchored ? (lastUserId ?? null) : null));
 	// A prompt that rises stays hidden until its anchor is in place.
@@ -241,9 +319,30 @@ export function useFollow({
 	const anchorSize = useRef<number | undefined>(undefined);
 	const positioned = useRef<string | null>(null);
 	const cancelRise = useRef<() => void>(undefined);
-	useEffect(() => () => cancelRise.current?.(), []);
+	const endFrame = useRef<number | undefined>(undefined);
+	useEffect(
+		() => () => {
+			cancelRise.current?.();
+			if (endFrame.current !== undefined) cancelAnimationFrame(endFrame.current);
+		},
+		[],
+	);
 
-	const toEnd = () => requestAnimationFrame(() => void list.current?.scrollToEnd({ animated: false }));
+	const toEnd = (animated = false) => {
+		if (endFrame.current !== undefined) cancelAnimationFrame(endFrame.current);
+		endFrame.current = requestAnimationFrame(() => {
+			endFrame.current = undefined;
+			void list.current?.scrollToEnd({ animated: animated && !prefersReducedMotion() });
+		});
+	};
+	const scrollToBottom = () => {
+		store.dispatch("followEnd");
+		if (anchor !== null && anchorSize.current !== undefined && anchorSize.current <= inset) {
+			anchorSize.current = undefined;
+			setAnchor(null);
+		}
+		toEnd(true);
+	};
 	const releaseAnchor = () => {
 		anchorSize.current = undefined;
 		setAnchor(null);
@@ -301,9 +400,12 @@ export function useFollow({
 	const ref = (instance: LegendListRef | null) => {
 		list.current = instance;
 		if (instance === null) return;
-		const attached = attachViewport(instance.getScrollableNode(), navigate);
+		const node = instance.getScrollableNode();
+		const attached = attachViewport(node, navigate);
+		const stopReading = preserveReadingPosition(node, () => store.read().mode !== "following");
 		viewport.current = attached;
 		return () => {
+			stopReading();
 			attached.dispose();
 			if (viewport.current === attached) viewport.current = undefined;
 			list.current = null;
@@ -326,17 +428,24 @@ export function useFollow({
 
 	// The list doesn't follow its footer, so a taller composer would cover the last rows.
 	const followedInset = useRef(inset);
+	const [prevInset, setPrevInset] = useState(inset);
+	const insetShrank = inset < prevInset;
+	if (inset !== prevInset) setPrevInset(inset);
 	useLayoutEffect(() => {
 		const grew = inset > followedInset.current;
 		followedInset.current = inset;
 		if (grew && anchoredEndSpace === undefined && store.read().mode === "following") toEnd();
-	});
+	}, [inset, anchoredEndSpace, store, toEnd]);
 
-	const smooth = running && settled && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+	const smooth = running && settled && !insetShrank && !prefersReducedMotion();
 	return {
 		ref,
 		onScroll,
 		onLoad: () => setSettled(true),
+		/** Whether the transcript is currently tracking the live end. */
+		following,
+		/** Smoothly returns to the live end and re-arms following. */
+		scrollToBottom,
 		/** Laid out and scrolled into place: before this the list is measuring and may still move. */
 		settled,
 		anchoredEndSpace,

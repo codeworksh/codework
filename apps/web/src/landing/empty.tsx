@@ -11,13 +11,13 @@ const GLOW_PATH = spritePath(GLOW);
 /** The sidebar's message when it has nothing to list: a few quiet lines at the top, and what to do next. */
 export function Empty({ children }: { children: ReactNode }) {
 	return (
-		<div className="flex w-full min-w-0 flex-col items-center gap-5 px-6 py-6 text-center text-body leading-relaxed text-ink-muted/70">
+		<div className="flex w-full min-w-0 flex-col items-center gap-5 px-6 py-6 text-center text-body leading-relaxed text-ink-muted">
 			<div className="flex flex-col items-center gap-2">{children}</div>
 			<svg
 				aria-hidden
 				viewBox={`0 0 ${TERMINAL_WIDTH} ${TERMINAL_HEIGHT}`}
 				shapeRendering="crispEdges"
-				className="w-24 text-ink-muted/35"
+				className="pointer-events-none w-24 text-ink-muted/35 select-none"
 				fill="currentColor"
 			>
 				<path d={GLOW_PATH} opacity={0.4} />
@@ -44,7 +44,7 @@ export function EmptyAction({
 			type="button"
 			disabled={disabled}
 			onClick={onClick}
-			className="inline-flex items-center gap-1.5 rounded-md border border-edge px-2.5 py-1 text-2xs font-medium text-ink-muted transition-colors outline-none hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 disabled:pointer-events-none disabled:opacity-60"
+			className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-edge px-2.5 py-1 text-xs font-medium text-ink motion-safe:transition-colors outline-none hover:bg-ink/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60"
 		>
 			{icon}
 			{children}

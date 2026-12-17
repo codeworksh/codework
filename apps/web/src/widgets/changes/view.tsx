@@ -6,23 +6,20 @@ import {
 	type SpaceDiff,
 } from "@codeworksh/contract";
 import { RegistryContext, useAtom, useAtomValue } from "@effect/atom-react";
-import { useFrame, type WidgetProps } from "@codeworksh/widget/view";
+import { useMountedSession, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Result } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
-	ArrowsInLineVerticalIcon,
-	ArrowsOutLineVerticalIcon,
-	CaretRightIcon,
-	ColumnsIcon,
-	GitDiffIcon,
-	RowsIcon,
-	WarningCircleIcon,
-} from "@phosphor-icons/react";
+	ArrowLeft,
+	ArrowRight,
+	FoldVertical,
+	UnfoldVertical,
+	ChevronRight,
+	Columns2,
+	Rows2,
+	AlertCircle,
+} from "lucide-react";
 import {
-	type ComponentProps,
-	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
 	memo,
@@ -34,12 +31,16 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
 
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useNowMinute } from "@/hooks/now";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
+import { minuteClock, useTickText } from "../../lib/clock";
+import { observeIntersection } from "../../lib/observers";
 import { ago } from "../time";
+import { changesAtom } from "../session/menu";
+import { threadKey } from "../session/schema";
 import { changesRef } from "./address";
 import { diffAtom, fileAtom, hiddenAtom, type Patches, spaceAtom, statusAtom } from "./data";
 import { Diff, DiffPool, type DiffStyle, diffStyleAtom, LINE } from "./diff";
@@ -47,16 +48,25 @@ import { inView, shown, slide, topOf } from "./fold";
 import { recall, remember } from "./memory";
 import { Space } from "./space";
 
-// A frame draws its icon with stroke props, which a filled icon does not take.
-export const ChangesIcon = forwardRef<SVGSVGElement, ComponentProps<"svg">>(({ className }, ref) => (
-	<GitDiffIcon ref={ref} className={className} aria-hidden />
-));
-
-export function Changes({ address, instanceId }: WidgetProps<unknown>) {
-	const ref = changesRef(address);
-	if (ref === undefined) return <p className="p-3 text-ink-muted">Not a space: {address}</p>;
+export function Changes({ address, paneId }: ViewRenderProps) {
+	const mounted = useMountedSession();
+	const sessionChangesAddr = useAtomValue(
+		changesAtom(
+			mounted === undefined
+				? ""
+				: threadKey({
+						sessionId: mounted.sessionId,
+						...(mounted.threadId === undefined ? {} : { threadId: mounted.threadId }),
+					}),
+		),
+	);
+	const resolvedAddress = changesRef(address) !== undefined ? address : sessionChangesAddr;
+	const ref = changesRef(resolvedAddress);
+	if (ref === undefined) {
+		return <Message>Waiting for Session Space…</Message>;
+	}
 	// Another space starts over: its own file, its own position.
-	return <Review key={address} instanceId={instanceId} space={`${ref.machineId}/${ref.spaceId}`} />;
+	return <Review key={resolvedAddress} instanceId={paneId} space={`${ref.machineId}/${ref.spaceId}`} />;
 }
 
 const unavailable: Record<NonNullable<SpaceChanges["reason"]>, string> = {
@@ -79,12 +89,7 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	// An untracked folder is one entry until the patches name its files: listed before them, its row
 	// would turn into theirs under the reader's eyes.
 	const known = status !== undefined && !(listed && patches === undefined && status.files.some(folderOf));
-	const { setTitle } = useFrame();
-	// With changes, the list titles the frame: its folders open into their files. Not while unknown:
-	// a frame coming back would name itself twice.
-	useEffect(() => {
-		if (known && !listed) setTitle("Git Changes");
-	}, [known, listed, setTitle]);
+	useViewMeta(known && !listed ? { title: "Changes" } : {});
 	// Nothing was known of the space when this opened: its shape stands in, and what is read fades in
 	// over it. A space read before shows at once, as it is.
 	const [cold] = useState(!known);
@@ -99,27 +104,31 @@ function Review({ space, instanceId }: { readonly space: string; readonly instan
 	) : !status.available ? (
 		<Message detail={status.message}>{unavailable[status.reason ?? "failed"]}</Message>
 	) : status.files.length === 0 ? (
-		<Message>No Changes</Message>
+		<Message detail="File edits in this space will appear here.">No changes yet</Message>
 	) : (
 		<Files space={space} instanceId={instanceId} status={status} loaded={loaded} retry={retry} where={where} />
 	);
 	return (
 		<div ref={root} className="relative h-full">
-			{!cold ? body : known && <div className="h-full animate-in duration-200 ease-out fade-in">{body}</div>}
+			{!cold
+				? body
+				: known && (
+						<div className="h-full motion-safe:animate-in motion-safe:duration-150 motion-safe:ease-out motion-safe:fade-in">
+							{body}
+						</div>
+					)}
 			{cold && !left && <Skeleton leaving={known} />}
 		</div>
 	);
 }
 
-/** Whether the element is on screen: a frame stays mounted, hidden, while overflowed or collapsed. */
+/** Whether the element is on screen: uses multiplexed IntersectionObserver. */
 function useShown(ref: RefObject<HTMLElement | null>) {
 	const [shown, setShown] = useState(true);
 	useEffect(() => {
 		const element = ref.current;
 		if (element === null) return;
-		const observer = new IntersectionObserver((entries) => setShown(entries.at(-1)?.isIntersecting === true));
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeIntersection(element, (entry) => setShown(entry.isIntersecting));
 	}, [ref]);
 	return shown;
 }
@@ -184,6 +193,84 @@ function Bar({ className = "", style }: { readonly className?: string; readonly 
 	return <span style={style} className={`h-2.5 shrink-0 rounded-sm bg-ink/8 ${className}`} />;
 }
 
+/** Tiny external store for the currently scrolled-to file so scroll ticks only re-render the counter leaf. */
+function createSelectedStore(initial: string | undefined) {
+	let current = initial;
+	const listeners = new Set<() => void>();
+	return {
+		get: () => current,
+		set: (next: string | undefined) => {
+			if (current === next) return;
+			current = next;
+			for (const listener of listeners) listener();
+		},
+		subscribe: (listener: () => void) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	};
+}
+
+function FileNavCounter({
+	store,
+	files,
+	onGo,
+}: {
+	readonly store: ReturnType<typeof createSelectedStore>;
+	readonly files: ReadonlyArray<ChangedFile>;
+	readonly onGo: (at: number) => void;
+}) {
+	const selected = useSyncExternalStore(store.subscribe, store.get, store.get);
+	const [listed, setListed] = useState(false);
+	const index = Math.max(
+		0,
+		files.findIndex((file) => file.file === selected),
+	);
+	const step = (by: number) => onGo((index + by + files.length) % files.length);
+
+	return (
+		<div className="flex shrink-0 items-center">
+			<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>
+				<ArrowLeft className="size-3.5" aria-hidden />
+			</IconButton>
+			<Popover open={listed} onOpenChange={setListed}>
+				<PopoverTrigger
+					aria-label="Changed Files"
+					style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
+					className="h-7 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-open:bg-ink/8 data-open:text-ink"
+				>
+					{index + 1}/{files.length}
+				</PopoverTrigger>
+				<PopoverContent
+					align="start"
+					className="max-h-80 w-80 overflow-y-auto p-1"
+					onMouseDown={(event) => event.stopPropagation()}
+				>
+					{files.map((file, at) => (
+						<button
+							key={file.file}
+							type="button"
+							aria-current={at === index}
+							onClick={() => {
+								setListed(false);
+								onGo(at);
+							}}
+							className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-current:bg-selection"
+						>
+							<Path file={file.file} status={file.status} />
+						</button>
+					))}
+				</PopoverContent>
+			</Popover>
+			<IconButton label="Next File" disabled={files.length < 2} onClick={() => step(1)}>
+				<ArrowRight className="size-3.5" aria-hidden />
+			</IconButton>
+		</div>
+	);
+}
+
 function Files(props: {
 	readonly space: string;
 	readonly instanceId: string;
@@ -199,7 +286,6 @@ function Files(props: {
 		result !== undefined && Result.isFailure(result) ? failureOf(result.failure, props.where) : undefined;
 	const files = expand(status.files, diff);
 	const patches = new Map(diff?.files.map((entry) => [entry.file, entry.patch]));
-	// Why an unfolded file shows no patch. A file that just changed may be in the patches being read.
 	const absent =
 		failure !== undefined
 			? failure.title
@@ -208,24 +294,24 @@ function Files(props: {
 				: diff.truncated === true
 					? "Left Out of the Diff"
 					: "No Diff";
-	const { setTitle } = useFrame();
-	useEffect(() => setTitle(`Files Changed ${files.length}`), [files.length, setTitle]);
-	// As this copy last showed the space, while it was off the screen with its tab.
+	useViewMeta({ title: `Files Changed ${files.length}`, badge: files.length });
 	const [before] = useState(() => recall(instanceId, space));
-	// Both kept by path, so a refresh that reorders the list keeps the same file current and unfolded.
-	// Folded unless unfolded: hundreds of files open as a list to pick from, and a new file joins it folded.
-	const [selected, setSelected] = useState(before.selected);
+	const [selectedStore] = useState(() => createSelectedStore(before.selected));
 	const [opened, setOpened] = useState(before.opened);
-	useEffect(() => remember(instanceId, space, { opened, selected }), [instanceId, space, opened, selected]);
-	const [listed, setListed] = useState(false);
+	useEffect(
+		() => remember(instanceId, space, { opened, selected: selectedStore.get() }),
+		[instanceId, space, opened, selectedStore],
+	);
 	const [style, setStyle] = useAtom(diffStyleAtom);
 	const scroller = useRef<HTMLDivElement>(null);
-	const index = Math.max(
-		0,
-		files.findIndex((file) => file.file === selected),
+	const scrollRaf = useRef(0);
+	useEffect(
+		() => () => {
+			if (scrollRaf.current !== 0) cancelAnimationFrame(scrollRaf.current);
+		},
+		[],
 	);
 	const allFolded = !files.some((file) => opened.has(file.file));
-	// Before the first paint, where the list was: the file at its top, as far into it.
 	useLayoutEffect(() => {
 		const list = scroller.current;
 		const anchor = before.anchor;
@@ -245,18 +331,14 @@ function Files(props: {
 	const go = (at: number) => {
 		const path = files[at]?.file;
 		if (path === undefined) return;
-		// Scrolled to first, where its header already is: it then unfolds in view, with its diff. Again
-		// after, for a file the list was too short to bring to the top while folded.
 		reveal(at);
+		selectedStore.set(path);
+		remember(instanceId, space, { selected: path });
 		flushSync(() => {
-			setSelected(path);
 			setOpened((set) => (set.has(path) ? set : new Set([...set, path])));
 		});
 		reveal(at);
 	};
-	// One handler on the list rather than one per file: a file then takes plain values alone, and renders
-	// only when they change. Flushed between measuring and sliding, so the slide starts from what
-	// showed and ends on the new layout.
 	const toggle = (event: MouseEvent<HTMLDivElement>) => {
 		const list = event.currentTarget;
 		const header = event.target instanceof Element ? event.target.closest("button[aria-expanded]") : null;
@@ -267,10 +349,8 @@ function Files(props: {
 		const was = shown(list, section);
 		flushSync(() => setOpened((set) => new Set(fold ? [...set].filter((other) => other !== path) : [...set, path])));
 		slide(section, fold ? was : shown(list, section), fold ? "shut" : "open");
-		// Folded from its sticky header, the file would otherwise leave the view on the files below it.
 		if (fold && section.offsetTop < list.scrollTop) list.scrollTop = section.offsetTop;
 	};
-	/** Folds or unfolds every file, keeping the top one at the top. */
 	const toggleAll = () => {
 		const list = scroller.current;
 		const top = list?.children[list === null ? 0 : topOf(list)];
@@ -284,26 +364,38 @@ function Files(props: {
 		for (const [section, part] of fold ? was : parts(inView(list))) slide(section, part, fold ? "shut" : "open");
 		if (fold) list.scrollTop = top.offsetTop;
 	};
-	const step = (by: number) => go((index + by + files.length) % files.length);
+	const step = (by: number) => {
+		const currentIdx = Math.max(
+			0,
+			files.findIndex((file) => file.file === selectedStore.get()),
+		);
+		go((currentIdx + by + files.length) % files.length);
+	};
 	const onScroll = () => {
-		const list = scroller.current;
-		if (list === null) return;
-		const top = topOf(list);
-		// At the end, the files below the top one cannot reach the top: the one navigated to stays current.
-		const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
-		setSelected((path) => (atEnd && files.findIndex((file) => file.file === path) >= top ? path : files[top]?.file));
-		const first = list.children[top];
-		if (first instanceof HTMLElement && first.dataset.file !== undefined)
-			remember(instanceId, space, {
-				anchor: { file: first.dataset.file, offset: list.scrollTop - first.offsetTop },
-				visible: new Set(inView(list).flatMap((section) => section.dataset.file ?? [])),
-			});
+		if (scrollRaf.current !== 0) return;
+		scrollRaf.current = requestAnimationFrame(() => {
+			scrollRaf.current = 0;
+			const list = scroller.current;
+			if (list === null) return;
+			const top = topOf(list);
+			const atEnd = list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+			const current = selectedStore.get();
+			const nextSelected =
+				atEnd && files.findIndex((file) => file.file === current) >= top ? current : files[top]?.file;
+			selectedStore.set(nextSelected);
+			const first = list.children[top];
+			if (first instanceof HTMLElement && first.dataset.file !== undefined)
+				remember(instanceId, space, {
+					selected: nextSelected,
+					anchor: { file: first.dataset.file, offset: list.scrollTop - first.offsetTop },
+					visible: new Set(inView(list).flatMap((section) => section.dataset.file ?? [])),
+				});
+		});
 	};
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
 		if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
 		const target = event.target;
-		// The file list's popover is portalled out, and its keys are its own.
 		if (!(target instanceof HTMLElement) || !event.currentTarget.contains(target)) return;
 		if (target.isContentEditable || target.closest("input, textarea, select") !== null) return;
 		event.preventDefault();
@@ -311,67 +403,35 @@ function Files(props: {
 	};
 	return (
 		<div tabIndex={-1} onKeyDown={onKeyDown} className="@container flex h-full flex-col outline-none">
-			<div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden border-b border-edge px-3 text-xs">
-				<span className="min-w-0 truncate font-medium text-ink">Git Changes</span>
+			<div className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-edge px-2 text-xs @sm:gap-3 @sm:px-3">
+				<span className="min-w-0 truncate font-medium text-ink @max-xs:hidden">Changes</span>
 				<Counts additions={additions} deletions={deletions} />
-				<div className="flex shrink-0 items-center">
-					<IconButton label="Previous File" disabled={files.length < 2} onClick={() => step(-1)}>
-						<ArrowLeftIcon className="size-3.5" aria-hidden />
-					</IconButton>
-					<Popover open={listed} onOpenChange={setListed}>
-						<PopoverTrigger
-							aria-label="Changed Files"
-							// As wide as its last file, so the arrow after it stays put.
-							style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
-							className="h-6 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none transition-colors duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
-						>
-							{index + 1}/{files.length}
-						</PopoverTrigger>
-						<PopoverContent
-							align="start"
-							className="max-h-80 w-80 overflow-y-auto p-1"
-							onMouseDown={(event) => event.stopPropagation()}
-						>
-							{files.map((file, at) => (
-								<button
-									key={file.file}
-									type="button"
-									aria-current={at === index}
-									onClick={() => {
-										setListed(false);
-										go(at);
-									}}
-									className="flex h-7 w-full min-w-0 items-center gap-2 rounded-[8px] px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:bg-ink/6 aria-current:bg-selection"
-								>
-									<Path file={file.file} status={file.status} />
-								</button>
-							))}
-						</PopoverContent>
-					</Popover>
-					<IconButton label="Next File" disabled={files.length < 2} onClick={() => step(1)}>
-						<ArrowRightIcon className="size-3.5" aria-hidden />
-					</IconButton>
-				</div>
+				<FileNavCounter store={selectedStore} files={files} onGo={go} />
 				<div className="ml-auto flex shrink-0 items-center gap-0.5">
 					<IconButton label={allFolded ? "Unfold All Files" : "Fold All Files"} onClick={toggleAll}>
 						{allFolded ? (
-							<ArrowsOutLineVerticalIcon className="size-3.5" aria-hidden />
+							<UnfoldVertical className="size-4" aria-hidden />
 						) : (
-							<ArrowsInLineVerticalIcon className="size-3.5" aria-hidden />
+							<FoldVertical className="size-4" aria-hidden />
 						)}
 					</IconButton>
 					<IconButton label="Inline" pressed={style === "unified"} onClick={() => setStyle("unified")}>
-						<RowsIcon className="size-3.5" aria-hidden />
+						<Rows2 className="size-4" aria-hidden />
 					</IconButton>
 					<IconButton label="Split" pressed={style === "split"} onClick={() => setStyle("split")}>
-						<ColumnsIcon className="size-3.5" aria-hidden />
+						<Columns2 className="size-4" aria-hidden />
 					</IconButton>
 				</div>
 			</div>
 			<Space space={space} status={status} />
 			<Problem failure={failure} retrying={loaded.waiting} onRetry={props.retry} />
 			<DiffPool scroller={scroller}>
-				<div ref={scroller} onScroll={onScroll} onClick={toggle} className="relative min-h-0 flex-1 overflow-auto">
+				<div
+					ref={scroller}
+					onScroll={onScroll}
+					onClick={toggle}
+					className="relative min-h-0 flex-1 overflow-auto [scrollbar-color:var(--cw-scrollbar)_transparent]"
+				>
 					{files.map((file) => (
 						<Entry
 							key={file.file}
@@ -444,22 +504,20 @@ const Entry = memo(function Entry(props: {
 		const view = list.getBoundingClientRect();
 		const box = own.getBoundingClientRect();
 		setNear(box.top < view.bottom + view.height && box.bottom > view.top - view.height);
-		const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting === true), {
+		return observeIntersection(own, (entry) => setNear(entry.isIntersecting), {
 			root: list,
 			rootMargin: "100% 0px",
 		});
-		observer.observe(own);
-		return () => observer.disconnect();
 	}, [props.folded]);
 	return (
 		<section ref={section} data-file={props.file} className="border-b border-edge">
 			<button
 				type="button"
 				aria-expanded={!props.folded}
-				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame px-3 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
+				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame-top px-3 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
 			>
-				<CaretRightIcon
-					className="size-3.5 shrink-0 text-ink-muted transition-[rotate,color] duration-150 ease-out group-hover:text-ink group-aria-expanded:rotate-90"
+				<ChevronRight
+					className="size-3.5 shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out group-hover:text-ink group-aria-expanded:rotate-90"
 					aria-hidden
 				/>
 				<Path file={props.file} status={props.status} />
@@ -544,47 +602,29 @@ function Problem(props: {
 	readonly retrying: boolean;
 	readonly onRetry: () => void;
 }) {
-	// Kept while it closes, so the row leaves showing what it said.
-	const [last, setLast] = useState(props.failure);
-	if (
-		props.failure !== undefined &&
-		(props.failure.title !== last?.title ||
-			props.failure.detail !== last.detail ||
-			props.failure.reason !== last.reason)
-	)
-		setLast(props.failure);
-	const open = props.failure !== undefined;
+	const failure = props.failure;
+	if (failure === undefined) return null;
 	return (
 		<div
-			aria-hidden={!open}
-			inert={!open}
-			className={`shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out motion-reduce:transition-none ${
-				open ? "h-7 opacity-100" : "h-0 opacity-0"
-			}`}
+			role="status"
+			title={failure.detail}
+			className="flex h-7 shrink-0 items-center gap-1.5 border-b border-edge bg-warning/8 px-3 text-2xs whitespace-nowrap text-warning"
 		>
-			{last !== undefined && (
-				<div
-					role="status"
-					title={last.detail}
-					className="flex h-7 items-center gap-1.5 border-b border-edge bg-warning/8 px-3 text-2xs whitespace-nowrap text-warning"
+			<AlertCircle className="size-3 shrink-0" strokeWidth={2.25} aria-hidden />
+			<span className="shrink-0 font-medium">Diffs Unavailable</span>
+			<span aria-hidden>·</span>
+			<span className="min-w-0 truncate">{failure.title}</span>
+			{!waitsForRun(failure.reason) && <span aria-hidden>·</span>}
+			{waitsForRun(failure.reason) ? null : props.retrying ? (
+				<span className="shrink-0">Retrying…</span>
+			) : (
+				<button
+					type="button"
+					onClick={props.onRetry}
+					className="relative shrink-0 rounded-sm font-medium underline-offset-2 outline-none before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<WarningCircleIcon className="size-3 shrink-0" weight="bold" aria-hidden />
-					<span className="shrink-0 font-medium">Diffs Unavailable</span>
-					<span aria-hidden>·</span>
-					<span className="min-w-0 truncate">{last.title}</span>
-					{!waitsForRun(last.reason) && <span aria-hidden>·</span>}
-					{waitsForRun(last.reason) ? null : props.retrying ? (
-						<span className="shrink-0">Retrying…</span>
-					) : (
-						<button
-							type="button"
-							onClick={props.onRetry}
-							className="relative shrink-0 rounded-sm font-medium underline-offset-2 outline-none before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-						>
-							Retry
-						</button>
-					)}
-				</div>
+					Retry
+				</button>
 			)}
 		</div>
 	);
@@ -592,16 +632,18 @@ function Problem(props: {
 
 /** What the patches shown are, when they are not plainly the latest of every file. */
 function Notes({ diff, observedAt }: { readonly diff: SpaceDiff; readonly observedAt: number }) {
-	const span = ago(observedAt, useNowMinute());
-	const notes = [
-		...(diff.cached === true ? [`From the Last Run, ${span === "now" ? "Just Now" : `${span} Ago`}`] : []),
-		...(diff.truncated === true ? ["Some Files Are Left Out"] : []),
-	];
-	if (notes.length === 0) return null;
+	const format = (now: number) => {
+		const span = ago(observedAt, now);
+		return [
+			...(diff.cached === true ? [`From the Last Run, ${span === "now" ? "Just Now" : `${span} Ago`}`] : []),
+			...(diff.truncated === true ? ["Some Files Are Left Out"] : []),
+		].join(" · ");
+	};
+	const ref = useTickText<HTMLDivElement>(format, diff.cached === true, minuteClock);
+	if (diff.cached !== true && diff.truncated !== true) return null;
 	return (
-		// Below the list: it arrives with the patches, after the files, and above them would push them down.
-		<div className="shrink-0 truncate border-t border-edge px-3 py-1.5 text-2xs text-ink-muted">
-			{notes.join(" · ")}
+		<div ref={ref} className="shrink-0 truncate border-t border-edge px-3 py-1.5 text-2xs text-ink-muted">
+			{format(minuteClock.getSnapshot())}
 		</div>
 	);
 }
@@ -632,7 +674,7 @@ function Path({ file, status }: { readonly file: string; readonly status: Change
 			>
 				{letter[status]}
 			</span>
-			<span className={`shrink-0 font-medium ${statusColor[status]}`}>{name}</span>
+			<span className={`truncate font-medium ${statusColor[status]}`}>{name}</span>
 			<span className="sr-only">{status}</span>
 			{directory !== "" && (
 				// The embedding marks keep the path reading left to right inside the right-to-left cut.
@@ -666,7 +708,7 @@ function IconButton(props: {
 			title={props.label}
 			disabled={props.disabled}
 			onClick={props.onClick}
-			className="relative grid size-6 place-items-center rounded-md before:absolute before:-inset-y-1.5 before:content-[''] text-ink-muted outline-none transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-ink/8 aria-pressed:text-ink"
+			className="relative grid size-8 place-items-center rounded-md before:absolute before:inset-x-0 before:-inset-y-0.5 before:content-[''] text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-ink/8 aria-pressed:text-ink"
 		>
 			{props.children}
 		</button>
@@ -677,7 +719,7 @@ function IconButton(props: {
 function Message({ children, detail }: { readonly children: ReactNode; readonly detail?: string | undefined }) {
 	return (
 		<div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 text-center text-xs">
-			<p className="text-ink-secondary">{children}</p>
+			<p className="text-ui font-medium text-ink">{children}</p>
 			{detail !== undefined && <p className="max-w-md wrap-break-word text-ink-muted">{detail}</p>}
 		</div>
 	);

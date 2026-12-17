@@ -1,44 +1,52 @@
-import { CaretRightIcon, CircleNotchIcon, EyeIcon, FolderIcon, XIcon } from "@phosphor-icons/react";
-import { RegistryContext, useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
+import { ArrowDown, ArrowUpRight, ChevronRight, Clock, Eye, Folder, Forward, X } from "lucide-react";
+import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
-import { useBus, useEvents, useFrame, useShell, type WidgetProps } from "@codeworksh/widget/view";
+import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
-	type CSSProperties,
+	lazy,
 	memo,
 	type ReactNode,
+	Suspense,
 	use,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
 
 import { Logo } from "@/components/logo";
-import { observeVisibleAnimation } from "@/lib/visible";
 import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
-import { useModelName, useModelsNotice } from "@/components/model";
-import { threadAddress, threadRef } from "./address";
+import { useModelNameResolver, useModelsNotice } from "@/components/model";
+import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
+import { sessionAddress, threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
-import { changesAtom, menuThreads, useSettings } from "./menu";
+import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { Message } from "./message";
 import { Queue, trayCard } from "./queue";
-import { ProjectSettings } from "./settings";
 import { type Handoff, handoffs } from "./handoff";
+
+const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ default: m.ProjectSettings })));
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
-import { useNowSecond } from "../../hooks/now";
-import { serversAtom } from "../../kernel/servers";
+import { secondClock, useTickText } from "../../lib/clock";
+import { observeResize, observeVisibleAnimation } from "../../lib/observers";
+import { makeHost } from "../../kernel/host";
+import { machineReadOnlyAtom } from "../../kernel/servers";
+import { SessionPromptSeat } from "../../shell/interact";
+import { handoffProvenanceAtom, type HandoffProvenance } from "../../shell/uimcp";
+import { useTabActive } from "../../shell/pane";
 import { useStableCallback } from "../../hooks/stable";
 import { useListedSession } from "./projects";
 import { type Info, Json, type ThreadRef, threadKey, topics, type Update } from "./schema";
 
-const decodeReply = Schema.decodeUnknownOption(Json.Reply);
+const decodeFollowReply = Schema.decodeUnknownOption(Json.FollowReply);
 const decodeForked = Schema.decodeUnknownOption(Json.Forked);
 const encodeFork = Schema.encodeSync(Json.Fork);
 const decodeWindow = Schema.decodeUnknownOption(Json.Window);
@@ -54,22 +62,29 @@ const PAGE = 60;
 // Shared reading width for the transcript and floating composer.
 const contentWidth = "mx-auto w-full max-w-conversation";
 
-export function Session({ address, instanceId }: WidgetProps<unknown>) {
+export function Session({ address, paneId, compact = false }: ViewRenderProps) {
 	const thread = threadRef(address);
 	const key = thread === undefined ? (address ?? "") : threadKey(thread);
-	// The thread this frame showed before, so a switch can keep it in view while the next one loads.
+	// The thread this pane showed before, so a switch can keep it in view while the next one loads.
 	const [shown, setShown] = useState<{ readonly key: string; readonly previous?: string }>({ key });
 	if (shown.key !== key) setShown({ key, previous: shown.key });
-	useAtomMount(menuThreads);
-	const [settings, setSettings] = useSettings(instanceId);
+	const [settings, setSettings] = useSettings(paneId);
 	if (thread === undefined) return <p className="p-3 text-ink-muted">Not a session: {address}</p>;
 	// The thread stays mounted under its project's settings, so it comes back as it was left.
 	return (
 		<>
-			<div hidden={settings} className="h-full">
-				<Conversation key={key} thread={thread} instanceId={instanceId} previous={shown.previous} />
+			<div
+				hidden={settings}
+				inert={settings || undefined}
+				className={settings ? "paused-animations h-full" : "h-full"}
+			>
+				<Conversation key={key} thread={thread} paneId={paneId} compact={compact} previous={shown.previous} />
 			</div>
-			{settings && <ProjectSettings sessionId={thread.sessionId} onBack={() => setSettings(false)} />}
+			{settings && (
+				<Suspense fallback={null}>
+					<LazyProjectSettings sessionId={thread.sessionId} onBack={() => setSettings(false)} />
+				</Suspense>
+			)}
 		</>
 	);
 }
@@ -102,7 +117,8 @@ const isRunning = (state: Ready) => state.info.runState !== "idle";
  */
 const RECENT = 16;
 const RECENT_FOR_MS = 5 * 60_000;
-const recent = new Map<string, { readonly state: Ready; readonly at: number }>();
+const recent = new Map<string, { state: Ready; at: number }>();
+let recentTailKey: string | undefined;
 
 function remembered(key: string): State {
 	const entry = recent.get(key);
@@ -111,12 +127,44 @@ function remembered(key: string): State {
 }
 
 function remember(key: string, state: Ready) {
+	const existing = recent.get(key);
+	if (existing !== undefined && recentTailKey === key) {
+		existing.state = state;
+		existing.at = Date.now();
+		return;
+	}
 	recent.delete(key);
 	recent.set(key, { state, at: Date.now() });
+	recentTailKey = key;
 	for (const oldest of recent.keys()) {
 		if (recent.size <= RECENT) break;
 		recent.delete(oldest);
 	}
+}
+
+const inFlightPrefetch = new Set<string>();
+
+/** Hover/pointerdown intent prefetcher: warms `recent` in 1 RTT so clicking opens on frame 1. */
+export function prefetchSession(registry: AtomRegistry.AtomRegistry, thread: ThreadRef): void {
+	const key = threadKey(thread);
+	if (inFlightPrefetch.has(key)) return;
+	const existing = recent.get(key);
+	if (existing !== undefined && Date.now() - existing.at < 5_000) return;
+	inFlightPrefetch.add(key);
+	const host = makeHost({ registry, package: "codework", instanceId: "sidebar-prefetch" });
+	void host.bus
+		.request({ topic: topics.follow, payload: { ...thread, limit: PAGE } })
+		.then((res) => {
+			const reply = decodeFollowReply(res.payload);
+			if (Option.isSome(reply) && reply.value._tag === "Done" && reply.value.window?._tag === "Window") {
+				const { info, messages, more, queued, seq } = reply.value.window;
+				remember(key, { status: "ready", info, messages, more, queued, after: seq });
+			}
+		})
+		.catch(() => {})
+		.finally(() => {
+			inFlightPrefetch.delete(key);
+		});
 }
 
 /** A notice as the conversation shows it, dismissible when it reports an event rather than a state. */
@@ -164,7 +212,11 @@ const streamedText = (part: Part | undefined) =>
  * at 0 for a part not held yet, which it starts. Undefined drops it until the next checkpoint. A
  * part index past the held ones (a tool call between is not streamed) is padded with blank text.
  */
-const foldDelta = (parts: readonly Part[], { partIndex, kind, offset, delta }: LiveDelta): Part[] | undefined => {
+const foldDelta = (
+	parts: readonly Part[],
+	{ partIndex, kind, offset, delta }: LiveDelta,
+	mutable = false,
+): Part[] | undefined => {
 	const part = parts[partIndex];
 	const held = streamedText(part);
 	const starts = offset === 0 && (part === undefined || held === "");
@@ -174,78 +226,174 @@ const foldDelta = (parts: readonly Part[], { partIndex, kind, offset, delta }: L
 		kind === "text"
 			? { ...(part?.type === "text" ? part : { type: "text" as const }), text }
 			: { ...(part?.type === "thinking" ? part : { type: "thinking" as const }), thinking: text };
-	const padded = [...parts];
+	const padded = mutable ? (parts as Part[]) : [...parts];
 	while (padded.length < partIndex) padded.push({ type: "text", text: "" });
 	padded[partIndex] = next;
 	return padded;
 };
 
-const apply = (state: State, update: Update): State => {
-	if (state.status !== "ready") return state;
-	switch (update._tag) {
-		case "Info":
-			return { ...state, info: update.info };
-		case "Queue":
-			return { ...state, queued: update.queued };
-		case "Delta": {
-			const { entryId } = update.delta;
-			const index = state.messages.findIndex((message) => message.id === entryId);
-			const draft = state.messages[index];
-			if (draft === undefined) {
-				// The reply's row has not landed yet: its first deltas wait for it here.
-				const parts = foldDelta(state.early?.get(entryId) ?? [], update.delta);
-				return parts === undefined ? state : { ...state, early: new Map(state.early).set(entryId, parts) };
+// Records the single replaced index between two message arrays so quiet checks and O(1) lookups skip scanning.
+const arrayReplacements = new WeakMap<readonly HistoryEntry[], WeakMap<readonly HistoryEntry[], number>>();
+
+function recordReplacement(prev: readonly HistoryEntry[], next: readonly HistoryEntry[], index: number) {
+	let map = arrayReplacements.get(prev);
+	if (map === undefined) {
+		map = new WeakMap();
+		arrayReplacements.set(prev, map);
+	}
+	map.set(next, index);
+}
+
+const replacementIndexOf = (prev: readonly HistoryEntry[], next: readonly HistoryEntry[]) =>
+	arrayReplacements.get(prev)?.get(next);
+
+/** Applies a frame's update batch with at most one message-array copy and tail-first lookup. */
+const applyBatch = (state: State, batch: readonly Update[]): State => {
+	if (state.status !== "ready" || batch.length === 0) return state;
+	let info = state.info;
+	let queued = state.queued;
+	let early: ReadonlyMap<string, readonly Part[]> | undefined = state.early;
+	let earlyMutable: Map<string, readonly Part[]> | undefined;
+	let messages: HistoryEntry[] | undefined;
+	let clonedDrafts: WeakSet<HistoryEntry> | undefined;
+	let changed = false;
+	let replacedIndex: number | "many" = -1;
+	let lastHitId: string | undefined;
+	let lastHitIndex = -1;
+
+	const currentMessages = () => messages ?? state.messages;
+	const findIndex = (id: string) => {
+		const list = currentMessages();
+		if (id === lastHitId && list[lastHitIndex]?.id === id) return lastHitIndex;
+		for (let i = list.length - 1; i >= 0; i--) {
+			if (list[i]!.id === id) {
+				lastHitId = id;
+				lastHitIndex = i;
+				return i;
 			}
-			if (draft.state !== "draft") return state;
-			const parts = foldDelta(draft.parts, update.delta);
-			return parts === undefined ? state : { ...state, messages: state.messages.with(index, { ...draft, parts }) };
 		}
-		case "Message": {
-			const { id } = update.message;
-			const index = state.messages.findIndex((message) => message.id === id);
-			const oldest = state.messages[0];
-			// A message older than the window has not been paged in; its page will carry it.
-			if (index === -1 && state.more && oldest !== undefined && update.message.seq < oldest.seq) return state;
-			// A streamed draft can land just after the reply it belongs to ended; an ended reply stays ended.
-			const previous = state.messages[index];
-			if (previous !== undefined && update.message.state === "draft" && previous.state !== "draft") return state;
-			// Unchanged parts keep their objects, so their rows skip re-rendering as the message streams.
-			// A draft's checkpoint can trail the deltas already folded in, or that came before its row:
-			// the longer text is the newer, and parts started since it was taken stay.
-			const held = previous?.parts ?? state.early?.get(id);
-			const streaming = update.message.state === "draft" && (previous === undefined || previous.state === "draft");
-			const merged =
-				held === undefined
-					? update.message.parts
-					: update.message.parts.map((part, at) => {
-							const old = held[at];
-							if (old === undefined) return part;
-							return samePart(old, part) || (streaming && streamedPast(old, part)) ? old : part;
-						});
-			const message = {
-				...update.message,
-				parts: streaming && held !== undefined ? [...merged, ...held.slice(merged.length)] : merged,
-			};
-			let early = state.early;
-			if (early?.has(id) === true) {
-				const rest = new Map(early);
-				rest.delete(id);
-				early = rest;
+		return -1;
+	};
+	const noteReplace = (index: number) => {
+		if (replacedIndex === -1 || replacedIndex === index) replacedIndex = index;
+		else replacedIndex = "many";
+	};
+	const ensureMessages = () => {
+		messages ??= [...state.messages];
+		return messages;
+	};
+	const ensureEarly = () => {
+		if (earlyMutable === undefined) {
+			earlyMutable = new Map(early);
+			early = earlyMutable;
+		}
+		return earlyMutable;
+	};
+
+	for (const update of batch) {
+		switch (update._tag) {
+			case "Info":
+				if (update.info !== info) {
+					info = update.info;
+					changed = true;
+				}
+				break;
+			case "Queue":
+				if (update.queued !== queued) {
+					queued = update.queued;
+					changed = true;
+				}
+				break;
+			case "Delta": {
+				const { entryId } = update.delta;
+				const list = currentMessages();
+				const index = findIndex(entryId);
+				const draft = index === -1 ? undefined : list[index];
+				if (draft === undefined) {
+					// The reply's row has not landed yet: its first deltas wait for it here.
+					const parts = foldDelta(early?.get(entryId) ?? [], update.delta);
+					if (parts !== undefined) {
+						ensureEarly().set(entryId, parts);
+						changed = true;
+					}
+					break;
+				}
+				if (draft.state !== "draft") break;
+				const owned = clonedDrafts?.has(draft) === true;
+				const parts = foldDelta(draft.parts, update.delta, owned);
+				if (parts !== undefined) {
+					if (!owned) {
+						const nextDraft: HistoryEntry = { ...draft, parts };
+						ensureMessages()[index] = nextDraft;
+						clonedDrafts ??= new WeakSet();
+						clonedDrafts.add(nextDraft);
+					}
+					noteReplace(index);
+					changed = true;
+				}
+				break;
 			}
-			return {
-				...state,
-				...(early === undefined ? {} : { early }),
-				messages: previous === undefined ? [...state.messages, message] : state.messages.with(index, message),
-				// Promoted: it is in the conversation now, whatever the next queue update says.
-				queued: state.queued.some((prompt) => prompt.id === id)
-					? state.queued.filter((prompt) => prompt.id !== id)
-					: state.queued,
-			};
+			case "Message": {
+				const { id } = update.message;
+				const list = currentMessages();
+				const index = findIndex(id);
+				const oldest = list[0];
+				// A message older than the window has not been paged in; its page will carry it.
+				if (index === -1 && state.more && oldest !== undefined && update.message.seq < oldest.seq) break;
+				// A streamed draft can land just after the reply it belongs to ended; an ended reply stays ended.
+				const previous = index === -1 ? undefined : list[index];
+				if (previous !== undefined && update.message.state === "draft" && previous.state !== "draft") break;
+				const held = previous?.parts ?? early?.get(id);
+				const streaming =
+					update.message.state === "draft" && (previous === undefined || previous.state === "draft");
+				const merged =
+					held === undefined
+						? update.message.parts
+						: update.message.parts.map((part, at) => {
+								const old = held[at];
+								if (old === undefined) return part;
+								return samePart(old, part) || (streaming && streamedPast(old, part)) ? old : part;
+							});
+				const message = {
+					...update.message,
+					parts: streaming && held !== undefined ? [...merged, ...held.slice(merged.length)] : merged,
+				};
+				if (early?.has(id) === true) ensureEarly().delete(id);
+				const target = ensureMessages();
+				if (previous === undefined) {
+					lastHitId = id;
+					lastHitIndex = target.length;
+					target.push(message);
+					replacedIndex = "many";
+				} else {
+					target[index] = message;
+					noteReplace(index);
+				}
+				if (queued.some((prompt) => prompt.id === id)) {
+					queued = queued.filter((prompt) => prompt.id !== id);
+				}
+				changed = true;
+				break;
+			}
 		}
 	}
+
+	if (!changed) return state;
+	const nextMessages = messages ?? state.messages;
+	if (typeof replacedIndex === "number" && replacedIndex >= 0 && nextMessages.length === state.messages.length) {
+		recordReplacement(state.messages, nextMessages, replacedIndex);
+	}
+	return {
+		...state,
+		info,
+		queued,
+		...(early === undefined ? {} : { early }),
+		messages: nextMessages,
+	};
 };
 
-const blank = (text: string) => text.trim() === "";
+// Short-circuits on the first non-whitespace char instead of allocating a trimmed copy of a long streaming draft.
+const hasNonSpace = (text: string) => /\S/.test(text);
 
 /** Whether `next` only grows text a draft already had: the same parts, each as blank as before. */
 const streamedInto = (previous: HistoryEntry, next: HistoryEntry) =>
@@ -257,41 +405,72 @@ const streamedInto = (previous: HistoryEntry, next: HistoryEntry) =>
 	previous.parts.every((part, at) => {
 		const other = next.parts[at]!;
 		if (part === other) return true;
-		if (part.type === "text" && other.type === "text") return blank(part.text) === blank(other.text);
+		if (part.type === "text" && other.type === "text") return hasNonSpace(part.text) === hasNonSpace(other.text);
 		return (
 			part.type === "thinking" &&
 			other.type === "thinking" &&
 			part.redacted === other.redacted &&
-			blank(part.thinking) === blank(other.thinking)
+			hasNonSpace(part.thinking) === hasNonSpace(other.thinking)
 		);
 	});
 
 /** Whether `next` differs from `previous` only by text streamed into its drafts. */
-const sameStructure = (previous: State, next: State) =>
-	previous === next ||
-	(previous.status === "ready" &&
-		next.status === "ready" &&
-		previous.info === next.info &&
-		previous.more === next.more &&
-		previous.queued === next.queued &&
-		previous.after === next.after &&
-		previous.messages.length === next.messages.length &&
-		previous.messages.every(
-			(message, at) => message === next.messages[at] || streamedInto(message, next.messages[at]!),
-		));
+const sameStructure = (previous: State, next: State) => {
+	if (previous === next) return true;
+	if (
+		previous.status !== "ready" ||
+		next.status !== "ready" ||
+		previous.info !== next.info ||
+		previous.more !== next.more ||
+		previous.queued !== next.queued ||
+		previous.after !== next.after ||
+		previous.messages.length !== next.messages.length
+	)
+		return false;
+	const replaced = replacementIndexOf(previous.messages, next.messages);
+	if (replaced !== undefined) {
+		const a = previous.messages[replaced]!;
+		const b = next.messages[replaced]!;
+		return a === b || streamedInto(a, b);
+	}
+	return previous.messages.every(
+		(message, at) => message === next.messages[at] || streamedInto(message, next.messages[at]!),
+	);
+};
 
 /**
  * A conversation as it streams. `quiet` holds while only a draft's text grows, so the transcript
- * re-renders on structure alone; a streaming row reads its own text through `message`.
+ * re-renders on structure alone; a streaming row reads its own text in O(1) through `message`.
  */
 function conversationStore(initial: State) {
 	const live = Atom.make<State>(initial);
 	const quiet = Atom.make((get) => get(live)).pipe(Atom.withEquality(sameStructure));
+	let indexedMessages: readonly HistoryEntry[] | undefined;
+	const indexById = new Map<string, number>();
+	const lookup = (messages: readonly HistoryEntry[], id: string): HistoryEntry | undefined => {
+		if (indexedMessages !== messages) {
+			const replaced = indexedMessages === undefined ? undefined : replacementIndexOf(indexedMessages, messages);
+			if (replaced !== undefined && indexedMessages![replaced]?.id === messages[replaced]?.id) {
+				indexedMessages = messages;
+			} else if (replaced !== undefined) {
+				const prevId = indexedMessages![replaced]?.id;
+				if (prevId !== undefined) indexById.delete(prevId);
+				indexById.set(messages[replaced]!.id, replaced);
+				indexedMessages = messages;
+			} else {
+				indexById.clear();
+				for (let i = 0; i < messages.length; i++) indexById.set(messages[i]!.id, i);
+				indexedMessages = messages;
+			}
+		}
+		const at = indexById.get(id);
+		return at === undefined ? undefined : messages[at];
+	};
 	const message = Atom.family((id: string) =>
 		Atom.make((get) => {
 			const state = get(live);
-			return state.status === "ready" ? state.messages.find((entry) => entry.id === id) : undefined;
-		}),
+			return state.status === "ready" ? lookup(state.messages, id) : undefined;
+		}).pipe(Atom.setIdleTTL(0)),
 	);
 	return { live, quiet, message };
 }
@@ -307,9 +486,23 @@ const StreamedContext = createContext<(id: string) => Atom.Atom<HistoryEntry | u
 
 /** A reply's answer (its text parts, as one), or the text of its part `at`. */
 function textOf(reply: HistoryEntry, at?: number) {
-	if (at === undefined) return reply.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
-	const part = reply.parts[at];
-	return part?.type === "thinking" ? part.thinking : part?.type === "text" ? part.text : "";
+	if (at !== undefined) {
+		const part = reply.parts[at];
+		return part?.type === "thinking" ? part.thinking : part?.type === "text" ? part.text : "";
+	}
+	// Fast path for the common 0- or 1-text-part reply: avoids allocating arrays on every streaming delta.
+	let first: string | undefined;
+	let joined: string[] | undefined;
+	for (const part of reply.parts) {
+		if (part.type !== "text") continue;
+		if (first === undefined) {
+			first = part.text;
+		} else {
+			joined ??= [first];
+			joined.push(part.text);
+		}
+	}
+	return joined === undefined ? (first ?? "") : joined.join("\n\n");
 }
 
 /**
@@ -362,9 +555,13 @@ function useConversation(thread: ThreadRef) {
 			if (active) setState({ status: "failed", message });
 		};
 		void (async () => {
-			const reply = decodeReply((await bus.request({ topic: topics.follow, payload: thread })).payload);
+			const reply = decodeFollowReply(
+				(await bus.request({ topic: topics.follow, payload: { ...thread, limit: PAGE } })).payload,
+			);
 			if (Option.isSome(reply) && reply.value._tag === "Failed") return fail(reply.value.message);
-			const window = await page(undefined);
+			// 1-RTT fast path: follow reply embeds the initial Window when the backend supports `limit`.
+			const embedded = Option.isSome(reply) && reply.value._tag === "Done" ? reply.value.window : undefined;
+			const window = embedded ?? (await page(undefined));
 			if (window === undefined) return fail(`Could not load session ${threadKey(thread)}.`);
 			if (window._tag === "Failed") return fail(window.message);
 			const { info, messages, more, queued, seq } = window;
@@ -376,30 +573,63 @@ function useConversation(thread: ThreadRef) {
 	}, [bus, thread, page]);
 
 	const after = state.status === "ready" ? state.after : undefined;
-	// Updates that arrive within a frame apply together, in one render, instead of one render each.
+	const tabActive = useTabActive();
+	const tabActiveRef = useRef(tabActive);
+	useLayoutEffect(() => {
+		tabActiveRef.current = tabActive;
+	}, [tabActive]);
+
+	// Updates that arrive within a frame apply together in one render.
+	// While a tab is hidden in the LRU cache (or window hidden), deltas buffer with 0 rAF / 0 React commits
+	// and flush atomically in a single frame the instant the tab becomes active again.
 	const pending = useRef<Update[]>([]);
 	const scheduled = useRef<() => void>(undefined);
+
+	const flushPending = useStableCallback(() => {
+		scheduled.current?.();
+		scheduled.current = undefined;
+		const batch = pending.current;
+		if (batch.length === 0) return;
+		pending.current = [];
+		setState((current) => applyBatch(current, batch));
+	});
+
 	useEffect(() => () => scheduled.current?.(), []);
+
+	// Flush buffered deltas immediately when this tab is revealed or the window becomes visible.
+	useEffect(() => {
+		if (tabActive && !document.hidden && pending.current.length > 0) {
+			flushPending();
+		}
+		if (!tabActive) return;
+		const onVisibility = () => {
+			if (!document.hidden && tabActiveRef.current && pending.current.length > 0) {
+				flushPending();
+			}
+		};
+		document.addEventListener("visibilitychange", onVisibility);
+		return () => document.removeEventListener("visibilitychange", onVisibility);
+	}, [tabActive, flushPending]);
+
 	useEvents(after === undefined ? undefined : { topics: [topics.thread(threadKey(thread))], after }, (item) => {
 		if ("_tag" in item) return;
 		const update = decodeUpdate(item.payload);
 		if (Option.isNone(update)) return;
 		pending.current.push(update.value);
-		if (scheduled.current !== undefined) return;
-		const run = () => {
-			scheduled.current = undefined;
-			const batch = pending.current;
-			pending.current = [];
-			setState((current) => batch.reduce(apply, current));
-		};
-		// A hidden window gets no animation frames, so updates still land, just less often.
+		// Inactive background tabs stay completely idle (0 rAF, 0 React renders) while buffering every update.
+		if (!tabActiveRef.current) return;
+		// When the OS window is occluded/hidden, skip high-frequency text deltas (0 streaming GPU/CPU work),
+		// but still commit low-frequency durable updates (`Message`, `Info`, `Queue`, `Removed`) via timer.
 		if (document.hidden) {
-			const timer = setTimeout(run, 50);
+			if (update.value._tag === "Delta") return;
+			if (scheduled.current !== undefined) return;
+			const timer = setTimeout(flushPending, 0);
 			scheduled.current = () => clearTimeout(timer);
-		} else {
-			const frame = requestAnimationFrame(run);
-			scheduled.current = () => cancelAnimationFrame(frame);
+			return;
 		}
+		if (scheduled.current !== undefined) return;
+		const frame = requestAnimationFrame(flushPending);
+		scheduled.current = () => cancelAnimationFrame(frame);
 	});
 
 	const oldest = state.status === "ready" && state.more ? state.messages[0]?.seq : undefined;
@@ -424,6 +654,12 @@ function useConversation(thread: ThreadRef) {
 	return { state, loadOlder, message: store.message };
 }
 
+const emptySkillMap: ReadonlyMap<string, SkillOption> = new Map();
+const SkillsContext = createContext<ReadonlyMap<string, SkillOption>>(emptySkillMap);
+const InspectSkillContext = createContext<((entryId: string, name: string, hidden: boolean) => void) | undefined>(
+	undefined,
+);
+
 /** A sent prompt as the conversation shows it until the backend echoes it. */
 const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
 	id: prompt.id,
@@ -433,21 +669,25 @@ const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
 	state: "committed",
 	createdAt: prompt.createdAt,
 	updatedAt: prompt.createdAt,
-	parts: [{ type: "text", text: prompt.text }],
+	parts: [
+		...(prompt.skills ?? []).map((name) => ({ type: "skill" as const, name })),
+		{ type: "text", text: prompt.text },
+	],
 	size: 0,
 });
 
 function Conversation({
 	thread,
-	instanceId,
+	paneId,
+	compact,
 	previous,
 }: {
 	readonly thread: ThreadRef;
-	readonly instanceId: string;
+	readonly paneId: string;
+	readonly compact: boolean;
 	/** The thread shown before this one; its last state stands in, inert, while this one loads. */
 	readonly previous: string | undefined;
 }) {
-	const { setTitle, setIcon, setTab } = useFrame();
 	const { state: loaded, loadOlder, message } = useConversation(thread);
 	const slow = useSlow(loaded.status === "loading");
 	// Prompts sent while idle, shown before the backend echoes them: it queues a prompt before the
@@ -470,8 +710,12 @@ function Conversation({
 	const run = loaded.status === "ready" ? loaded : undefined;
 	const failure = run?.info.failure;
 	const machineId = run?.info.machineId;
+	const projectId = run?.info.project?.id;
 	const spaceId = run?.info.spaceId;
+	const skills = useSpaceSkills(machineId, projectId, spaceId);
+	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
+	const setInspectedSkill = useAtomSet(inspectedSkillAtom(threadKey(thread)));
 	useEffect(() => {
 		if (machineId !== undefined && spaceId !== undefined) setChanges(changesAddress(machineId, spaceId));
 	}, [machineId, spaceId, setChanges]);
@@ -520,6 +764,17 @@ function Conversation({
 	// A fork opens in a frame of its own once the backend answers, by then in app.db.
 	const bus = useBus();
 	const shell = useShell();
+	const inspectSkill = useStableCallback((entryId: string, name: string, hidden: boolean) => {
+		if (sent.some((message) => message.id === entryId)) return;
+		setInspectedSkill({
+			sessionId: thread.sessionId,
+			...(thread.threadId === undefined ? {} : { threadId: thread.threadId }),
+			entryId,
+			name,
+			hidden,
+		});
+		shell.open("codework://skill", { where: "right", focus: true });
+	});
 	const [forkError, setForkError] = useState<string>();
 	const forkAt = useStableCallback((entry: HistoryEntry) => {
 		// A prompt this window sent and app.db holds only as a stand-in has no place to fork at yet.
@@ -531,7 +786,10 @@ function Conversation({
 			.catch(() => undefined)
 			.then((forked) => {
 				if (forked?._tag === "Forked")
-					shell.open(threadAddress({ sessionId: thread.sessionId, threadId: forked.threadId }), { mode: "new" });
+					shell.open(threadAddress({ sessionId: thread.sessionId, threadId: forked.threadId }), {
+						where: "split-right",
+						focus: true,
+					});
 				else setForkError(forked?.message ?? "The CodeWork server is not reachable.");
 			});
 	});
@@ -542,22 +800,20 @@ function Conversation({
 	const project = listed?.project ?? (state.status === "ready" ? state.info.project : undefined);
 	const projectName = project?.name;
 
-	const [settings] = useSettings(instanceId);
-	useEffect(() => {
-		if (settings) {
-			setTitle("Settings", projectName);
-			setTab(projectName === undefined ? "Settings" : `${projectName} / Settings`);
-			return;
-		}
-		if (title === undefined) return;
-		// The project leads, so sessions from different projects tell apart at a glance.
-		setTitle(title, projectName);
-		// The project's folder icon, as in the sessions sidebar. The run's state shows on the tab
-		// just above, so the frame does not repeat it.
-		if (projectName !== undefined) setIcon(<FolderIcon size={14} className="shrink-0 text-ink-muted" aria-hidden />);
-		// While focused, the tab reads as this session: its project, then its title.
-		setTab(projectName === undefined ? title : `${projectName} / ${title}`);
-	}, [settings, title, projectName, setTitle, setIcon, setTab]);
+	const [settings] = useSettings(paneId);
+	const computedTitle = settings
+		? projectName === undefined
+			? "Settings"
+			: `${projectName} / Settings`
+		: title === undefined
+			? undefined
+			: projectName === undefined
+				? title
+				: `${projectName} / ${title}`;
+	useViewMeta({
+		...(computedTitle === undefined ? {} : { title: computedTitle }),
+		icon: Folder,
+	});
 
 	// Models that can't be listed first: a state that clears itself, so it can't be dismissed. Then a
 	// refused send, else why the last run failed; dismissing hides that one notice only.
@@ -567,8 +823,13 @@ function Conversation({
 	);
 	const [sendError, setSendError] = useState<string>();
 	// A queued prompt taken back to edit; the composer puts its text above the draft.
-	const [restored, setRestored] = useState<{ readonly text: string; readonly key: number }>();
-	const restore = (text: string) => setRestored((current) => ({ text, key: (current?.key ?? 0) + 1 }));
+	const [restored, setRestored] = useState<{
+		readonly text: string;
+		readonly skills?: ReadonlyArray<string>;
+		readonly key: number;
+	}>();
+	const restore = (prompt: { readonly text: string; readonly skills?: ReadonlyArray<string> }) =>
+		setRestored((current) => ({ ...prompt, key: (current?.key ?? 0) + 1 }));
 	const [dismissed, setDismissed] = useState<Notice>();
 	const notice: Notice | undefined =
 		sendError !== undefined
@@ -607,52 +868,89 @@ function Conversation({
 		if (element === null) return;
 		const sync = () => {
 			const height = element.getBoundingClientRect().height;
-			lastInset = Math.ceil(height);
-			setInset(lastInset);
+			// Hidden LRU tabs report height === 0; guard so `lastInset` never collapses.
+			if (height === 0) return;
+			const next = Math.ceil(height);
+			if (next !== lastInset) lastInset = next;
+			setInset(next);
 		};
 		sync();
-		const observer = new ResizeObserver(sync);
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeResize(element, sync);
 	}, [state.status]);
 
-	const serversResult = useAtomValue(serversAtom);
 	// A thread not shown lately keeps the one before it in view, inert, for a quick load.
 	const stand =
 		state.status === "loading" && !slow && previous !== undefined ? recent.get(previous)?.state : undefined;
 	const view = stand ?? state;
+	const viewMachineId = view.status === "ready" ? view.info.machineId : "";
+	const readOnly = useAtomValue(machineReadOnlyAtom(viewMachineId));
 	if (view.status === "loading") return <Loading prompt={sent[0]} />;
 	if (view.status === "failed") return <p className="p-3 text-ink-muted">{view.message}</p>;
-	const server = AsyncResult.isSuccess(serversResult)
-		? serversResult.value.find((row) => row.id === view.info.machineId)
-		: undefined;
-	const readOnly = server?.kind === "remote" && server.accessMode === "member";
 	const running = isRunning(view);
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
-			<StreamedContext value={message}>
-				<ForkContext value={readOnly ? undefined : forkAt}>
-					<Transcript
-						key={stand === undefined ? "own" : "stand"}
-						state={view}
-						running={running}
-						phase={stand === undefined ? phase : view.info.runState}
-						loadOlder={loadOlder}
-						inset={inset}
-					/>
-				</ForkContext>
-			</StreamedContext>
+			{!compact && (
+				<div className="flex h-pane shrink-0 items-center justify-between gap-2 border-b border-edge px-3 select-none">
+					<div className="flex min-w-0 items-center gap-1.5 text-xs">
+						{projectName !== undefined && (
+							<>
+								<Folder size={13} className="shrink-0 text-ink-muted" aria-hidden />
+								<span className="max-w-44 shrink-0 truncate text-ink-muted">{projectName}</span>
+								<span className="shrink-0 text-ink-muted/45">/</span>
+							</>
+						)}
+						<span className="min-w-0 truncate font-medium text-ink">{title ?? "Session"}</span>
+					</div>
+					<div className="flex shrink-0 items-center gap-1">
+						<Slot
+							name="session.header"
+							props={{
+								sessionId: thread.sessionId,
+								...(thread.threadId === undefined ? {} : { threadId: thread.threadId }),
+								...(view.info.machineId === undefined ? {} : { machineId: view.info.machineId }),
+								...(view.info.project?.id === undefined ? {} : { projectId: view.info.project.id }),
+								...(view.info.spaceId === undefined ? {} : { spaceId: view.info.spaceId }),
+								compact: false,
+								readOnly,
+							}}
+						/>
+					</div>
+				</div>
+			)}
+			<SkillsContext value={skillMap}>
+				<InspectSkillContext value={inspectSkill}>
+					<StreamedContext value={message}>
+						<ForkContext value={readOnly ? undefined : forkAt}>
+							<Transcript
+								key={stand === undefined ? "own" : "stand"}
+								state={view}
+								running={running}
+								phase={stand === undefined ? phase : view.info.runState}
+								loadOlder={loadOlder}
+								inset={inset}
+							/>
+						</ForkContext>
+					</StreamedContext>
+				</InspectSkillContext>
+			</SkillsContext>
+			{/* Feathered fade behind the docked composer without backdrop-filter so live streaming never re-blurs every frame. */}
+			<div
+				aria-hidden
+				style={{ height: inset + 40 }}
+				className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-frame from-68% via-frame/92 via-84% to-transparent"
+			/>
 			<div
 				ref={composer}
 				className={`${contentWidth} pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pb-3 *:pointer-events-auto`}
 			>
 				{readOnly ? (
-					<div className="flex items-center justify-center gap-2 rounded-xl border border-edge bg-frame-top/95 px-4 py-2.5 text-xs text-ink-muted shadow-(--cw-card-shadow) backdrop-blur-xs">
-						<EyeIcon size={14} aria-hidden />
+					<div className="flex items-center justify-center gap-2 rounded-md border border-edge bg-frame-top px-4 py-2.5 text-xs text-ink-muted">
+						<Eye size={14} aria-hidden />
 						<span>View-only session from a shared workspace machine</span>
 					</div>
 				) : (
 					<>
+						<SessionPromptSeat sessionId={thread.sessionId} />
 						{/* Idle too: prompts left waiting by a stop or a failure run with the next message, so they stay in view. */}
 						{view.queued.length > 0 && (
 							<Queue
@@ -675,7 +973,7 @@ function Conversation({
 						)}
 						<SessionComposer
 							thread={thread}
-							instanceId={instanceId}
+							paneId={paneId}
 							running={running}
 							stopping={phase === "stopping"}
 							info={view.info}
@@ -683,6 +981,7 @@ function Conversation({
 							onSending={sending}
 							onUnsent={unsent}
 							restored={restored}
+							skills={skills}
 						/>
 					</>
 				)}
@@ -729,24 +1028,28 @@ function Loading({ prompt }: { readonly prompt: HistoryEntry | undefined }) {
  * (see `.loading-caret`). It runs only while on screen and its window is shown.
  */
 function LoadingCaret() {
-	return (
-		<span
-			ref={observeVisibleAnimation}
-			role="status"
-			aria-label="Loading messages"
-			className="loading-caret block h-4 w-2 rounded-[2px] bg-ink"
-		/>
-	);
+	return <span role="status" aria-label="Loading messages" className="block h-4 w-2 bg-ink-muted" />;
 }
 
 const turnKey = (turn: Turn) => turn.user?.id ?? turn.replies[0]?.id ?? "empty";
+const createTurnKeyExtractor = () => (turn: Turn) => turnKey(turn);
 
-// LegendList averages sizes by type; length buckets prevent inflated estimates and nested-update loops.
+function entryWeight(entry: HistoryEntry): number {
+	let weight = 0;
+	for (const part of entry.parts) {
+		if (part.type === "text") weight += part.text.length;
+		else if (part.type === "thinking") weight += part.thinking.length;
+		else if (part.type === "toolCall") weight += 240;
+	}
+	return weight;
+}
+
+// LegendList averages sizes by type; bucket short/medium turns and isolate large ones (>= 4k) so they don't skew averages.
 function turnType(turn: Turn) {
-	const length =
-		(turn.user === undefined ? 0 : textOf(turn.user).length) +
-		turn.replies.reduce((sum, reply) => sum + textOf(reply).length, 0);
-	return `turn:${Math.max(0, Math.floor(Math.log2(length / 1000)))}`;
+	let length = turn.user === undefined ? 0 : entryWeight(turn.user);
+	for (const reply of turn.replies) length += entryWeight(reply);
+	const bucket = Math.max(0, Math.floor(Math.log2(length / 1000)));
+	return bucket < 2 ? `turn:${bucket}` : `turn:${turnKey(turn)}`;
 }
 
 const PROMPT_JUST_SENT_MS = 1500;
@@ -774,22 +1077,35 @@ function Transcript({
 	/** The composer overlay's height. */
 	readonly inset: number;
 }) {
-	const [scrolled, setScrolled] = useState(false);
-	const modelName = useModelName(state.info.hostDir, state.info.model, state.info.machineId);
+	// Per-mount keyExtractor lets LegendList's WeakMap size cache GC unmounted conversations.
+	const [keyExtractor] = useState(createTurnKeyExtractor);
+	const resolveModelName = useModelNameResolver(state.info.hostDir, state.info.machineId);
+	const fallbackModelName = resolveModelName(state.info.model);
 	const turns = useTurns(state.messages);
 	const lastUser = turns.at(-1)?.user;
 	// oxlint-disable-next-line react/purity -- useFollow reads what this decides on mount only.
 	const sentAgo = lastUser === undefined ? Infinity : Date.now() - lastUser.createdAt;
-	const { ref, onLoad, onScroll, anchoredEndSpace, maintainScrollAtEnd, pending, settled } = useFollow({
-		lastUserId: lastUser?.id,
-		anchored: running || sentAgo < PROMPT_RECENT_MS,
-		// The start page's first prompt, handed over with the new session.
-		rise: running && turns.length === 1 && sentAgo < PROMPT_JUST_SENT_MS,
-		running,
-		inset,
-		anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
-	});
-	const extraData = { phase, modelName, pending };
+	const { ref, onLoad, onScroll, following, scrollToBottom, anchoredEndSpace, maintainScrollAtEnd, pending, settled } =
+		useFollow({
+			lastUserId: lastUser?.id,
+			anchored: running || sentAgo < PROMPT_RECENT_MS,
+			// The start page's first prompt, handed over with the new session.
+			rise: running && turns.length === 1 && sentAgo < PROMPT_JUST_SENT_MS,
+			running,
+			inset,
+			anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
+		});
+	// Debounce showing the scroll-to-bottom pill (150ms) so momentary bumps never flash; hide immediately.
+	const [showJump, setShowJump] = useState(false);
+	useEffect(() => {
+		if (following || !settled) {
+			setShowJump(false);
+			return;
+		}
+		const timer = setTimeout(() => setShowJump(true), 150);
+		return () => clearTimeout(timer);
+	}, [following, settled]);
+	const extraData = useMemo(() => ({ phase, fallbackModelName, pending }), [phase, fallbackModelName, pending]);
 
 	if (turns.length === 0)
 		return (
@@ -797,44 +1113,61 @@ function Transcript({
 				<p className="text-center text-body text-ink-muted">Send a message to start the conversation.</p>
 			</div>
 		);
-	const renderItem = ({ item, index }: LegendListRenderItemProps<Turn>) => (
-		<TurnView
-			turn={item}
-			phase={index === turns.length - 1 ? phase : "idle"}
-			pending={item.user !== undefined && item.user.id === pending}
-			modelName={modelName}
-		/>
-	);
+	const renderItem = ({ item, index }: LegendListRenderItemProps<Turn>) => {
+		const turnModel = item.replies.find((reply) => reply.model !== undefined)?.model;
+		const turnModelName = turnModel !== undefined ? resolveModelName(turnModel) : fallbackModelName;
+		return (
+			<TurnView
+				turn={item}
+				phase={index === turns.length - 1 ? phase : "idle"}
+				pending={item.user !== undefined && item.user.id === pending}
+				modelName={turnModelName}
+			/>
+		);
+	};
 	return (
-		<LegendList<Turn>
-			ref={ref}
-			style={{ "--composer-height": `${inset}px` } as CSSProperties}
-			data={turns}
-			extraData={extraData}
-			keyExtractor={turnKey}
-			getItemType={turnType}
-			renderItem={renderItem}
-			estimatedItemSize={90}
-			recycleItems={false}
-			initialScrollAtEnd
-			onLoad={onLoad}
-			{...(anchoredEndSpace === undefined ? {} : { anchoredEndSpace })}
-			contentInsetEndAdjustment={anchoredEndSpace === undefined ? 0 : inset}
-			maintainScrollAtEnd={maintainScrollAtEnd}
-			maintainScrollAtEndThreshold={1}
-			maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
-			onStartReached={state.more ? loadOlder : undefined}
-			onScroll={(event) => {
-				onScroll();
-				setScrolled(event.nativeEvent.contentOffset.y > 1);
-			}}
-			tabIndex={0}
-			aria-label="Conversation"
-			data-settled={settled}
-			className={`session-transcript min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${scrolled ? "session-transcript-scrolled" : ""} ${settled ? "" : "invisible"}`}
-			ListHeaderComponent={TRANSCRIPT_HEADER}
-			ListFooterComponent={<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />}
-		/>
+		<>
+			<LegendList<Turn>
+				ref={ref}
+				data={turns}
+				extraData={extraData}
+				keyExtractor={keyExtractor}
+				getItemType={turnType}
+				renderItem={renderItem}
+				estimatedItemSize={90}
+				recycleItems={false}
+				showsHorizontalScrollIndicator={false}
+				initialScrollAtEnd
+				onLoad={onLoad}
+				{...(anchoredEndSpace === undefined ? {} : { anchoredEndSpace })}
+				contentInsetEndAdjustment={anchoredEndSpace === undefined ? 0 : inset}
+				maintainScrollAtEnd={maintainScrollAtEnd}
+				maintainScrollAtEndThreshold={1}
+				maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
+				onStartReached={state.more ? loadOlder : undefined}
+				onScroll={onScroll}
+				tabIndex={0}
+				aria-label="Conversation"
+				data-settled={settled}
+				className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${settled ? "" : "invisible"}`}
+				ListHeaderComponent={TRANSCRIPT_HEADER}
+				ListFooterComponent={
+					<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />
+				}
+			/>
+			{showJump && (
+				<button
+					type="button"
+					aria-label="Scroll to bottom"
+					title="Scroll to bottom"
+					onClick={scrollToBottom}
+					style={{ bottom: inset + 12 }}
+					className="absolute left-1/2 z-[8] grid size-8 -translate-x-1/2 place-items-center rounded-full border border-edge bg-frame-top text-ink shadow-(--cw-menu-shadow) outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<ArrowDown className="size-4" aria-hidden />
+				</button>
+			)}
+		</>
 	);
 }
 
@@ -922,16 +1255,8 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 	const ended = active ? undefined : endOf(turn.replies);
 
 	return (
-		<section
-			data-prompt-pending={pending || undefined}
-			className={`transcript-turn ${contentWidth} flex flex-col pt-2 pb-2 text-body`}
-		>
-			{user !== undefined && (
-				<UserMessage
-					entry={user}
-					onFork={forkAt !== undefined && forkable(user) ? () => forkAt(user) : undefined}
-				/>
-			)}
+		<section data-prompt-pending={pending || undefined} className={`${contentWidth} flex flex-col pt-2 pb-4`}>
+			{user !== undefined && <UserMessage entry={user} />}
 			{(work.length > 0 || working || answer || interrupted || failed) && (
 				<Message
 					role="assistant"
@@ -952,7 +1277,11 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 					{last?.error !== undefined ? (
 						<p className="px-4 py-1 text-xs text-destructive">{last.error}</p>
 					) : (
-						interrupted && <p className="px-4 py-1 text-xs text-ink-muted">Interrupted</p>
+						interrupted && (
+							<p className="flex items-center gap-1.5 px-4 py-1 text-xs text-ink-muted before:size-1.5 before:rounded-full before:bg-warning">
+								Interrupted
+							</p>
+						)
 					)}
 				</Message>
 			)}
@@ -964,17 +1293,48 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 	const text = useStreamed(reply);
 	return (
 		<div className="min-w-0 px-4 pt-1 pb-1">
-			<Markdown text={text} streaming={reply.state === "draft"} />
+			<Markdown text={text} streaming={reply.state === "draft"} streamId={reply.id} />
 		</div>
 	);
 }
 
-function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly onFork: (() => void) | undefined }) {
+function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
+	const kv = useKv();
+	const shell = useShell();
+	const skillMap = use(SkillsContext);
+	const inspectSkill = use(InspectSkillContext);
+	const canInspectSkill = inspectSkill !== undefined && entry.seq !== Number.MAX_SAFE_INTEGER;
+	const liveProvenance = useAtomValue(handoffProvenanceAtom, (map) => map.get(entry.id));
+	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
 	const [expanded, setExpanded] = useState(false);
 	const [overflows, setOverflows] = useState(false);
 	const textRef = useRef<HTMLParagraphElement>(null);
 	const text = entry.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
+	const skillNames = useMemo(
+		() => entry.parts.flatMap((part) => (part.type === "skill" ? [part.name] : [])),
+		[entry.parts],
+	);
+	const mentions = useMemo(() => splitSkillMentions(text, skillNames), [text, skillNames]);
 	const images = entry.parts.filter((part) => part.type === "image").length;
+	useEffect(() => {
+		if (liveProvenance !== undefined) return;
+		let active = true;
+		void kv.get(`handoff/${entry.id}`).then((raw) => {
+			if (!active || raw === undefined || typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
+			const rec = raw as Record<string, unknown>;
+			if (typeof rec.fromSessionId === "string" && typeof rec.fromTitle === "string") {
+				setStoredProvenance({
+					fromSessionId: rec.fromSessionId,
+					fromTitle: rec.fromTitle,
+					hop: typeof rec.hop === "number" ? rec.hop : 1,
+				});
+			}
+		});
+		return () => {
+			active = false;
+		};
+	}, [kv, entry.id, liveProvenance]);
+	const provenance = liveProvenance ?? storedProvenance;
 	useEffect(() => {
 		const element = textRef.current;
 		if (element === null || text === "") {
@@ -985,18 +1345,62 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 			if (!expanded) setOverflows(element.scrollHeight > element.clientHeight + 1);
 		};
 		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(element);
-		return () => observer.disconnect();
+		return observeResize(element, measure);
 	}, [text, expanded]);
 	return (
-		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text} onFork={onFork}>
+		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text}>
+			{provenance !== undefined && (
+				<HandoffQuote
+					provenance={provenance}
+					onOpen={(split) =>
+						shell.open(sessionAddress(provenance.fromSessionId), {
+							where: split ? "split-right" : "tab",
+							focus: true,
+						})
+					}
+				/>
+			)}
+			{mentions.unmatched.length > 0 && (
+				<div className="mb-1.5 flex flex-wrap items-center gap-1">
+					{mentions.unmatched.map((name) => {
+						const skill = skillMap.get(name);
+						return (
+							<SkillInspectPopover
+								key={name}
+								name={name}
+								skill={skill}
+								{...(canInspectSkill
+									? { onViewInstructions: () => inspectSkill(entry.id, name, skill?.hidden === true) }
+									: {})}
+							/>
+						);
+					})}
+				</div>
+			)}
 			{text !== "" && (
 				<p
 					ref={textRef}
 					className={`min-w-0 whitespace-pre-wrap wrap-break-word ${expanded ? "" : "line-clamp-4"}`}
 				>
-					{text}
+					{mentions.segments.length === 0 || skillNames.length === 0
+						? text
+						: mentions.segments.map((segment, index) => {
+								if (segment.kind === "text") return segment.value;
+								const skill = skillMap.get(segment.name);
+								return (
+									<SkillInspectPopover
+										key={`${segment.name}-${index}`}
+										name={segment.name}
+										skill={skill}
+										{...(canInspectSkill
+											? {
+													onViewInstructions: () =>
+														inspectSkill(entry.id, segment.name, skill?.hidden === true),
+												}
+											: {})}
+									/>
+								);
+							})}
 				</p>
 			)}
 			{overflows && (
@@ -1011,6 +1415,47 @@ function UserMessage({ entry, onFork }: { readonly entry: HistoryEntry; readonly
 			)}
 			{images > 0 && <p className="text-xs text-message-ink/65">{images === 1 ? "1 image" : `${images} images`}</p>}
 		</Message>
+	);
+}
+
+/** Concentric inset reference card shown above a user prompt handed off from another session. */
+function HandoffQuote({
+	provenance,
+	onOpen,
+}: {
+	readonly provenance: HandoffProvenance;
+	readonly onOpen: (split: boolean) => void;
+}) {
+	const hopLabel = provenance.hop > 1 ? ` · Hop ${provenance.hop}` : "";
+	return (
+		<button
+			type="button"
+			data-slot="handoff-provenance"
+			onClick={(event) => onOpen(event.shiftKey)}
+			title={`Open source session: ${provenance.fromTitle}${hopLabel} (Shift-click to split right)`}
+			aria-label={`Handoff from ${provenance.fromTitle}${hopLabel}. Open source session.`}
+			// Outer bubble is rounded-2xl (16px) with px-3.5 (14px) / py-2.5 (10px); pulling in by 8px/4px leaves a 6px gap → 10px concentric radius.
+			className="group relative -mx-2 -mt-1 mb-2 flex w-[calc(100%+1rem)] cursor-pointer touch-manipulation items-center gap-2 overflow-hidden rounded-[10px] bg-ink/[0.045] py-1.5 pr-2.5 pl-3 text-left outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/[0.075] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-safe:active:scale-[0.99]"
+		>
+			<span
+				aria-hidden
+				className="absolute inset-y-1.5 left-1 w-[2.5px] rounded-full bg-ink/30 transition-colors duration-150 ease-out group-hover:bg-ink/55"
+			/>
+			<span className="flex min-w-0 flex-1 flex-col gap-0.5 pl-1">
+				<span className="flex items-center gap-1 text-2xs leading-tight font-medium text-ink-muted">
+					<Forward className="size-2.5 shrink-0" aria-hidden />
+					<span>Handoff</span>
+					{provenance.hop > 1 && <span className="tabular-nums opacity-80">· Hop {provenance.hop}</span>}
+				</span>
+				<span className="min-w-0 truncate text-xs leading-snug text-ink/85 group-hover:text-ink">
+					{provenance.fromTitle}
+				</span>
+			</span>
+			<ArrowUpRight
+				className="size-3.5 shrink-0 text-ink-muted opacity-0 transition-[opacity,color] duration-150 ease-out group-hover:text-ink group-hover:opacity-100 group-focus-visible:opacity-100"
+				aria-hidden
+			/>
+		</button>
 	);
 }
 
@@ -1038,12 +1483,12 @@ function formatElapsed(elapsedMs: number | undefined): string | undefined {
 function formatWorkingDuration(elapsedMs: number | undefined, modelName: string | undefined, done: boolean): string {
 	const who = modelName?.trim();
 	const elapsed = formatElapsed(elapsedMs);
-	const verb = done ? (who ? "worked" : "Worked") : who ? "working" : "Working";
-	if (elapsed === undefined) {
-		if (done) return who ? `${who} ${verb}` : verb;
-		return who ? `${who} ${verb}…` : `${verb}…`;
+	if (who) {
+		if (elapsed === undefined) return done ? who : `${who}…`;
+		return `${who} · ${elapsed}`;
 	}
-	return who ? `${who} ${verb} for ${elapsed}` : `${verb} for ${elapsed}`;
+	if (elapsed === undefined) return done ? "Worked" : "Working…";
+	return done ? elapsed : `Working · ${elapsed}`;
 }
 
 function WorkLabel({
@@ -1067,7 +1512,7 @@ function WorkLabel({
 	);
 }
 
-// A leaf of its own, so the second tick re-renders only the label's text.
+// Imperative DOM text updater backed by the shared second clock: ZERO React re-renders per second while running.
 function LiveWorkLabel({
 	started,
 	modelName,
@@ -1075,15 +1520,20 @@ function LiveWorkLabel({
 	readonly started: number | undefined;
 	readonly modelName: string | undefined;
 }) {
-	const now = useNowSecond();
-	return formatWorkingDuration(started === undefined ? undefined : Math.max(0, now - started), modelName, false);
-}
-
-/** Flags the edges with more to scroll to, so only those fade. */
-function markScrollEdges(el: HTMLElement) {
-	const below = el.scrollHeight - el.clientHeight - el.scrollTop;
-	el.dataset.fadeTop = String(el.scrollTop > 1);
-	el.dataset.fadeBottom = String(below > 1);
+	const format = (now: number) =>
+		formatWorkingDuration(started === undefined ? undefined : Math.max(0, now - started), modelName, false);
+	const tickRef = useTickText<HTMLSpanElement>(format, true, secondClock);
+	const shineRef = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		const el = shineRef.current;
+		if (el === null) return;
+		return observeVisibleAnimation(el);
+	}, []);
+	return (
+		<span ref={shineRef} className="cw-live-shine">
+			<span ref={tickRef}>{format(secondClock.getSnapshot())}</span>
+		</span>
+	);
 }
 
 function nestedScrollAbsorbsWheel(
@@ -1107,15 +1557,21 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 
 	const pin = () => {
 		if (el === null) return;
-		const nearBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 16;
-		if (el.scrollTop < lastScrollTop.current - 1 && !nearBottom) {
+		const maxScroll = el.scrollHeight - el.clientHeight;
+		const top = el.scrollTop;
+		const nearBottom = maxScroll - top <= 16;
+		if (top < lastScrollTop.current - 1 && !nearBottom) {
 			stickToBottom.current = false;
-		} else if (nearBottom) {
-			stickToBottom.current = true;
+			lastScrollTop.current = top;
+			return;
 		}
-		if (stickToBottom.current) el.scrollTo({ top: el.scrollHeight });
-		lastScrollTop.current = el.scrollTop;
-		markScrollEdges(el);
+		if (nearBottom) stickToBottom.current = true;
+		if (stickToBottom.current && maxScroll > top) {
+			el.scrollTo({ top: maxScroll });
+			lastScrollTop.current = maxScroll;
+		} else {
+			lastScrollTop.current = top;
+		}
 	};
 
 	useLayoutEffect(() => {
@@ -1141,7 +1597,6 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 				stickToBottom.current = true;
 			}
 			lastScrollTop.current = el.scrollTop;
-			markScrollEdges(el);
 		};
 		const onWheel = (event: WheelEvent) => {
 			if (!nestedScrollAbsorbsWheel(el, event.deltaY)) return;
@@ -1151,13 +1606,12 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 		el.addEventListener("scroll", onScroll, { passive: true });
 		el.addEventListener("wheel", onWheel, { passive: true });
 		const inner = el.firstElementChild;
-		const observer = new ResizeObserver(pin);
-		if (inner !== null) observer.observe(inner);
+		const stopResize = inner !== null ? observeResize(inner, pin) : undefined;
 		pin();
 		return () => {
 			el.removeEventListener("scroll", onScroll);
 			el.removeEventListener("wheel", onWheel);
-			observer.disconnect();
+			stopResize?.();
 		};
 	}, [el, enabled, pin]);
 }
@@ -1191,8 +1645,6 @@ function WorkLog({
 	const live = ended === undefined;
 	const expandable = steps.length > 0;
 	const open = expandable && (override ?? working);
-	const [rendered, setRendered] = useState(open);
-	if (open && !rendered) setRendered(true);
 	useLivePhaseScroll(liveScroller, open, steps);
 	const label = <WorkLabel started={started} ended={ended} phase={phase} modelName={modelName} />;
 	const icon = (
@@ -1200,15 +1652,15 @@ function WorkLog({
 			<Logo
 				className={
 					expandable
-						? `transition-[opacity,transform] duration-150 ease-out group-hover:scale-90 group-hover:opacity-0 group-focus-visible:scale-90 group-focus-visible:opacity-0 ${
+						? `transition-[opacity,scale,rotate] duration-150 ease-out group-hover:scale-90 group-hover:opacity-0 group-focus-visible:scale-90 group-focus-visible:opacity-0 ${
 								open ? "scale-90 opacity-0" : ""
 							}`
 						: ""
 				}
 			/>
 			{expandable && (
-				<CaretRightIcon
-					className={`absolute size-3.5 text-ink-muted transition-[opacity,transform] duration-150 ease-out ${
+				<ChevronRight
+					className={`absolute size-3.5 text-ink-muted transition-[opacity,scale,rotate] duration-150 ease-out ${
 						open
 							? "scale-100 rotate-90 opacity-100"
 							: "scale-90 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100"
@@ -1219,10 +1671,13 @@ function WorkLog({
 		</span>
 	);
 	const text = live ? (
-		<span className="shimmer-text min-w-0 truncate text-body">{label}</span>
+		<span data-work-label="" className="min-w-0 truncate text-body text-ink-muted tabular-nums">
+			{label}
+		</span>
 	) : (
 		<span
-			className={`min-w-0 flex-1 truncate text-body text-ink-muted ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
+			data-work-label=""
+			className={`min-w-0 flex-1 truncate text-body text-ink-muted tabular-nums ${expandable ? "transition-colors duration-150 ease-out group-hover:text-ink" : ""}`}
 		>
 			{label}
 		</span>
@@ -1242,24 +1697,17 @@ function WorkLog({
 				aria-expanded={open}
 				aria-label={open ? "Hide the work" : "Show the work"}
 				onClick={() => setOverride(!open)}
-				className={`group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-					open ? "zen-fold-drop" : ""
-				}`}
+				className="group flex w-full min-w-0 items-center gap-1.5 px-4 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				{icon}
 				{text}
 			</button>
 			<div className="zen-phase-body" data-open={open} inert={!open || undefined}>
-				{rendered && (
+				{open && (
 					<div ref={setLiveScroller} className="zen-phase-live">
 						<div className="flex min-w-0 flex-col pb-1">
 							{steps.map((step, index) => (
-								<div
-									key={index}
-									className={`zen-fold-rail flow-root pr-4 pb-1 pl-9 last:pb-0 ${
-										index === steps.length - 1 ? "zen-fold-tail" : ""
-									} ${step.part.type === "text" ? "zen-fold-prose" : ""}`}
-								>
+								<div key={`${step.reply.id}:${step.at}`} className="flow-root pr-4 pb-1 pl-9 last:pb-0">
 									<WorkRow {...step} live={working && index === steps.length - 1} />
 								</div>
 							))}
@@ -1320,27 +1768,13 @@ const WorkRow = memo(function WorkRow({ part, reply, at, live = false }: Step & 
 });
 
 function WorkStepDetail({ open, children }: { readonly open: boolean; readonly children: ReactNode }) {
-	const [rendered, setRendered] = useState(open);
-	if (open && !rendered) setRendered(true);
-	if (!rendered) return null;
-	return (
-		<div
-			inert={!open || undefined}
-			className={`grid transition-[grid-template-rows,opacity] duration-180 ease-out ${
-				open
-					? "grid-rows-[1fr] opacity-100 starting:grid-rows-[0fr] starting:opacity-0"
-					: "grid-rows-[0fr] opacity-0"
-			}`}
-		>
-			<div className="min-h-0 min-w-0 overflow-hidden">{children}</div>
-		</div>
-	);
+	return open ? <div className="min-w-0">{children}</div> : null;
 }
 
 function StepChevron({ open }: { readonly open: boolean }) {
 	return (
-		<CaretRightIcon
-			className={`size-3.5 shrink-0 text-ink-muted transition-[transform,opacity] duration-150 ease-out ${
+		<ChevronRight
+			className={`size-3.5 shrink-0 text-ink-muted transition-[rotate,opacity] duration-150 ease-out ${
 				open
 					? "rotate-90 opacity-100"
 					: "pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:opacity-100"
@@ -1361,27 +1795,23 @@ function ThinkingWorkRow({
 }) {
 	const text = useStreamed(reply, at);
 	const [open, setOpen] = useState(false);
-	const summary = proseSummary(text) || "Thinking";
+	const label = open ? "Thinking" : proseSummary(text) || "Thinking";
 	return (
 		<div className="flex min-w-0 flex-col">
 			<button
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
-				<span
-					className={`min-w-0 flex-1 truncate text-body text-ink-muted transition-colors duration-150 ease-out group-hover:text-ink-secondary ${
-						live && !open ? "zen-thinking-pulse" : ""
-					}`}
-				>
-					{open ? "Thinking" : summary}
+				<span className="min-w-0 flex-1 truncate text-body text-ink-muted group-hover:text-ink-secondary">
+					{label}
 				</span>
 				<StepChevron open={open} />
 			</button>
 			<WorkStepDetail open={open}>
-				<div className="min-w-0 pb-2">
-					<Markdown text={text} className="agent-reasoning" />
+				<div className="min-w-0 pb-2 text-ink-muted">
+					<Markdown text={text} streaming={live || reply.state === "draft"} streamId={`${reply.id}:${at}`} />
 				</div>
 			</WorkStepDetail>
 		</div>
@@ -1397,7 +1827,7 @@ function NoteWorkRow({ text }: { readonly text: string }) {
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="min-w-0 flex-1 truncate text-body text-ink-secondary transition-colors duration-150 ease-out group-hover:text-ink">
 					{summary}
@@ -1413,23 +1843,31 @@ function NoteWorkRow({ text }: { readonly text: string }) {
 	);
 }
 
+const TOOL_PREVIEW_CHARS = 100_000;
+
 function ToolRow({ call }: { readonly call: ToolCall }) {
 	const [open, setOpen] = useState(false);
+	const [showFull, setShowFull] = useState(false);
 	const running = call.status === "pending" || call.status === "running";
 	const failed =
 		call.status === "error" ||
 		call.status === "aborted" ||
 		call.status === "skipped" ||
 		call.result?.isError === true;
-	const output = call.result?.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 	const { action, target, chip } = describeTool(call, running);
+	const output = open
+		? call.result?.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+		: undefined;
+	const argsText = open ? JSON.stringify(call.arguments, null, 2) : undefined;
+	const outputTruncated = output !== undefined && !showFull && output.length > TOOL_PREVIEW_CHARS;
+	const argsTruncated = argsText !== undefined && !showFull && argsText.length > TOOL_PREVIEW_CHARS;
 	return (
 		<div className="flex min-w-0 flex-col">
 			<button
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen(!open)}
-				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left outline-none"
+				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-code">
 					<span className={`shrink-0 font-sans text-body ${failed ? "text-destructive" : "text-ink-muted"}`}>
@@ -1457,25 +1895,36 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 						))}
 				</span>
 				{running ? (
-					<CircleNotchIcon className="zen-tool-spin size-3.5 shrink-0 text-ink-muted" aria-hidden />
+					<Clock className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 				) : (
-					failed && <XIcon className="size-3.5 shrink-0 text-destructive" weight="bold" aria-hidden />
+					failed && <X className="size-3.5 shrink-0 text-destructive" strokeWidth={2.25} aria-hidden />
 				)}
 				<StepChevron open={open} />
 			</button>
 			<WorkStepDetail open={open}>
-				<div className="flex flex-col gap-2 py-1.5 font-mono text-xs">
-					<pre className="overflow-x-auto whitespace-pre-wrap text-ink-muted">
-						{JSON.stringify(call.arguments, null, 2)}
-					</pre>
+				<div className="flex flex-col gap-2 py-1.5 font-mono text-code">
+					{argsText !== undefined && (
+						<pre className="max-h-64 overflow-auto overscroll-contain whitespace-pre-wrap text-ink-muted">
+							{argsTruncated ? `${argsText.slice(0, TOOL_PREVIEW_CHARS)}\n…` : argsText}
+						</pre>
+					)}
 					{output && (
 						<pre
-							className={`max-h-64 overflow-auto rounded-lg border border-ink/10 bg-muted px-3 py-2 whitespace-pre-wrap ${
+							className={`max-h-64 overflow-auto overscroll-contain rounded-lg border border-ink/10 bg-muted px-3 py-2 whitespace-pre-wrap ${
 								failed ? "text-destructive" : "text-ink-secondary"
 							}`}
 						>
-							{output}
+							{outputTruncated ? `${output.slice(0, TOOL_PREVIEW_CHARS)}\n…` : output}
 						</pre>
+					)}
+					{(argsTruncated || outputTruncated) && (
+						<button
+							type="button"
+							onClick={() => setShowFull(true)}
+							className="self-start font-sans text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
+						>
+							Show full output ({Math.round(((output?.length ?? 0) + (argsText?.length ?? 0)) / 1000)}k chars)
+						</button>
 					)}
 				</div>
 			</WorkStepDetail>
