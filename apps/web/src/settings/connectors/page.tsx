@@ -1,8 +1,8 @@
-import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { ConnectionSummary, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
 import { isPersonalWorkspace } from "@codeworksh/schema/records";
-import { RotateCw, RefreshCw, Ellipsis, Pencil, Plug, PlugZap, Plus, Star, Trash2 } from "lucide-react";
+import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { Ellipsis, Pencil, Plug, PlugZap, Plus, RefreshCw, RotateCw, Star, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,7 @@ import { MachinePicker, useSelectedMachine } from "@/components/machine";
 import { MENU_ROW } from "@/components/menu";
 import { Monogram } from "@/components/monogram";
 import { ProviderIcon } from "@/components/provider";
+import { codeworkKey } from "@/kernel/servers";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -19,11 +20,13 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
+	Button,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
+	Switch,
 } from "@codeworksh/ui";
-import { Button } from "@codeworksh/ui";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
-import { Switch } from "@codeworksh/ui";
-import { codeworkKey } from "@/kernel/servers";
 import { Group, Page, Placeholder, Section } from "../blocks";
 import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
 import { Failure, useWorkspace } from "../machines/shared";
@@ -40,8 +43,8 @@ import {
 import {
 	AddCustomModelPanel,
 	CustomAddToggle,
-	CustomProviderPanel,
 	customModelsSummary,
+	CustomProviderPanel,
 	monogramLabel,
 } from "./custom";
 import { ConnectorsDirectory, type DirectoryDrill, noMatchTitle } from "./directory";
@@ -413,8 +416,8 @@ export function ConnectorsPage({
 					emptyDirectory
 						? undefined
 						: machine !== undefined
-							? `Stored on ${machine.name}. Secrets never leave that machine.`
-							: "Stored on this machine. Secrets never leave your machine."
+							? `Stored on ${machine.name}. Secrets never leave that machine`
+							: "Stored on this machine. Secrets never leave your machine"
 				}
 			>
 				{connections === undefined ? (

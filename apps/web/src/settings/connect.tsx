@@ -34,7 +34,7 @@ function bridgeStatusView(state: UiMcpBridgeState): {
 		case "connecting":
 			return { tone: "warning", label: "Connecting" };
 		case "not_allowed":
-			return { tone: "danger", label: "Not allowed" };
+			return { tone: "danger", label: "Not Allowed" };
 		case "offline":
 			return { tone: "muted", label: "Offline" };
 		case "off":
@@ -44,23 +44,23 @@ function bridgeStatusView(state: UiMcpBridgeState): {
 
 function machineDescription(machine: UiMcpMachineStatus, masterEnabled: boolean): string {
 	if (machine.kind === "remote" && machine.accessMode === "member") {
-		return "Workspace member machines are read-only and cannot control this desktop.";
+		return "Workspace member machines are read-only and cannot control this desktop";
 	}
 	if (!machine.eligible) {
-		return "Pair this machine before enabling Desktop Connect.";
+		return "Pair this machine before enabling Desktop Connect";
 	}
 	if (machine.error !== undefined) {
 		return machine.error;
 	}
 	if (!masterEnabled) {
-		return machine.id === LOCAL_SERVER ? "Enabled by default once Desktop Connect is on." : "Off by default.";
+		return machine.id === LOCAL_SERVER ? "Enabled by default once Desktop Connect is on" : "Off by default";
 	}
 	if (machine.id === LOCAL_SERVER) {
-		return "Local CodeWork server on this computer.";
+		return "Local CodeWork server on this computer";
 	}
 	return machine.accessMode === "owner"
-		? "Owned remote machine over Relay. Mutations are pinned to this machine."
-		: "Paired remote machine. Mutations are pinned to this machine.";
+		? "Owned remote machine over Relay. Mutations are pinned to this machine"
+		: "Paired remote machine. Mutations are pinned to this machine";
 }
 
 export function DesktopConnectSettings() {
@@ -96,24 +96,24 @@ export function DesktopConnectSettings() {
 	return (
 		<Page
 			title="Desktop Connect"
-			description="Choose which machines and local tools can control this desktop through MCP."
+			description="Choose which machines and local tools can control this desktop through MCP"
 		>
 			{status === null ? (
-				<Section title="Desktop access">
+				<Section title="Desktop Access">
 					<Placeholder rows={3} />
 				</Section>
 			) : (
 				<>
-					<Section title="Desktop access">
+					<Section title="Desktop Access">
 						<Group>
 							<Row
 								title="Enable Desktop Connect"
 								description={
 									status.enabled
 										? status.clientConnected
-											? "Enabled machines can control this desktop."
+											? "Enabled machines can control this desktop"
 											: "Waiting for the desktop window…"
-										: "Turn on access to desktop tools and resources for the machines below."
+										: "Turn on access to desktop tools and resources for the machines below"
 								}
 							>
 								<Switch
@@ -132,8 +132,8 @@ export function DesktopConnectSettings() {
 					</Section>
 
 					<Section
-						title="Machine access"
-						description="This machine has access by default. Remote machines need permission and can only control their own sessions."
+						title="Machine Access"
+						description="This machine has access by default. Remote machines need permission and can only control their own sessions"
 					>
 						<Group>
 							{status.machines.map((machine) => {
@@ -167,8 +167,8 @@ export function DesktopConnectSettings() {
 					</Section>
 
 					<Section
-						title="Local MCP clients"
-						description="Allow tools outside CodeWork to connect over HTTP on 127.0.0.1. This is off by default."
+						title="Local MCP Clients"
+						description="Allow tools outside CodeWork to connect over HTTP on 127.0.0.1. This is off by default"
 					>
 						<Group>
 							<Row
@@ -177,8 +177,8 @@ export function DesktopConnectSettings() {
 									status.running && status.url !== null
 										? `Listening on ${status.url}`
 										: status.enabled
-											? "Off by default. Enable only when external local MCP clients need direct HTTP access."
-											: "Turn on Desktop Connect above before enabling the loopback HTTP endpoint."
+											? "Off by default. Enable only when external local MCP clients need direct HTTP access"
+											: "Turn on Desktop Connect above before enabling the loopback HTTP endpoint"
 								}
 							>
 								<Switch
@@ -204,7 +204,7 @@ export function DesktopConnectSettings() {
 							{status.running && status.token !== null && (
 								<Row
 									title="Bearer Token"
-									description="Use this token only with local MCP clients. Keep it private."
+									description="Use this token only with local MCP clients. Keep it private"
 								>
 									<div className="flex items-center gap-2" data-agent-secret="true">
 										<Button

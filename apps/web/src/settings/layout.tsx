@@ -2,13 +2,14 @@ import { Relay } from "@codeworksh/schema/relay";
 import { Input } from "@codeworksh/ui";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
+import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { workspaceAtom } from "../kernel/relay";
 import { navHistoryAtom } from "../shell/store";
 import { UserMcpFile } from "../widgets/session/config";
+import { AppearanceSettings } from "./appearance";
 import { Group, Section } from "./blocks";
 import { DesktopConnectSettings } from "./connect";
 import { ConnectorsPage } from "./connectors/page";
@@ -20,7 +21,6 @@ import { MembersSettings } from "./members";
 import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
-import { AppearanceSettings } from "./appearance";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
 
@@ -206,7 +206,7 @@ export function SettingsScreen({
 			<ConnectorsPage
 				kind="provider"
 				title="Providers"
-				description="Connect model providers using OAuth, API keys, or environment variables on your machine."
+				description="Connect model providers using OAuth, API keys, or environment variables on your machine"
 				emptyTitle="No Providers Available"
 				emptyDescription="Refresh the catalog to load available LLM providers."
 			/>
@@ -216,9 +216,9 @@ export function SettingsScreen({
 			<ConnectorsPage
 				kind="mcp"
 				title="MCP Connectors"
-				description="Connect hosted MCP servers like Linear. Add them to a project or session from its settings."
+				description="Connect hosted MCP servers like Linear. Add them to a project or session from its settings"
 				emptyTitle="No MCP Connectors Available"
-				emptyDescription="Refresh the catalog to load available MCP connectors."
+				emptyDescription="Refresh the catalog to load available MCP connectors"
 				advanced={(machineId) => (
 					<Section title="Advanced">
 						<Group>
@@ -233,8 +233,8 @@ export function SettingsScreen({
 			<ConnectorsPage
 				kind="integration"
 				title="Integrations"
-				description="Connect apps and CLI integrations to your workspace."
-				emptyTitle="No integrations available yet"
+				description="Connect apps and CLI integrations to your workspace"
+				emptyTitle="No Integrations Available Yet"
 				emptyDescription="Apps and command-line tools will appear here as they become available."
 			/>
 		);

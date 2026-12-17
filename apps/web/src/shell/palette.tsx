@@ -822,7 +822,7 @@ function CommandPaletteDialog() {
 								>
 									<Folder size={14} className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 									<span className="min-w-0 flex-1 truncate">{project.name}</span>
-									<span className="shrink-0 text-xs text-ink-muted">New session</span>
+									<span className="shrink-0 text-xs text-ink-muted">New Session</span>
 								</CommandItem>
 							))}
 						</CommandGroup>

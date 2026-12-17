@@ -110,7 +110,7 @@ export function AppearanceSettings() {
 	const resolvedTheme = useAtomValue(resolvedThemeAtom);
 
 	return (
-		<Page title="Appearance" description="Choose how CodeWork looks on this device.">
+		<Page title="Appearance">
 			<Section title="Color Scheme">
 				<div
 					role="radiogroup"
