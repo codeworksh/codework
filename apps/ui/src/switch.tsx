@@ -13,7 +13,7 @@ export function Switch({ className, ...props }: SwitchProps) {
 		<SdkSwitch
 			{...props}
 			className={cn(
-				"inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 cursor-pointer items-center rounded-full border-0 p-px outline-none transition-[background-color,box-shadow] duration-200 [--thumb-size:--spacing(4)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none data-checked:bg-primary data-disabled:cursor-not-allowed data-disabled:opacity-64 data-unchecked:bg-black/14 dark:data-unchecked:bg-white/20 [-webkit-app-region:no-drag]",
+				"relative inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 cursor-pointer items-center rounded-full border-0 p-px outline-none transition-[background-color,box-shadow] duration-200 [--thumb-size:--spacing(4)] pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background focus-visible:outline-none data-checked:bg-primary data-disabled:cursor-not-allowed data-disabled:opacity-64 data-unchecked:bg-black/14 dark:data-unchecked:bg-white/20 [-webkit-app-region:no-drag]",
 				className,
 			)}
 		>

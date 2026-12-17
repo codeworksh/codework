@@ -1,4 +1,4 @@
-import { Button, Input, toast } from "@codeworksh/ui";
+import { Button, cn, Input, toast } from "@codeworksh/ui";
 import type {
 	ConfirmOptions,
 	InputOptions,
@@ -12,7 +12,8 @@ import type {
 } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom, type AtomRegistry } from "effect/reactivity";
-import { useEffect, useRef, useState } from "react";
+import { Check, Search, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { ShellController } from "./store";
 
@@ -233,6 +234,12 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 	const [text, setText] = useState("");
 	const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 	const cancelRef = useRef<HTMLButtonElement>(null);
+	const filterRef = useRef<HTMLInputElement>(null);
+	const inputId = useId();
+	const canAutoFocus =
+		typeof window === "undefined" ||
+		typeof window.matchMedia !== "function" ||
+		!window.matchMedia("(pointer: coarse)").matches;
 
 	useEffect(() => {
 		if (prompt === undefined) return;
@@ -254,7 +261,9 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 	const items =
 		prompt.kind === "pick"
 			? prompt.options.items
-					.map((raw) => (typeof raw === "string" ? { id: raw, title: raw } : raw))
+					.map((raw) =>
+						typeof raw === "string" ? { id: raw, title: raw, subtitle: undefined, detail: undefined } : raw,
+					)
 					.filter((item) => {
 						const q = text.trim().toLowerCase();
 						if (q === "") return true;
@@ -265,34 +274,66 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 						);
 					})
 			: [];
+	const trimmed = text.trim();
+	const dismiss = () => prompt.resolve({ ok: false, why: "cancelled" });
+	const showPickFilter =
+		prompt.kind === "pick" &&
+		(prompt.options.items.length > 6 || prompt.options.allowOther || prompt.options.placeholder);
+	const showAllowOther = prompt.kind === "pick" && prompt.options.allowOther && trimmed !== "";
+
+	const hasLabeledInput = prompt.kind === "input" || Boolean(showPickFilter);
 
 	return (
 		<div
 			data-slot="session-prompt-seat"
-			className="mb-2 border border-edge bg-frame-top p-3 tabular-nums [overflow-wrap:anywhere]"
+			data-escape-scope=""
+			onKeyDown={(event) => {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					event.stopPropagation();
+					dismiss();
+				}
+			}}
+			className="composer-surface mb-2.5 rounded-xl p-3 shadow-(--cw-composer-shadow) tabular-nums [overflow-wrap:anywhere]"
 		>
-			<div className="mb-2 flex items-center justify-between gap-2">
-				<h2 className="text-ui font-medium text-ink">{prompt.options.title}</h2>
-				<Button size="xs" variant="ghost" onClick={() => prompt.resolve({ ok: false, why: "cancelled" })}>
+			<div className="mb-2 flex items-start justify-between gap-3">
+				<h2 className="pt-0.5 text-sm leading-snug font-medium text-balance text-ink">
+					{hasLabeledInput ? (
+						<label htmlFor={inputId} className="cursor-text">
+							{prompt.options.title}
+						</label>
+					) : (
+						prompt.options.title
+					)}
+				</h2>
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					className="relative -mr-1 shrink-0 text-ink-muted after:absolute after:-inset-2 hover:text-ink motion-safe:active:scale-[0.96]"
+					onClick={dismiss}
+				>
 					Dismiss
 				</Button>
 			</div>
 
 			{prompt.kind === "confirm" && (
-				<div className="flex flex-col gap-2">
+				<div className="flex flex-col gap-2.5">
 					{prompt.options.description && (
-						<p className="text-[12.5px] text-[var(--cw-ink-muted)]">{prompt.options.description}</p>
+						<p className="text-xs leading-relaxed text-pretty text-ink-muted">{prompt.options.description}</p>
 					)}
-					<div className="flex items-center justify-end gap-2">
-						<button
+					<div className="flex flex-wrap items-center justify-end gap-2">
+						<Button
 							ref={cancelRef}
 							type="button"
+							size="sm"
+							variant="outline"
 							onClick={() => prompt.resolve({ ok: true, value: false })}
-							className="h-7 rounded-[var(--cw-radius-sm)] border border-[var(--cw-edge)] bg-[var(--cw-selection-subtle)] px-2.5 text-[12px] font-medium text-[var(--cw-ink)] hover:bg-[var(--cw-selection-hover)]"
 						>
 							{prompt.options.cancel ?? "Cancel"}
-						</button>
+						</Button>
 						<Button
+							type="button"
 							size="sm"
 							variant={prompt.options.danger ? "destructive" : "primary"}
 							onClick={() => prompt.resolve({ ok: true, value: true })}
@@ -305,20 +346,24 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 
 			{prompt.kind === "input" && (
 				<form
-					className="flex flex-col gap-2"
+					className="flex flex-col gap-2.5"
 					onSubmit={(e) => {
 						e.preventDefault();
 						prompt.resolve({ ok: true, value: text });
 					}}
 				>
 					<Input
-						aria-label={prompt.options.title}
-						autoFocus
+						id={inputId}
+						type="text"
+						autoFocus={canAutoFocus}
+						autoComplete="off"
+						data-1p-ignore=""
+						data-lpignore="true"
 						value={text}
 						placeholder={prompt.options.placeholder}
 						onValueChange={(next) => setText(next)}
 					/>
-					<div className="flex items-center justify-end gap-2">
+					<div className="flex flex-wrap items-center justify-end gap-2">
 						{prompt.options.restoreDefault && (
 							<Button
 								type="button"
@@ -329,8 +374,8 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 								{prompt.options.restoreDefault.label}
 							</Button>
 						)}
-						<Button type="submit" size="sm" variant="primary">
-							{prompt.options.confirm ?? (text ? `Use “${text}”` : "Confirm")}
+						<Button type="submit" size="sm" variant="primary" className="max-w-full">
+							<span className="truncate">{prompt.options.confirm ?? (text ? `Use “${text}”` : "Confirm")}</span>
 						</Button>
 					</div>
 				</form>
@@ -338,78 +383,146 @@ export function SessionPromptSeat({ sessionId }: { readonly sessionId: string })
 
 			{prompt.kind === "pick" && (
 				<div className="flex flex-col gap-2">
-					{(prompt.options.items.length > 6 || prompt.options.allowOther || prompt.options.placeholder) && (
-						<Input
-							aria-label={prompt.options.title}
-							autoFocus
-							value={text}
-							placeholder={
-								prompt.options.placeholder ??
-								(prompt.options.allowOther ? "Filter or type custom value…" : "Filter…")
-							}
-							onValueChange={(next) => setText(next)}
-						/>
-					)}
-					<div className="max-h-48 overflow-y-auto [scrollbar-color:var(--cw-scrollbar)_transparent] border border-edge p-1">
-						{items.length === 0 && (
-							<p role="status" className="p-3 text-center text-xs text-ink-muted">
-								No matches
-							</p>
-						)}
-						{items.map((item) => {
-							const checked = selected.has(item.id);
-							return (
+					{showPickFilter && (
+						<div className="relative">
+							<Search
+								size={14}
+								aria-hidden
+								className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted select-none"
+							/>
+							<Input
+								ref={filterRef}
+								id={inputId}
+								type="search"
+								autoFocus={canAutoFocus}
+								autoComplete="off"
+								autoCorrect="off"
+								autoCapitalize="none"
+								spellCheck={false}
+								data-1p-ignore=""
+								data-lpignore="true"
+								value={text}
+								placeholder={
+									prompt.options.placeholder ??
+									(prompt.options.allowOther ? "Filter or type custom value…" : "Filter…")
+								}
+								onValueChange={(next) => setText(next)}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" && showAllowOther && items.length === 0) {
+										event.preventDefault();
+										prompt.resolve({ ok: true, value: { text: trimmed } });
+									}
+								}}
+								className="pr-8 pl-8"
+							/>
+							{text !== "" && (
 								<button
-									key={item.id}
-									aria-pressed={prompt.options.multiple ? checked : undefined}
 									type="button"
+									aria-label="Clear filter"
 									onClick={() => {
-										if (prompt.options.multiple) {
-											setSelected((prev) => {
-												const next = new Set(prev);
-												if (next.has(item.id)) next.delete(item.id);
-												else next.add(item.id);
-												return next;
-											});
-										} else {
-											prompt.resolve({ ok: true, value: item.id });
-										}
+										setText("");
+										filterRef.current?.focus();
 									}}
-									className="flex min-h-8 w-full items-center justify-between gap-2 px-2 text-left text-ui text-ink hover:bg-selection-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-selection"
+									className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-sm text-ink-muted transition-[background-color,color] duration-150 ease-out outline-none hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink/40"
 								>
-									<span className="truncate">{item.title ?? item.id}</span>
-									{prompt.options.multiple && (
-										<span className="shrink-0 text-2xs text-ink-muted">{checked ? "Selected" : ""}</span>
-									)}
+									<X size={12} aria-hidden />
 								</button>
-							);
-						})}
-					</div>
-					{prompt.options.allowOther && text.trim() !== "" && (
-						<div className="flex justify-end">
-							<Button
-								size="sm"
-								variant="primary"
-								onClick={() => prompt.resolve({ ok: true, value: { text: text.trim() } })}
-							>
-								{prompt.options.confirm ?? `Use “${text.trim()}”`}
-							</Button>
+							)}
 						</div>
 					)}
-					{prompt.options.multiple && (
-						<div className="flex justify-end">
-							<Button
-								size="sm"
-								variant="primary"
-								onClick={() => {
-									const ordered = prompt.options.items
-										.map((raw) => (typeof raw === "string" ? raw : raw.id))
-										.filter((id) => selected.has(id));
-									prompt.resolve({ ok: true, value: ordered });
-								}}
+					<div
+						role="listbox"
+						aria-label={prompt.options.title}
+						aria-multiselectable={prompt.options.multiple || undefined}
+						className="max-h-48 overflow-y-auto overscroll-contain rounded-lg border border-edge bg-frame/40 p-1 [scrollbar-color:var(--cw-scrollbar)_transparent]"
+					>
+						{items.length === 0 ? (
+							<p
+								role="status"
+								className="flex min-h-16 items-center justify-center px-3 py-4 text-center text-xs text-ink-muted"
 							>
-								{prompt.options.confirm ?? `Confirm (${selected.size})`}
-							</Button>
+								{showAllowOther ? `Press Enter to use “${trimmed}”` : "No matching options"}
+							</p>
+						) : (
+							<div className="flex flex-col gap-0.5">
+								{items.map((item) => {
+									const checked = selected.has(item.id);
+									return (
+										<button
+											key={item.id}
+											role="option"
+											aria-selected={prompt.options.multiple ? checked : undefined}
+											type="button"
+											onClick={() => {
+												if (prompt.options.multiple) {
+													setSelected((prev) => {
+														const next = new Set(prev);
+														if (next.has(item.id)) next.delete(item.id);
+														else next.add(item.id);
+														return next;
+													});
+												} else {
+													prompt.resolve({ ok: true, value: item.id });
+												}
+											}}
+											className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2.5 rounded-md px-2.5 py-1.5 text-left text-ui text-ink transition-[background-color,color] duration-150 ease-out outline-none hover:bg-selection-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink/40 active:bg-selection-strong aria-selected:bg-selection"
+										>
+											<span className="min-w-0 flex-1">
+												<span className="block truncate">{item.title ?? item.id}</span>
+												{item.subtitle && (
+													<span className="block truncate text-xs text-ink-muted">{item.subtitle}</span>
+												)}
+											</span>
+											{item.detail && (
+												<span className="shrink-0 font-mono text-2xs text-ink-muted">{item.detail}</span>
+											)}
+											{prompt.options.multiple && (
+												<span
+													aria-hidden
+													className={cn(
+														"grid size-4 shrink-0 place-items-center rounded-sm border transition-[background-color,border-color,color] duration-150 ease-out",
+														checked
+															? "border-primary bg-primary text-primary-foreground"
+															: "border-edge bg-transparent",
+													)}
+												>
+													{checked && <Check size={11} strokeWidth={2.5} />}
+												</span>
+											)}
+										</button>
+									);
+								})}
+							</div>
+						)}
+					</div>
+					{(showAllowOther || prompt.options.multiple) && (
+						<div className="flex flex-wrap items-center justify-end gap-2">
+							{showAllowOther && (
+								<Button
+									type="button"
+									size="sm"
+									variant={prompt.options.multiple ? "outline" : "primary"}
+									className="max-w-full"
+									onClick={() => prompt.resolve({ ok: true, value: { text: trimmed } })}
+								>
+									<span className="truncate">{prompt.options.confirm ?? `Use “${trimmed}”`}</span>
+								</Button>
+							)}
+							{prompt.options.multiple && (
+								<Button
+									type="button"
+									size="sm"
+									variant="primary"
+									onClick={() => {
+										const ordered = prompt.options.items
+											.map((raw) => (typeof raw === "string" ? raw : raw.id))
+											.filter((id) => selected.has(id));
+										prompt.resolve({ ok: true, value: ordered });
+									}}
+								>
+									{prompt.options.confirm ?? `Confirm (${selected.size})`}
+								</Button>
+							)}
 						</div>
 					)}
 				</div>

@@ -269,10 +269,25 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 					<div className="flex flex-col">
 						<div className="border-y border-edge px-3.5">
 							<div className="flex items-center gap-2.5">
-								<Search size={14} className="shrink-0 text-ink-muted" aria-hidden />
+								<Search
+									size={14}
+									className="pointer-events-none shrink-0 text-ink-muted select-none"
+									aria-hidden
+								/>
 								<input
+									type="search"
 									aria-label={prompt.options.title}
-									autoFocus
+									autoFocus={
+										typeof window === "undefined" ||
+										typeof window.matchMedia !== "function" ||
+										!window.matchMedia("(pointer: coarse)").matches
+									}
+									autoComplete="off"
+									autoCorrect="off"
+									autoCapitalize="none"
+									spellCheck={false}
+									data-1p-ignore=""
+									data-lpignore="true"
 									value={text}
 									placeholder={prompt.options.placeholder ?? "Filter options…"}
 									onChange={(e) => {
@@ -296,7 +311,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 											}
 										}
 									}}
-									className="h-10 min-w-0 flex-1 border-0 bg-transparent text-ui text-ink outline-none placeholder:text-ink-muted"
+									className="h-10 min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none placeholder:text-ink-muted sm:text-ui [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
 								/>
 							</div>
 						</div>
@@ -314,7 +329,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 								),
 							}}
 							aria-label={prompt.options.title}
-							className="relative overflow-y-auto overscroll-contain p-1.5"
+							className="relative overflow-y-auto overscroll-contain p-1.5 [scrollbar-color:var(--cw-scrollbar)_transparent]"
 						>
 							{normalizedItems.length === 0 ? (
 								<div className="flex h-full items-center justify-center px-4 text-center text-ui text-ink-muted">
@@ -361,7 +376,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														}
 													}}
 													className={cn(
-														"flex items-center justify-between gap-3 px-3 text-left text-ui outline-none",
+														"flex items-center justify-between gap-3 rounded-md px-3 text-left text-ui transition-[background-color,color] duration-150 ease-out outline-none",
 														idx === activeIdx ? "bg-selection text-ink" : "text-ink-secondary",
 													)}
 												>
@@ -380,7 +395,7 @@ function PromptPaletteDialog({ prompt }: { readonly prompt: PendingPrompt }) {
 														<span
 															aria-hidden
 															className={cn(
-																"grid size-4 shrink-0 place-items-center border",
+																"grid size-4 shrink-0 place-items-center rounded-sm border transition-[background-color,border-color,color] duration-150 ease-out",
 																checked
 																	? "border-primary bg-primary text-primary-foreground"
 																	: "border-edge bg-transparent",
