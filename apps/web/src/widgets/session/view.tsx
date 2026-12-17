@@ -801,6 +801,12 @@ function Conversation({
 					</StreamedContext>
 				</InspectSkillContext>
 			</SkillsContext>
+			{/* Soft fade + subtle blur behind the docked composer so scrolled text never collides with the bottom tray. */}
+			<div
+				aria-hidden
+				style={{ height: inset + 40 }}
+				className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-frame from-70% via-frame/90 via-86% to-transparent backdrop-blur-[3px] mask-[linear-gradient(to_top,black_0%,black_78%,transparent_100%)]"
+			/>
 			<div
 				ref={composer}
 				className={`${contentWidth} pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pb-3 *:pointer-events-auto`}

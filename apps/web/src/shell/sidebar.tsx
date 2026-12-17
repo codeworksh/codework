@@ -332,7 +332,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 					<Input
 						ref={searchRef}
 						type="search"
-						placeholder="Search sessions…"
+						placeholder="Search"
 						aria-label="Search sessions"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
@@ -388,7 +388,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 				)}
 
 			{/* Scrollable Sessions List */}
-			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-[var(--cw-space-2)] pb-[var(--cw-space-2)]">
+			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 pb-[var(--cw-space-2)] pl-[var(--cw-space-2)] [scrollbar-gutter:stable]">
 				{problem !== undefined ? (
 					<OpenMachineSettings
 						problem={problem}
