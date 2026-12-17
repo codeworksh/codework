@@ -92,10 +92,10 @@ export function Message({
 			<article
 				aria-label="Your message"
 				data-prompt-anchor={promptId}
-				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-8 pl-14"
+				className="user-message-row flex flex-col items-end pt-1.5 pr-4 pb-4 pl-14 pointer-fine:pb-7"
 			>
 				<div className="user-message-hover-zone flex w-fit max-w-full min-w-0 flex-col items-end">
-					<div className="w-fit max-w-full min-w-0 rounded-xl bg-message px-3 py-2.5 text-sm leading-relaxed text-message-ink sm:max-w-xl">
+					<div className="w-fit max-w-[85%] min-w-0 rounded-2xl bg-message px-3.5 py-2.5 text-sm leading-relaxed text-message-ink sm:max-w-[78%]">
 						{children}
 					</div>
 					{(hasCopy || at !== undefined) && (
@@ -130,7 +130,7 @@ export function Message({
 		>
 			{children}
 			{ended !== undefined && (
-				<div className="flex w-full min-w-0 items-center gap-2.5 px-4 pt-1 pb-3 text-body text-ink-muted">
+				<div className="flex w-full min-w-0 items-center gap-2.5 px-4 pt-1 pb-2 text-ink-muted">
 					{hasActions && (
 						<span className="-ml-1.5 flex shrink-0 items-center gap-0.5">
 							{hasCopy && <CopyButton text={copyText} label="Copy response" />}

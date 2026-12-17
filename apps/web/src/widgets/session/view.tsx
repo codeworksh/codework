@@ -1,4 +1,4 @@
-import { ChevronRight, Clock, Eye, Folder, X } from "lucide-react";
+import { ArrowDown, ChevronRight, Clock, Eye, Folder, X } from "lucide-react";
 import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
@@ -7,7 +7,6 @@ import { Atom, type AtomRegistry } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
-	type CSSProperties,
 	lazy,
 	memo,
 	type ReactNode,
@@ -37,7 +36,7 @@ import { type Handoff, handoffs } from "./handoff";
 const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ default: m.ProjectSettings })));
 import { type Display, displayLabel, usePendingPrompts, useRunDisplay, useSent } from "./display";
 import { secondClock, useTickText } from "../../lib/clock";
-import { observeResize } from "../../lib/observers";
+import { observeResize, observeVisibleAnimation } from "../../lib/observers";
 import { makeHost } from "../../kernel/host";
 import { machineReadOnlyAtom } from "../../kernel/servers";
 import { SessionPromptSeat } from "../../shell/interact";
@@ -74,7 +73,11 @@ export function Session({ address, paneId, compact = false }: ViewRenderProps) {
 	// The thread stays mounted under its project's settings, so it comes back as it was left.
 	return (
 		<>
-			<div hidden={settings} className="h-full">
+			<div
+				hidden={settings}
+				inert={settings || undefined}
+				className={settings ? "paused-animations h-full" : "h-full"}
+			>
 				<Conversation key={key} thread={thread} paneId={paneId} compact={compact} previous={shown.previous} />
 			</div>
 			{settings && (
@@ -114,7 +117,8 @@ const isRunning = (state: Ready) => state.info.runState !== "idle";
  */
 const RECENT = 16;
 const RECENT_FOR_MS = 5 * 60_000;
-const recent = new Map<string, { readonly state: Ready; readonly at: number }>();
+const recent = new Map<string, { state: Ready; at: number }>();
+let recentTailKey: string | undefined;
 
 function remembered(key: string): State {
 	const entry = recent.get(key);
@@ -123,8 +127,15 @@ function remembered(key: string): State {
 }
 
 function remember(key: string, state: Ready) {
+	const existing = recent.get(key);
+	if (existing !== undefined && recentTailKey === key) {
+		existing.state = state;
+		existing.at = Date.now();
+		return;
+	}
 	recent.delete(key);
 	recent.set(key, { state, at: Date.now() });
+	recentTailKey = key;
 	for (const oldest of recent.keys()) {
 		if (recent.size <= RECENT) break;
 		recent.delete(oldest);
@@ -201,7 +212,11 @@ const streamedText = (part: Part | undefined) =>
  * at 0 for a part not held yet, which it starts. Undefined drops it until the next checkpoint. A
  * part index past the held ones (a tool call between is not streamed) is padded with blank text.
  */
-const foldDelta = (parts: readonly Part[], { partIndex, kind, offset, delta }: LiveDelta): Part[] | undefined => {
+const foldDelta = (
+	parts: readonly Part[],
+	{ partIndex, kind, offset, delta }: LiveDelta,
+	mutable = false,
+): Part[] | undefined => {
 	const part = parts[partIndex];
 	const held = streamedText(part);
 	const starts = offset === 0 && (part === undefined || held === "");
@@ -211,78 +226,174 @@ const foldDelta = (parts: readonly Part[], { partIndex, kind, offset, delta }: L
 		kind === "text"
 			? { ...(part?.type === "text" ? part : { type: "text" as const }), text }
 			: { ...(part?.type === "thinking" ? part : { type: "thinking" as const }), thinking: text };
-	const padded = [...parts];
+	const padded = mutable ? (parts as Part[]) : [...parts];
 	while (padded.length < partIndex) padded.push({ type: "text", text: "" });
 	padded[partIndex] = next;
 	return padded;
 };
 
-const apply = (state: State, update: Update): State => {
-	if (state.status !== "ready") return state;
-	switch (update._tag) {
-		case "Info":
-			return { ...state, info: update.info };
-		case "Queue":
-			return { ...state, queued: update.queued };
-		case "Delta": {
-			const { entryId } = update.delta;
-			const index = state.messages.findIndex((message) => message.id === entryId);
-			const draft = state.messages[index];
-			if (draft === undefined) {
-				// The reply's row has not landed yet: its first deltas wait for it here.
-				const parts = foldDelta(state.early?.get(entryId) ?? [], update.delta);
-				return parts === undefined ? state : { ...state, early: new Map(state.early).set(entryId, parts) };
+// Records the single replaced index between two message arrays so quiet checks and O(1) lookups skip scanning.
+const arrayReplacements = new WeakMap<readonly HistoryEntry[], WeakMap<readonly HistoryEntry[], number>>();
+
+function recordReplacement(prev: readonly HistoryEntry[], next: readonly HistoryEntry[], index: number) {
+	let map = arrayReplacements.get(prev);
+	if (map === undefined) {
+		map = new WeakMap();
+		arrayReplacements.set(prev, map);
+	}
+	map.set(next, index);
+}
+
+const replacementIndexOf = (prev: readonly HistoryEntry[], next: readonly HistoryEntry[]) =>
+	arrayReplacements.get(prev)?.get(next);
+
+/** Applies a frame's update batch with at most one message-array copy and tail-first lookup. */
+const applyBatch = (state: State, batch: readonly Update[]): State => {
+	if (state.status !== "ready" || batch.length === 0) return state;
+	let info = state.info;
+	let queued = state.queued;
+	let early: ReadonlyMap<string, readonly Part[]> | undefined = state.early;
+	let earlyMutable: Map<string, readonly Part[]> | undefined;
+	let messages: HistoryEntry[] | undefined;
+	let clonedDrafts: WeakSet<HistoryEntry> | undefined;
+	let changed = false;
+	let replacedIndex: number | "many" = -1;
+	let lastHitId: string | undefined;
+	let lastHitIndex = -1;
+
+	const currentMessages = () => messages ?? state.messages;
+	const findIndex = (id: string) => {
+		const list = currentMessages();
+		if (id === lastHitId && list[lastHitIndex]?.id === id) return lastHitIndex;
+		for (let i = list.length - 1; i >= 0; i--) {
+			if (list[i]!.id === id) {
+				lastHitId = id;
+				lastHitIndex = i;
+				return i;
 			}
-			if (draft.state !== "draft") return state;
-			const parts = foldDelta(draft.parts, update.delta);
-			return parts === undefined ? state : { ...state, messages: state.messages.with(index, { ...draft, parts }) };
 		}
-		case "Message": {
-			const { id } = update.message;
-			const index = state.messages.findIndex((message) => message.id === id);
-			const oldest = state.messages[0];
-			// A message older than the window has not been paged in; its page will carry it.
-			if (index === -1 && state.more && oldest !== undefined && update.message.seq < oldest.seq) return state;
-			// A streamed draft can land just after the reply it belongs to ended; an ended reply stays ended.
-			const previous = state.messages[index];
-			if (previous !== undefined && update.message.state === "draft" && previous.state !== "draft") return state;
-			// Unchanged parts keep their objects, so their rows skip re-rendering as the message streams.
-			// A draft's checkpoint can trail the deltas already folded in, or that came before its row:
-			// the longer text is the newer, and parts started since it was taken stay.
-			const held = previous?.parts ?? state.early?.get(id);
-			const streaming = update.message.state === "draft" && (previous === undefined || previous.state === "draft");
-			const merged =
-				held === undefined
-					? update.message.parts
-					: update.message.parts.map((part, at) => {
-							const old = held[at];
-							if (old === undefined) return part;
-							return samePart(old, part) || (streaming && streamedPast(old, part)) ? old : part;
-						});
-			const message = {
-				...update.message,
-				parts: streaming && held !== undefined ? [...merged, ...held.slice(merged.length)] : merged,
-			};
-			let early = state.early;
-			if (early?.has(id) === true) {
-				const rest = new Map(early);
-				rest.delete(id);
-				early = rest;
+		return -1;
+	};
+	const noteReplace = (index: number) => {
+		if (replacedIndex === -1 || replacedIndex === index) replacedIndex = index;
+		else replacedIndex = "many";
+	};
+	const ensureMessages = () => {
+		messages ??= [...state.messages];
+		return messages;
+	};
+	const ensureEarly = () => {
+		if (earlyMutable === undefined) {
+			earlyMutable = new Map(early);
+			early = earlyMutable;
+		}
+		return earlyMutable;
+	};
+
+	for (const update of batch) {
+		switch (update._tag) {
+			case "Info":
+				if (update.info !== info) {
+					info = update.info;
+					changed = true;
+				}
+				break;
+			case "Queue":
+				if (update.queued !== queued) {
+					queued = update.queued;
+					changed = true;
+				}
+				break;
+			case "Delta": {
+				const { entryId } = update.delta;
+				const list = currentMessages();
+				const index = findIndex(entryId);
+				const draft = index === -1 ? undefined : list[index];
+				if (draft === undefined) {
+					// The reply's row has not landed yet: its first deltas wait for it here.
+					const parts = foldDelta(early?.get(entryId) ?? [], update.delta);
+					if (parts !== undefined) {
+						ensureEarly().set(entryId, parts);
+						changed = true;
+					}
+					break;
+				}
+				if (draft.state !== "draft") break;
+				const owned = clonedDrafts?.has(draft) === true;
+				const parts = foldDelta(draft.parts, update.delta, owned);
+				if (parts !== undefined) {
+					if (!owned) {
+						const nextDraft: HistoryEntry = { ...draft, parts };
+						ensureMessages()[index] = nextDraft;
+						clonedDrafts ??= new WeakSet();
+						clonedDrafts.add(nextDraft);
+					}
+					noteReplace(index);
+					changed = true;
+				}
+				break;
 			}
-			return {
-				...state,
-				...(early === undefined ? {} : { early }),
-				messages: previous === undefined ? [...state.messages, message] : state.messages.with(index, message),
-				// Promoted: it is in the conversation now, whatever the next queue update says.
-				queued: state.queued.some((prompt) => prompt.id === id)
-					? state.queued.filter((prompt) => prompt.id !== id)
-					: state.queued,
-			};
+			case "Message": {
+				const { id } = update.message;
+				const list = currentMessages();
+				const index = findIndex(id);
+				const oldest = list[0];
+				// A message older than the window has not been paged in; its page will carry it.
+				if (index === -1 && state.more && oldest !== undefined && update.message.seq < oldest.seq) break;
+				// A streamed draft can land just after the reply it belongs to ended; an ended reply stays ended.
+				const previous = index === -1 ? undefined : list[index];
+				if (previous !== undefined && update.message.state === "draft" && previous.state !== "draft") break;
+				const held = previous?.parts ?? early?.get(id);
+				const streaming =
+					update.message.state === "draft" && (previous === undefined || previous.state === "draft");
+				const merged =
+					held === undefined
+						? update.message.parts
+						: update.message.parts.map((part, at) => {
+								const old = held[at];
+								if (old === undefined) return part;
+								return samePart(old, part) || (streaming && streamedPast(old, part)) ? old : part;
+							});
+				const message = {
+					...update.message,
+					parts: streaming && held !== undefined ? [...merged, ...held.slice(merged.length)] : merged,
+				};
+				if (early?.has(id) === true) ensureEarly().delete(id);
+				const target = ensureMessages();
+				if (previous === undefined) {
+					lastHitId = id;
+					lastHitIndex = target.length;
+					target.push(message);
+					replacedIndex = "many";
+				} else {
+					target[index] = message;
+					noteReplace(index);
+				}
+				if (queued.some((prompt) => prompt.id === id)) {
+					queued = queued.filter((prompt) => prompt.id !== id);
+				}
+				changed = true;
+				break;
+			}
 		}
 	}
+
+	if (!changed) return state;
+	const nextMessages = messages ?? state.messages;
+	if (typeof replacedIndex === "number" && replacedIndex >= 0 && nextMessages.length === state.messages.length) {
+		recordReplacement(state.messages, nextMessages, replacedIndex);
+	}
+	return {
+		...state,
+		info,
+		queued,
+		...(early === undefined ? {} : { early }),
+		messages: nextMessages,
+	};
 };
 
-const blank = (text: string) => text.trim() === "";
+// Short-circuits on the first non-whitespace char instead of allocating a trimmed copy of a long streaming draft.
+const hasNonSpace = (text: string) => /\S/.test(text);
 
 /** Whether `next` only grows text a draft already had: the same parts, each as blank as before. */
 const streamedInto = (previous: HistoryEntry, next: HistoryEntry) =>
@@ -294,41 +405,38 @@ const streamedInto = (previous: HistoryEntry, next: HistoryEntry) =>
 	previous.parts.every((part, at) => {
 		const other = next.parts[at]!;
 		if (part === other) return true;
-		if (part.type === "text" && other.type === "text") return blank(part.text) === blank(other.text);
+		if (part.type === "text" && other.type === "text") return hasNonSpace(part.text) === hasNonSpace(other.text);
 		return (
 			part.type === "thinking" &&
 			other.type === "thinking" &&
 			part.redacted === other.redacted &&
-			blank(part.thinking) === blank(other.thinking)
+			hasNonSpace(part.thinking) === hasNonSpace(other.thinking)
 		);
 	});
 
 /** Whether `next` differs from `previous` only by text streamed into its drafts. */
-const sameStructure = (previous: State, next: State) =>
-	previous === next ||
-	(previous.status === "ready" &&
-		next.status === "ready" &&
-		previous.info === next.info &&
-		previous.more === next.more &&
-		previous.queued === next.queued &&
-		previous.after === next.after &&
-		previous.messages.length === next.messages.length &&
-		previous.messages.every(
-			(message, at) => message === next.messages[at] || streamedInto(message, next.messages[at]!),
-		));
-
-const messageIndexCache = new WeakMap<readonly HistoryEntry[], ReadonlyMap<string, HistoryEntry>>();
-
-function messageMapOf(messages: readonly HistoryEntry[]): ReadonlyMap<string, HistoryEntry> {
-	let map = messageIndexCache.get(messages);
-	if (map === undefined) {
-		const next = new Map<string, HistoryEntry>();
-		for (const entry of messages) next.set(entry.id, entry);
-		messageIndexCache.set(messages, next);
-		map = next;
+const sameStructure = (previous: State, next: State) => {
+	if (previous === next) return true;
+	if (
+		previous.status !== "ready" ||
+		next.status !== "ready" ||
+		previous.info !== next.info ||
+		previous.more !== next.more ||
+		previous.queued !== next.queued ||
+		previous.after !== next.after ||
+		previous.messages.length !== next.messages.length
+	)
+		return false;
+	const replaced = replacementIndexOf(previous.messages, next.messages);
+	if (replaced !== undefined) {
+		const a = previous.messages[replaced]!;
+		const b = next.messages[replaced]!;
+		return a === b || streamedInto(a, b);
 	}
-	return map;
-}
+	return previous.messages.every(
+		(message, at) => message === next.messages[at] || streamedInto(message, next.messages[at]!),
+	);
+};
 
 /**
  * A conversation as it streams. `quiet` holds while only a draft's text grows, so the transcript
@@ -337,10 +445,31 @@ function messageMapOf(messages: readonly HistoryEntry[]): ReadonlyMap<string, Hi
 function conversationStore(initial: State) {
 	const live = Atom.make<State>(initial);
 	const quiet = Atom.make((get) => get(live)).pipe(Atom.withEquality(sameStructure));
+	let indexedMessages: readonly HistoryEntry[] | undefined;
+	const indexById = new Map<string, number>();
+	const lookup = (messages: readonly HistoryEntry[], id: string): HistoryEntry | undefined => {
+		if (indexedMessages !== messages) {
+			const replaced = indexedMessages === undefined ? undefined : replacementIndexOf(indexedMessages, messages);
+			if (replaced !== undefined && indexedMessages![replaced]?.id === messages[replaced]?.id) {
+				indexedMessages = messages;
+			} else if (replaced !== undefined) {
+				const prevId = indexedMessages![replaced]?.id;
+				if (prevId !== undefined) indexById.delete(prevId);
+				indexById.set(messages[replaced]!.id, replaced);
+				indexedMessages = messages;
+			} else {
+				indexById.clear();
+				for (let i = 0; i < messages.length; i++) indexById.set(messages[i]!.id, i);
+				indexedMessages = messages;
+			}
+		}
+		const at = indexById.get(id);
+		return at === undefined ? undefined : messages[at];
+	};
 	const message = Atom.family((id: string) =>
 		Atom.make((get) => {
 			const state = get(live);
-			return state.status === "ready" ? messageMapOf(state.messages).get(id) : undefined;
+			return state.status === "ready" ? lookup(state.messages, id) : undefined;
 		}).pipe(Atom.setIdleTTL(0)),
 	);
 	return { live, quiet, message };
@@ -357,9 +486,23 @@ const StreamedContext = createContext<(id: string) => Atom.Atom<HistoryEntry | u
 
 /** A reply's answer (its text parts, as one), or the text of its part `at`. */
 function textOf(reply: HistoryEntry, at?: number) {
-	if (at === undefined) return reply.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
-	const part = reply.parts[at];
-	return part?.type === "thinking" ? part.thinking : part?.type === "text" ? part.text : "";
+	if (at !== undefined) {
+		const part = reply.parts[at];
+		return part?.type === "thinking" ? part.thinking : part?.type === "text" ? part.text : "";
+	}
+	// Fast path for the common 0- or 1-text-part reply: avoids allocating arrays on every streaming delta.
+	let first: string | undefined;
+	let joined: string[] | undefined;
+	for (const part of reply.parts) {
+		if (part.type !== "text") continue;
+		if (first === undefined) {
+			first = part.text;
+		} else {
+			joined ??= [first];
+			joined.push(part.text);
+		}
+	}
+	return joined === undefined ? (first ?? "") : joined.join("\n\n");
 }
 
 /**
@@ -448,7 +591,7 @@ function useConversation(thread: ThreadRef) {
 		const batch = pending.current;
 		if (batch.length === 0) return;
 		pending.current = [];
-		setState((current) => batch.reduce(apply, current));
+		setState((current) => applyBatch(current, batch));
 	});
 
 	useEffect(() => () => scheduled.current?.(), []);
@@ -480,24 +623,12 @@ function useConversation(thread: ThreadRef) {
 		if (document.hidden) {
 			if (update.value._tag === "Delta") return;
 			if (scheduled.current !== undefined) return;
-			const timer = setTimeout(() => {
-				scheduled.current = undefined;
-				const batch = pending.current;
-				if (batch.length === 0) return;
-				pending.current = [];
-				setState((current) => batch.reduce(apply, current));
-			}, 0);
+			const timer = setTimeout(flushPending, 0);
 			scheduled.current = () => clearTimeout(timer);
 			return;
 		}
 		if (scheduled.current !== undefined) return;
-		const frame = requestAnimationFrame(() => {
-			scheduled.current = undefined;
-			const batch = pending.current;
-			if (batch.length === 0) return;
-			pending.current = [];
-			setState((current) => batch.reduce(apply, current));
-		});
+		const frame = requestAnimationFrame(flushPending);
 		scheduled.current = () => cancelAnimationFrame(frame);
 	});
 
@@ -739,8 +870,9 @@ function Conversation({
 			const height = element.getBoundingClientRect().height;
 			// Hidden LRU tabs report height === 0; guard so `lastInset` never collapses.
 			if (height === 0) return;
-			lastInset = Math.ceil(height);
-			setInset(lastInset);
+			const next = Math.ceil(height);
+			if (next !== lastInset) lastInset = next;
+			setInset(next);
 		};
 		sync();
 		return observeResize(element, sync);
@@ -801,11 +933,11 @@ function Conversation({
 					</StreamedContext>
 				</InspectSkillContext>
 			</SkillsContext>
-			{/* Soft fade + subtle blur behind the docked composer so scrolled text never collides with the bottom tray. */}
+			{/* Feathered fade behind the docked composer without backdrop-filter so live streaming never re-blurs every frame. */}
 			<div
 				aria-hidden
 				style={{ height: inset + 40 }}
-				className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-frame from-70% via-frame/90 via-86% to-transparent backdrop-blur-[3px] mask-[linear-gradient(to_top,black_0%,black_78%,transparent_100%)]"
+				className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-frame from-68% via-frame/92 via-84% to-transparent"
 			/>
 			<div
 				ref={composer}
@@ -900,13 +1032,24 @@ function LoadingCaret() {
 }
 
 const turnKey = (turn: Turn) => turn.user?.id ?? turn.replies[0]?.id ?? "empty";
+const createTurnKeyExtractor = () => (turn: Turn) => turnKey(turn);
 
-// LegendList averages sizes by type; length buckets prevent inflated estimates and nested-update loops.
+function entryWeight(entry: HistoryEntry): number {
+	let weight = 0;
+	for (const part of entry.parts) {
+		if (part.type === "text") weight += part.text.length;
+		else if (part.type === "thinking") weight += part.thinking.length;
+		else if (part.type === "toolCall") weight += 240;
+	}
+	return weight;
+}
+
+// LegendList averages sizes by type; bucket short/medium turns and isolate large ones (>= 4k) so they don't skew averages.
 function turnType(turn: Turn) {
-	const length =
-		(turn.user === undefined ? 0 : textOf(turn.user).length) +
-		turn.replies.reduce((sum, reply) => sum + textOf(reply).length, 0);
-	return `turn:${Math.max(0, Math.floor(Math.log2(length / 1000)))}`;
+	let length = turn.user === undefined ? 0 : entryWeight(turn.user);
+	for (const reply of turn.replies) length += entryWeight(reply);
+	const bucket = Math.max(0, Math.floor(Math.log2(length / 1000)));
+	return bucket < 2 ? `turn:${bucket}` : `turn:${turnKey(turn)}`;
 }
 
 const PROMPT_JUST_SENT_MS = 1500;
@@ -934,21 +1077,34 @@ function Transcript({
 	/** The composer overlay's height. */
 	readonly inset: number;
 }) {
+	// Per-mount keyExtractor lets LegendList's WeakMap size cache GC unmounted conversations.
+	const [keyExtractor] = useState(createTurnKeyExtractor);
 	const resolveModelName = useModelNameResolver(state.info.hostDir, state.info.machineId);
 	const fallbackModelName = resolveModelName(state.info.model);
 	const turns = useTurns(state.messages);
 	const lastUser = turns.at(-1)?.user;
 	// oxlint-disable-next-line react/purity -- useFollow reads what this decides on mount only.
 	const sentAgo = lastUser === undefined ? Infinity : Date.now() - lastUser.createdAt;
-	const { ref, onLoad, onScroll, anchoredEndSpace, maintainScrollAtEnd, pending, settled } = useFollow({
-		lastUserId: lastUser?.id,
-		anchored: running || sentAgo < PROMPT_RECENT_MS,
-		// The start page's first prompt, handed over with the new session.
-		rise: running && turns.length === 1 && sentAgo < PROMPT_JUST_SENT_MS,
-		running,
-		inset,
-		anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
-	});
+	const { ref, onLoad, onScroll, following, scrollToBottom, anchoredEndSpace, maintainScrollAtEnd, pending, settled } =
+		useFollow({
+			lastUserId: lastUser?.id,
+			anchored: running || sentAgo < PROMPT_RECENT_MS,
+			// The start page's first prompt, handed over with the new session.
+			rise: running && turns.length === 1 && sentAgo < PROMPT_JUST_SENT_MS,
+			running,
+			inset,
+			anchorIndex: (promptId) => turns.findLastIndex((turn) => turn.user?.id === promptId),
+		});
+	// Debounce showing the scroll-to-bottom pill (150ms) so momentary bumps never flash; hide immediately.
+	const [showJump, setShowJump] = useState(false);
+	useEffect(() => {
+		if (following || !settled) {
+			setShowJump(false);
+			return;
+		}
+		const timer = setTimeout(() => setShowJump(true), 150);
+		return () => clearTimeout(timer);
+	}, [following, settled]);
 	const extraData = useMemo(() => ({ phase, fallbackModelName, pending }), [phase, fallbackModelName, pending]);
 
 	if (turns.length === 0)
@@ -970,32 +1126,48 @@ function Transcript({
 		);
 	};
 	return (
-		<LegendList<Turn>
-			ref={ref}
-			style={{ "--composer-height": `${inset}px` } as CSSProperties}
-			data={turns}
-			extraData={extraData}
-			keyExtractor={turnKey}
-			getItemType={turnType}
-			renderItem={renderItem}
-			estimatedItemSize={90}
-			recycleItems={false}
-			initialScrollAtEnd
-			onLoad={onLoad}
-			{...(anchoredEndSpace === undefined ? {} : { anchoredEndSpace })}
-			contentInsetEndAdjustment={anchoredEndSpace === undefined ? 0 : inset}
-			maintainScrollAtEnd={maintainScrollAtEnd}
-			maintainScrollAtEndThreshold={1}
-			maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
-			onStartReached={state.more ? loadOlder : undefined}
-			onScroll={onScroll}
-			tabIndex={0}
-			aria-label="Conversation"
-			data-settled={settled}
-			className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${settled ? "" : "invisible"}`}
-			ListHeaderComponent={TRANSCRIPT_HEADER}
-			ListFooterComponent={<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />}
-		/>
+		<>
+			<LegendList<Turn>
+				ref={ref}
+				data={turns}
+				extraData={extraData}
+				keyExtractor={keyExtractor}
+				getItemType={turnType}
+				renderItem={renderItem}
+				estimatedItemSize={90}
+				recycleItems={false}
+				showsHorizontalScrollIndicator={false}
+				initialScrollAtEnd
+				onLoad={onLoad}
+				{...(anchoredEndSpace === undefined ? {} : { anchoredEndSpace })}
+				contentInsetEndAdjustment={anchoredEndSpace === undefined ? 0 : inset}
+				maintainScrollAtEnd={maintainScrollAtEnd}
+				maintainScrollAtEndThreshold={1}
+				maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
+				onStartReached={state.more ? loadOlder : undefined}
+				onScroll={onScroll}
+				tabIndex={0}
+				aria-label="Conversation"
+				data-settled={settled}
+				className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${settled ? "" : "invisible"}`}
+				ListHeaderComponent={TRANSCRIPT_HEADER}
+				ListFooterComponent={
+					<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />
+				}
+			/>
+			{showJump && (
+				<button
+					type="button"
+					aria-label="Scroll to bottom"
+					title="Scroll to bottom"
+					onClick={scrollToBottom}
+					style={{ bottom: inset + 12 }}
+					className="absolute left-1/2 z-[8] grid size-8 -translate-x-1/2 place-items-center rounded-full border border-edge bg-frame-top text-ink-muted shadow-(--cw-menu-shadow) outline-none transition-[opacity,scale,translate,color,background-color] duration-150 ease-out hover:bg-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] starting:translate-y-1 starting:scale-95 starting:opacity-0"
+				>
+					<ArrowDown className="size-4" aria-hidden />
+				</button>
+			)}
+		</>
 	);
 }
 
@@ -1083,10 +1255,7 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 	const ended = active ? undefined : endOf(turn.replies);
 
 	return (
-		<section
-			data-prompt-pending={pending || undefined}
-			className={`${contentWidth} flex flex-col pt-2 pb-2 text-body`}
-		>
+		<section data-prompt-pending={pending || undefined} className={`${contentWidth} flex flex-col pt-2 pb-4`}>
 			{user !== undefined && <UserMessage entry={user} />}
 			{(work.length > 0 || working || answer || interrupted || failed) && (
 				<Message
@@ -1124,7 +1293,7 @@ function Answer({ reply }: { readonly reply: HistoryEntry }) {
 	const text = useStreamed(reply);
 	return (
 		<div className="min-w-0 px-4 pt-1 pb-1">
-			<Markdown text={text} streaming={reply.state === "draft"} />
+			<Markdown text={text} streaming={reply.state === "draft"} streamId={reply.id} />
 		</div>
 	);
 }
@@ -1134,7 +1303,7 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const skillMap = use(SkillsContext);
 	const inspectSkill = use(InspectSkillContext);
 	const canInspectSkill = inspectSkill !== undefined && entry.seq !== Number.MAX_SAFE_INTEGER;
-	const liveProvenance = useAtomValue(handoffProvenanceAtom).get(entry.id);
+	const liveProvenance = useAtomValue(handoffProvenanceAtom, (map) => map.get(entry.id));
 	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
 	const [expanded, setExpanded] = useState(false);
 	const [overflows, setOverflows] = useState(false);
@@ -1310,8 +1479,18 @@ function LiveWorkLabel({
 }) {
 	const format = (now: number) =>
 		formatWorkingDuration(started === undefined ? undefined : Math.max(0, now - started), modelName, false);
-	const ref = useTickText<HTMLSpanElement>(format, true, secondClock);
-	return <span ref={ref}>{format(secondClock.getSnapshot())}</span>;
+	const tickRef = useTickText<HTMLSpanElement>(format, true, secondClock);
+	const shineRef = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		const el = shineRef.current;
+		if (el === null) return;
+		return observeVisibleAnimation(el);
+	}, []);
+	return (
+		<span ref={shineRef} className="cw-live-shine">
+			<span ref={tickRef}>{format(secondClock.getSnapshot())}</span>
+		</span>
+	);
 }
 
 function nestedScrollAbsorbsWheel(
@@ -1335,14 +1514,21 @@ function useLivePhaseScroll(el: HTMLDivElement | null, enabled: boolean, steps: 
 
 	const pin = () => {
 		if (el === null) return;
-		const nearBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 16;
-		if (el.scrollTop < lastScrollTop.current - 1 && !nearBottom) {
+		const maxScroll = el.scrollHeight - el.clientHeight;
+		const top = el.scrollTop;
+		const nearBottom = maxScroll - top <= 16;
+		if (top < lastScrollTop.current - 1 && !nearBottom) {
 			stickToBottom.current = false;
-		} else if (nearBottom) {
-			stickToBottom.current = true;
+			lastScrollTop.current = top;
+			return;
 		}
-		if (stickToBottom.current) el.scrollTo({ top: el.scrollHeight });
-		lastScrollTop.current = el.scrollTop;
+		if (nearBottom) stickToBottom.current = true;
+		if (stickToBottom.current && maxScroll > top) {
+			el.scrollTo({ top: maxScroll });
+			lastScrollTop.current = maxScroll;
+		} else {
+			lastScrollTop.current = top;
+		}
 	};
 
 	useLayoutEffect(() => {
@@ -1416,8 +1602,6 @@ function WorkLog({
 	const live = ended === undefined;
 	const expandable = steps.length > 0;
 	const open = expandable && (override ?? working);
-	const [rendered, setRendered] = useState(open);
-	if (open && !rendered) setRendered(true);
 	useLivePhaseScroll(liveScroller, open, steps);
 	const label = <WorkLabel started={started} ended={ended} phase={phase} modelName={modelName} />;
 	const icon = (
@@ -1476,11 +1660,11 @@ function WorkLog({
 				{text}
 			</button>
 			<div className="zen-phase-body" data-open={open} inert={!open || undefined}>
-				{rendered && (
+				{open && (
 					<div ref={setLiveScroller} className="zen-phase-live">
 						<div className="flex min-w-0 flex-col pb-1">
 							{steps.map((step, index) => (
-								<div key={index} className="flow-root pr-4 pb-1 pl-9 last:pb-0">
+								<div key={`${step.reply.id}:${step.at}`} className="flow-root pr-4 pb-1 pl-9 last:pb-0">
 									<WorkRow {...step} live={working && index === steps.length - 1} />
 								</div>
 							))}
@@ -1560,7 +1744,7 @@ function StepChevron({ open }: { readonly open: boolean }) {
 function ThinkingWorkRow({
 	reply,
 	at,
-	live: _live = false,
+	live = false,
 }: {
 	readonly reply: HistoryEntry;
 	readonly at: number;
@@ -1568,7 +1752,7 @@ function ThinkingWorkRow({
 }) {
 	const text = useStreamed(reply, at);
 	const [open, setOpen] = useState(false);
-	const summary = proseSummary(text) || "Thinking";
+	const label = open ? "Thinking" : proseSummary(text) || "Thinking";
 	return (
 		<div className="flex min-w-0 flex-col">
 			<button
@@ -1578,13 +1762,13 @@ function ThinkingWorkRow({
 				className="group flex w-full min-w-0 items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
 			>
 				<span className="min-w-0 flex-1 truncate text-body text-ink-muted group-hover:text-ink-secondary">
-					{open ? "Thinking" : summary}
+					{label}
 				</span>
 				<StepChevron open={open} />
 			</button>
 			<WorkStepDetail open={open}>
 				<div className="min-w-0 pb-2 text-ink-muted">
-					<Markdown text={text} />
+					<Markdown text={text} streaming={live || reply.state === "draft"} streamId={`${reply.id}:${at}`} />
 				</div>
 			</WorkStepDetail>
 		</div>
@@ -1616,16 +1800,24 @@ function NoteWorkRow({ text }: { readonly text: string }) {
 	);
 }
 
+const TOOL_PREVIEW_CHARS = 100_000;
+
 function ToolRow({ call }: { readonly call: ToolCall }) {
 	const [open, setOpen] = useState(false);
+	const [showFull, setShowFull] = useState(false);
 	const running = call.status === "pending" || call.status === "running";
 	const failed =
 		call.status === "error" ||
 		call.status === "aborted" ||
 		call.status === "skipped" ||
 		call.result?.isError === true;
-	const output = call.result?.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 	const { action, target, chip } = describeTool(call, running);
+	const output = open
+		? call.result?.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n")
+		: undefined;
+	const argsText = open ? JSON.stringify(call.arguments, null, 2) : undefined;
+	const outputTruncated = output !== undefined && !showFull && output.length > TOOL_PREVIEW_CHARS;
+	const argsTruncated = argsText !== undefined && !showFull && argsText.length > TOOL_PREVIEW_CHARS;
 	return (
 		<div className="flex min-w-0 flex-col">
 			<button
@@ -1668,17 +1860,28 @@ function ToolRow({ call }: { readonly call: ToolCall }) {
 			</button>
 			<WorkStepDetail open={open}>
 				<div className="flex flex-col gap-2 py-1.5 font-mono text-code">
-					<pre className="overflow-x-auto whitespace-pre-wrap text-ink-muted">
-						{JSON.stringify(call.arguments, null, 2)}
-					</pre>
+					{argsText !== undefined && (
+						<pre className="max-h-64 overflow-auto overscroll-contain whitespace-pre-wrap text-ink-muted">
+							{argsTruncated ? `${argsText.slice(0, TOOL_PREVIEW_CHARS)}\n…` : argsText}
+						</pre>
+					)}
 					{output && (
 						<pre
-							className={`max-h-64 overflow-auto rounded-lg border border-ink/10 bg-muted px-3 py-2 whitespace-pre-wrap ${
+							className={`max-h-64 overflow-auto overscroll-contain rounded-lg border border-ink/10 bg-muted px-3 py-2 whitespace-pre-wrap ${
 								failed ? "text-destructive" : "text-ink-secondary"
 							}`}
 						>
-							{output}
+							{outputTruncated ? `${output.slice(0, TOOL_PREVIEW_CHARS)}\n…` : output}
 						</pre>
+					)}
+					{(argsTruncated || outputTruncated) && (
+						<button
+							type="button"
+							onClick={() => setShowFull(true)}
+							className="self-start font-sans text-xs text-ink-muted underline underline-offset-2 hover:text-ink"
+						>
+							Show full output ({Math.round(((output?.length ?? 0) + (argsText?.length ?? 0)) / 1000)}k chars)
+						</button>
 					)}
 				</div>
 			</WorkStepDetail>

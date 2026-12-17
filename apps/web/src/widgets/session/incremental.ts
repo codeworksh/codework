@@ -135,15 +135,14 @@ function splitMarkdownBlocksIncremental(
 	text: string,
 	prev: StreamBlockCheckpoint | null,
 ): StreamBlockCheckpoint | null {
-	if (text.includes("\r")) return null;
-
 	const canResume = prev !== null && text.length >= prev.source.length && text.startsWith(prev.source);
 	if (canResume) {
 		if (text.length === prev.source.length) return prev;
-		// Check only the newly appended slice (plus line start) for document-wide syntax.
+		// Check only the newly appended slice (plus line start) for CR and document-wide syntax.
+		if (text.indexOf("\r", prev.source.length) !== -1) return null;
 		const checkFrom = Math.max(0, prev.source.lastIndexOf("\n") + 1);
 		if (documentWide.test(text.slice(checkFrom))) return null;
-	} else if (documentWide.test(text)) {
+	} else if (text.includes("\r") || documentWide.test(text)) {
 		return null;
 	}
 
@@ -184,11 +183,38 @@ function splitMarkdownBlocksIncremental(
 	return { source: text, sealed, tailStart: blockStart, blocks };
 }
 
+// Cross-remount prefix checkpoint cache so switching tabs or scrolling back resumes at the last sealed block.
+const MAX_CACHED_STREAMS = 8;
+const MAX_CACHED_PREFIX_CHARS = 512_000;
+const sharedCheckpoints: StreamBlockCheckpoint[] = [];
+
+function findSharedCheckpoint(text: string): StreamBlockCheckpoint | null {
+	for (let i = sharedCheckpoints.length - 1; i >= 0; i--) {
+		const cp = sharedCheckpoints[i]!;
+		if (text.length >= cp.source.length && text.startsWith(cp.source)) return cp;
+	}
+	return null;
+}
+
+function saveSharedCheckpoint(cp: StreamBlockCheckpoint): void {
+	if (cp.sealed.length === 0 || cp.source.length > MAX_CACHED_PREFIX_CHARS) return;
+	for (let i = sharedCheckpoints.length - 1; i >= 0; i--) {
+		if (cp.source.startsWith(sharedCheckpoints[i]!.source)) {
+			sharedCheckpoints.splice(i, 1);
+			break;
+		}
+	}
+	sharedCheckpoints.push(cp);
+	if (sharedCheckpoints.length > MAX_CACHED_STREAMS) sharedCheckpoints.shift();
+}
+
 /** Stateful O(tail) block splitter for one streaming Markdown instance (React-Compiler friendly). */
 export function createBlockSplitter(): (text: string) => readonly string[] | null {
 	let checkpoint: StreamBlockCheckpoint | null = null;
 	return (text: string) => {
-		checkpoint = splitMarkdownBlocksIncremental(text, checkpoint);
+		const seed = checkpoint !== null && text.startsWith(checkpoint.source) ? checkpoint : findSharedCheckpoint(text);
+		checkpoint = splitMarkdownBlocksIncremental(text, seed);
+		if (checkpoint !== null) saveSharedCheckpoint(checkpoint);
 		return checkpoint?.blocks ?? null;
 	};
 }

@@ -136,16 +136,36 @@ export function observeIntersection(
 	};
 }
 
+const visibleAnimEntries = new Set<() => void>();
+let visibilityListening = false;
+
+function ensureVisibilityListener(): void {
+	if (visibilityListening || typeof document === "undefined") return;
+	visibilityListening = true;
+	document.addEventListener("visibilitychange", () => {
+		for (const sync of visibleAnimEntries) sync();
+	});
+}
+
 /**
  * Toggles `--visible-animation-state` (`running` / `paused`) via the shared IntersectionObserver
- * so offscreen CSS spinners inside scrollable lists stop burning GPU frames.
+ * and `document.visibilitychange` so offscreen or hidden-window CSS animations stop burning GPU frames.
  */
 export function observeVisibleAnimation(element: HTMLElement | SVGElement): () => void {
-	element.style.setProperty("--visible-animation-state", "paused");
+	let intersecting = false;
+	const sync = () => {
+		const running = intersecting && (typeof document === "undefined" || !document.hidden);
+		element.style.setProperty("--visible-animation-state", running ? "running" : "paused");
+	};
+	sync();
+	ensureVisibilityListener();
+	visibleAnimEntries.add(sync);
 	const stop = observeIntersection(element, (entry) => {
-		element.style.setProperty("--visible-animation-state", entry.isIntersecting ? "running" : "paused");
+		intersecting = entry.isIntersecting;
+		sync();
 	});
 	return () => {
+		visibleAnimEntries.delete(sync);
 		stop();
 		element.style.removeProperty("--visible-animation-state");
 	};
