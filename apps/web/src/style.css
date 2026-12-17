@@ -12,14 +12,10 @@
 /* App-specific aliases backed by active skin `--cw-*` / `--ui-*` tokens. */
 :root {
 	--cw-content-width: 832px;
-	--cw-primary: var(--cw-brand);
-	--cw-primary-ink: var(--cw-brand-ink);
 	--cw-message: var(--ui-muted);
 	--cw-message-ink: var(--cw-ink);
 	--cw-composer: var(--cw-card);
-	--cw-sidebar: var(--cw-desktop);
 	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
-	--cw-drop-shadow: color-mix(in oklch, var(--cw-ink) 16%, transparent);
 	--cw-panel-shadow: var(--cw-sheet-shadow);
 	--cw-card-shadow: var(--cw-sheet-shadow);
 }

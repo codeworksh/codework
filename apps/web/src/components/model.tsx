@@ -279,7 +279,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 						role="toolbar"
 						aria-label="Providers"
 						aria-orientation="vertical"
-						className="flex w-9 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-edge p-1 scrollbar-none"
+						className="flex w-9 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-edge p-1 [scrollbar-width:none]"
 					>
 						{providers.map((provider) => {
 							const selected = needle === "" && provider.id === shown;
@@ -327,7 +327,7 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 								className="h-full min-w-0 flex-1 border-none bg-transparent p-0 text-xs text-ink outline-none placeholder:text-ink-muted"
 							/>
 						</div>
-						<CommandList className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1 scrollbar-thin">
+						<CommandList className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1 [scrollbar-width:thin]">
 							<CommandEmpty className="px-2 py-2 text-xs text-ink-muted">{empty}</CommandEmpty>
 							<div className="flex flex-col gap-px">
 								{rows.map(({ provider, model }) => {

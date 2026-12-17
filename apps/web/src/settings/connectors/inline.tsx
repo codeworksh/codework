@@ -13,7 +13,6 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { Collapse } from "@/components/collapse";
 import { Button } from "@codeworksh/ui";
 import { Input } from "@codeworksh/ui";
-import { quietField } from "../blocks";
 import { Failure } from "../machines/shared";
 import {
 	createConnectionAtom,
@@ -383,7 +382,7 @@ export function InlineConnectPanel({
 								placeholder={connector.auth.apikey?.placeholder ?? "Paste API key…"}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -413,7 +412,7 @@ export function InlineConnectPanel({
 									placeholder="e.g. Work Account"
 									autoComplete="off"
 									spellCheck={false}
-									className={`h-8 flex-1 ${fieldBg} ${quietField}`}
+									className={`h-8 flex-1 ${fieldBg}`}
 									onKeyDown={(e) => {
 										if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 									}}
@@ -521,7 +520,7 @@ export function InlineConnectPanel({
 								placeholder={field.placeholder}
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !submitting) void handleSubmitConfigure();
 								}}
@@ -704,7 +703,7 @@ function OAuthBrowserStep({
 								placeholder="http://127.0.0.1:…/oauth/callback?code=…"
 								autoComplete="off"
 								spellCheck={false}
-								className={`h-8 ${fieldBg} ${quietField}`}
+								className={`h-8 ${fieldBg}`}
 								onKeyDown={(e) => {
 									if (e.key === "Enter" && !finishing && manualInput.trim().length > 0) {
 										void handleManualSubmit();

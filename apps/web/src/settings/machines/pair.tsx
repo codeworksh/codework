@@ -11,7 +11,6 @@ import { messageOf } from "@/lib/utils";
 import { bindEndpointAtom, meAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { updateAtom } from "../../kernel/servers";
-import { quietField } from "../blocks";
 import { Failure } from "./shared";
 
 const addAtom = Server.mutation("servers.add");
@@ -181,7 +180,7 @@ function CodeInput({
 			value={value}
 			placeholder="XXXXX-XXXXX"
 			maxLength={11}
-			className={`${quietField} font-mono tracking-widest uppercase ${className ?? ""}`}
+			className={`font-mono tracking-widest uppercase ${className ?? ""}`}
 			onChange={(event) => onChange(formatCode(event.target.value))}
 		/>
 	);
@@ -190,7 +189,7 @@ function CodeInput({
 /** A field's small label, stacked above it, as the Providers forms have them. */
 const LABEL = "text-xs font-medium text-ink-muted";
 const HINT = "text-2xs text-ink-muted";
-const FIELD = `h-8 bg-frame-top ${quietField}`;
+const FIELD = "h-8 bg-frame-top";
 
 /** Pairs a new machine by direct address or Iroh endpoint ID; nothing is stored until its code is accepted. */
 export function PairForm({ onPaired }: { onPaired: (id: string) => void }) {

@@ -3,7 +3,7 @@ import { Camera, User } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { messageOf } from "@/lib/utils";
-import { Group, Page, Placeholder, quietField, Row, SavingInput } from "./blocks";
+import { Group, Page, Placeholder, Row, SavingInput } from "./blocks";
 import { EmptyState } from "./controls";
 
 /** The signed-in account: picture, email and name, as the sign-in provider keeps them. */
@@ -47,7 +47,7 @@ function Account() {
 				<SavingInput
 					label="First name"
 					value={user.firstName ?? ""}
-					className={`h-9 w-full @min-[560px]:w-72 ${quietField}`}
+					className="h-9 w-full @min-[560px]:w-72"
 					onCommit={(firstName) => {
 						setError(null);
 						user.update({ firstName }).catch(failed("first"));
@@ -58,7 +58,7 @@ function Account() {
 				<SavingInput
 					label="Last name"
 					value={user.lastName ?? ""}
-					className={`h-9 w-full @min-[560px]:w-72 ${quietField}`}
+					className="h-9 w-full @min-[560px]:w-72"
 					onCommit={(lastName) => {
 						setError(null);
 						user.update({ lastName }).catch(failed("last"));

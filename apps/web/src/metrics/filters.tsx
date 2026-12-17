@@ -20,7 +20,7 @@ const ALL = "all";
 const ROW = "min-h-7 gap-2 py-1 text-[13px]";
 const GROUP = "[&_[data-slot=command-group-heading]]:text-2xs [&_[data-slot=command-group-heading]]:pb-1";
 
-/** cmdk filters on the value, so it carries the name; the id keeps two same-named projects apart. */
+/** Command filters on the value, so it carries the name; the id keeps two same-named projects apart. */
 const valueOf = (item: { readonly id: string; readonly name: string }) => `${item.name}\u0000${item.id}`;
 
 /** Whether a key press belongs to a field rather than to the page's shortcuts. */

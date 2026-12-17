@@ -34,7 +34,7 @@ import {
 	workspaceMembersAtom,
 } from "../kernel/relay";
 import { openInShell } from "../shell/shell";
-import { Group, Page, Placeholder, quietField, Section } from "./blocks";
+import { Group, Page, Placeholder, Section } from "./blocks";
 import { EmptyState, SearchField } from "./controls";
 
 type Role = typeof Relay.Role.Type;
@@ -570,7 +570,7 @@ function InviteForm({ workspace }: { readonly workspace: Relay.Workspace }) {
 					data-lpignore="true"
 					aria-invalid={failures.length > 0 || undefined}
 					aria-describedby="invite-emails-note"
-					className={`h-9 flex-1 bg-frame-top ${quietField}`}
+					className="h-9 flex-1 bg-frame-top"
 				/>
 				<Button type="submit" className="h-9 min-w-28 tabular-nums" disabled={emails.length === 0 || sending}>
 					{sending ? "Sending…" : emails.length > 1 ? `Send ${emails.length} Invites` : "Send Invite"}

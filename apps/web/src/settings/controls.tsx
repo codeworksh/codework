@@ -3,7 +3,6 @@ import { type ReactNode, useRef } from "react";
 
 import { Input } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
-import { quietField } from "./blocks";
 import { ago } from "../widgets/time";
 
 export type StatusTone = "success" | "warning" | "danger" | "info" | "muted";
@@ -129,7 +128,7 @@ export function SearchField({
 					}
 				}}
 				placeholder={placeholder}
-				className={`bg-frame-top pr-8 pl-8 ${quietField} [&::-webkit-search-cancel-button]:appearance-none ${className}`}
+				className={`bg-frame-top pr-8 pl-8 ${className}`}
 			/>
 			{value !== "" && (
 				<button

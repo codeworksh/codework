@@ -269,7 +269,7 @@ function MachineItem({
 }: {
 	readonly machine: MachineEntry;
 	readonly current: boolean;
-	/** cmdk's key for the row; a machine listed twice needs two. */
+	/** Command's key for the row; a machine listed twice needs two. */
 	readonly itemValue: string;
 	readonly onSelect: () => void;
 	readonly onPointerEnter?: () => void;
@@ -475,7 +475,7 @@ export function MachinePicker({
 							className="h-full min-w-0 flex-1 border-none bg-transparent p-0 text-[12px] text-ink outline-none placeholder:text-ink-muted"
 						/>
 					</div>
-					<CommandList className="max-h-80 overflow-y-auto p-1 scrollbar-thin">
+					<CommandList className="max-h-80 overflow-y-auto p-1 [scrollbar-width:thin]">
 						<CommandEmpty className="px-2 py-3 text-[12px] text-ink-muted">No Machines Match</CommandEmpty>
 						{needle !== "" ? (
 							results.map(([title, list]) => {
@@ -544,7 +544,7 @@ export function MachinePicker({
 						)}
 					</CommandList>
 				</Command>
-				{/* Outside cmdk's root, which would turn Enter on these into the highlighted row's. */}
+				{/* Outside Command's root, which would turn Enter on these into the highlighted row's. */}
 				<div className="flex items-center gap-1 border-t border-edge p-1">
 					<button
 						type="button"
@@ -588,7 +588,7 @@ export function MachinePicker({
 							<CommandInput ref={subInput} className="sr-only" aria-label={shown.title} />
 							<CommandList
 								style={{ maxHeight: sub.height + SUB_CHROME - 2 }}
-								className="overflow-y-auto p-1 scrollbar-thin"
+								className="overflow-y-auto p-1 [scrollbar-width:thin]"
 							>
 								{shown.items.map((machine) => (
 									<MachineItem

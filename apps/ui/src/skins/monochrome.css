@@ -54,7 +54,6 @@
 	--cw-frame: var(--ui-background);
 	--cw-frame-top: var(--cw-popover);
 	--cw-sidebar-border: --alpha(var(--color-black) / 6%);
-	--cw-surface-hover: --alpha(var(--color-black) / 4%);
 	--cw-edge: var(--ui-border);
 	--cw-edge-focus: var(--ui-ring);
 	--cw-ink: var(--ui-foreground);
@@ -113,7 +112,6 @@
 	--cw-frame: var(--ui-background);
 	--cw-frame-top: var(--cw-popover);
 	--cw-sidebar-border: --alpha(var(--color-white) / 5%);
-	--cw-surface-hover: --alpha(var(--color-white) / 4%);
 	--cw-edge: var(--ui-border);
 	--cw-edge-focus: var(--ui-ring);
 	--cw-ink: var(--ui-foreground);

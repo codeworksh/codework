@@ -4,7 +4,6 @@ import { useState } from "react";
 
 import { Button } from "@codeworksh/ui";
 import { Input } from "@codeworksh/ui";
-import { quietField } from "../blocks";
 
 interface Row {
 	readonly id: number;
@@ -77,7 +76,7 @@ export function Variables({
 						placeholder="VARIABLE_NAME"
 						value={row.name}
 						autoFocus={row.name === "" && !row.kept}
-						className={`${quietField} w-2/5 font-mono text-xs md:text-xs`}
+						className="w-2/5 font-mono text-xs md:text-xs"
 						onChange={(event) => update(row.id, { name: event.target.value })}
 						onBlur={() => save(rows)}
 					/>
@@ -87,7 +86,7 @@ export function Variables({
 						type={row.sensitive ? "password" : "text"}
 						placeholder={row.kept ? "Saved; type to replace" : "value"}
 						value={row.value}
-						className={`${quietField} flex-1 font-mono text-xs md:text-xs`}
+						className="flex-1 font-mono text-xs md:text-xs"
 						onChange={(event) => update(row.id, { value: event.target.value })}
 						onBlur={() => save(rows)}
 					/>

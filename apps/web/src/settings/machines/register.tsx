@@ -8,7 +8,6 @@ import { CopyCommand } from "@/components/copyable";
 import { Button } from "@codeworksh/ui";
 import { Input } from "@codeworksh/ui";
 import { approveAtom, inspectAtom, relayFailure } from "../../kernel/relay";
-import { quietField } from "../blocks";
 import { Failure, osName } from "./shared";
 
 const LABEL = "text-xs font-medium text-ink-muted";
@@ -174,7 +173,7 @@ export function RegisterForm({ onRegistered }: { readonly onRegistered: (name: s
 					autoComplete="off"
 					spellCheck={false}
 					readOnly={busy}
-					className={`h-8 bg-frame-top ${quietField} font-mono tracking-widest uppercase`}
+					className="h-8 bg-frame-top font-mono tracking-widest uppercase"
 					onChange={(event) => {
 						setCode(event.target.value);
 						setError(null);

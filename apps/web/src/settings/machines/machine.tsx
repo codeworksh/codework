@@ -11,7 +11,7 @@ import { messageOf } from "@/lib/utils";
 import { unlinkMachineAtom } from "../../kernel/relay";
 import { Server } from "../../kernel/rpc";
 import { removeAtom, updateAtom } from "../../kernel/servers";
-import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
+import { Group, Placeholder, Row, SavingInput, Section } from "../blocks";
 import { MachineDesktopConnectRow } from "../connect";
 import { EmptyState, SeenStatus, StatusDot } from "../controls";
 import { useSettingsNavigate } from "../nav";
@@ -41,7 +41,7 @@ import { type Registration, Sharing } from "./sharing";
 
 const labelAtom = Server.mutation("servers.label");
 
-const FIELD = `w-full @min-[560px]:w-64 ${quietField}`;
+const FIELD = "w-full @min-[560px]:w-64";
 
 /**
  * One machine's page, by the id in the address: a paired machine's row id, else the Relay id of a

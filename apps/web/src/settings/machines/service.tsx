@@ -19,7 +19,7 @@ import {
 import { Button } from "@codeworksh/ui";
 import { messageOf } from "@/lib/utils";
 import { cleanupStoreAtom, installAtom, serviceAtom, setCliChannelAtom, updateAtom } from "../../kernel/servers";
-import { quietField as field, SavingInput } from "../blocks";
+import { SavingInput } from "../blocks";
 
 /** The pieces of this machine's CodeWork server that its page and Setup share. */
 
@@ -431,7 +431,7 @@ export function SettingInput({
 					placeholder={placeholder}
 					// Paths run longer than the field; the whole one shows on hover.
 					title={hover}
-					className={`${field} font-mono text-xs md:text-xs`}
+					className="font-mono text-xs md:text-xs"
 					onCommit={save}
 				/>
 				{resettable && value !== "" && (

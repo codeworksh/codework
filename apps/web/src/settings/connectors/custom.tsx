@@ -11,7 +11,6 @@ import { type ReactNode, useId, useRef, useState } from "react";
 
 import { Button, Input, Textarea } from "@codeworksh/ui";
 import { codeworkKey } from "@/kernel/servers";
-import { quietField } from "../blocks";
 import { Failure } from "../machines/shared";
 import { createCustomConnectionAtom, errorMessage, setApiKeyAtom, updateCustomConnectionAtom } from "./atoms";
 
@@ -698,7 +697,7 @@ export function AddCustomModelPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={modelError !== undefined}
-					className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+					className={`h-8 bg-frame-top font-mono text-xs`}
 					onChange={(event) => {
 						setModelId(event.target.value);
 						setSubmitError(null);
@@ -956,7 +955,7 @@ export function CustomProviderPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={errorFor("name") !== undefined}
-					className={`h-8 bg-frame-top ${quietField}`}
+					className={`h-8 bg-frame-top`}
 					onChange={(event) =>
 						patch({
 							name: event.target.value,
@@ -1005,7 +1004,7 @@ export function CustomProviderPanel({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={errorFor("baseUrl") !== undefined}
-					className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+					className={`h-8 bg-frame-top font-mono text-xs`}
 					onChange={(event) => patch({ baseUrl: event.target.value })}
 				/>
 			</Field>
@@ -1019,7 +1018,7 @@ export function CustomProviderPanel({
 					autoComplete="off"
 					spellCheck={false}
 					aria-invalid={errorFor("apiKey") !== undefined}
-					className={`h-8 bg-frame-top font-mono ${quietField}`}
+					className={`h-8 bg-frame-top font-mono`}
 					onChange={(event) => patch({ apiKey: event.target.value })}
 				/>
 			</Field>
@@ -1139,7 +1138,7 @@ export function CustomProviderPanel({
 														spellCheck={false}
 														autoComplete="off"
 														aria-invalid={errorFor("model") !== undefined}
-														className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+														className={`h-8 bg-frame-top font-mono text-xs`}
 														onChange={(event) => patchActiveModel({ id: event.target.value })}
 													/>
 												</Field>
@@ -1171,7 +1170,7 @@ export function CustomProviderPanel({
 							spellCheck={false}
 							autoComplete="off"
 							aria-invalid={errorFor("model") !== undefined}
-							className={`h-8 bg-frame-top font-mono text-xs ${quietField}`}
+							className={`h-8 bg-frame-top font-mono text-xs`}
 							onChange={(event) => patchActiveModel({ id: event.target.value })}
 						/>
 					</Field>

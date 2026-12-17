@@ -12,7 +12,7 @@ import { messageOf } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { defaultServerAtom, installCommand } from "../../kernel/servers";
 import { useMachineAtom } from "../../shell/connect";
-import { Group, Placeholder, quietField, Row, SavingInput, Section } from "../blocks";
+import { Group, Placeholder, Row, SavingInput, Section } from "../blocks";
 import { MachineDesktopConnectRow } from "../connect";
 import { StatusDot } from "../controls";
 import { ConfirmRemove, RemoveButton, useDeregister } from "./remove";
@@ -172,14 +172,14 @@ function Identity({
 						readOnly
 						value={identity?.givenName ?? ""}
 						placeholder={hostname ?? undefined}
-						className={`w-full @min-[560px]:w-64 ${quietField}`}
+						className="w-full @min-[560px]:w-64"
 					/>
 				) : (
 					<SavingInput
 						label="Name"
 						value={identity.givenName ?? ""}
 						placeholder={identity.localHostName}
-						className={`w-full @min-[560px]:w-64 ${quietField}`}
+						className="w-full @min-[560px]:w-64"
 						onCommit={(givenName) => {
 							setError(null);
 							rename({ payload: { givenName } })

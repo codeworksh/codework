@@ -29,11 +29,7 @@
 			},
 		},
 		"apps/web": {
-			// index.html links the themes stylesheet.
-			"entry": ["src/themes.css"],
-			// shadcn modules are copied as cohesive sets: keep their subcomponents before they have callers.
 			"ignoreIssues": {
-				"src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"],
 				// Topic payloads named for their topic, though several share one shape.
 				"src/widgets/session/schema.ts": ["duplicates"],
 			},

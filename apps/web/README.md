@@ -21,7 +21,7 @@ The desktop app's UI: React, TanStack Router and Tailwind, rendered inside Elect
 - [`src/wm`](./src/wm): the window manager for widget instances and tabs.
 - [`src/widgets`](./src/widgets): built-in widgets (threads, session, changes) and [`backends.ts`](./src/widgets/backends.ts).
 - [`src/settings`](./src/settings): settings pages, machines included.
-- [`src/components`](./src/components): shared components; `ui` holds the shadcn primitives.
+- [`src/components`](./src/components): shared app components (base UI primitives live in [`@codeworksh/ui`](../ui)).
 
 ## Working Locally
 

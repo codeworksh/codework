@@ -75,7 +75,7 @@ export default defineConfig({
 		react({ compiler: true }),
 		tailwindcss(),
 	],
-	// shadcn components import through "@/", and @codeworksh/schema resolves to source; tsconfig.json declares the same.
+	// App imports use "@/", and @codeworksh/schema resolves to source; tsconfig.json declares the same.
 	resolve: {
 		alias: [
 			{ find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
