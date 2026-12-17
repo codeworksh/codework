@@ -66,9 +66,9 @@ videos
 # Catalog CI output (.github/workflows/catalog.yml)
 .artifacts
 
-.agents/
-.claude/skills/emil-*
-.codex/skills/emil-*
+.agents
+.claude
+.codex
 
 # Local worktrees (.cw/*) — never commit
-.cw/
+.cw
