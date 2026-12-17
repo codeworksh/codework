@@ -165,7 +165,7 @@ export function Composer({
 			<form
 				ref={setFormEl}
 				className={cn(
-					"composer-surface relative z-10 flex flex-col rounded-xl shadow-(--cw-composer-shadow) ring-ring/24 motion-safe:transition-[border-color,box-shadow] motion-safe:duration-150 motion-safe:ease-out has-[[data-slot=token-input-editor]:focus-visible]:border-ring has-[[data-slot=token-input-editor]:focus-visible]:shadow-none has-[[data-slot=token-input-editor]:focus-visible]:ring-[3px]",
+					"composer-surface relative z-10 flex flex-col rounded-xl shadow-(--cw-composer-shadow)",
 					className,
 				)}
 				onSubmit={(event) => {

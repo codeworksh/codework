@@ -7,7 +7,7 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
 
-import { resolvedThemeAtom } from "../../theme";
+import { resolvedThemeAtom, skinAtom } from "../../theme";
 import { HighlightedCode, languageOf, useHighlight } from "./highlight";
 import { createBlockSplitter, incrementalMarkdown } from "./incremental";
 import { CopyButton } from "./message";
@@ -289,9 +289,10 @@ const CodeBlock = memo(function CodeBlock({
 	readonly code: string;
 }) {
 	const theme = useAtomValue(resolvedThemeAtom);
+	const skin = useAtomValue(skinAtom);
 	const [wrap, setWrap] = useState(false);
 	const language = languageOf(rawLanguage);
-	const highlighted = useHighlight(code, language, theme, !use(Growing));
+	const highlighted = useHighlight(code, language, theme, skin, !use(Growing));
 	const label = rawLanguage?.trim().toLowerCase() || "text";
 	return (
 		<div

@@ -92,10 +92,12 @@
 	--color-accent-foreground: var(--cw-ink);
 	--color-destructive: var(--cw-danger);
 	--color-destructive-foreground: var(--cw-danger-foreground);
+	--color-destructive-ink: var(--cw-danger-ink);
 	--color-warning: var(--cw-warning);
 	--color-warning-foreground: var(--cw-warning-foreground);
 	--color-success: var(--cw-success);
 	--color-success-foreground: var(--cw-success-foreground);
+	--color-success-ink: var(--cw-success-ink);
 	--color-info: var(--cw-info);
 	--color-info-foreground: var(--cw-info-foreground);
 	--color-border: var(--cw-edge);

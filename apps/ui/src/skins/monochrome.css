@@ -65,10 +65,12 @@
 	--cw-link: var(--ui-foreground);
 	--cw-danger: var(--ui-destructive);
 	--cw-danger-foreground: var(--color-red-700);
+	--cw-danger-ink: var(--color-white);
 	--cw-warning: var(--color-amber-500);
 	--cw-warning-foreground: var(--color-amber-700);
 	--cw-success: var(--color-emerald-500);
 	--cw-success-foreground: var(--color-emerald-700);
+	--cw-success-ink: var(--color-white);
 	--cw-info: var(--color-blue-500);
 	--cw-info-foreground: var(--color-blue-700);
 	--cw-selection-subtle: --alpha(var(--color-black) / 3%);
@@ -124,10 +126,12 @@
 	--cw-link: var(--ui-foreground);
 	--cw-danger: var(--ui-destructive);
 	--cw-danger-foreground: var(--color-red-400);
+	--cw-danger-ink: var(--color-white);
 	--cw-warning: var(--color-amber-500);
 	--cw-warning-foreground: var(--color-amber-400);
 	--cw-success: var(--color-emerald-500);
 	--cw-success-foreground: var(--color-emerald-400);
+	--cw-success-ink: var(--color-white);
 	--cw-info: var(--color-blue-500);
 	--cw-info-foreground: var(--color-blue-400);
 	--cw-selection-subtle: --alpha(var(--color-white) / 3%);

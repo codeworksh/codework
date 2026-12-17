@@ -38,10 +38,13 @@ allowBuilds:
 
 patchedDependencies:
    "@legendapp/list@3.3.5": patches/@legendapp__list@3.3.5.patch
+   dbus-next@0.10.2: patches/dbus-next@0.10.2.patch
 
 # just-bash pins `run` exactly; the harness uses a newer one, and the binary unpacks one copy.
+# The dbus-next patch drops optional native usocket; pnpm resolves from the registry manifest, so cut the edge here too.
 overrides:
    run: 2.1.8
+   "dbus-next>usocket": "-"
 
 storeDir: .pnpm-store
 

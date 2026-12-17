@@ -420,7 +420,7 @@ function Step({
 			aria-current={index === current ? "step" : undefined}
 		>
 			<span
-				className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors duration-200 ease-out ${done ? "bg-success text-white" : open ? "bg-ink text-frame" : "border border-edge text-ink-muted"}`}
+				className={`grid size-6 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors duration-200 ease-out ${done ? "bg-success text-success-ink" : open ? "bg-ink text-frame" : "border border-edge text-ink-muted"}`}
 				aria-hidden
 			>
 				{done ? (

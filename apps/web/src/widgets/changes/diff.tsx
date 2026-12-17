@@ -6,7 +6,7 @@ import DiffsWorker from "@pierre/diffs/worker/worker.js?worker";
 import { Atom } from "effect/reactivity";
 import { memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
-import { resolvedThemeAtom } from "../../theme";
+import { resolvedThemeAtom, SKIN_CODE_THEMES, skinAtom, type SkinId } from "../../theme";
 
 export type DiffStyle = "unified" | "split";
 
@@ -30,7 +30,7 @@ export const diffStyleAtom = Atom.writable<DiffStyle, DiffStyle>(savedStyle, (ct
 	ctx.setSelf(style);
 }).pipe(Atom.keepAlive);
 
-const themes = { light: "pierre-light", dark: "pierre-dark" } as const;
+type CodeThemePair = (typeof SKIN_CODE_THEMES)[SkinId];
 
 /**
  * Past this many characters on a side, a diff gets no word diff and no highlighting: both would hold
@@ -50,7 +50,7 @@ interface SharedPools {
 	readonly plain: WorkerPoolManager;
 }
 
-const makePool = (plain: boolean) => {
+const makePool = (plain: boolean, theme: CodeThemePair) => {
 	const pool = new WorkerPoolManager(
 		{
 			workerFactory: () => new DiffsWorker(),
@@ -59,7 +59,7 @@ const makePool = (plain: boolean) => {
 			mainThreadMaxCharacters: plain ? 0 : 6_000,
 		},
 		{
-			theme: themes,
+			theme,
 			preferredHighlighter: "highlights",
 			lineDiffType: "word-line",
 			tokenizeMaxLineLength: 1000,
@@ -71,16 +71,20 @@ const makePool = (plain: boolean) => {
 };
 
 let pools: SharedPools | undefined;
+let poolTheme: CodeThemePair | undefined;
 let poolUsers = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
-function acquirePools(): SharedPools {
+function acquirePools(theme: CodeThemePair): SharedPools {
 	if (idleTimer !== undefined) {
 		clearTimeout(idleTimer);
 		idleTimer = undefined;
 	}
 	poolUsers += 1;
-	pools ??= { highlighted: makePool(false), plain: makePool(true) };
+	if (pools === undefined) {
+		poolTheme = theme;
+		pools = { highlighted: makePool(false, theme), plain: makePool(true, theme) };
+	}
 	return pools;
 }
 
@@ -92,6 +96,7 @@ function releasePools(): void {
 		if (poolUsers > 0 || pools === undefined) return;
 		const dead = pools;
 		pools = undefined;
+		poolTheme = undefined;
 		dead.highlighted.terminate();
 		dead.plain.terminate();
 	}, POOL_IDLE_TTL_MS);
@@ -136,10 +141,19 @@ export function DiffPool({
 	readonly scroller: RefObject<HTMLElement | null>;
 	readonly children: ReactNode;
 }) {
-	const [pool] = useState<SharedPools>(acquirePools);
+	const skin = useAtomValue(skinAtom);
+	const codeThemes = SKIN_CODE_THEMES[skin];
+	const [pool] = useState<SharedPools>(() => acquirePools(codeThemes));
 	const [virtualizer] = useState(() => new Virtualizer());
 
 	useEffect(() => () => releasePools(), []);
+
+	useEffect(() => {
+		if (poolTheme === codeThemes) return;
+		poolTheme = codeThemes;
+		void pool.highlighted.setRenderOptions({ theme: codeThemes });
+		void pool.plain.setRenderOptions({ theme: codeThemes });
+	}, [pool, codeThemes]);
 
 	useLayoutEffect(() => {
 		const list = scroller.current;
@@ -158,6 +172,8 @@ export function DiffPool({
 /** One file's patch; the file header is the caller's. */
 export const Diff = memo(function Diff({ patch, style }: { readonly patch: string; readonly style: DiffStyle }) {
 	const theme = useAtomValue(resolvedThemeAtom);
+	const skin = useAtomValue(skinAtom);
+	const codeThemes = SKIN_CODE_THEMES[skin];
 	const virtualizer = useVirtualizer();
 	const fileDiff = useMemo(() => parsePatchFiles(patch, keyOf(patch))[0]?.files[0], [patch]);
 	const large = useMemo(
@@ -170,7 +186,7 @@ export const Diff = memo(function Diff({ patch, style }: { readonly patch: strin
 	const options = useMemo(
 		() =>
 			({
-				theme: themes,
+				theme: codeThemes,
 				themeType: theme,
 				diffStyle: style,
 				diffIndicators: "bars",
@@ -181,7 +197,7 @@ export const Diff = memo(function Diff({ patch, style }: { readonly patch: strin
 				unsafeCSS,
 				...(large ? plainOptions : {}),
 			}) as const,
-		[theme, style, large],
+		[codeThemes, theme, style, large],
 	);
 	if (fileDiff === undefined || fileDiff.hunks.length === 0)
 		return <p className="px-4 py-3 text-xs text-ink-muted">No Text Changes</p>;

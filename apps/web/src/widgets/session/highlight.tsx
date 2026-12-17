@@ -7,15 +7,7 @@ import type {
 } from "@pierre/diffs";
 import { Fragment, memo, useEffect, useReducer, useState } from "react";
 
-import type { ResolvedThemeId } from "../../theme";
-
-/** Syntax colors follow the app's light or dark appearance via @pierre/diffs's bundled themes. */
-const HIGHLIGHT_THEMES: Record<ResolvedThemeId, DiffsThemeNames> = {
-	light: "github-light",
-	dark: "github-dark-default",
-};
-
-const ALL_THEMES: DiffsThemeNames[] = ["github-light", "github-dark-default"];
+import { type ResolvedThemeId, SKIN_CODE_THEMES, type SkinId } from "../../theme";
 
 /** Common fence aliases mapped to @pierre/diffs supported language names. */
 const LANG_ALIASES: Readonly<Record<string, SupportedLanguages>> = {
@@ -93,7 +85,7 @@ function requestLoad(lang: SupportedLanguages, theme: DiffsThemeNames): void {
 	void loadDiffsModule()
 		.then((mod) =>
 			mod.getSharedHighlighter({
-				themes: ALL_THEMES,
+				themes: [theme],
 				langs: [lang],
 				preferredHighlighter: "highlights",
 			}),
@@ -390,12 +382,13 @@ export function useHighlight(
 	rawCode: string,
 	lang: SupportedLanguages | undefined,
 	theme: ResolvedThemeId,
+	skin: SkinId,
 	cached: boolean,
 ): HighlightResult | undefined {
 	const [, rerender] = useReducer((n: number) => n + 1, 0);
 	const [runner] = useState(createIncrementalRunner);
 
-	const targetTheme = HIGHLIGHT_THEMES[theme];
+	const targetTheme: DiffsThemeNames = SKIN_CODE_THEMES[skin][theme];
 	const highlighter =
 		lang === undefined ? undefined : diffsModule?.getHighlighterIfLoaded({ theme: targetTheme, lang });
 

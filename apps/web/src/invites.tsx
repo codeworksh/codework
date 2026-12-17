@@ -20,8 +20,8 @@ const DAY = 24 * HOUR;
 
 const ROLE_LABELS: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 const ROLE_INK: Record<Role, string> = {
-	owner: "light-dark(#b45309, #fbbf24)",
-	admin: "light-dark(#4f46e5, #a5b4fc)",
+	owner: "var(--cw-warning-foreground)",
+	admin: "var(--cw-info-foreground)",
 	member: "var(--cw-ink-muted)",
 };
 

@@ -307,8 +307,8 @@ export function SidebarUpdateButton() {
 					<RefreshCw size={15} className="text-ink" aria-hidden />
 					<span
 						aria-hidden
-						className={`pointer-events-none absolute right-0 bottom-0 grid size-3 place-items-center rounded-full text-white ring-[1.5px] ring-sidebar ${
-							hasError ? "bg-destructive" : "bg-success"
+						className={`pointer-events-none absolute right-0 bottom-0 grid size-3 place-items-center rounded-full ring-[1.5px] ring-sidebar ${
+							hasError ? "bg-destructive text-destructive-ink" : "bg-success text-success-ink"
 						}`}
 					>
 						{hasError ? <AlertCircle size={8} strokeWidth={2.25} /> : <Check size={8} strokeWidth={2.25} />}

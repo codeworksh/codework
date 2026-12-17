@@ -77,10 +77,12 @@
 	--cw-link: var(--ui-primary);
 	--cw-danger: #f38ba8;
 	--cw-danger-foreground: #f38ba8;
+	--cw-danger-ink: #1e1e2e;
 	--cw-warning: #f9e2af;
 	--cw-warning-foreground: #f9e2af;
 	--cw-success: #a6e3a1;
 	--cw-success-foreground: #a6e3a1;
+	--cw-success-ink: #1e1e2e;
 	--cw-info: #89dceb;
 	--cw-info-foreground: #89dceb;
 	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);

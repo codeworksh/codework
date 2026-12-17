@@ -4,6 +4,7 @@
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>CodeWork</title>
+		<meta name="theme-color" content="#111111" />
 		<!-- Lock CSS cascade layer order BEFORE any Tailwind or runtime @ui-sdk style tags so
 		     @layer ui-sdk sits above Tailwind Preflight (@layer base) and below components/utilities.
 		     id="ui-sdk-*" ensures @ui-sdk's appendStyle inserts runtime rules after this declaration. -->
@@ -20,21 +21,29 @@
 					typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches;
 				const resolvedTheme =
 					savedScheme === "light" || savedScheme === "dark" ? savedScheme : prefersDark ? "dark" : "light";
-				const skins = new Set([
-					"monochrome",
-					"oled",
-					"grove",
-					"ocean",
-					"ember",
-					"iris",
-					"evernight",
-					"catppuccin",
-					"tokyonight",
-				]);
+				const palettes = {
+					monochrome: ["#fafafa", "#262626", "#111111", "#f5f5f5"],
+					oled: ["#f5f5f5", "#09090b", "#000000", "#fafafa"],
+					grove: ["#e7f0eb", "#17221c", "#060f0b", "#e5ebe7"],
+					ocean: ["#e8eff4", "#161f28", "#060c14", "#e5eaef"],
+					ember: ["#f4ede9", "#271d19", "#110a07", "#efe8e4"],
+					iris: ["#efedf5", "#1e1c28", "#0b0913", "#eae8ef"],
+					evernight: ["#f5ebf2", "#231921", "#030203", "#f2eaee"],
+					catppuccin: ["#e6e9ef", "#4c4f69", "#181825", "#cdd6f4"],
+					tokyonight: ["#dfe1ea", "#273153", "#14151f", "#c0caf5"],
+				};
 				const savedSkin = prefs?.skin ?? localStorage.getItem("codework-skin");
+				const skin = typeof savedSkin === "string" && Object.hasOwn(palettes, savedSkin) ? savedSkin : "monochrome";
+				const palette = palettes[skin];
+				const bg = resolvedTheme === "light" ? palette[0] : palette[2];
+				const fg = resolvedTheme === "light" ? palette[1] : palette[3];
 				const root = document.documentElement;
 				root.dataset.theme = resolvedTheme;
-				root.dataset.skin = typeof savedSkin === "string" && skins.has(savedSkin) ? savedSkin : "monochrome";
+				root.dataset.skin = skin;
+				root.style.setProperty("--cw-boot-bg", bg);
+				root.style.setProperty("--cw-boot-fg", fg);
+				const meta = document.querySelector('meta[name="theme-color"]');
+				if (meta) meta.setAttribute("content", bg);
 				if (prefs) {
 					if (typeof prefs.lpWidth === "number") root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);
 					if (typeof prefs.titlebarHeight === "number")
@@ -47,14 +56,14 @@
 		<style>
 			html[data-theme="dark"] {
 				color-scheme: dark;
-				background: oklch(0.226 0 0);
-				color: oklch(0.985 0 0);
+				background: var(--cw-boot-bg, #111111);
+				color: var(--cw-boot-fg, #f5f5f5);
 			}
 
 			html[data-theme="light"] {
 				color-scheme: light;
-				background: oklch(0.967 0 0);
-				color: oklch(0.145 0 0);
+				background: var(--cw-boot-bg, #fafafa);
+				color: var(--cw-boot-fg, #262626);
 			}
 
 			html,

@@ -42,10 +42,10 @@ type Filter = "all" | Role | "pending";
 
 const ROLE_LABELS: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member" };
 const ROLE_ORDER: Record<Role, number> = { owner: 0, admin: 1, member: 2 };
-/** Each role's ink, light then dark; the pill's tint is mixed from it. */
+/** Each role's ink; the pill's tint is mixed from it. */
 const ROLE_INK: Record<Role, string> = {
-	owner: "light-dark(#b45309, #fbbf24)",
-	admin: "light-dark(#4f46e5, #a5b4fc)",
+	owner: "var(--cw-warning-foreground)",
+	admin: "var(--cw-info-foreground)",
 	member: "var(--cw-ink-muted)",
 };
 

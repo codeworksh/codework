@@ -55,6 +55,7 @@ export interface DesktopBridge {
 	readonly onOpenSettings?: (listener: () => void) => () => void;
 	readonly onCloseActive?: (listener: () => void) => () => void;
 	readonly setTitlebarHeight?: (height: number) => void;
+	readonly setTheme?: (theme: "system" | "light" | "dark", background?: string) => void;
 }
 
 declare global {

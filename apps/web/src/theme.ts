@@ -19,6 +19,48 @@ const SKIN_STORAGE_KEY = "codework-skin";
 
 export const isColorScheme = (id: string): id is ColorSchemeId => COLOR_SCHEMES.some((scheme) => scheme.id === id);
 
+/** Exact sRGB desktop/ink hex pairs matching `apps/ui/src/skins/*.css` (kept in sync with `index.html`). */
+const SKIN_SURFACES: Record<
+	SkinId,
+	{ readonly light: readonly [string, string]; readonly dark: readonly [string, string] }
+> = {
+	monochrome: { light: ["#fafafa", "#262626"], dark: ["#111111", "#f5f5f5"] },
+	oled: { light: ["#f5f5f5", "#09090b"], dark: ["#000000", "#fafafa"] },
+	grove: { light: ["#e7f0eb", "#17221c"], dark: ["#060f0b", "#e5ebe7"] },
+	ocean: { light: ["#e8eff4", "#161f28"], dark: ["#060c14", "#e5eaef"] },
+	ember: { light: ["#f4ede9", "#271d19"], dark: ["#110a07", "#efe8e4"] },
+	iris: { light: ["#efedf5", "#1e1c28"], dark: ["#0b0913", "#eae8ef"] },
+	evernight: { light: ["#f5ebf2", "#231921"], dark: ["#030203", "#f2eaee"] },
+	catppuccin: { light: ["#e6e9ef", "#4c4f69"], dark: ["#181825", "#cdd6f4"] },
+	tokyonight: { light: ["#dfe1ea", "#273153"], dark: ["#14151f", "#c0caf5"] },
+};
+
+/** Bundled Shiki/@pierre/diffs syntax theme pairs for each skin. */
+export const SKIN_CODE_THEMES = {
+	monochrome: { light: "pierre-light", dark: "pierre-dark" },
+	oled: { light: "github-light-high-contrast", dark: "vitesse-black" },
+	grove: { light: "everforest-light", dark: "everforest-dark" },
+	ocean: { light: "one-light", dark: "nord" },
+	ember: { light: "vitesse-light", dark: "vitesse-dark" },
+	iris: { light: "one-light", dark: "one-dark-pro" },
+	evernight: { light: "rose-pine-dawn", dark: "rose-pine" },
+	catppuccin: { light: "catppuccin-latte", dark: "catppuccin-mocha" },
+	tokyonight: { light: "github-light", dark: "tokyo-night" },
+} as const satisfies Record<SkinId, { readonly light: string; readonly dark: string }>;
+
+/** Syncs `<meta name="theme-color">`, boot fallback colors, and Electron's `nativeTheme` / window background. */
+export function syncHostTheme(scheme: ColorSchemeId, skin: SkinId): void {
+	if (typeof document === "undefined") return;
+	const resolved = resolveColorScheme(scheme);
+	const [bg, fg] = SKIN_SURFACES[skin][resolved];
+	const root = document.documentElement;
+	root.style.setProperty("--cw-boot-bg", bg);
+	root.style.setProperty("--cw-boot-fg", fg);
+	const meta = document.querySelector('meta[name="theme-color"]');
+	if (meta !== null) meta.setAttribute("content", bg);
+	window.desktopBridge?.setTheme?.(scheme, bg);
+}
+
 const prefersDarkMedia =
 	typeof window !== "undefined" && typeof window.matchMedia === "function"
 		? window.matchMedia("(prefers-color-scheme: dark)")
@@ -58,20 +100,24 @@ function swapWithoutTransitions(apply: (root: HTMLElement) => void) {
 	requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("no-transitions")));
 }
 
-function applyColorScheme(id: ColorSchemeId) {
+function applyColorScheme(id: ColorSchemeId, skin: SkinId = savedSkin()) {
 	const resolved = resolveColorScheme(id);
+	syncHostTheme(id, skin);
 	if (typeof document === "undefined" || document.documentElement.dataset.theme === resolved) return;
 	swapWithoutTransitions((root) => {
 		root.dataset.theme = resolved;
 	});
 }
 
-function applySkin(id: SkinId) {
+function applySkin(id: SkinId, scheme: ColorSchemeId = savedColorScheme()) {
+	syncHostTheme(scheme, id);
 	if (typeof document === "undefined" || document.documentElement.dataset.skin === id) return;
 	swapWithoutTransitions((root) => {
 		root.dataset.skin = id;
 	});
 }
+
+syncHostTheme(savedColorScheme(), savedSkin());
 
 const systemDarkAtom = Atom.make((get) => {
 	if (prefersDarkMedia === null) return true;

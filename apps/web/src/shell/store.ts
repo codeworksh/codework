@@ -28,7 +28,15 @@ import type {
 import { Effect } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { colorSchemeAtom, DEFAULT_SKIN, isColorScheme, isSkin, resolveColorScheme, skinAtom } from "../theme";
+import {
+	colorSchemeAtom,
+	DEFAULT_SKIN,
+	isColorScheme,
+	isSkin,
+	resolveColorScheme,
+	skinAtom,
+	syncHostTheme,
+} from "../theme";
 
 import { Server } from "../kernel/rpc";
 
@@ -372,6 +380,7 @@ function applyBootPrefs(prefs: Prefs): void {
 	const skin = prefs.skin ?? DEFAULT_SKIN;
 	root.dataset.theme = resolveColorScheme(prefs.theme);
 	root.dataset.skin = skin;
+	syncHostTheme(prefs.theme, skin);
 	root.dataset.framing = prefs.framing;
 	root.dataset.tabStyle = prefs.tabStyle;
 	root.style.setProperty("--cw-lp-width", `${prefs.lpWidth}px`);

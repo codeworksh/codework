@@ -7,6 +7,7 @@ import {
 	PICK_FOLDER_CHANNEL,
 	REVEAL_CHANNEL,
 	SERVER_CHANNEL,
+	SET_THEME_CHANNEL,
 	SET_TITLEBAR_HEIGHT_CHANNEL,
 	UPDATE_CHECK_CHANNEL,
 	UPDATE_DOWNLOAD_CHANNEL,
@@ -51,6 +52,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
 		return () => {
 			ipcRenderer.off(CLOSE_ACTIVE_CHANNEL, handler);
 		};
+	},
+	setTheme: (theme: "system" | "light" | "dark", background?: string) => {
+		ipcRenderer.send(SET_THEME_CHANNEL, theme, background);
 	},
 	...(process.platform === "darwin" && {
 		setTitlebarHeight: (height: number) => {

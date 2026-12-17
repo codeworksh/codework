@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import { toast, Toaster } from "sonner";
 
 import { useRowId } from "@/components/machine";
+import { resolvedThemeAtom } from "../theme";
 import { serversAtom } from "../kernel/servers";
 import { machineAtom, placeAtom } from "../landing/place";
 import {
@@ -41,9 +42,11 @@ const renderKey = (clone: Clone) =>
 
 /** The app's toasts, and the clones they follow. */
 export function Toasts() {
+	const theme = useAtomValue(resolvedThemeAtom);
 	return (
 		<>
 			<Toaster
+				theme={theme}
 				position="bottom-right"
 				gap={8}
 				offset={16}

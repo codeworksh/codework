@@ -22,3 +22,5 @@ export const OPEN_SETTINGS_CHANNEL = "codework:open-settings";
 export const CLOSE_ACTIVE_CHANNEL = "codework:close-active";
 /** Send (renderer -> main): syncs macOS traffic light vertical centering when titlebarHeight changes. */
 export const SET_TITLEBAR_HEIGHT_CHANNEL = "codework:set-titlebar-height";
+/** Send (renderer -> main): syncs Electron nativeTheme source and main window background color. */
+export const SET_THEME_CHANNEL = "codework:set-theme";
