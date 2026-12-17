@@ -1162,7 +1162,7 @@ function Transcript({
 					title="Scroll to bottom"
 					onClick={scrollToBottom}
 					style={{ bottom: inset + 12 }}
-					className="absolute left-1/2 z-[8] grid size-8 -translate-x-1/2 place-items-center rounded-full border border-edge bg-frame-top text-ink-muted shadow-(--cw-menu-shadow) outline-none transition-[opacity,scale,translate,color,background-color] duration-150 ease-out hover:bg-muted hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] starting:translate-y-1 starting:scale-95 starting:opacity-0"
+					className="absolute left-1/2 z-[8] grid size-8 -translate-x-1/2 place-items-center rounded-full border border-edge bg-frame-top text-ink shadow-(--cw-menu-shadow) outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<ArrowDown className="size-4" aria-hidden />
 				</button>
