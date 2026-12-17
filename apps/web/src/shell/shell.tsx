@@ -211,16 +211,6 @@ export function Shell() {
 					render: (props) => <NewTabView {...props} controller={ctrl} />,
 				},
 			],
-			nav: [
-				{
-					id: "shell:new-session",
-					section: "primary",
-					title: "New Session",
-					icon: SquarePen,
-					order: 1,
-					onSelect: () => ctrl.newTab(NEWTAB_ADDRESS),
-				},
-			],
 			commands: [
 				{
 					id: "tab.new",
