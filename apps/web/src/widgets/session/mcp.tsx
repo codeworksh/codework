@@ -355,7 +355,7 @@ function AddConnector(props: {
 				<MenuTrigger asChild>
 					<button
 						type="button"
-						className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/6"
+						className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-ink/6"
 					>
 						<Plus className="size-3.5" aria-hidden />
 						Add Connector

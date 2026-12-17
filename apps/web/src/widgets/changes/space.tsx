@@ -102,14 +102,14 @@ function Threads({ threads }: { readonly threads: ReadonlyArray<SpaceThread> }) 
 	const shared = threads.length > 1;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-[state=open]:bg-ink/10 data-[state=open]:text-ink">
+			<PopoverTrigger className="relative ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-md bg-ink/5 pr-1 pl-1.5 font-medium text-ink-secondary outline-none transition-[scale,background-color,color] duration-150 ease-out before:absolute before:inset-x-0 before:-inset-y-1 before:content-[''] hover:bg-ink/10 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] data-open:bg-ink/10 data-open:text-ink">
 				<MessagesSquare className="size-3 shrink-0" aria-hidden />
 				<span className="tabular-nums">{shared ? `Shared by ${threads.length} Threads` : "1 Thread"}</span>
 				<ChevronDown className="size-2.5 shrink-0 text-ink-muted" aria-hidden />
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="max-h-80 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-1 data-[state=closed]:zoom-out-[0.96] data-[state=open]:zoom-in-[0.96]"
+				className="max-h-80 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-1"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
 				<p className="truncate px-2 pt-1 pb-1 text-2xs text-ink-muted">

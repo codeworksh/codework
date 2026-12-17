@@ -1,6 +1,13 @@
 @import "@ui-sdk/core/web.css";
 @import "./skins/monochrome.css";
 
+/* Prevent per-frame splitter resizing from cascading style recalculation through panel subtrees. */
+@property --resizable-panel-size {
+	syntax: "<length-percentage>";
+	inherits: false;
+	initial-value: 50%;
+}
+
 /* Base layout geometry & spacing tokens shared by every skin.
    Each skin file (`skins/<id>.css`) defines its own structure tokens (radii, shadows, tray gap)
    and color tokens for `[data-theme="light"]` and `[data-theme="dark"]`. */
@@ -53,6 +60,13 @@ dialog::backdrop,
 		min-width: 0;
 		min-height: 0;
 		padding: 0;
+	}
+}
+
+/* Focus rings use box-shadow, which forced colors removes. Unlayered so it beats layered outline-none. */
+@media (forced-colors: active) {
+	:focus-visible {
+		outline: 2px solid;
 	}
 }
 

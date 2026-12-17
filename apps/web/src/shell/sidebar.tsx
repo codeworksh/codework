@@ -1,5 +1,5 @@
 import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
-import { cn } from "@codeworksh/ui";
+import { cn, Input } from "@codeworksh/ui";
 import { isMac, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
@@ -329,7 +329,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 					>
 						<Search size={14} />
 					</span>
-					<input
+					<Input
 						ref={searchRef}
 						type="search"
 						placeholder="Search sessions…"
@@ -342,7 +342,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								setQuery("");
 							}
 						}}
-						className="h-8 w-full rounded-[var(--cw-radius-md)] border border-edge/80 bg-frame-top/80 pr-7 pl-8 text-ui text-ink transition-[border-color,background-color] duration-100 outline-none placeholder:text-ink-muted hover:border-edge-focus focus-visible:border-edge-focus focus-visible:bg-frame-top focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-search-cancel-button]:appearance-none"
+						className="h-8 bg-frame-top/80 pr-7 pl-8 text-ui focus-visible:bg-frame-top"
 					/>
 					{query !== "" && (
 						<button

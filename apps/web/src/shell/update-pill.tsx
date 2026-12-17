@@ -269,7 +269,7 @@ export function SidebarUpdateButton() {
 				canInteract && "active:scale-[0.96]",
 				highlighted
 					? cn(
-							"bg-selection-subtle text-ink ring-1 ring-edge data-[state=open]:bg-selection-hover",
+							"bg-selection-subtle text-ink ring-1 ring-edge data-open:bg-selection-hover",
 							canInteract && "hover:bg-selection-hover",
 						)
 					: cn("text-ink-muted", canInteract && "hover:bg-selection-subtle hover:text-ink"),

@@ -70,7 +70,7 @@ export function AppError({ error }: { readonly error: unknown }) {
 	useEffect(reveal, []);
 	return (
 		<div className="fixed inset-0 flex flex-col bg-desktop text-ink">
-			<div className="h-titlebar shrink-0 [-webkit-app-region:drag]" />
+			<div className="drag-region h-titlebar shrink-0" />
 			<Crashed title="CodeWork Crashed" error={error}>
 				<Button size="sm" onClick={() => window.location.reload()}>
 					Reload

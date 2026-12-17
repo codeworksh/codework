@@ -62,7 +62,7 @@ export function TabStrip({
 	};
 
 	return (
-		<div className="relative isolate h-full min-w-0 [-webkit-app-region:no-drag]">
+		<div data-drag-region-clipped-no-drag="" className="relative isolate h-full min-w-0 [-webkit-app-region:no-drag]">
 			{left && arrow("left")}
 			<div ref={viewport} className="h-full overflow-x-auto scroll-px-16 [scrollbar-width:none]">
 				<div ref={list} role="tablist" aria-label={label} className="flex h-full w-max items-stretch">

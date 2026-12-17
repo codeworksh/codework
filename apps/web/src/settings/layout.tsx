@@ -1,4 +1,5 @@
 import { Relay } from "@codeworksh/schema/relay";
+import { Input } from "@codeworksh/ui";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
 import { ArrowLeft, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
@@ -43,7 +44,6 @@ function parseSettingsAddress(address: string): {
 
 const navigationRow =
 	"relative flex h-9 w-full items-center gap-2.5 px-2.5 text-left text-ui font-medium text-ink/75 outline-none hover:bg-selection-subtle hover:text-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:bg-selection-hover aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-2 aria-[current=page]:before:left-0 aria-[current=page]:before:w-0.5 aria-[current=page]:before:bg-ink";
-const sidebarWidth = "clamp(13rem, 22vw, 18rem)";
 
 function SettingsSidebar({
 	activeSection,
@@ -76,7 +76,7 @@ function SettingsSidebar({
 	return (
 		<aside
 			aria-label="Settings sections"
-			style={{ width: sidebarWidth }}
+			style={{ width: "var(--cw-lp-width)" }}
 			className="flex h-full shrink-0 flex-col border-r border-edge bg-[var(--cw-desktop)] select-none"
 		>
 			<div className="flex shrink-0 flex-col gap-2 px-3 pt-2 pb-4">
@@ -94,7 +94,7 @@ function SettingsSidebar({
 						className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[var(--cw-ink-muted)]"
 						aria-hidden
 					/>
-					<input
+					<Input
 						type="search"
 						placeholder="Search settings…"
 						aria-label="Search settings"
@@ -108,7 +108,7 @@ function SettingsSidebar({
 								setQuery("");
 							}
 						}}
-						className="h-9 w-full rounded-[var(--cw-radius-md)] border border-[var(--cw-edge)] bg-[var(--cw-frame)] pr-2 pl-8 text-[13px] text-[var(--cw-ink)] outline-none placeholder:text-[var(--cw-ink-muted)] focus-visible:ring-2 focus-visible:ring-[var(--cw-ring)]"
+						className="h-9 pr-2 pl-8 text-[13px] sm:h-9"
 					/>
 				</div>
 			</div>
@@ -259,10 +259,10 @@ export function SettingsScreen({
 			<div data-slot="settings-screen" className="cw-shell">
 				<header
 					style={{ height: "var(--cw-titlebar-height)" }}
-					className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none [-webkit-app-region:drag]"
+					className="drag-region box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none"
 				>
 					<div
-						style={{ width: sidebarWidth }}
+						style={{ width: "var(--cw-lp-width)" }}
 						className={`flex h-full shrink-0 items-center justify-end gap-0.5 border-r border-edge pr-[var(--cw-space-2)] ${isMacElectron ? "pl-[88px]" : "pl-[var(--cw-space-3)]"}`}
 					>
 						<button

@@ -1,4 +1,5 @@
 import type { SettingsFile } from "@codeworksh/contract";
+import { Input } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -232,7 +233,7 @@ function Count(props: {
 					Whole number, 0 or more
 				</span>
 			)}
-			<input
+			<Input
 				id={props.id}
 				// Text, not `number`: a number field reads "1e" as empty, which here means "remove the setting".
 				type="text"
@@ -259,7 +260,7 @@ function Count(props: {
 						setInvalid(false);
 					}
 				}}
-				className="h-7 w-20 rounded-md border border-edge/60 bg-transparent px-2 text-right text-xs tabular-nums outline-none transition-colors duration-150 ease-out placeholder:text-ink-muted/70 hover:bg-ink/4 focus:bg-ink/4 focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
+				className="h-7 w-20 px-2 text-right text-xs tabular-nums sm:h-7"
 			/>
 		</div>
 	);
@@ -389,7 +390,7 @@ function Editor(props: {
 					}
 				}}
 				placeholder="{}"
-				className="min-h-64 w-full resize-y rounded-md border border-edge/60 bg-ink/3 p-3 font-mono text-xs/5 outline-none [tab-size:2] focus:border-edge"
+				className="min-h-64 w-full resize-y rounded-lg border border-input bg-background p-3 font-mono text-xs/5 text-foreground shadow-xs/5 ring-ring/24 outline-none transition-shadow [tab-size:2] not-dark:bg-clip-padding focus-visible:border-ring focus-visible:shadow-none focus-visible:ring-[3px] focus-visible:outline-none dark:bg-input/32"
 			/>
 			<div className="flex items-center gap-2">
 				<span className="min-w-0 flex-1 truncate text-xs text-destructive" title={problem?.message}>

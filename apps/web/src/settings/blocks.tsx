@@ -194,4 +194,4 @@ export function SavingInput({
 }
 
 /** The quiet look of a settings field on every theme; the stock input fills in dark ones. */
-export const quietField = "rounded-lg border-input shadow-none";
+export const quietField = "rounded-lg border-input";

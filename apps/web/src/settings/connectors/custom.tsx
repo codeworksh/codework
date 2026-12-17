@@ -518,7 +518,7 @@ function AdvancedJsonField({
 						autoComplete="off"
 						aria-invalid={error !== undefined}
 						placeholder={placeholder}
-						className={`w-full resize-y border bg-frame-top p-2.5 font-mono text-xs leading-relaxed transition-[color,box-shadow] outline-none placeholder:text-ink-muted/60 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 ${quietField} ${error !== undefined ? "border-destructive" : ""}`}
+						className={`w-full resize-y border bg-background p-2.5 font-mono text-xs leading-relaxed shadow-xs/5 ring-ring/24 transition-shadow outline-none not-dark:bg-clip-padding placeholder:text-muted-foreground/72 focus-visible:border-ring focus-visible:shadow-none focus-visible:ring-[3px] focus-visible:outline-none aria-invalid:border-destructive/36 focus-visible:aria-invalid:border-destructive/64 focus-visible:aria-invalid:ring-destructive/16 dark:bg-input/32 dark:focus-visible:aria-invalid:ring-destructive/24 ${quietField} ${error !== undefined ? "border-destructive" : ""}`}
 						onChange={(event) => onChange(event.target.value)}
 						onKeyDown={(event) => {
 							if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {

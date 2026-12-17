@@ -1,4 +1,5 @@
-@layer theme, base, ui-sdk, components, utilities;
+/* Clerk injects its component styles into the clerk layer (`appearance.cssLayerName`). */
+@layer theme, base, clerk, ui-sdk, components, utilities;
 @import "tailwindcss";
 @import "@codeworksh/ui/tokens.css";
 @source "../../ui/src";
@@ -118,7 +119,6 @@
 	border: 1px solid var(--ui-input);
 	background: var(--cw-composer);
 	background-clip: padding-box;
-	box-shadow: var(--cw-composer-shadow);
 }
 
 .cw-visible-anim {
@@ -169,10 +169,44 @@
 		line-height: var(--ui-line-height);
 	}
 
-	* {
+	/* Electron 44 inherits app-region. Reset children to `initial` so they emit no drag rectangle
+	   (explicit `none` acts like `no-drag` and breaks titlebar dragging). */
+	.drag-region > * {
+		-webkit-app-region: initial;
+	}
+
+	/* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops. */
+	:where(:not(iframe)) {
 		scrollbar-width: thin;
 		scrollbar-color: transparent transparent;
 	}
+}
+
+.drag-region {
+	-webkit-app-region: drag;
+}
+
+.drag-region button,
+.drag-region input,
+.drag-region textarea,
+.drag-region select,
+.drag-region a {
+	-webkit-app-region: no-drag;
+}
+
+/* Inert controls are hidden and unclickable, so they must not punch no-drag holes. */
+.drag-region [inert] * {
+	-webkit-app-region: initial;
+}
+
+/* A clipped no-drag scroll strip already covers its visible box; resetting descendants stops
+   Electron 44 from collecting unclipped no-drag rects for scrolled-off tabs. */
+.drag-region [data-drag-region-clipped-no-drag] {
+	-webkit-app-region: no-drag;
+}
+
+.drag-region [data-drag-region-clipped-no-drag] * {
+	-webkit-app-region: initial;
 }
 
 /* Touch layouts keep actions in flow; desktop places them under the message on hover/focus. */

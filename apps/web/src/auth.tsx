@@ -38,6 +38,7 @@ export function Auth({ children }: { readonly children: ReactNode }) {
 	return (
 		<ClerkProvider
 			publishableKey={publishableKey}
+			appearance={{ cssLayerName: "clerk" }}
 			signInUrl={SIGN_IN}
 			signUpUrl={SIGN_UP}
 			afterSignOutUrl={SIGN_IN}
@@ -82,7 +83,7 @@ function Gate({ signingUp, children }: { readonly signingUp: boolean; readonly c
 function Screen({ children }: { readonly children?: ReactNode }) {
 	return (
 		<div className="flex h-full flex-col bg-desktop">
-			<div className="h-titlebar shrink-0 [-webkit-app-region:drag]" />
+			<div className="drag-region h-titlebar shrink-0" />
 			<div className="flex flex-1 items-center justify-center overflow-auto pb-titlebar">{children}</div>
 		</div>
 	);

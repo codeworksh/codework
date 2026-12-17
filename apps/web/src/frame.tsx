@@ -24,7 +24,7 @@ export function Frame({
 	return (
 		<div className="flex h-full flex-col bg-desktop text-ink">
 			<header
-				className={`flex h-titlebar shrink-0 items-center justify-between gap-4 pr-3 select-none [-webkit-app-region:drag] ${insetTitleBar ? "pl-22" : "pl-3"}`}
+				className={`drag-region flex h-titlebar shrink-0 items-center justify-between gap-4 pr-3 select-none ${insetTitleBar ? "pl-22" : "pl-3"}`}
 			>
 				<button
 					type="button"

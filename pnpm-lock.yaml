@@ -374,9 +374,6 @@ importers:
       '@tanstack/react-router':
         specifier: ^1.161.0
         version: 1.170.44(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      clsx:
-        specifier: ^2.1.1
-        version: 2.1.1
       effect:
         specifier: 4.0.5
         version: 4.0.5
@@ -401,9 +398,6 @@ importers:
       sonner:
         specifier: ^2.0.8
         version: 2.0.8(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      tailwind-merge:
-        specifier: ^3.7.0
-        version: 3.7.0
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.3.3

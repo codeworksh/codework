@@ -167,7 +167,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		<header
 			data-slot="titlebar"
 			style={{ height: "var(--cw-titlebar-height)" }}
-			className="box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none [-webkit-app-region:drag]"
+			className="drag-region box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none"
 		>
 			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div

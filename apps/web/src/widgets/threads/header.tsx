@@ -113,7 +113,7 @@ export function SectionHeader({
 					<Menu>
 						<MenuTrigger
 							aria-label={`${group.name} actions`}
-							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-[state=open]:opacity-100"
+							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-open:opacity-100"
 						>
 							<Ellipsis className="size-3.5" aria-hidden />
 						</MenuTrigger>

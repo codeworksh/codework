@@ -239,7 +239,7 @@ function FileNavCounter({
 				<PopoverTrigger
 					aria-label="Changed Files"
 					style={{ minWidth: `calc(${String(files.length).length * 2 + 1}ch + 0.75rem)` }}
-					className="h-7 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-ink/8 data-[state=open]:text-ink"
+					className="h-7 rounded-md px-1.5 font-mono text-[11px] text-ink-secondary tabular-nums outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-open:bg-ink/8 data-open:text-ink"
 				>
 					{index + 1}/{files.length}
 				</PopoverTrigger>

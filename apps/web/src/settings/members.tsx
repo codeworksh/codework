@@ -648,7 +648,7 @@ function MemberRow({
 							disabled={locked}
 							style={ink}
 							// The pill is 24px; its click target bleeds to 40px tall without reaching the row's other controls.
-							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] disabled:pointer-events-none data-[state=open]:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
+							className={`${PILL} relative pr-1.5 outline-none transition-[background-color,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-2 hover:bg-[color-mix(in_oklab,currentColor_20%,transparent)] focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] disabled:pointer-events-none data-open:bg-[color-mix(in_oklab,currentColor_20%,transparent)]`}
 						>
 							{ROLE_LABELS[member.role]}
 							<ChevronDown size={10} strokeWidth={2.25} className="opacity-60" aria-hidden />
