@@ -6,51 +6,52 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
-## [Unreleased]
+## [@codeworksh/desktop@0.9.0] - 2026-12-18
 
-### @codeworksh/desktop
-
-#### Added
+### Added
 
 - Desktop UI v2 four-region shell (left panel, main panes, right and bottom docks) built on `@ui-sdk` primitives with unbounded tabs and pinned prefixes, pane splits, pop-out windows, back/forward navigation history, command palette, Git Changes dock, dedicated Threads and Usage workspace views, and full-page Settings (`app.db` migration `2_shell`).
 - Desktop Connect and opt-in UI-as-MCP server (`127.0.0.1:0/mcp`): expose desktop UI tools to agents over the remote-ready reverse MCP bridge or a dedicated rotatable loopback bearer token, configured under Settings → Desktop Connect with per-machine toggles, read-only member refusal, strict machine pinning, session-bound tokens, durable handoff/state tracking, and `session.read` / `session.wait` / handoff identity tools.
 - Eight new light-and-dark themes alongside Monochrome — OLED, Grove, Ocean, Ember, Iris, Evernight, Catppuccin, and Tokyo Night — paired with a compact thumbnail grid picker in Settings → Appearance, per-skin bundled syntax/diff highlighting (with native `pierre-light` / `pierre-dark` on Monochrome, lazy loading, and live worker-pool updates), pre-CSS boot-paint fallback colors, `<meta name="theme-color">`, and `nativeTheme` / window background sync (including an XDG settings portal watcher on Linux).
 - Inline `$` skill invocation in the composer with atomic skill pills and a suggestion rail, mirrored queued skills in `app.db` (`4_inbox_skills`), clickable inspectable skill pills on sent user messages, and a lazy Right Panel skill instructions view.
 - Per-turn model attribution preserved across `app.db` (`3_entry_model`) and session turns, with `models.list` and `session.configure` UI MCP commands.
+- Machine name subtitles and a stepped 12-bar radial working spinner in sidebar session rows (paused automatically when offscreen), plus an icon-only `New Session` button placed directly beside the sidebar `Search` input.
 
-#### Changed
+### Changed
 
 - Rebuilt session message rendering on a single frozen `unified` pipeline with static HTML islands, cached syntax-highlighted blocks (incremental memoized line fibers while streaming, lazy grammar/theme loading, and stream tokenizer cleanup), batched live conversation updates, boot/hover prefetch with 1-RTT follow, and paused offscreen/background animations.
 - Replaced the inline handoff badge with a clickable inset quote card, unified the composer submit/stop button into a single control, removed the strong focus ring around the composer card, and kept the floating scroll-to-bottom button solid without hover effects.
-- Unified floating dropdown and submenu surfaces, refined typography/46rem reading measure, code block frames with word-wrap toggles, dialogs, tab strips, and Settings spacing/alignment, and normalized Settings and command palette copy to title case.
+- Unified floating dropdown and submenu surfaces, refined typography/46rem reading measure, code block frames with word-wrap toggles, dialogs, tab strips, sidebar list spacing/padding, and Settings spacing/alignment, and normalized Settings and command palette copy to title case.
+- Polished inline `SessionPromptSeat` and modal `PromptPaletteDialog` prompts (concentric radii matching the composer surface, clickable heading labels, search-type filter with clear button, touch-safe autofocus, `Escape` dismissal, listbox semantics, subtitle/detail rows, fixed-size multi-select checkboxes, and `Enter` submission for custom values) alongside shared form primitives (16px mobile floor on `Input`/`Textarea`, neutral focus rings, extended `Checkbox`/`Switch` touch targets, and `--cw-danger-ink` on destructive buttons).
 - Wired Sonner toasts to the app's resolved light/dark theme, added status ink tokens (`--cw-success-ink` / `--cw-danger-ink`) for readable icons on pastel dark themes, and replaced hardcoded role badge colors with semantic tokens.
 - Dropped optional native `usocket` from `dbus-next` via patch and pnpm override so Linux portal IPC uses Node's built-in Unix socket support without extra native build scripts.
+- `app.db` migration `2_shell` drops v1 `widget` and `tab` tables (and `widget/%` `kv` rows), so open v1 tabs and window layouts reset on upgrade; sessions, history, machines, and auth stay intact behind the pre-migration backup and automatic rollback.
 
-#### Fixed
+### Fixed
 
 - Inherited caller context (project, directory, model, and thinking level) when UI MCP `session.create` omits them, and refused silent fallback to a Memory project unless explicitly requested.
 - Fixed tab context menu splits to split the current pane's session right or down instead of opening a new session.
 - Fixed Settings page scrolling, keyboard navigation (`Escape` scoping on inline forms), Threads picker positioning and folder project icons, user bubble percentage max-width, and machine picker submenu sizing/scrolling.
 
-### @codeworksh/cli
+## [@codeworksh/cli@0.13.0] - 2026-12-18
 
-#### Added
+### Added
 
 - Repeatable `--skill` flag on `codework run` to explicitly attach skills to prompts.
 - Host-level reverse MCP bridge RPCs (`mcp.bridge.attach` and `mcp.bridge.send`) with door-injected `Principal.ConnectionKey` and last-writer-wins bridge routing so local and remote hosts can invoke opted-in desktop UI MCP tools without writing `mcp.json`.
 - `thread.skill` host RPC to read stored attached skill snapshots directly from SQLite without waking sandboxes.
 
-### @codeworksh/harness
+## [@codeworksh/harness@0.13.0] - 2026-12-18
 
-#### Added
+### Added
 
 - Explicit skill prompt materialization at promotion time as `<skill_content>` parts (including `disable-model-invocation` skills), decoded as user text parts across providers and stripped of bodies over WebSocket.
 - In-memory direct-exposure MCP bridge merging during harness MCP reconciliation (`McpBridge`).
 - Per-turn model attribution across events, inbox/session projection, and stored turn context.
 
-### @codeworksh/schema
+## [@codeworksh/schema@0.4.0] - 2026-12-18
 
-#### Added
+### Added
 
 - Added `mcp.bridge.attach` and `mcp.bridge.send` RPCs, `Principal.ConnectionKey`, `thread.skill`, skill attachment parts, and per-turn model attribution fields across `@codeworksh/schema/host` and `@codeworksh/schema/mcp`.
 
