@@ -1,14 +1,14 @@
 import {
+	Activity,
 	ArrowUpDown,
-	Check,
 	Clock,
-	GripVertical,
 	Flag,
+	GripVertical,
+	Laptop,
+	LayoutGrid,
 	ListFilter,
 	Minus,
 	Plus,
-	Activity,
-	LayoutGrid,
 	Tag,
 	X,
 } from "lucide-react";
@@ -16,7 +16,7 @@ import type { Priority, ThreadStatus } from "@codeworksh/contract";
 import type { ReactNode } from "react";
 
 import { DisplayMenu } from "@/components/display";
-import { marked, MenuChoice } from "@/components/menu";
+import { marked, MENU_ROW, MenuCheck, MenuChoice } from "@/components/menu";
 import { Button } from "@codeworksh/ui";
 import {
 	Menu,
@@ -30,7 +30,7 @@ import {
 	MenuTrigger,
 } from "@codeworksh/ui";
 import { MachineAvatar, PRIORITIES, PRIORITY, PriorityIcon, STATUS, STATUSES, StatusIcon } from "./marks";
-import type { Options } from "./options";
+import { filtering, type Options } from "./options";
 
 const GROUPS: ReadonlyArray<{
 	readonly value: Options["group"];
@@ -68,6 +68,7 @@ export function Toolbar({
 	readonly count: number;
 	readonly onNewGroup: () => void;
 }) {
+	const active = filtering(options);
 	return (
 		<div className="flex shrink-0 flex-col border-b border-edge">
 			<div className="flex h-10 items-center gap-1.5 px-3">
@@ -82,14 +83,29 @@ export function Toolbar({
 				)}
 				<Menu>
 					<MenuTrigger asChild>
-						<Button variant="ghost" size="icon-xs" aria-label="Filter" title="Filter">
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							aria-label="Filter"
+							title="Filter"
+							className={
+								active
+									? "bg-selection text-ink data-open:bg-selection"
+									: "data-open:bg-selection data-open:text-ink"
+							}
+						>
 							<ListFilter aria-hidden />
 						</Button>
 					</MenuTrigger>
-					<MenuContent align="end" className="w-44">
+					<MenuContent align="end" className="min-w-44">
 						<MenuSub>
-							<MenuSubTrigger className="text-xs">Status</MenuSubTrigger>
-							<MenuSubContent className="min-w-44">
+							<MenuSubTrigger className={MENU_ROW}>
+								<span className="grid size-[15px] shrink-0 place-items-center">
+									<Activity aria-hidden />
+								</span>
+								Status
+							</MenuSubTrigger>
+							<MenuSubContent alignOffset={-5} className="min-w-44">
 								{STATUSES.map((status) => (
 									<FilterItem
 										key={status}
@@ -102,8 +118,13 @@ export function Toolbar({
 							</MenuSubContent>
 						</MenuSub>
 						<MenuSub>
-							<MenuSubTrigger className="text-xs">Priority</MenuSubTrigger>
-							<MenuSubContent className="min-w-44">
+							<MenuSubTrigger className={MENU_ROW}>
+								<span className="grid size-[15px] shrink-0 place-items-center">
+									<Flag aria-hidden />
+								</span>
+								Priority
+							</MenuSubTrigger>
+							<MenuSubContent alignOffset={-5} className="min-w-44">
 								{PRIORITIES.map((priority) => (
 									<FilterItem
 										key={priority}
@@ -115,22 +136,33 @@ export function Toolbar({
 								))}
 							</MenuSubContent>
 						</MenuSub>
-						<MenuSub>
-							<MenuSubTrigger className="text-xs">Machine</MenuSubTrigger>
-							<MenuSubContent className="min-w-44">
-								{machines.map((machine) => (
-									<FilterItem
-										key={machine.id}
-										checked={options.machine.includes(machine.id)}
-										onToggle={() => onChange({ machine: toggled(options.machine, machine.id) })}
-										mark={<MachineAvatar id={machine.id} name={machine.name} />}
-										label={machine.name}
-									/>
-								))}
-							</MenuSubContent>
-						</MenuSub>
+						{machines.length > 0 && (
+							<MenuSub>
+								<MenuSubTrigger className={MENU_ROW}>
+									<span className="grid size-[15px] shrink-0 place-items-center">
+										<Laptop aria-hidden />
+									</span>
+									Machine
+								</MenuSubTrigger>
+								<MenuSubContent alignOffset={-5} className="min-w-44">
+									{machines.map((machine) => (
+										<FilterItem
+											key={machine.id}
+											checked={options.machine.includes(machine.id)}
+											onToggle={() => onChange({ machine: toggled(options.machine, machine.id) })}
+											mark={<MachineAvatar id={machine.id} name={machine.name} />}
+											label={machine.name}
+										/>
+									))}
+								</MenuSubContent>
+							</MenuSub>
+						)}
 						<MenuSeparator />
-						<MenuItem className="text-xs" onSelect={() => onChange({ status: [], priority: [], machine: [] })}>
+						<MenuItem
+							className={MENU_ROW}
+							disabled={!active}
+							onSelect={() => onChange({ status: [], priority: [], machine: [] })}
+						>
 							Clear Filters
 						</MenuItem>
 					</MenuContent>
@@ -189,11 +221,11 @@ function FilterItem({
 			}}
 			aria-checked={checked}
 			role="menuitemcheckbox"
-			className="text-xs"
+			className={MENU_ROW}
 		>
-			{mark}
+			<span className="grid size-[15px] shrink-0 place-items-center">{mark}</span>
 			<span className="truncate">{label}</span>
-			{checked && <Check className="ml-auto size-3.5" aria-hidden />}
+			{checked && <MenuCheck />}
 		</MenuItem>
 	);
 }
@@ -237,7 +269,7 @@ function Chips({
 						size="icon-xs"
 						aria-label={`Clear ${chip.label} filter`}
 						onClick={() => onChange(chip.clear)}
-						className="size-5"
+						className="relative size-5 before:absolute before:-inset-1.5 before:content-['']"
 					>
 						<X aria-hidden />
 					</Button>

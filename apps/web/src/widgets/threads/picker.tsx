@@ -10,12 +10,12 @@ import {
 	PopoverContent,
 } from "@codeworksh/ui";
 import { Plus } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { MENU_ROW, MenuCheck } from "@/components/menu";
 
 /** Rows as the menus' are: dense, 13px, one height. */
-const PICKER_ROW = `${MENU_ROW} min-h-7 py-1`;
+const PICKER_ROW = `${MENU_ROW} min-h-7 rounded-sm px-2 py-1`;
 const CREATE_VALUE = "__create__";
 
 export interface Option {
@@ -39,6 +39,7 @@ export function Picker({
 	onPick,
 	onCreate,
 	digits = false,
+	instant = false,
 	onClose,
 }: {
 	readonly anchor: HTMLElement;
@@ -49,9 +50,16 @@ export function Picker({
 	readonly onPick: (value: string) => void;
 	readonly onCreate?: { readonly noun: string; readonly create: (name: string) => void } | undefined;
 	readonly digits?: boolean;
+	/** Skip the enter transition (e.g. when opened by a keyboard shortcut). */
+	readonly instant?: boolean;
 	readonly onClose: () => void;
 }) {
 	const [search, setSearch] = useState("");
+	const inputRef = useRef<HTMLInputElement>(null);
+	// Focus without scrolling: native autoFocus can scroll an ancestor container before showPopover() promotes to top layer.
+	useLayoutEffect(() => {
+		inputRef.current?.focus({ preventScroll: true });
+	}, []);
 	const name = search.trim();
 	const creatable =
 		onCreate !== undefined &&
@@ -71,7 +79,8 @@ export function Picker({
 				anchor={anchor}
 				align="start"
 				finalFocus="none"
-				className="w-52 p-0"
+				data-instant={instant ? "" : undefined}
+				className="w-52 overflow-hidden p-0 transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.96] data-ending-style:opacity-0 data-ending-style:duration-100 data-instant:transition-none motion-reduce:transition-none"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
 				<Command
@@ -86,7 +95,7 @@ export function Picker({
 					}}
 				>
 					<CommandInput
-						autoFocus
+						ref={inputRef}
 						placeholder={placeholder}
 						aria-label={placeholder}
 						onKeyDown={(event) => {
@@ -100,7 +109,7 @@ export function Picker({
 						}}
 						className="h-9 text-[13px]"
 					/>
-					<CommandList>
+					<CommandList className="p-1 scroll-py-1 [scrollbar-color:var(--cw-scrollbar)_transparent]">
 						<CommandEmpty className="py-4 text-center text-xs text-ink-muted">No Results</CommandEmpty>
 						<CommandGroup heading={heading}>
 							{options.map((option, index) => (
@@ -111,11 +120,13 @@ export function Picker({
 									onSelect={() => pick(option)}
 									className={PICKER_ROW}
 								>
-									{option.mark}
+									<span className="grid size-[15px] shrink-0 place-items-center">{option.mark}</span>
 									<span className="truncate">{option.label}</span>
 									{option.value === value && <MenuCheck />}
 									{digits && index < 9 && (
-										<CommandShortcut className={option.value === value ? "ml-1.5" : undefined}>
+										<CommandShortcut
+											className={option.value === value ? "ml-1.5 tabular-nums" : "tabular-nums"}
+										>
 											{index + 1}
 										</CommandShortcut>
 									)}
@@ -130,7 +141,9 @@ export function Picker({
 									onSelect={create}
 									className={PICKER_ROW}
 								>
-									<Plus aria-hidden />
+									<span className="grid size-[15px] shrink-0 place-items-center">
+										<Plus aria-hidden />
+									</span>
 									<span className="truncate">
 										Create {onCreate.noun} <span className="text-ink-muted">“{name}”</span>
 									</span>

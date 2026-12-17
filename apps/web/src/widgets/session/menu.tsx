@@ -88,7 +88,7 @@ export function SessionHeaderSlot({
 				>
 					<Ellipsis size={15} strokeWidth={2.25} aria-hidden />
 				</MenuTrigger>
-				<MenuContent align="end" className="cw-picker w-52">
+				<MenuContent align="end" className="w-52">
 					{menuOpen && (
 						<ThreadMenu
 							address={address}

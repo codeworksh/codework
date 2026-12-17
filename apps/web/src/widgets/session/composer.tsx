@@ -299,22 +299,17 @@ export const SessionComposer = memo(function SessionComposer({
 				</>
 			}
 			actions={
-				<>
-					{running && (
-						<ComposerButton
-							label={stopping ? "Stopping" : "Stop"}
-							disabled={stopping}
-							onClick={() => void stop()}
-						>
-							<Square className="size-3.5" fill="currentColor" aria-hidden />
-						</ComposerButton>
-					)}
+				running && empty ? (
+					<ComposerButton label={stopping ? "Stopping" : "Stop"} disabled={stopping} onClick={() => void stop()}>
+						<Square className="size-3.5" fill="currentColor" aria-hidden />
+					</ComposerButton>
+				) : (
 					<ComposerSubmit
 						label={running ? "Steer" : "Reply"}
 						disabled={empty || sending.has(currentPromptText)}
 						title={running ? "Steer now; Mod+Enter queues a follow-up" : "Reply (Enter)"}
 					/>
-				</>
+				)
 			}
 		/>
 	);

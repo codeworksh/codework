@@ -60,7 +60,7 @@ export function MenuChoice<A extends string>({
 						onSelect={() => onChange(option.value)}
 						className={MENU_ROW}
 					>
-						{option.mark}
+						<span className="grid size-[15px] shrink-0 place-items-center">{option.mark}</span>
 						{option.label}
 						{option.value === value && <MenuCheck />}
 					</MenuItem>

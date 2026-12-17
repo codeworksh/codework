@@ -1,4 +1,4 @@
-import { Box, Tag } from "lucide-react";
+import { Folder, Tag } from "lucide-react";
 import type { Grouping, ListedThread } from "@codeworksh/contract";
 import { isMac } from "@codeworksh/widget/view";
 import { type DragEvent, memo, type MouseEvent, type ReactNode } from "react";
@@ -41,6 +41,7 @@ export const Row = memo(function Row({
 	grouping,
 	showMachine,
 	selected,
+	openPicker,
 	dragging,
 	above,
 	sectionKey,
@@ -51,6 +52,7 @@ export const Row = memo(function Row({
 	readonly grouping: Grouping | undefined;
 	readonly showMachine: boolean;
 	readonly selected: boolean;
+	readonly openPicker: Picker | undefined;
 	readonly dragging: boolean;
 	/** The drop would land just above it. */
 	readonly above: boolean;
@@ -63,10 +65,11 @@ export const Row = memo(function Row({
 			type="button"
 			tabIndex={-1}
 			data-picker={kind}
+			data-open={openPicker === kind ? "" : undefined}
 			aria-label={label}
 			title={`${label} (${shortcut})`}
 			onClick={() => actions.menu(thread.id, kind)}
-			className={`flex h-9 shrink-0 items-center justify-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink ${
+			className={`flex h-9 shrink-0 items-center justify-center rounded-md text-ink-muted outline-none transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink data-open:bg-ink/8 data-open:text-ink ${
 				narrow ? "w-5" : "min-w-8 px-1"
 			}`}
 		>
@@ -104,7 +107,8 @@ export const Row = memo(function Row({
 					"C",
 					<span
 						aria-hidden
-						className={`h-4 w-1 rounded-sm ${thread.color === null ? "bg-ink/20 opacity-0 group-hover/row:opacity-100" : ""}`}
+						className={`h-4 w-1 rounded-sm ${thread.color === null ? "bg-ink/20 opacity-0 transition-opacity duration-150 ease-out group-hover/row:opacity-100 data-open:opacity-100" : ""}`}
+						data-open={openPicker === "color" ? "" : undefined}
 						style={thread.color === null ? undefined : { backgroundColor: thread.color }}
 					/>,
 					true,
@@ -135,7 +139,10 @@ export const Row = memo(function Row({
 					`Group: ${grouping?.name ?? "No Group"}`,
 					"L",
 					grouping === undefined ? (
-						<Tag className="size-3.5 opacity-0 group-hover/row:opacity-100" aria-hidden />
+						<Tag
+							className={`size-3.5 transition-opacity duration-150 ease-out ${openPicker === "group" ? "opacity-100" : "opacity-0 group-hover/row:opacity-100"}`}
+							aria-hidden
+						/>
 					) : (
 						<span className="flex max-w-32 items-center gap-1.5 rounded-sm border border-edge px-2 py-0.5 text-2xs text-ink-secondary">
 							<Dot color={grouping.color} />
@@ -147,7 +154,7 @@ export const Row = memo(function Row({
 					title={thread.project.name}
 					className="hidden max-w-36 shrink-0 items-center gap-1.5 rounded-sm border border-edge px-2 py-0.5 text-2xs text-ink-secondary @2xl:flex"
 				>
-					<Box className="size-3 shrink-0" aria-hidden />
+					<Folder className="size-3 shrink-0" aria-hidden />
 					<span className="truncate">{thread.project.name}</span>
 				</span>
 				{showMachine && <MachineAvatar id={thread.machine.id} name={thread.machine.name} />}

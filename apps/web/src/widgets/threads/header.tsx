@@ -71,9 +71,12 @@ export function SectionHeader({
 				aria-label={collapsed ? `Expand ${name}` : `Collapse ${name}`}
 				aria-expanded={!collapsed}
 				onClick={onCollapse}
-				className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-ink/8"
+				className="grid size-7 place-items-center rounded-md text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink"
 			>
-				<ChevronRight className={`size-3.5 ${collapsed ? "" : "rotate-90"}`} aria-hidden />
+				<ChevronRight
+					className={`size-3.5 transition-transform duration-150 ease-out ${collapsed ? "" : "rotate-90"}`}
+					aria-hidden
+				/>
 			</button>
 			{mark}
 			{group !== undefined && renaming === group.id ? (
@@ -89,11 +92,17 @@ export function SectionHeader({
 					}}
 					defaultValue={group.name}
 					aria-label="Group name"
-					onBlur={(event) => rename(event.currentTarget.value)}
+					onBlur={(event) => {
+						if (event.currentTarget.dataset.cancelled === "true") return;
+						rename(event.currentTarget.value);
+					}}
 					onKeyDown={(event) => {
 						event.stopPropagation();
 						if (event.key === "Enter") event.currentTarget.blur();
-						if (event.key === "Escape") onRenamed();
+						if (event.key === "Escape") {
+							event.currentTarget.dataset.cancelled = "true";
+							onRenamed();
+						}
 					}}
 					className="min-w-0 rounded-sm bg-ink/5 px-1 outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				/>
@@ -102,18 +111,20 @@ export function SectionHeader({
 					{name}
 				</span>
 			)}
-			<span className="bg-selection px-1.5 text-2xs text-ink-muted tabular-nums">{section.threads.length}</span>
+			<span className="inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm bg-selection px-1.5 text-2xs leading-none text-ink-muted tabular-nums">
+				{section.threads.length}
+			</span>
 			{group !== undefined && (
 				<>
 					<GripVertical
 						strokeWidth={2.25}
-						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 group-hover/header:opacity-100"
+						className="ml-auto size-3.5 cursor-grab text-ink-muted opacity-0 transition-opacity duration-150 ease-out group-hover/header:opacity-100"
 						aria-hidden
 					/>
 					<Menu>
 						<MenuTrigger
 							aria-label={`${group.name} actions`}
-							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 group-hover/header:opacity-100 hover:bg-ink/8 focus-visible:opacity-100 data-open:opacity-100"
+							className="grid size-7 place-items-center rounded-md text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-150 ease-out group-hover/header:opacity-100 hover:bg-ink/8 hover:text-ink focus-visible:opacity-100 data-open:opacity-100 data-open:bg-ink/8 data-open:text-ink"
 						>
 							<Ellipsis className="size-3.5" aria-hidden />
 						</MenuTrigger>

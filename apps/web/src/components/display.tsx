@@ -24,7 +24,7 @@ export function DisplayMenu({
 					size="icon-xs"
 					aria-label="Display Options"
 					title="Display Options"
-					className={triggerClassName}
+					className={triggerClassName ?? "data-open:bg-selection data-open:text-ink"}
 				>
 					<SlidersHorizontal aria-hidden />
 				</Button>
