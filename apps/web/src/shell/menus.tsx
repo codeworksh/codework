@@ -16,7 +16,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { captureFocusTarget, restoreFocusTarget, useModalPresence } from "../lib/focus";
 import { imperativeMenuAtom } from "./interact";
 import { formatShortcut } from "./shortcuts";
-import { countPanes, type ShellController } from "./store";
+import { countPanes, findPane, listPanes, type ShellController } from "./store";
 
 function renderMenuActions(items: ReadonlyArray<MenuAction>, close: () => void) {
 	return items.map((item, idx) => {
@@ -119,6 +119,17 @@ export function buildTabMenu({
 	const hasOtherUnpinned = tabs.some((t) => t.id !== tab.id && !t.pinned);
 	const idx = tabs.findIndex((t) => t.id === tab.id);
 	const hasRightUnpinned = idx !== -1 && tabs.slice(idx + 1).some((t) => !t.pinned);
+	const focusedPane = findPane(tab.layout, tab.focused) ?? listPanes(tab.layout)[0];
+	const split = (direction: "horizontal" | "vertical") => {
+		if (focusedPane === undefined) {
+			controller.splitPane(tab.id, tab.focused, direction);
+			return;
+		}
+		controller.openAddress(focusedPane.address, {
+			where: direction === "horizontal" ? "split-right" : "split-down",
+			focus: true,
+		});
+	};
 
 	return [
 		{
@@ -167,13 +178,13 @@ export function buildTabMenu({
 					id: "split-right",
 					label: "Split Right",
 					shortcut: "mod+\\",
-					run: () => controller.splitPane(tab.id, tab.focused, "horizontal"),
+					run: () => split("horizontal"),
 				},
 				{
 					id: "split-down",
 					label: "Split Down",
 					shortcut: "mod+shift+\\",
-					run: () => controller.splitPane(tab.id, tab.focused, "vertical"),
+					run: () => split("vertical"),
 				},
 			],
 		},

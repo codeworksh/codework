@@ -1073,7 +1073,7 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		tabId: string,
 		paneId: string,
 		direction: SplitDirection,
-		address = NEWTAB_ADDRESS,
+		address?: string,
 		opts?: {
 			readonly focus?: boolean | undefined;
 			readonly title?: string | undefined;
@@ -1083,12 +1083,13 @@ export function createShellController(registry: Registry, atomRegistry: AtomRegi
 		const tabs = getTabs();
 		const tab = tabs.find((t) => t.id === tabId);
 		if (tab === undefined) return;
+		const resolvedAddress = address ?? findPane(tab.layout, paneId)?.address ?? NEWTAB_ADDRESS;
 		if (countPanes(tab.layout) >= MAX_SPLIT_PANES) {
 			toast.info(`Maximum ${MAX_SPLIT_PANES} split panes per tab — opened in a new tab instead.`);
-			newTab(address, opts);
+			newTab(resolvedAddress, opts);
 			return;
 		}
-		const fresh = makePaneForAddress(address, { title: opts?.title, params: opts?.params });
+		const fresh = makePaneForAddress(resolvedAddress, { title: opts?.title, params: opts?.params });
 		// Splitting clears maximized/zoomed so both panes are visible.
 		const clearedLayout = updatePane(tab.layout, paneId, (p) => (p.maximized ? { ...p, maximized: undefined } : p));
 		const nextLayout = splitLayoutPane(clearedLayout, paneId, direction, fresh);
