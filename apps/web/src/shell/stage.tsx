@@ -192,6 +192,7 @@ function SplitTree({
 						{idx > 0 && !childHidden && tab.zoomed === undefined && (
 							<div
 								data-slot="resizable-handle"
+								className="hover:bg-ink/25"
 								role="separator"
 								aria-orientation={isHorizontal ? "vertical" : "horizontal"}
 								aria-label="Resize split panes"

@@ -13,8 +13,6 @@
 :root {
 	/* Comfortable reading measure (~75-85 chars/line at 14px), shared by transcript and composer. */
 	--cw-content-width: 46rem;
-	--cw-message: var(--ui-muted);
-	--cw-message-ink: var(--cw-ink);
 	--cw-composer: var(--cw-card);
 	--cw-scrollbar: color-mix(in oklch, var(--cw-ink) 18%, transparent);
 	--cw-panel-shadow: var(--cw-sheet-shadow);
@@ -63,8 +61,8 @@
 	--color-selection-strong: var(--cw-selection-strong);
 	--color-selection-hover: var(--cw-selection-hover);
 	--color-selection-current: var(--cw-selection-hover);
-	--color-message: var(--cw-message);
-	--color-message-ink: var(--cw-message-ink);
+	--color-message: var(--cw-message, var(--ui-muted));
+	--color-message-ink: var(--cw-ink);
 	--color-desktop: var(--cw-desktop);
 	--color-frame: var(--cw-frame);
 	--color-frame-top: var(--cw-frame-top);
@@ -296,7 +294,7 @@
 }
 
 .cw-column-resizer {
-	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-edge-focus;
+	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-ink/25;
 }
 
 .cw-mp-tab {
@@ -441,12 +439,16 @@
 	& :not(pre) > code {
 		padding: 0.1em 0.35em;
 		border-radius: 0.25rem;
-		background: color-mix(in srgb, var(--cw-ink) 8%, transparent);
+		background: var(--cw-code, color-mix(in srgb, var(--cw-ink) 8%, transparent));
 		font-family: var(--font-mono);
 		font-size: 0.85em;
 		color: var(--cw-ink);
 		-webkit-box-decoration-break: clone;
 		box-decoration-break: clone;
+	}
+
+	& .cw-markdown-codeblock {
+		background-color: var(--cw-code, color-mix(in oklab, var(--ui-muted) 65%, transparent));
 	}
 
 	& pre code {

@@ -1,5 +1,6 @@
+import { SearchField } from "@/components/search";
 import type { SidebarProject, SidebarSession } from "@codeworksh/contract";
-import { cn, Input, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
+import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { isMac, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { RegistryContext as AtomRegistryContext, useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
@@ -10,9 +11,7 @@ import {
 	FolderOpen,
 	LayoutGrid,
 	Plus,
-	Search,
 	SquarePen,
-	X,
 } from "lucide-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -101,7 +100,6 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 	const addProject = useAddProject();
 
 	const [query, setQuery] = useState("");
-	const searchRef = useRef<HTMLInputElement>(null);
 	const asideRef = useRef<HTMLElement>(null);
 	const startResize = useResizeDrag();
 	const [collapsed, setCollapsed] = useState(savedCollapsed);
@@ -323,45 +321,8 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 					);
 				})}
 				<div className="mt-1.5 flex items-center gap-1.5">
-					<div className="relative min-w-0 flex-1">
-						<span
-							aria-hidden
-							className="pointer-events-none absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center text-ink-muted"
-						>
-							<Search size={14} />
-						</span>
-						<Input
-							ref={searchRef}
-							type="search"
-							placeholder="Search"
-							aria-label="Search sessions"
-							autoComplete="off"
-							spellCheck={false}
-							data-1p-ignore=""
-							data-lpignore="true"
-							value={query}
-							onChange={(event) => setQuery(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Escape" && query !== "") {
-									event.preventDefault();
-									setQuery("");
-								}
-							}}
-							className="h-8 bg-frame-top/80 pr-7 pl-8 text-ui focus-visible:bg-frame-top"
-						/>
-						{query !== "" && (
-							<button
-								type="button"
-								aria-label="Clear search"
-								onClick={() => {
-									setQuery("");
-									searchRef.current?.focus();
-								}}
-								className="absolute top-1/2 right-0.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted transition-colors duration-75 hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-							>
-								<X size={12} aria-hidden />
-							</button>
-						)}
+					<div className="min-w-0 flex-1">
+						<SearchField sidebar value={query} onChange={setQuery} label="Search sessions" />
 					</div>
 					<Tooltip>
 						<TooltipTrigger

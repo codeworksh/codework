@@ -1,3 +1,4 @@
+import { SearchField } from "@/components/search";
 import { Relay } from "@codeworksh/schema/relay";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { ChevronDown, Check, Ellipsis, Mail, Users } from "lucide-react";
@@ -35,7 +36,7 @@ import {
 } from "../kernel/relay";
 import { openInShell } from "../shell/shell";
 import { Group, Page, Placeholder, Section } from "./blocks";
-import { EmptyState, SearchField } from "./controls";
+import { EmptyState } from "./controls";
 
 type Role = typeof Relay.Role.Type;
 type Filter = "all" | Role | "pending";
@@ -350,7 +351,7 @@ function MembersView({
 				action={
 					<div className="flex max-w-full flex-wrap items-center gap-2">
 						<div className="min-w-32 flex-1 basis-52">
-							<SearchField value={query} onChange={setQuery} label="Search people" placeholder="Search" />
+							<SearchField value={query} onChange={setQuery} label="Search people" />
 						</div>
 						<Menu>
 							<MenuTrigger asChild>

@@ -1,25 +1,25 @@
-/* Ember — warm stone and charcoal neutrals with a terracotta-amber accent. */
-
 [data-skin="ember"][data-theme="light"],
 [data-theme="light"] [data-skin="ember"] {
 	color-scheme: light;
-	--ui-background: oklch(0.984 0.004 55);
-	--ui-foreground: oklch(0.24 0.018 42);
-	--ui-muted: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
-	--ui-muted-foreground: oklch(0.495 0.016 42);
-	--ui-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
-	--ui-input: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
-	--ui-primary: oklch(0.553 0.129 45);
-	--ui-primary-foreground: oklch(0.99 0.003 50);
-	--ui-ring: oklch(0.553 0.129 45);
-	--ui-ring-border: oklch(0.553 0.129 45);
+	--ui-background: oklch(0.976527 0.002685 60.725);
+	--ui-foreground: oklch(0.222003 0.03479 328.979);
+	--ui-muted: oklch(0.950842 0.009273 51.528);
+	--ui-muted-foreground: oklch(0.530413 0.018453 341.181);
+	--ui-border: oklch(0.870631 0.013204 39.431);
+	--ui-input: oklch(0.836213 0.017153 38.661);
+	--ui-primary: oklch(0.516323 0.161628 24.82);
+	--ui-primary-foreground: oklch(0.990339 0.008411 325.64);
+	--ui-ring: oklch(0.552831 0.129438 44.656);
+	--ui-ring-border: var(--ui-ring);
 
-	--cw-card: oklch(0.995 0.002 55);
-	--cw-popover: oklch(0.997 0.001 55);
-	--cw-desktop: oklch(0.95 0.01 50);
+	--cw-card: var(--ui-background);
+	--cw-popover: oklch(0.936659 0.002879 29.96);
+	--cw-desktop: oklch(0.942267 0.01151 50.785);
 	--cw-frame: var(--ui-background);
-	--cw-frame-top: var(--cw-card);
-	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
+	--cw-frame-top: oklch(0.953321 0.002701 42.266);
+	--cw-message: oklch(0.899296 0.022939 49.163);
+	--cw-code: oklch(0.959965 0.002668 47.512);
+	--cw-sidebar-border: oklch(0.865593 0.011154 35.246);
 	--cw-edge: var(--ui-border);
 	--cw-edge-focus: var(--ui-ring);
 	--cw-ink: var(--ui-foreground);
@@ -28,34 +28,36 @@
 	--cw-brand: var(--ui-primary);
 	--cw-brand-ink: var(--ui-primary-foreground);
 	--cw-ring: var(--ui-ring);
-	--cw-link: var(--ui-primary);
-	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 3.5%, transparent);
-	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6%, transparent);
-	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
-	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 11%, transparent);
-	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--cw-link: var(--ui-ring);
+	--cw-selection-subtle: oklch(0.942267 0.01151 50.785);
+	--cw-selection: oklch(0.863104 0.032855 48.586);
+	--cw-selection-hover: oklch(0.894819 0.024151 49.073);
+	--cw-selection-strong: oklch(0.84723 0.037292 48.403);
+	--cw-menu-border: var(--ui-border);
 }
 
 [data-skin="ember"][data-theme="dark"],
 [data-theme="dark"] [data-skin="ember"] {
 	color-scheme: dark;
-	--ui-background: oklch(0.185 0.016 42);
-	--ui-foreground: oklch(0.935 0.009 50);
-	--ui-muted: color-mix(in oklab, var(--ui-foreground) 5%, transparent);
-	--ui-muted-foreground: oklch(0.678 0.016 40);
-	--ui-border: color-mix(in oklab, var(--ui-foreground) 9%, transparent);
-	--ui-input: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
-	--ui-primary: oklch(0.762 0.124 52);
-	--ui-primary-foreground: oklch(0.18 0.022 42);
-	--ui-ring: oklch(0.762 0.124 52);
-	--ui-ring-border: oklch(0.762 0.124 52);
+	--ui-background: oklch(0.245899 0.019144 42.044);
+	--ui-foreground: oklch(0.990339 0.008411 325.64);
+	--ui-muted: oklch(0.322144 0.03574 48.309);
+	--ui-muted-foreground: oklch(0.692479 0.015227 30.963);
+	--ui-border: oklch(0.44099 0.040202 48.807);
+	--ui-input: oklch(0.503003 0.045721 49.44);
+	--ui-primary: oklch(0.747955 0.135578 29.432);
+	--ui-primary-foreground: oklch(0.222003 0.03479 328.979);
+	--ui-ring: oklch(0.762174 0.124117 52.082);
+	--ui-ring-border: var(--ui-ring);
 
-	--cw-card: oklch(0.215 0.018 42);
-	--cw-popover: oklch(0.236 0.019 42);
-	--cw-desktop: oklch(0.152 0.014 42);
+	--cw-card: var(--ui-background);
+	--cw-popover: oklch(0.401111 0.014308 34.896);
+	--cw-desktop: oklch(0.293349 0.029554 46.882);
 	--cw-frame: var(--ui-background);
-	--cw-frame-top: var(--cw-card);
-	--cw-sidebar-border: color-mix(in oklab, var(--ui-foreground) 7%, transparent);
+	--cw-frame-top: oklch(0.351262 0.01565 37.592);
+	--cw-message: oklch(0.447961 0.061874 50.849);
+	--cw-code: oklch(0.299662 0.017229 39.973);
+	--cw-sidebar-border: oklch(0.560372 0.016998 36.179);
 	--cw-edge: var(--ui-border);
 	--cw-edge-focus: var(--ui-ring);
 	--cw-ink: var(--ui-foreground);
@@ -64,10 +66,10 @@
 	--cw-brand: var(--ui-primary);
 	--cw-brand-ink: var(--ui-primary-foreground);
 	--cw-ring: var(--ui-ring);
-	--cw-link: var(--ui-primary);
-	--cw-selection-subtle: color-mix(in oklab, var(--ui-foreground) 4%, transparent);
-	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6.5%, transparent);
-	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 8%, transparent);
-	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
-	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--cw-link: var(--ui-ring);
+	--cw-selection-subtle: oklch(0.361499 0.044052 49.515);
+	--cw-selection: oklch(0.396617 0.051353 50.201);
+	--cw-selection-hover: oklch(0.356163 0.042933 49.385);
+	--cw-selection-strong: oklch(0.416477 0.055442 50.489);
+	--cw-menu-border: var(--ui-border);
 }
