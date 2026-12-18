@@ -1,0 +1,2 @@
+Web task exited 7, desktop launcher exited 7
+Web task exited 0, desktop launcher exited 1

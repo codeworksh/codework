@@ -9,6 +9,7 @@
 		"build": "vp pack",
 		"dev": "node scripts/dev.mjs",
 		"start": "node scripts/start-electron.mjs",
+		"test": "vp test",
 		"typecheck": "tsc --noEmit",
 		"package": "node scripts/package.mjs"
 	},

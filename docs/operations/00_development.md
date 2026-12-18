@@ -58,6 +58,8 @@ Flags after the task name go to the CLI. Any other command runs against the same
 
 ### 3. Desktop App and App Server
 
+Set `CLERK_PUBLISHABLE_KEY` in the repo root's `.env.local`. Use the same Clerk instance as Relay.
+
 ```sh
 vp run dev:desktop
 ```
