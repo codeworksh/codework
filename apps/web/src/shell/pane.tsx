@@ -240,7 +240,6 @@ export function PaneView({
 						}}
 						className={cn(
 							"cw-pane-sheet relative flex min-h-0 min-w-0 flex-1 flex-col",
-							paneCount > 1 && "data-[focused=true]:inset-ring data-[focused=true]:inset-ring-edge-focus",
 							hiddenByZoom && "paused-animations",
 						)}
 					>
@@ -393,7 +392,7 @@ export function PaneView({
 												title="Drag to resize · Double-click to reset"
 												onPointerDown={onBpResizeDown}
 												onDoubleClick={() => controller.resizeDock(tabId, pane.id, "bp", BP_DEFAULT_HEIGHT)}
-												className="relative z-10 h-px shrink-0 cursor-row-resize bg-edge before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-edge-focus"
+												className="relative z-10 h-px shrink-0 cursor-row-resize bg-edge before:absolute before:inset-x-0 before:-inset-y-1 hover:bg-ink/25"
 											/>
 										)}
 										<div

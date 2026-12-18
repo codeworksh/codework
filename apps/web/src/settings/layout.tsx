@@ -1,3 +1,4 @@
+import { SearchField } from "@/components/search";
 import { Relay } from "@codeworksh/schema/relay";
 import { useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
@@ -12,7 +13,6 @@ import { AppearanceSettings } from "./appearance";
 import { Group, Section } from "./blocks";
 import { DesktopConnectSettings } from "./connect";
 import { ConnectorsPage } from "./connectors/page";
-import { SearchField } from "./controls";
 import { ThisMachine } from "./machines/local";
 import { MachinePage } from "./machines/machine";
 import { MachinesSettings } from "./machines/page";
@@ -92,8 +92,7 @@ function SettingsSidebar({
 					value={query}
 					onChange={setQuery}
 					label="Search settings"
-					placeholder="Search settings…"
-					className="h-9 text-[13px] sm:h-9"
+					sidebar
 					onKeyDown={(event) => {
 						if (event.key !== "Enter") return;
 						const first = matches[0];

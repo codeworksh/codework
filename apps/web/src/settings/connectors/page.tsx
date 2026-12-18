@@ -1,3 +1,4 @@
+import { SearchField } from "@/components/search";
 import type { ConnectionSummary, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
 import { isPersonalWorkspace } from "@codeworksh/schema/records";
 import { useAtom, useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -28,7 +29,7 @@ import {
 	Switch,
 } from "@codeworksh/ui";
 import { Group, Page, Placeholder, Section } from "../blocks";
-import { EmptyState, SearchField, StatusDot, type StatusTone } from "../controls";
+import { EmptyState, StatusDot, type StatusTone } from "../controls";
 import { Failure, useWorkspace } from "../machines/shared";
 import {
 	catalogAtom,

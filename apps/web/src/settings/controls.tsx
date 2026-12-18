@@ -1,7 +1,6 @@
-import { CheckCircle2, Search, X } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useRef } from "react";
 
-import { Input } from "@codeworksh/ui";
 import { useNowMinute } from "@/hooks/now";
 import { ago } from "../widgets/time";
 
@@ -91,66 +90,6 @@ export function EmptyState({
 function LastSeen({ time }: { readonly time: number }) {
 	const since = ago(time, useNowMinute());
 	return since === "now" ? "Last Seen Now" : `Last Seen ${since} Ago`;
-}
-
-/** A list's search box: Escape or its own clear button empties it, in place of the browser's. */
-export function SearchField({
-	value,
-	onChange,
-	label,
-	placeholder,
-	className = "h-9 sm:h-9",
-	onKeyDown,
-}: {
-	readonly value: string;
-	readonly onChange: (next: string) => void;
-	readonly label: string;
-	readonly placeholder: string;
-	readonly className?: string;
-	readonly onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
-}) {
-	const input = useRef<HTMLInputElement>(null);
-	return (
-		<div className="relative">
-			<Search
-				size={14}
-				className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-muted"
-				aria-hidden
-			/>
-			<Input
-				ref={input}
-				type="search"
-				aria-label={label}
-				value={value}
-				onChange={(event) => onChange(event.target.value)}
-				onKeyDown={(event) => {
-					if (event.key === "Escape" && value !== "") {
-						event.preventDefault();
-						event.stopPropagation();
-						onChange("");
-						return;
-					}
-					onKeyDown?.(event);
-				}}
-				placeholder={placeholder}
-				className={`bg-frame-top pr-8 pl-8 ${className}`}
-			/>
-			{value !== "" && (
-				<button
-					type="button"
-					aria-label="Clear search"
-					title="Clear Search (Esc)"
-					onClick={() => {
-						onChange("");
-						input.current?.focus();
-					}}
-					className="absolute top-1/2 right-0.5 grid size-8 -translate-y-1/2 place-items-center rounded-md text-ink-muted outline-none transition-[background-color,color,scale] duration-100 ease-(--ease-out) hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.96] motion-reduce:transition-none"
-				>
-					<X className="size-3.5" aria-hidden />
-				</button>
-			)}
-		</div>
-	);
 }
 
 /** Inline error message announced via `role="alert"`. */

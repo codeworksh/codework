@@ -1,3 +1,4 @@
+import { SearchField } from "@/components/search";
 import type { ConnectorCategory, ConnectorKind, ConnectorSpec } from "@codeworksh/contract";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -5,7 +6,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Monogram } from "@/components/monogram";
 import { Button } from "@codeworksh/ui";
 import { BACK_CLASS, Page } from "../blocks";
-import { EmptyState, SearchField } from "../controls";
+import { EmptyState } from "../controls";
 import { authSummary, CollapsiblePanel, ConnectToggle, InlineConnectPanel } from "./inline";
 
 export type DirectoryDrill =
@@ -513,7 +514,6 @@ export function ConnectorsDirectory({
 				}}
 				label={`Search ${noun}`}
 				placeholder={connectors.length > 6 ? `Search all ${connectors.length} ${noun}…` : `Search ${noun}…`}
-				className="h-9 sm:h-9"
 			/>
 
 			{searching ? (

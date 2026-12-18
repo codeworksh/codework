@@ -1149,7 +1149,7 @@ function Transcript({
 				tabIndex={0}
 				aria-label="Conversation"
 				data-settled={settled}
-				className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [overflow-anchor:none] ${settled ? "" : "invisible"}`}
+				className={`min-h-0 flex-1 overflow-x-hidden overscroll-y-contain outline-none focus-visible:inset-ring focus-visible:inset-ring-edge [overflow-anchor:none] ${settled ? "" : "invisible"}`}
 				ListHeaderComponent={TRANSCRIPT_HEADER}
 				ListFooterComponent={
 					<div aria-hidden style={{ height: (anchoredEndSpace === undefined ? inset : 0) + 24 }} />

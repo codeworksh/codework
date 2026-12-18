@@ -299,7 +299,7 @@ const CodeBlock = memo(function CodeBlock({
 			dir="ltr"
 			data-language={label}
 			data-wrap={wrap ? "true" : "false"}
-			className="cw-markdown-codeblock my-[0.65rem] overflow-hidden rounded-lg border border-edge/80 bg-muted/65 text-start leading-snug first:mt-0 last:mb-0 dark:border-edge/50"
+			className="cw-markdown-codeblock my-[0.65rem] overflow-hidden rounded-lg border border-edge/80 text-start leading-snug first:mt-0 last:mb-0 dark:border-edge/50"
 		>
 			<div className="flex items-center justify-between gap-2 pt-1.5 pr-1.5 pb-0 pl-3 font-mono text-2xs font-medium text-ink-muted select-none">
 				<span className="truncate">{label}</span>
