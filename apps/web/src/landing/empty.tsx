@@ -1,28 +1,21 @@
 import type { ReactNode } from "react";
 
-import { GLOW, onScreen, spritePath, TERMINAL_HEIGHT, TERMINAL_WIDTH } from "@/components/pixel";
+import folderIcon from "@/assets/folder.svg";
 
-// A prompt and its cursor.
-const PROMPT = ["#.......", ".#...###", "#....###"];
+/** The folder is a one-colour alpha mask, so a theme token paints it in light and dark. */
+const FOLDER_ICON = {
+	maskImage: `url("${folderIcon}")`,
+	maskSize: "contain",
+	maskRepeat: "no-repeat",
+	maskPosition: "center",
+} as const;
 
-const TERMINAL_PATH = spritePath(onScreen(PROMPT, 4, 3));
-const GLOW_PATH = spritePath(GLOW);
-
-/** The sidebar's message when it has nothing to list: a few quiet lines at the top, and what to do next. */
+/** The sidebar's message when it has nothing to list: an illustration, a quiet label, and what to do next. */
 export function Empty({ children }: { children: ReactNode }) {
 	return (
-		<div className="flex w-full min-w-0 flex-col items-center gap-5 px-6 py-6 text-center text-body leading-relaxed text-ink-muted">
-			<div className="flex flex-col items-center gap-2">{children}</div>
-			<svg
-				aria-hidden
-				viewBox={`0 0 ${TERMINAL_WIDTH} ${TERMINAL_HEIGHT}`}
-				shapeRendering="crispEdges"
-				className="pointer-events-none w-24 text-ink-muted/35 select-none"
-				fill="currentColor"
-			>
-				<path d={GLOW_PATH} opacity={0.4} />
-				<path d={TERMINAL_PATH} />
-			</svg>
+		<div className="flex w-full min-w-0 flex-col items-center gap-3 px-6 py-8 text-center text-body leading-relaxed text-ink-muted">
+			<span aria-hidden className="size-18 bg-ink-muted select-none" style={FOLDER_ICON} />
+			<div className="flex flex-col items-center gap-2.5">{children}</div>
 		</div>
 	);
 }
