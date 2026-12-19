@@ -514,7 +514,7 @@ const Entry = memo(function Entry(props: {
 			<button
 				type="button"
 				aria-expanded={!props.folded}
-				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame-top px-3 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
+				className="group sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-edge bg-frame-top px-3 text-left text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:border-b"
 			>
 				<ChevronRight
 					className="size-3.5 shrink-0 text-ink-muted motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out group-hover:text-ink group-aria-expanded:rotate-90"

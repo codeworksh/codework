@@ -82,11 +82,11 @@
 	--color-popover-foreground: var(--cw-ink);
 	--color-primary: var(--cw-brand);
 	--color-primary-foreground: var(--cw-brand-ink);
-	--color-secondary: var(--ui-muted);
+	--color-secondary: var(--cw-secondary, var(--ui-muted));
 	--color-secondary-foreground: var(--cw-ink);
 	--color-muted: var(--ui-muted);
 	--color-muted-foreground: var(--cw-ink-muted);
-	--color-accent: var(--ui-muted);
+	--color-accent: var(--cw-accent, var(--ui-muted));
 	--color-accent-foreground: var(--cw-ink);
 	--color-destructive: var(--cw-danger);
 	--color-destructive-foreground: var(--cw-danger-foreground);
@@ -113,7 +113,7 @@
 }
 
 @utility composer-surface {
-	border: 1px solid var(--ui-input);
+	border: 1px solid var(--cw-composer-border, var(--ui-input));
 	background: var(--cw-composer);
 	background-clip: padding-box;
 }
@@ -439,7 +439,7 @@
 	& :not(pre) > code {
 		padding: 0.1em 0.35em;
 		border-radius: 0.25rem;
-		background: var(--cw-code, color-mix(in srgb, var(--cw-ink) 8%, transparent));
+		background: color-mix(in srgb, var(--cw-ink) 10%, transparent);
 		font-family: var(--font-mono);
 		font-size: 0.85em;
 		color: var(--cw-ink);
@@ -605,7 +605,7 @@
 	}
 
 	[data-slot="command-item"][data-highlighted] {
-		@apply bg-selection text-ink;
+		@apply bg-accent text-ink;
 		outline: none;
 	}
 

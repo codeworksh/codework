@@ -12,9 +12,9 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@codeworksh/ui";
-import { Brain, ChevronDown, Check, FileSearch, Search } from "lucide-react";
+import { Brain, Check, ChevronDown, Cpu, FileSearch, Search } from "lucide-react";
 import { type ModelProvider, ThinkingLevel } from "@codeworksh/widget/codework";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -22,6 +22,8 @@ import { useRef, useState } from "react";
 
 import { Server } from "../kernel/rpc";
 import { codeworkKey, problemAtom } from "../kernel/servers";
+import { connectorsMachineAtom } from "../settings/connectors/atoms";
+import { openInShell } from "../shell/shell";
 import type { Notice } from "./banner";
 import { OpenMachineSettings } from "./offline";
 import { ProviderIcon } from "./provider";
@@ -173,7 +175,7 @@ interface ModelPickerProps {
 	readonly onChange: (model: ModelRef) => void;
 }
 
-/** The model picker, or, while the default server has a problem, the way to its provider settings. */
+/** The model picker, or, while the default server has a problem, the way to its machine settings. */
 export function ModelPicker(props: ModelPickerProps) {
 	const problem = useAtomValue(problemAtom);
 	return problem === undefined || props.machineId !== undefined ? (
@@ -185,6 +187,7 @@ export function ModelPicker(props: ModelPickerProps) {
 
 function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 	const result = useAtomValue(modelsOf(hostDir, machineId));
+	const setConnectorsMachine = useAtomSet(connectorsMachineAtom);
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [rail, setRail] = useState<string>();
@@ -230,9 +233,25 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 	const unavailable = !none && current !== undefined && list !== undefined && found?.provider.available !== true;
 	// Why is the composer's notice; the picker only reads as unusable until it clears.
 	const failed = AsyncResult.isFailure(result);
-	const label = failed ? "Unavailable" : none ? "No Models" : (found?.model.name ?? current?.id ?? "Choose model");
-	const empty =
-		list === undefined ? "Loading Models…" : providers.length === 0 ? "No Provider Is Signed In" : "No Models Found";
+	const label = failed ? "Unavailable" : (found?.model.name ?? current?.id ?? "Choose model");
+	const empty = list === undefined ? "Loading Models…" : "No Models Found";
+
+	if (none) {
+		return (
+			<button
+				type="button"
+				title="Connect a provider to choose a model"
+				onClick={() => {
+					setConnectorsMachine(machineId);
+					openInShell("codework://settings/providers", { smart: true, focus: true });
+				}}
+				className={`${trigger} shrink-0 font-medium`}
+			>
+				<Cpu className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+				<span className="truncate">Open Provider Settings</span>
+			</button>
+		);
+	}
 
 	return (
 		<Popover
@@ -247,15 +266,15 @@ function Models({ hostDir, machineId, value, onChange }: ModelPickerProps) {
 		>
 			<PopoverTrigger
 				aria-label="Model"
-				disabled={failed || none}
+				disabled={failed}
 				title={
-					current === undefined || failed || none
+					current === undefined || failed
 						? undefined
 						: `${current.provider}/${current.id}${unavailable ? " — no credentials on this server" : ""}`
 				}
 				className={`${trigger} max-w-[min(100%,20rem)]`}
 			>
-				{current !== undefined && !failed && !none && (
+				{current !== undefined && !failed && (
 					<ProviderIcon
 						id={current.provider}
 						name={found?.provider.name ?? current.provider}
@@ -413,7 +432,7 @@ interface ThinkingPickerProps {
 	readonly onChange: (level: ThinkingLevel) => void;
 }
 
-/** The reasoning picker; gone while the default server has a problem, as the model picker is. */
+/** The reasoning picker; gone while the default server has a problem or no provider is connected. */
 export function ThinkingPicker(props: ThinkingPickerProps) {
 	const problem = useAtomValue(problemAtom);
 	return problem === undefined || props.machineId !== undefined ? <Thinking {...props} /> : null;
@@ -422,10 +441,11 @@ export function ThinkingPicker(props: ThinkingPickerProps) {
 function Thinking({ hostDir, machineId, model, value, onChange }: ThinkingPickerProps) {
 	const result = useAtomValue(modelsOf(hostDir, machineId));
 	const list = AsyncResult.isSuccess(result) ? result.value : undefined;
+	const picked = useRef<HTMLDivElement>(null);
+	if (list !== undefined && list.providers.length === 0) return null;
 	const current = model ?? list?.default;
 	const levels =
 		list === undefined || current === undefined ? [] : (lookup(list.providers, current)?.model.thinkingLevels ?? []);
-	const picked = useRef<HTMLDivElement>(null);
 	const level = value ?? list?.default?.thinkingLevel;
 	const shown = level === undefined ? undefined : clamp(level, levels);
 	const choosable = shown !== undefined && levels.some((level) => level !== "off");

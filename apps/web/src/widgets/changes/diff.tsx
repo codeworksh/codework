@@ -109,8 +109,8 @@ const metrics: VirtualFileMetrics = { hunkLineCount: 50, lineHeight: LINE, diffH
 
 const unsafeCSS = `
 :host {
-	--diffs-light-bg: var(--cw-frame);
-	--diffs-dark-bg: var(--cw-frame);
+	--diffs-light-bg: var(--cw-code, var(--cw-frame));
+	--diffs-dark-bg: var(--cw-code, var(--cw-frame));
 	--diffs-font-family: var(--font-mono);
 	--diffs-header-font-family: var(--font-sans);
 	--diffs-font-size: 12px;

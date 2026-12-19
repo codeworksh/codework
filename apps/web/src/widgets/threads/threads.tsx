@@ -1,10 +1,11 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { Button } from "@codeworksh/ui";
 import { type AllThreads as Board, type ListedThread, type Priority } from "@codeworksh/contract";
+import { Button } from "@codeworksh/ui";
 import { type OpenWhere, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { type DragEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import threadsIcon from "@/assets/threads.svg";
 import { isEditableFocused } from "../../lib/focus";
 import { threadAddress } from "../session/address";
 import { failed, refOf } from "./common";
@@ -24,7 +25,6 @@ import {
 	threadsAtom,
 } from "./data";
 import { heading, SectionHeader } from "./header";
-import { byOf, filtering, type Options, type Section, sections, useOptions } from "./options";
 import {
 	COLORS,
 	Dot,
@@ -36,9 +36,18 @@ import {
 	STATUS,
 	StatusIcon,
 } from "./marks";
+import { byOf, filtering, type Options, type Section, sections, useOptions } from "./options";
 import { Picker } from "./picker";
-import { PICKER_KEYS, type Picker as Kind, Row, type RowActions } from "./row";
+import { type Picker as Kind, PICKER_KEYS, Row, type RowActions } from "./row";
 import { Toolbar } from "./toolbar";
+
+/** The thread stack is a one-colour alpha mask, so a theme token paints it in light and dark. */
+const THREADS_ICON = {
+	maskImage: `url("${threadsIcon}")`,
+	maskSize: "contain",
+	maskRepeat: "no-repeat",
+	maskPosition: "center",
+} as const;
 
 /**
  * The threads as a Linear-like list: sections by status, priority or group, each in
@@ -347,18 +356,21 @@ function List({
 		!sections.some((section) => section.list?._tag === "Grouping")
 	)
 		return (
-			<div className="m-auto flex flex-col items-center gap-1 p-6 text-center text-ui">
-				<p className="font-medium text-ink">{filtering(options) ? "No matching threads" : "No threads yet"}</p>
-				<p className="text-ink-muted">
-					{filtering(options)
-						? "Change the filters to see more threads."
-						: "Start a new session to see its threads here."}
-				</p>
-				{filtering(options) && (
-					<Button variant="outline" size="xs" onClick={onClearFilters} className="mt-2">
-						Clear Filters
-					</Button>
-				)}
+			<div className="m-auto flex flex-col items-center gap-3 p-6 text-center text-ui">
+				<span aria-hidden className="size-28 bg-ink-muted" style={THREADS_ICON} />
+				<div className="flex flex-col items-center gap-1">
+					<p className={filtering(options) ? "font-medium text-ink" : "font-medium text-ink-muted"}>
+						{filtering(options) ? "No Matching Threads" : "No Threads Yet"}
+					</p>
+					{filtering(options) && (
+						<>
+							<p className="text-ink-muted">Change the filters to see more threads.</p>
+							<Button variant="outline" size="xs" onClick={onClearFilters} className="mt-2">
+								Clear Filters
+							</Button>
+						</>
+					)}
+				</div>
 			</div>
 		);
 

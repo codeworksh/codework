@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+	<!-- One colour, tiered by opacity: it is drawn as a mask, so the page paints it with a theme token. -->
+	<path d="M20 67 L50 81 L80 67 L50 53 Z" stroke-width="2" stroke-dasharray="0.1 4.5" stroke-opacity="0.35" />
+	<path d="M20 54 L50 68 L80 54 L50 40 Z" stroke-width="2" stroke-opacity="0.45" />
+	<path d="M20 40 L50 54 L80 40 L50 26 Z" stroke-width="2.75" />
+	<path d="M40 39 L56 46.5" stroke-width="2" stroke-opacity="0.5" />
+	<path d="M47 35 L60 41" stroke-width="2" stroke-opacity="0.35" />
+	<circle cx="34" cy="40" r="3.5" fill="#000" stroke="none" />
+	<circle cx="82" cy="28" r="5" stroke-width="2" stroke-dasharray="2.6 2.6" stroke-opacity="0.75" />
+	<path d="M16 11 V21 M11 16 H21" stroke-width="2.25" stroke-opacity="0.5" />
+	<circle cx="84" cy="84" r="2.25" fill="#000" fill-opacity="0.4" stroke="none" />
+</svg>

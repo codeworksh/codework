@@ -30,7 +30,7 @@ function SkinPreview({ skin, theme }: { readonly skin: SkinId; readonly theme: R
 			</span>
 			<span className="flex min-w-0 flex-1 flex-col rounded-md border border-[var(--cw-edge)] bg-[var(--cw-frame)] p-1.5">
 				<span className="flex flex-1 flex-col justify-center gap-1.5 px-1">
-					<span className="ml-auto h-1.5 w-2/5 rounded-full bg-[var(--ui-muted)]" />
+					<span className="ml-auto h-1.5 w-2/5 rounded-full bg-[var(--cw-message,var(--ui-muted))]" />
 					<span className="flex flex-col gap-1">
 						<span className="h-[3px] w-3/4 rounded-full bg-[var(--cw-ink)]/55" />
 						<span className="h-[3px] w-1/2 rounded-full bg-[var(--cw-ink-muted)]/40" />

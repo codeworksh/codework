@@ -63,7 +63,7 @@ import {
 import { WorkspaceSwitcher } from "./workspace";
 
 const NAV_ROW =
-	"group/nav flex h-8 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-ui font-medium outline-none transition-colors duration-75 hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
+	"group/nav flex h-8 w-full items-center gap-2 rounded-[var(--cw-radius-md)] px-2 text-left text-ui font-medium outline-none transition-colors duration-75 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
 const collapsedKey = "codework.sidebar.collapsed";
 const decodeCollapsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -260,7 +260,10 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 								if (item.onSelect) item.onSelect();
 								else if (item.opens) controller.openAddress(item.opens, { where: "tab", focus: true });
 							}}
-							className={cn(NAV_ROW, active ? "bg-selection-hover text-ink" : "text-ink/85")}
+							className={cn(
+								NAV_ROW,
+								active ? "bg-selection-hover text-ink" : "text-ink/85 hover:bg-selection-subtle hover:text-ink",
+							)}
 						>
 							<span
 								className={cn(
@@ -305,7 +308,10 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 									controller.openAddress(item.opens, { where: "tab", focus: true });
 								}
 							}}
-							className={cn(NAV_ROW, active ? "bg-selection-hover text-ink" : "text-ink/85")}
+							className={cn(
+								NAV_ROW,
+								active ? "bg-selection-hover text-ink" : "text-ink/85 hover:bg-selection-subtle hover:text-ink",
+							)}
 						>
 							<span
 								className={cn(
@@ -605,9 +611,8 @@ const SessionRow = memo(function SessionRow({
 					onMenu(session.id, { x: event.clientX, y: event.clientY });
 				}}
 				className={cn(
-					"relative flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2 text-left text-sm text-ink/90 transition-colors duration-75 outline-none",
-					"hover:bg-selection-subtle hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-					state === "current" && "bg-selection-hover text-ink",
+					"relative flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2 text-left text-sm text-ink/90 transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					state === "current" ? "bg-selection-hover text-ink" : "hover:bg-selection-subtle hover:text-ink",
 					state === "shown" && "text-ink",
 				)}
 			>
@@ -656,7 +661,7 @@ const SessionRow = memo(function SessionRow({
 					event.stopPropagation();
 					onMenu(session.id, event.currentTarget);
 				}}
-				className="absolute top-1.5 right-0.5 inline-flex size-6 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-hover hover:text-ink [@media(hover:none)]:opacity-100"
+				className="absolute top-1.5 right-0.5 inline-flex size-6 items-center justify-center rounded-[var(--cw-radius-xs)] text-ink-muted opacity-0 transition-[opacity,background-color,color] duration-100 outline-none focus-visible:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring group-hover/row:opacity-100 hover:bg-selection-strong hover:text-ink [@media(hover:none)]:opacity-100"
 			>
 				<EllipsisVertical size={14} strokeWidth={2} aria-hidden />
 			</button>
