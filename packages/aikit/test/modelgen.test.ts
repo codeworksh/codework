@@ -41,7 +41,6 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 			model("kimi-k3", "Kimi K3", { effort: ["none", "low", "high", "max"] }),
 			model("mai-code-2", "MAI-Code-2", { effort }),
 			model("chat-without-efforts", "Chat Without Efforts"),
-			model("gpt-5-chat-latest", "GPT-5 Chat Latest", { reasoning: false }),
 			model("gpt-4o", "GPT-4o", { reasoning: false, status: "deprecated" }),
 			model("gpt-realtime-2", "GPT Realtime 2", { reasoning: false, type: "realtime" }),
 		],
@@ -785,5 +784,155 @@ describe("githubCopilotBuiltInModels", () => {
 		for (const id of ["claude-opus-4.8", "gpt-5.4"]) {
 			expect(models[id]?.compat?.supportsReasoningEffort).toBeUndefined();
 		}
+	});
+
+	it("does not carry dead overrides for models upstream no longer lists", () => {
+		const provider = modelsDevProvider(
+			"github-copilot",
+			[
+				modelsDevModel("claude-fable-5", {
+					sdk: "@ai-sdk/anthropic",
+					baseUrl: "https://api.githubcopilot.com/v1",
+					limit: { context: 200_000, output: 64_000 },
+				}),
+				modelsDevModel("claude-opus-5", {
+					sdk: "@ai-sdk/anthropic",
+					baseUrl: "https://api.githubcopilot.com/v1",
+					limit: { context: 200_000, output: 64_000 },
+					effort: ["low", "medium", "high"],
+				}),
+				modelsDevModel("mai-code-1.1-flash", {
+					sdk: "@ai-sdk/openai",
+					baseUrl: "https://api.githubcopilot.com",
+					limit: { context: 200_000, output: 64_000 },
+				}),
+			],
+			{ name: "GitHub Copilot", env: ["GITHUB_TOKEN"] },
+		);
+		const models = githubCopilotBuiltInModels(provider);
+		expect(models["claude-fable-5"]?.contextWindow).toBe(200_000);
+		expect(models["claude-opus-5"]?.contextWindow).toBe(200_000);
+		expect(models["mai-code-1.1-flash"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+	});
+});
+
+describe("Google catalog flags and rolling aliases", () => {
+	const GEMINI_3_FLAGS = {
+		supportsThinkingLevel: true,
+		supportsStrictMode: true,
+		supportsMultimodalToolResults: true,
+		requiresThoughtSignatures: true,
+	};
+	const GEMINI_2_5_FLAGS = {
+		supportsThinkingLevel: false,
+		supportsStrictMode: false,
+		supportsMultimodalToolResults: false,
+		requiresThoughtSignatures: false,
+	};
+	const googleUrls = {
+		google: "https://generativelanguage.googleapis.com/v1beta",
+		"google-vertex":
+			"https://${GOOGLE_VERTEX_ENDPOINT}/v1beta1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}",
+	} as const;
+
+	it("derives Gemini API flags from models.dev efforts for versionless models and rolling aliases", () => {
+		const catalog = buildCatalog({
+			modelsDev: Object.fromEntries(
+				Object.entries(googleUrls).map(([providerId, baseUrl]) => {
+					const m = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+						modelsDevModel(id, { sdk: `@ai-sdk/${providerId}`, baseUrl, ...extra });
+					return [
+						providerId,
+						modelsDevProvider(providerId, [
+							m("gemini-helium", {
+								effort: ["minimal", "low", "medium", "high", "xhigh"],
+								cost: { input: 1.5, output: 7.5 },
+							}),
+							m("gemini-pro-latest", {
+								effort: ["low", "medium", "high"],
+								cost: { input: 2, output: 12 },
+							}),
+							m("gemini-flash-latest", {
+								effort: ["low", "medium", "high"],
+								cost: { input: 1.5, output: 7.5 },
+							}),
+							m("gemini-flash-lite-latest", {
+								effort: ["minimal", "low", "medium", "high"],
+								cost: { input: 0.3, output: 2.5 },
+							}),
+							m("gemini-robotics-er-2-preview", {
+								effort: ["minimal", "low", "medium", "high"],
+								cost: { input: 1, output: 5 },
+							}),
+							m("gemini-3.9-flash"),
+							m("gemini-2.5-flash", { toggle: true, cost: { input: 0.3, output: 2.5 } }),
+							m("gemma-4-31b-it", { toggle: true }),
+						]),
+					];
+				}),
+			),
+		});
+
+		for (const providerId of ["google", "google-vertex"] as const) {
+			const models = catalog[providerId]!;
+			for (const id of [
+				"gemini-helium",
+				"gemini-pro-latest",
+				"gemini-flash-latest",
+				"gemini-flash-lite-latest",
+				"gemini-robotics-er-2-preview",
+				"gemini-3.9-flash",
+			]) {
+				expect(models[id]?.compat, `${providerId}/${id}`).toEqual(GEMINI_3_FLAGS);
+				expect(models[id]?.thinkingBudgets, `${providerId}/${id}`).toBeUndefined();
+			}
+
+			expect(models["gemini-helium"]?.thinkingLevelMap).toEqual({
+				off: null,
+				minimal: "minimal",
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: null,
+			});
+			// Rolling aliases come straight from their own models.dev entries (levels and prices).
+			expect(models["gemini-flash-latest"]?.thinkingLevelMap?.minimal).toBeNull();
+			expect(models["gemini-flash-latest"]?.cost).toMatchObject({ input: 1.5, output: 7.5 });
+			expect(models["gemini-flash-lite-latest"]?.thinkingLevelMap?.minimal).toBe("minimal");
+			expect(models["gemini-flash-lite-latest"]?.cost).toMatchObject({ input: 0.3, output: 2.5 });
+			expect(models["gemini-pro-latest"]?.thinkingLevelMap?.minimal).toBeNull();
+			expect(models["gemini-pro-latest"]?.cost).toMatchObject({ input: 2, output: 12 });
+
+			expect(models["gemini-2.5-flash"]?.compat).toEqual(GEMINI_2_5_FLAGS);
+			expect(models["gemini-2.5-flash"]?.thinkingBudgets).toEqual({
+				minimal: 128,
+				low: 2048,
+				medium: 8192,
+				high: 24576,
+			});
+			// Gemma 4 takes thinking levels but is not a Gemini model.
+			expect(models["gemma-4-31b-it"]?.compat).toEqual({
+				supportsThinkingLevel: true,
+				supportsStrictMode: false,
+				supportsMultimodalToolResults: false,
+				requiresThoughtSignatures: false,
+			});
+		}
+	});
+
+	it("does not hardcode rolling aliases when models.dev lists no efforts for them", () => {
+		const catalog = buildCatalog({
+			modelsDev: {
+				google: modelsDevProvider("google", [
+					modelsDevModel("gemini-flash-latest", {
+						sdk: "@ai-sdk/google",
+						baseUrl: googleUrls.google,
+						cost: { input: 0.3, output: 2.5 },
+					}),
+				]),
+			},
+		});
+		expect(catalog.google?.["gemini-flash-latest"]?.compat).toEqual(GEMINI_2_5_FLAGS);
 	});
 });

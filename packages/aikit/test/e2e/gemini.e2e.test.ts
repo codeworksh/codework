@@ -5,13 +5,14 @@ import { stream } from "../../src/stream.ts";
 import type { GoogleOptions } from "../../src/llm/options.ts";
 import type * as Message from "../../src/message/message.ts";
 import { estimateContextTokens } from "../../src/utils/estimate.ts";
-import { makeUserMessage } from "../utils/fixtures.ts";
+import { makeAssistantMessage, makeCompletedToolCall, makeModel, makeUserMessage } from "../utils/fixtures.ts";
 import { describeIfGoogle, getGoogleModel, getText, googleOptions } from "../utils/llm.ts";
 
 // The free tier allows five Flash requests per minute. Pace actual HTTP calls,
 // including the second request in a tool round trip, rather than retrying 429s.
 let lastRequest = 0;
 function wireOptions(extras: GoogleOptions = {}) {
+	let requestBody: Record<string, unknown> | undefined;
 	let config: Record<string, unknown> | undefined;
 	let failure = "";
 	const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -20,8 +21,9 @@ function wireOptions(extras: GoogleOptions = {}) {
 		if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
 		lastRequest = Date.now();
 		if (typeof init?.body === "string") {
-			const body = JSON.parse(init.body) as { generationConfig?: Record<string, unknown> };
-			config = body.generationConfig;
+			const body = JSON.parse(init.body) as Record<string, unknown>;
+			requestBody = body;
+			config = body.generationConfig as Record<string, unknown> | undefined;
 		}
 		const response = await globalThis.fetch(input, init);
 		if (!response.ok) {
@@ -38,6 +40,7 @@ function wireOptions(extras: GoogleOptions = {}) {
 			...extras,
 			factoryOptions: { fetch },
 		}),
+		body: () => requestBody,
 		config: () => config,
 		failure: () => failure,
 	};
@@ -159,4 +162,92 @@ describeIfGoogle("Gemini real API", () => {
 			expect((await response.result()).stopReason).toBe("aborted");
 		});
 	}
+
+	it(
+		"gemini-3.1-flash-lite: replays mixed-provider tool calls without an unsigned thoughtSignature warning",
+		{ timeout: 90_000 },
+		async () => {
+			const model = await getGoogleModel("gemini-3.1-flash-lite");
+			const foreign = makeModel({
+				id: "gpt-6-luna",
+				protocol: "openai-codex",
+				provider: { id: "openai-codex", name: "Codex", source: "custom", env: [] },
+			});
+			const foreignTurn = makeAssistantMessage(foreign, {
+				stopReason: "toolUse",
+				parts: [
+					makeCompletedToolCall("call_1|fc_1", "get_a", [{ type: "text", text: "19" }]),
+					makeCompletedToolCall("call_2|fc_2", "get_b", [{ type: "text", text: "23" }]),
+				],
+			});
+			const warnings: string[] = [];
+			const prevLogger = (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS;
+			(globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS = ({
+				warnings: list,
+			}: {
+				warnings: Array<{ message?: string }>;
+			}) => {
+				for (const warning of list) if (warning.message) warnings.push(warning.message);
+			};
+			try {
+				const wire = wireOptions({ reasoning: "low", toolChoice: "none" });
+				const response = await stream.complete(
+					model,
+					{
+						messages: [makeUserMessage("Call get_a and get_b, then reply with just their sum."), foreignTurn],
+						tools: [
+							{ name: "get_a", description: "Get first number", parameters: Type.Object({}) },
+							{ name: "get_b", description: "Get second number", parameters: Type.Object({}) },
+						],
+					},
+					wire.options,
+				);
+				expectSuccess(response, wire.failure());
+				expect(warnings).toEqual([]);
+				await expect(`${JSON.stringify(wire.body()?.contents, null, "\t")}\n`).toMatchFileSnapshot(
+					"./__artifacts__/gemini-mixed-provider-replay.json",
+				);
+			} finally {
+				if (prevLogger === undefined) delete (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS;
+				else (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS = prevLogger;
+			}
+		},
+	);
+
+	it(
+		"gemini-flash-latest: rolling alias uses catalog-derived thinkingLevel and compat flags",
+		{ timeout: 90_000 },
+		async () => {
+			const model = await getGoogleModel("gemini-flash-latest");
+			expect(model.compat).toEqual({
+				supportsThinkingLevel: true,
+				supportsStrictMode: true,
+				supportsMultimodalToolResults: true,
+				requiresThoughtSignatures: true,
+			});
+			expect(model.thinkingLevelMap?.minimal).toBeNull();
+
+			// Request minimal: clamps up to low via the alias's own models.dev level map.
+			const wire = wireOptions({ reasoning: "minimal" });
+			const response = await stream.complete(
+				model,
+				{ messages: [makeUserMessage("What is 19 + 23? Reply with just the number.")] },
+				wire.options,
+			);
+			expectSuccess(response, wire.failure());
+			expect(response.providerThinkingLevel).toBe("low");
+			expect(wire.config()?.thinkingConfig).toEqual({ thinkingLevel: "low", includeThoughts: true });
+			await expect(
+				`${JSON.stringify(
+					{
+						compat: model.compat,
+						thinkingConfig: wire.config()?.thinkingConfig,
+						providerThinkingLevel: response.providerThinkingLevel,
+					},
+					null,
+					"\t",
+				)}\n`,
+			).toMatchFileSnapshot("./__artifacts__/gemini-rolling-alias.json");
+		},
+	);
 });

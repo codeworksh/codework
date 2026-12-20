@@ -118,6 +118,118 @@ describe("Google thought signature replay", () => {
 			],
 		});
 	});
+
+	it.each([
+		["google", "@ai-sdk/google", "google"],
+		["google-vertex", "@ai-sdk/google-vertex", "googleVertex"],
+	] as const)(
+		"marks foreign-model tool calls for %s Gemini 3+ without triggering unsigned warnings, while keeping same-model regressions visible",
+		async (protocol, npm, key) => {
+			const gemini = makeModel({
+				id: "gemini-helium",
+				protocol,
+				npm,
+				provider: { id: protocol, name: protocol, source: "api", env: [] },
+				compat: {
+					supportsThinkingLevel: true,
+					supportsStrictMode: true,
+					supportsMultimodalToolResults: true,
+					requiresThoughtSignatures: true,
+				},
+			});
+			const foreignModel = makeModel({
+				id: "gpt-6-luna",
+				protocol: "openai-codex",
+				provider: { id: "openai-codex", name: "Codex", source: "custom", env: [] },
+			});
+			const foreignTurn = makeAssistantMessage(foreignModel, {
+				stopReason: "toolUse",
+				parts: [
+					makeCompletedToolCall("call_1|fc_1", "lookup", [{ type: "text", text: "19" }], { key: "a" }),
+					makeCompletedToolCall("call_2|fc_2", "lookup", [{ type: "text", text: "23" }], { key: "b" }),
+				],
+			});
+
+			// Foreign history: sentinel on the first parallel call, normalized IDs, zero adapter warnings.
+			const convertedForeign = convertMessages({ messages: [makeUserMessage("go"), foreignTurn] }, gemini);
+			expect(convertedForeign[1]).toMatchObject({
+				role: "assistant",
+				content: [
+					{
+						type: "tool-call",
+						toolCallId: "call_1",
+						providerOptions: { [key]: { thoughtSignature: "skip_thought_signature_validator" } },
+					},
+					{
+						type: "tool-call",
+						toolCallId: "call_2",
+					},
+				],
+			});
+			const foreignParts = Array.isArray(convertedForeign[1]?.content) ? convertedForeign[1].content : [];
+			expect((foreignParts[1] as { providerOptions?: unknown } | undefined)?.providerOptions).toBeUndefined();
+
+			// Same-model history with a dropped signature must NOT get the sentinel from aikit.
+			const brokenSameModelTurn = makeAssistantMessage(gemini, {
+				stopReason: "toolUse",
+				parts: [makeCompletedToolCall("call_1", "lookup", [{ type: "text", text: "42" }])],
+			});
+			const convertedBroken = convertMessages({ messages: [makeUserMessage("go"), brokenSameModelTurn] }, gemini);
+			expect(JSON.stringify(convertedBroken)).not.toContain("skip_thought_signature_validator");
+
+			// Verify end-to-end through @ai-sdk/google(/-vertex) that foreign handoff produces zero warnings
+			// while a same-model missing signature still surfaces the adapter warning.
+			const warnings: string[] = [];
+			const prevLogger = (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS;
+			(globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS = ({
+				warnings: list,
+			}: {
+				warnings: Array<{ message?: string }>;
+			}) => {
+				for (const warning of list) if (warning.message) warnings.push(warning.message);
+			};
+			try {
+				const fetch: typeof globalThis.fetch = async () =>
+					sse({ candidates: [{ content: { role: "model", parts: [{ text: "42" }] }, finishReason: "STOP" }] });
+				const options = {
+					apiKey: "test-key",
+					maxRetries: 0,
+					factoryOptions:
+						protocol === "google-vertex"
+							? {
+									fetch,
+									project: "test-project",
+									location: "us-central1",
+									generateAuthToken: async () => "test-token",
+								}
+							: { fetch },
+				};
+				await stream(gemini, { messages: [makeUserMessage("go"), foreignTurn] }, options).result();
+				expect(warnings).toEqual([]);
+
+				await stream(gemini, { messages: [makeUserMessage("go"), brokenSameModelTurn] }, options).result();
+				expect(warnings.some((message) => message.includes("without a `thoughtSignature`"))).toBe(true);
+			} finally {
+				if (prevLogger === undefined) delete (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS;
+				else (globalThis as Record<string, unknown>).AI_SDK_LOG_WARNINGS = prevLogger;
+			}
+		},
+	);
+
+	it("does not inject skip_thought_signature_validator for non-Gemini-3 models", () => {
+		const gemini25 = makeModel({
+			id: "gemini-2.5-flash",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			compat: { requiresThoughtSignatures: false },
+		});
+		const foreignTurn = makeAssistantMessage(otherModel, {
+			stopReason: "toolUse",
+			parts: [makeCompletedToolCall("call_1", "lookup")],
+		});
+		const converted = convertMessages({ messages: [makeUserMessage("go"), foreignTurn] }, gemini25);
+		expect(JSON.stringify(converted)).not.toContain("skip_thought_signature_validator");
+	});
 });
 const unpairedSurrogate = String.fromCharCode(0xd83d);
 
@@ -519,6 +631,31 @@ describe("convertTools", () => {
 		const unsupported = makeModel({ compat: { supportsStrictMode: false } });
 
 		expect(convertTools([tool], unsupported)?.strict_tool?.strict).toBeUndefined();
+	});
+
+	it("follows compat.supportsStrictMode on Google models and falls back to the model ID without it", () => {
+		const tool = Message.defineTool({
+			name: "strict_tool",
+			description: "Strict tool",
+			parameters: Type.Object({ value: Type.String() }),
+			constrainedSampling: { type: "json_schema", strict: "prefer" },
+		});
+		const google = (id: string, compat?: Model.Compatibility) =>
+			makeModel({ id, protocol: "google", npm: "@ai-sdk/google", ...(compat ? { compat } : {}) });
+
+		// Without compat, versioned Gemini 3+ falls back to strict; Gemini 2.5 and versionless IDs do not.
+		expect(convertTools([tool], google("gemini-3.5-flash"))?.strict_tool?.strict).toBe(true);
+		expect(convertTools([tool], google("gemini-4-hydrogen"))?.strict_tool?.strict).toBe(true);
+		expect(convertTools([tool], google("gemini-2.5-flash"))?.strict_tool?.strict).toBeUndefined();
+		expect(convertTools([tool], google("gemini-helium"))?.strict_tool?.strict).toBeUndefined();
+
+		// Catalog compat flags win over the model ID in both directions.
+		expect(convertTools([tool], google("gemini-helium", { supportsStrictMode: true }))?.strict_tool?.strict).toBe(
+			true,
+		);
+		expect(
+			convertTools([tool], google("gemini-3.5-flash", { supportsStrictMode: false }))?.strict_tool?.strict,
+		).toBeUndefined();
 	});
 
 	// OpenAI strict mode rejects schema nodes without a type; an enum alone counts as typed.
@@ -1312,6 +1449,27 @@ describe("tool result images on wires that cannot carry them", () => {
 			input: ["text", "image"],
 		});
 		expect(convertMessages({ messages: [turn(current)] }, current).at(-1)?.role).toBe("tool");
+
+		// Catalog compat.supportsMultimodalToolResults wins over the model ID in both directions.
+		const heliumCatalog = makeModel({
+			id: "gemini-helium",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			input: ["text", "image"],
+			compat: { supportsMultimodalToolResults: true },
+		});
+		expect(convertMessages({ messages: [turn(heliumCatalog)] }, heliumCatalog).at(-1)?.role).toBe("tool");
+
+		const heliumCustom = makeModel({
+			id: "gemini-helium",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			input: ["text", "image"],
+		});
+		expect(convertMessages({ messages: [turn(heliumCustom)] }, heliumCustom).at(-1)?.role).toBe("user");
+
+		const forcedLegacy = { ...current, compat: { supportsMultimodalToolResults: false } };
+		expect(convertMessages({ messages: [turn(forcedLegacy)] }, forcedLegacy).at(-1)?.role).toBe("user");
 	});
 
 	it("keeps every round's images after its own tool results", () => {

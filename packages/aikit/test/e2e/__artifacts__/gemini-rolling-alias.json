@@ -1,0 +1,13 @@
+{
+	"compat": {
+		"requiresThoughtSignatures": true,
+		"supportsMultimodalToolResults": true,
+		"supportsStrictMode": true,
+		"supportsThinkingLevel": true
+	},
+	"thinkingConfig": {
+		"includeThoughts": true,
+		"thinkingLevel": "low"
+	},
+	"providerThinkingLevel": "low"
+}

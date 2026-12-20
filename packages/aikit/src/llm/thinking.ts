@@ -48,6 +48,10 @@ export function isAnthropicMessagesModel(model: Model.Info): boolean {
 	return key === "github-copilot" && model.api?.method === Model.APIMethodEnum.messages;
 }
 
+function usesGoogleThinkingLevel(model: Model.Info): boolean {
+	return model.compat?.supportsThinkingLevel ?? Model.usesGoogleThinkingLevelById(model.api?.id ?? model.id);
+}
+
 function minimumThinkingBudget(model: Model.Info): number {
 	if (!isAnthropicMessagesModel(model)) return 0;
 	return model.compat?.forceAdaptiveThinking ? 0 : ANTHROPIC_MIN_THINKING_BUDGET;
@@ -64,7 +68,7 @@ export function resolvePlan(model: Model.Info, context: Message.Context, options
 	const budgets = { ...model.thinkingBudgets, ...options.thinkingBudgets };
 	const explicit = options.thinkingBudgets?.[level] !== undefined;
 	const key = Model.optionsKey(model);
-	const usesGoogleBudget = (key === "google" || key === "google-vertex") && !model.compat?.supportsThinkingLevel;
+	const usesGoogleBudget = (key === "google" || key === "google-vertex") && !usesGoogleThinkingLevel(model);
 	const requestedBudget = thinkingBudgetForLevel(level, budgets);
 
 	// A catalog entry without a ceiling gives the fit nothing to work against.
@@ -167,7 +171,7 @@ function disabledProviderOptions(model: Model.Info): ProviderOptionBag {
  */
 function googleDisabledThinkingConfig(model: Model.Info): Record<string, unknown> | undefined {
 	const off = model.thinkingLevelMap?.off;
-	if (!model.compat?.supportsThinkingLevel) return off === null ? undefined : { thinkingBudget: 0 };
+	if (!usesGoogleThinkingLevel(model)) return off === null ? undefined : { thinkingBudget: 0 };
 	if (typeof off === "string") return { thinkingLevel: off };
 	const lowest = Model.clampThinkingLevel(model, "off");
 	const thinkingLevel = lowest === "off" ? "minimal" : (model.thinkingLevelMap?.[lowest] ?? lowest);
@@ -327,7 +331,7 @@ export function reasoningProviderOptions(model: Model.Info, plan: Plan, markers?
 	if (key === "google" || key === "google-vertex") {
 		// Gemini 3 and later and Gemma 4 take a level; earlier families take a token budget.
 		// The shared clamp reaches xhigh only where the model's level map takes it.
-		if (model.compat?.supportsThinkingLevel) {
+		if (usesGoogleThinkingLevel(model)) {
 			return { [key]: { thinkingConfig: { thinkingLevel: mapped, includeThoughts: true } } };
 		}
 		return {

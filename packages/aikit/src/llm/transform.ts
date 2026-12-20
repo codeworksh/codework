@@ -129,18 +129,27 @@ function isChatCompletions(model: Model.Info, method: Model.APIMethodEnum): bool
 	return npm === "@ai-sdk/openai" && method === Model.APIMethodEnum.chat;
 }
 
-/** The Google adapter's own split: anything but Gemini 3 and later gets the legacy function response. */
+function isGoogleProtocol(model: Model.Info): boolean {
+	return model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
+}
+
+function googleModelId(model: Model.Info): string {
+	return model.api?.id ?? model.id;
+}
+
+/** Whether a Google model uses legacy function responses (images move to a user message). */
 function isLegacyGoogleToolResults(model: Model.Info): boolean {
-	if (model.protocol !== Model.KnownProviderEnum.google && model.protocol !== Model.KnownProviderEnum.googleVertex) {
-		return false;
-	}
-	const id = model.api?.id ?? model.id;
-	const gemini = /(^|[/.])gemini-/i.test(id);
-	const legacy =
-		/(^|[/.])gemini-[12](?:[.-]|$)/i.test(id) ||
-		/(^|[/.])gemini-pro(?:-vision)?$/i.test(id) ||
-		/(^|[/.])gemini-robotics-er-1\.5(?:[.-]|$)/i.test(id);
-	return !gemini || legacy;
+	if (!isGoogleProtocol(model)) return false;
+	return !(model.compat?.supportsMultimodalToolResults ?? Model.isGemini3OrLaterById(googleModelId(model)));
+}
+
+function supportsGoogleStrictMode(model: Model.Info): boolean {
+	return model.compat?.supportsStrictMode ?? Model.isGemini3OrLaterById(googleModelId(model));
+}
+
+function requiresGoogleThoughtSignatures(model: Model.Info): boolean {
+	if (!isGoogleProtocol(model)) return false;
+	return model.compat?.requiresThoughtSignatures ?? Model.isGemini3OrLaterById(googleModelId(model));
 }
 
 function movedImages(
@@ -238,6 +247,8 @@ function toolCallIdNormalizer(model: Model.Info, method: Model.APIMethodEnum) {
 			return normalizeOpenAICodexToolCallId;
 		case Model.KnownProviderEnum.openai:
 		case Model.KnownProviderEnum.anthropic:
+		case Model.KnownProviderEnum.google:
+		case Model.KnownProviderEnum.googleVertex:
 		case Model.KnownProviderEnum.googleVertexAnthropic:
 		case Model.KnownProviderEnum.openrouter:
 			return normalizeForeignToolCallId;
@@ -360,6 +371,13 @@ function copilotChatReasoning(parts: Message.AssistantMessage["parts"]): Record<
 /** The keys Google's packages file response metadata under: Gemini's, then Vertex's current and legacy ones. */
 const GOOGLE_METADATA_KEYS = ["google", "googleVertex", "vertex"] as const;
 
+/**
+ * Documented Google sentinel for replaying foreign-model functionCall parts that never had a
+ * Gemini thoughtSignature. Applied only on cross-model handoffs so missing same-model signatures
+ * still surface adapter warnings instead of being masked.
+ */
+const SKIP_THOUGHT_SIGNATURE_VALIDATOR = "skip_thought_signature_validator";
+
 export function googleThoughtSignature(metadata: unknown): string | undefined {
 	if (!isRecord(metadata)) return;
 	for (const key of GOOGLE_METADATA_KEYS) {
@@ -401,12 +419,14 @@ function assistantMessages(
 			? Model.optionsKey(model)
 			: undefined;
 	const googleReplay =
-		(model.protocol === "google" || model.protocol === "google-vertex") &&
+		isGoogleProtocol(model) &&
 		message.protocol === model.protocol &&
 		message.provider.id === model.provider.id &&
 		message.model === model.id;
 	const googleOptions = (signature: string | undefined) =>
 		googleReplay && signature ? { [Model.sdkOptionsKey(model)]: { thoughtSignature: signature } } : undefined;
+	const skipForeignGoogleThoughtSignature = !googleReplay && requiresGoogleThoughtSignatures(model);
+	let signedForeignGoogleToolCall = false;
 	// Copilot's chat endpoint takes reasoning as fields of the assistant message, which the adapter
 	// copies from its `openaiCompatible` options.
 	const chatReasoning =
@@ -500,12 +520,17 @@ function assistantMessages(
 		const responsesToolMetadata: { namespace?: string; omitItemId?: boolean } = {};
 		if (responsesKey && part.namespace) responsesToolMetadata.namespace = part.namespace;
 		if (responsesKey && message.model !== model.id) responsesToolMetadata.omitItemId = true;
+		let toolGoogle = google;
+		if (!toolGoogle && skipForeignGoogleThoughtSignature && !signedForeignGoogleToolCall) {
+			toolGoogle = { [Model.sdkOptionsKey(model)]: { thoughtSignature: SKIP_THOUGHT_SIGNATURE_VALIDATOR } };
+			signedForeignGoogleToolCall = true;
+		}
 		assistantContent.push({
 			type: "tool-call",
 			toolCallId: part.callID,
 			toolName: part.name,
 			input: sanitizeRecord(part.arguments ?? {}),
-			...(google ? { providerOptions: google } : {}),
+			...(toolGoogle ? { providerOptions: toolGoogle } : {}),
 			...(responsesKey && Object.keys(responsesToolMetadata).length > 0
 				? { providerOptions: { [responsesKey]: responsesToolMetadata } }
 				: {}),
@@ -836,7 +861,10 @@ export function grammarToolInputProperties(
 /** The parameter schema, strict flag and grammar a tool goes out with on this model. */
 function toolWire(tool: Message.Tool, model?: Model.Info, method?: Model.APIMethodEnum, preferNonStrict = false) {
 	const strictParameters = resolveStrictParameters(tool, {
-		supportsStrictMode: model?.compat?.supportsStrictMode ?? true,
+		supportsStrictMode:
+			model !== undefined && isGoogleProtocol(model)
+				? supportsGoogleStrictMode(model)
+				: (model?.compat?.supportsStrictMode ?? true),
 		anthropicWire: model !== undefined && isAnthropicWire(model, resolveMethod(model, method)),
 		preferNonStrict,
 	});
