@@ -9,6 +9,7 @@ import bundled from "./baseline.json" with { type: "json" };
 // used as the public protocol discriminator for the AI SDK transport layer
 export const KnownProviderEnum = {
 	anthropic: "anthropic",
+	emulate: "emulate",
 	google: "google",
 	googleVertex: "google-vertex",
 	googleVertexAnthropic: "google-vertex-anthropic",
@@ -21,6 +22,7 @@ export const KnownProviderEnum = {
 } as const;
 export const KnownProviderEnumSchema = Type.Union([
 	Type.Literal(KnownProviderEnum.anthropic),
+	Type.Literal(KnownProviderEnum.emulate),
 	Type.Literal(KnownProviderEnum.google),
 	Type.Literal(KnownProviderEnum.googleVertex),
 	Type.Literal(KnownProviderEnum.googleVertexAnthropic),

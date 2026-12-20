@@ -474,6 +474,10 @@ function assistantMessages(
 				const openai = decodeOpenAIReasoningSignature(part.thinkingSignature);
 				if (!openai) continue;
 				reasoning.providerOptions = { openai };
+			} else if (message.protocol === Model.KnownProviderEnum.emulate) {
+				if (part.thinkingSignature) {
+					reasoning.providerOptions = { emulate: { signature: part.thinkingSignature } };
+				}
 			} else if (google) {
 				reasoning.providerOptions = google;
 			} else if (part.thinkingSignature && message.protocol !== "google" && message.protocol !== "google-vertex") {

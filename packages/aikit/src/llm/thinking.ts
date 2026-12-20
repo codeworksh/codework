@@ -281,7 +281,7 @@ export function reasoningProviderOptions(model: Model.Info, plan: Plan, markers?
 	const key = Model.optionsKey(model);
 	const budget = plan.budget;
 
-	if (key === "openai" || key === "xai" || key === "openai-codex") {
+	if (key === "openai" || key === "xai" || key === "openai-codex" || key === "emulate") {
 		return { [key]: { reasoningEffort: mapped } };
 	}
 

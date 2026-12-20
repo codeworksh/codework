@@ -17,6 +17,7 @@ import type { XaiLanguageModelResponsesOptions, XaiProviderSettings } from "@ai-
 import type { OpenRouterProviderOptions, OpenRouterProviderSettings } from "@openrouter/ai-sdk-provider";
 import { Type, type Static } from "typebox";
 import * as Model from "../model/model.ts";
+import type { EmulateLanguageModelOptions, EmulateProviderSettings } from "../providers/emulate/index.ts";
 import type { GitHubCopilotProviderSettings } from "../providers/github-copilot/index.ts";
 import type { OpenAICodexProviderSettings } from "../providers/openai-codex/index.ts";
 import type { ResponsesLanguageModelOptions } from "../providers/responses/model.ts";
@@ -91,5 +92,6 @@ export type GitHubCopilotOptions = AISDKOptions<
 >;
 export type OpenRouterOptions = AISDKOptions<OpenRouterProviderSettings, { openrouter?: OpenRouterProviderOptions }>;
 export type XaiOptions = AISDKOptions<XaiProviderSettings, { xai?: XaiLanguageOptions }>;
+export type EmulateOptions = AISDKOptions<EmulateProviderSettings, { emulate?: EmulateLanguageModelOptions }>;
 
 export type Options = Static<typeof Options>;

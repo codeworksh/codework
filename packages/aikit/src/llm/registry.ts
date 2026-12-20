@@ -12,6 +12,7 @@ const AI_SDK_PACKAGE_TO_PROTOCOL = {
 	"@ai-sdk/openai-compatible": Model.KnownProviderEnum.openaiCompatible,
 	"@codeworksh/ai-sdk-openai-codex": Model.KnownProviderEnum.openaiCodex, // custom provider npm ID
 	"@codeworksh/ai-sdk-github-copilot": Model.KnownProviderEnum.githubCopilot, // custom provider npm ID
+	"@codeworksh/ai-sdk-emulate": Model.KnownProviderEnum.emulate, // custom provider npm ID
 	"@openrouter/ai-sdk-provider": Model.KnownProviderEnum.openrouter,
 	"@ai-sdk/xai": Model.KnownProviderEnum.xai,
 } as const;
@@ -41,6 +42,10 @@ const PROVIDER_LOADERS: Record<AISDKPackage, () => Promise<ProviderFactory>> = {
 	// to src/providers/github-copilot.
 	"@codeworksh/ai-sdk-github-copilot": () =>
 		import("../providers/github-copilot/index.ts").then((m) => m.createGitHubCopilot as ProviderFactory),
+	// Local deterministic mock provider; the package name is virtual and resolves
+	// to src/providers/emulate.
+	"@codeworksh/ai-sdk-emulate": () =>
+		import("../providers/emulate/index.ts").then((m) => m.createEmulate as ProviderFactory),
 };
 
 const PROTOCOL_TO_AI_SDK_PACKAGE = Object.fromEntries(

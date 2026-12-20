@@ -24,9 +24,43 @@ export type {
 	GitHubCopilotProvider,
 	GitHubCopilotProviderSettings,
 } from "./providers/github-copilot/index.ts";
+export {
+	clearEmulateScenarios,
+	createEmulate,
+	createEmulateScript,
+	EMULATE_PREFIX,
+	EMULATE_PROVIDER,
+	emulate,
+	emulateModel,
+	getEmulateScenario,
+	isEmulateModelId,
+	isEmulateProvider,
+	listEmulateScenarios,
+	registerEmulateScenario,
+	unregisterEmulateScenario,
+} from "./providers/emulate/index.ts";
+export type {
+	EmulateError,
+	EmulateErrorKind,
+	EmulateFinishReason,
+	EmulateLanguageModelOptions,
+	EmulateProvider,
+	EmulateProviderSettings,
+	EmulateRequest,
+	EmulateScenarioHandle,
+	EmulateScript,
+	EmulateScriptInput,
+	EmulateScriptStep,
+	EmulateToolCall,
+	EmulateToolResult,
+	EmulateTurn,
+	EmulateTurnResolver,
+	EmulateUsage,
+} from "./providers/emulate/index.ts";
 
 export type {
 	AnthropicOptions,
+	EmulateOptions,
 	GitHubCopilotOptions,
 	GoogleOptions,
 	GoogleVertexAnthropicOptions,

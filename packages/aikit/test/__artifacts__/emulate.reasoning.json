@@ -1,0 +1,94 @@
+{
+	"events": [
+		{
+			"type": "start"
+		},
+		{
+			"type": "thinking.start",
+			"partIndex": 0
+		},
+		{
+			"type": "thinking.delta",
+			"partIndex": 0,
+			"delta": "Analyzing the request. "
+		},
+		{
+			"type": "thinking.delta",
+			"partIndex": 0,
+			"delta": "Reasoning at high effort."
+		},
+		{
+			"type": "thinking.end",
+			"partIndex": 0,
+			"content": "Analyzing the request. Reasoning at high effort."
+		},
+		{
+			"type": "text.start",
+			"partIndex": 1
+		},
+		{
+			"type": "text.delta",
+			"partIndex": 1,
+			"delta": "Reasoned answer: "
+		},
+		{
+			"type": "text.delta",
+			"partIndex": 1,
+			"delta": "explain recursion"
+		},
+		{
+			"type": "text.end",
+			"partIndex": 1,
+			"content": "Reasoned answer: explain recursion"
+		},
+		{
+			"type": "done",
+			"reason": "stop"
+		}
+	],
+	"message": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.reasoning",
+		"thinkingLevel": "high",
+		"providerThinkingLevel": "high",
+		"responseId": "resp_emulate_0",
+		"stopReason": "stop",
+		"usage": {
+			"input": 40,
+			"output": 28,
+			"cacheRead": 0,
+			"cacheWrite": 0,
+			"reasoning": 16,
+			"totalTokens": 68,
+			"cost": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"total": 0
+			}
+		},
+		"parts": [
+			{
+				"type": "thinking",
+				"thinking": "Analyzing the request. Reasoning at high effort.",
+				"thinkingSignature": "emulate_sig_high"
+			},
+			{
+				"type": "text",
+				"text": "Reasoned answer: explain recursion"
+			}
+		]
+	},
+	"replayedToEmulate": {
+		"type": "reasoning",
+		"text": "Analyzing the request. Reasoning at high effort.",
+		"providerOptions": {
+			"emulate": {
+				"signature": "emulate_sig_high"
+			}
+		}
+	}
+}

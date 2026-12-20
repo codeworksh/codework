@@ -87,6 +87,9 @@ describe("packageForModel", () => {
 		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.openaiCompatible }))).toBe(
 			"@ai-sdk/openai-compatible",
 		);
+		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.emulate }))).toBe(
+			"@codeworksh/ai-sdk-emulate",
+		);
 	});
 
 	it("prefers an explicit valid npm override over protocol", () => {

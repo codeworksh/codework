@@ -1,0 +1,291 @@
+{
+	"transient": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.transient",
+		"thinkingLevel": "off",
+		"stopReason": "error",
+		"errorMessage": "service temporarily unavailable (emulated)",
+		"failure": {
+			"_tag": "Unavailable",
+			"message": "service temporarily unavailable (emulated)",
+			"retryable": true,
+			"status": 503,
+			"code": "server_unavailable"
+		},
+		"usage": {
+			"input": 0,
+			"output": 0,
+			"cacheRead": 0,
+			"cacheWrite": 0,
+			"totalTokens": 0,
+			"cost": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"total": 0
+			}
+		},
+		"parts": []
+	},
+	"rateLimit": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.rate-limit",
+		"thinkingLevel": "off",
+		"stopReason": "error",
+		"errorMessage": "rate limit exceeded (emulated)",
+		"failure": {
+			"_tag": "RateLimit",
+			"message": "rate limit exceeded (emulated)",
+			"retryable": true,
+			"status": 429,
+			"code": "rate_limit_exceeded",
+			"retryAfterMs": 100
+		},
+		"usage": {
+			"input": 0,
+			"output": 0,
+			"cacheRead": 0,
+			"cacheWrite": 0,
+			"totalTokens": 0,
+			"cost": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"total": 0
+			}
+		},
+		"parts": []
+	},
+	"overflow": {
+		"isContextOverflow": true,
+		"message": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.overflow",
+			"thinkingLevel": "off",
+			"stopReason": "error",
+			"errorMessage": "your input exceeds the context window of this model",
+			"failure": {
+				"_tag": "InvalidRequest",
+				"message": "your input exceeds the context window of this model",
+				"retryable": false,
+				"status": 400,
+				"code": "context_length_exceeded"
+			},
+			"usage": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 0,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": []
+		}
+	},
+	"quota": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.quota",
+		"thinkingLevel": "off",
+		"stopReason": "error",
+		"errorMessage": "insufficient quota (emulated)",
+		"failure": {
+			"_tag": "Quota",
+			"message": "insufficient quota (emulated)",
+			"retryable": false,
+			"status": 429,
+			"code": "insufficient_quota"
+		},
+		"usage": {
+			"input": 0,
+			"output": 0,
+			"cacheRead": 0,
+			"cacheWrite": 0,
+			"totalTokens": 0,
+			"cost": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"total": 0
+			}
+		},
+		"parts": []
+	},
+	"auth": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.auth",
+		"thinkingLevel": "off",
+		"stopReason": "error",
+		"errorMessage": "invalid API key (emulated)",
+		"failure": {
+			"_tag": "Authentication",
+			"reason": "invalid",
+			"message": "invalid API key (emulated)",
+			"retryable": false,
+			"status": 401,
+			"code": "invalid_api_key"
+		},
+		"usage": {
+			"input": 0,
+			"output": 0,
+			"cacheRead": 0,
+			"cacheWrite": 0,
+			"totalTokens": 0,
+			"cost": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"total": 0
+			}
+		},
+		"parts": []
+	},
+	"flaky": {
+		"first": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.flaky",
+			"thinkingLevel": "off",
+			"stopReason": "error",
+			"errorMessage": "rate limit exceeded (emulated transient failure)",
+			"failure": {
+				"_tag": "RateLimit",
+				"message": "rate limit exceeded (emulated transient failure)",
+				"retryable": true,
+				"status": 429,
+				"code": "rate_limit_exceeded",
+				"retryAfterMs": 50
+			},
+			"usage": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 0,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": []
+		},
+		"second": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.flaky",
+			"thinkingLevel": "off",
+			"responseId": "resp_emulate_0",
+			"stopReason": "stop",
+			"usage": {
+				"input": 17,
+				"output": 5,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 22,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": [
+				{
+					"type": "text",
+					"text": "Echo: trigger error"
+				}
+			]
+		}
+	},
+	"midStream": {
+		"events": [
+			{
+				"type": "start"
+			},
+			{
+				"type": "text.start",
+				"partIndex": 0
+			},
+			{
+				"type": "text.delta",
+				"partIndex": 0,
+				"delta": "Partial "
+			},
+			{
+				"type": "text.delta",
+				"partIndex": 0,
+				"delta": "answer"
+			},
+			{
+				"type": "text.end",
+				"partIndex": 0,
+				"content": "Partial answer"
+			},
+			{
+				"type": "error",
+				"reason": "error"
+			}
+		],
+		"message": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.midstream",
+			"thinkingLevel": "off",
+			"stopReason": "error",
+			"errorMessage": "stream disconnected mid-response",
+			"failure": {
+				"_tag": "Unavailable",
+				"message": "stream disconnected mid-response",
+				"retryable": true,
+				"status": 503,
+				"code": "server_error"
+			},
+			"usage": {
+				"input": 0,
+				"output": 0,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 0,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": [
+				{
+					"type": "text",
+					"text": "Partial answer"
+				}
+			]
+		}
+	}
+}

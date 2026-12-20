@@ -112,6 +112,11 @@ export async function resolveAISDKLanguageModel(
 		}
 	}
 
+	if (npm === "@codeworksh/ai-sdk-emulate") {
+		factoryOptions.providerId ??= model.provider.id;
+		if (options.sessionId) factoryOptions.sessionId ??= options.sessionId;
+	}
+
 	const provider = createProvider(factoryOptions);
 	return resolveLanguageModel(provider, model, options.method);
 }

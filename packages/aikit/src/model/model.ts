@@ -1,4 +1,6 @@
 import Type, { type Static } from "typebox";
+import { EMULATE_PREFIX, emulateCatalogModel, isEmulateProvider } from "../providers/emulate/model.ts";
+import { isBuiltInEmulateScenario } from "../providers/emulate/script.ts";
 import { lazy } from "../utils/lazy.ts";
 import * as ModelCatalog from "./catalog.ts";
 
@@ -98,6 +100,7 @@ const CostSchema = Type.Object({
 const SupportedProtocolsSchema = Type.Partial(
 	Type.Object({
 		anthropic: KnownProviderEnumSchema,
+		emulate: KnownProviderEnumSchema,
 		google: KnownProviderEnumSchema,
 		googleVertex: KnownProviderEnumSchema,
 		googleVertexAnthropic: KnownProviderEnumSchema,
@@ -369,7 +372,9 @@ export function supportsProtocol(model: Info, protocol: KnownProviderEnum): bool
 
 export type ProviderToProtocol<TProvider extends string> = TProvider extends KnownProviderEnum
 	? TProvider
-	: KnownProviderEnum;
+	: TProvider extends `emulate.${string}`
+		? typeof KnownProviderEnum.emulate
+		: KnownProviderEnum;
 
 export async function getModel<
 	TProvider extends string,
@@ -379,6 +384,21 @@ export async function getModel<
 	model: string,
 	overrides?: Partial<Info> & { protocol?: TProtocol },
 ): Promise<TModel<TProtocol> | undefined> {
+	if (isEmulateProvider(provider)) {
+		if (overrides?.protocol && overrides.protocol !== KnownProviderEnum.emulate) {
+			return undefined;
+		}
+		let template: Info | undefined;
+		if (provider.startsWith(EMULATE_PREFIX)) {
+			const target = provider.slice(EMULATE_PREFIX.length);
+			if (target && !isBuiltInEmulateScenario(target)) {
+				const data = await registry().catch(() => undefined);
+				template = data?.get(target)?.get(model);
+			}
+		}
+		const base = emulateCatalogModel(provider, model, template);
+		return (overrides ? { ...base, ...overrides } : base) as TModel<TProtocol>;
+	}
 	const data = await registry();
 	const providerModels = data.get(provider);
 	const result = providerModels?.get(model);

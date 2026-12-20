@@ -41,7 +41,7 @@ A failed request does not throw. The stream ends with an `error` event, and the 
 
 ## What It Owns
 
-aikit owns the wire shape (`Message`, `Event`), the provider adapters, the catalog format, error normalization and cost. Protocols: `anthropic`, `openai`, `openai-codex`, `github-copilot`, `openrouter`, `google`, `google-vertex`, `google-vertex-anthropic`, `xai` and `openai-compatible`. The transport underneath is the AI SDK.
+aikit owns the wire shape (`Message`, `Event`), the provider adapters, the catalog format, error normalization and cost. Protocols: `anthropic`, `openai`, `openai-codex`, `github-copilot`, `openrouter`, `google`, `google-vertex`, `google-vertex-anthropic`, `xai`, `openai-compatible` and `emulate`. The transport underneath is the AI SDK.
 
 It depends on no other CodeWork package and does not use Effect. The harness depends on it, never the reverse, so aikit stays a plain library anyone can embed. Where credentials live, how fresh the catalog is, and retries belong to the embedder.
 
@@ -68,7 +68,7 @@ aikit auth --github-copilot         # device flow; --enterprise <domain> for Git
 - [`src/event/event.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/event/event.ts): the stream's events.
 - [`src/llm/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/llm): protocol registry, provider options, cross-model replay ([`transform.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/llm/transform.ts)) and failures.
 - [`src/model/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/model): catalog loading and the bundled baseline.
-- [`src/providers/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/providers): the `openai-codex` and `github-copilot` providers.
+- [`src/providers/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/providers): the `openai-codex`, `github-copilot` and `emulate` providers.
 - [`src/oauth/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/oauth) and [`src/cli/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/cli): logins and the `aikit` binary.
 
 ## Working Locally

@@ -1,0 +1,62 @@
+{
+	"builtIn": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.usage",
+		"thinkingLevel": "off",
+		"responseId": "resp_emulate_0",
+		"stopReason": "stop",
+		"usage": {
+			"input": 120,
+			"output": 45,
+			"cacheRead": 800,
+			"cacheWrite": 200,
+			"reasoning": 15,
+			"totalTokens": 1165,
+			"cost": {
+				"input": 0.00036,
+				"output": 0.000675,
+				"cacheRead": 0.00024,
+				"cacheWrite": 0.00075,
+				"total": 0.002025
+			}
+		},
+		"parts": [
+			{
+				"type": "text",
+				"text": "Echo: price check"
+			}
+		]
+	},
+	"custom": {
+		"role": "assistant",
+		"protocol": "emulate",
+		"provider": "emulate",
+		"model": "emulate.usage",
+		"thinkingLevel": "off",
+		"responseId": "resp_emulate_0",
+		"stopReason": "stop",
+		"usage": {
+			"input": 1000,
+			"output": 500,
+			"cacheRead": 2000,
+			"cacheWrite": 1000,
+			"reasoning": 250,
+			"totalTokens": 4500,
+			"cost": {
+				"input": 0.003,
+				"output": 0.0075,
+				"cacheRead": 0.0006,
+				"cacheWrite": 0.00375,
+				"total": 0.014849999999999999
+			}
+		},
+		"parts": [
+			{
+				"type": "text",
+				"text": "Done."
+			}
+		]
+	}
+}

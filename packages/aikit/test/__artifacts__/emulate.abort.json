@@ -1,0 +1,40 @@
+{
+	"preAborted": {
+		"stopReason": "aborted",
+		"hasFailure": false,
+		"parts": []
+	},
+	"midStreamAbort": {
+		"seenDeltas": [
+			"first "
+		],
+		"stopReason": "aborted",
+		"hasFailure": false,
+		"parts": [
+			{
+				"type": "text",
+				"text": "first "
+			}
+		]
+	},
+	"hangAbort": {
+		"stopReason": "aborted",
+		"hasFailure": false
+	},
+	"sdkTimeout": {
+		"stopReason": "error",
+		"failureTag": "Timeout",
+		"retryable": true
+	},
+	"idleTimeout": {
+		"stopReason": "error",
+		"failureTag": "Timeout",
+		"retryable": true,
+		"parts": [
+			{
+				"type": "text",
+				"text": "partial before stall"
+			}
+		]
+	}
+}

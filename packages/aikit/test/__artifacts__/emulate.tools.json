@@ -1,0 +1,229 @@
+{
+	"scripted": {
+		"turn1": {
+			"events": [
+				{
+					"type": "start"
+				},
+				{
+					"type": "toolcall.start",
+					"partIndex": 0
+				},
+				{
+					"type": "toolcall.delta",
+					"partIndex": 0,
+					"delta": "{\"path\":"
+				},
+				{
+					"type": "toolcall.delta",
+					"partIndex": 0,
+					"delta": "\"README.md\"}"
+				},
+				{
+					"type": "toolcall.end",
+					"partIndex": 0,
+					"toolCall": {
+						"callID": "call_read_1",
+						"name": "read_file",
+						"arguments": {
+							"path": "README.md"
+						}
+					}
+				},
+				{
+					"type": "toolcall.final",
+					"partIndex": 0,
+					"toolCall": {
+						"callID": "call_read_1",
+						"name": "read_file",
+						"arguments": {
+							"path": "README.md"
+						}
+					}
+				},
+				{
+					"type": "done",
+					"reason": "toolUse"
+				}
+			],
+			"message": {
+				"role": "assistant",
+				"protocol": "emulate",
+				"provider": "emulate",
+				"model": "emulate.tool-script",
+				"thinkingLevel": "off",
+				"responseId": "resp_emulate_0",
+				"stopReason": "toolUse",
+				"usage": {
+					"input": 50,
+					"output": 18,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 68,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				},
+				"parts": [
+					{
+						"type": "toolCall",
+						"callID": "call_read_1",
+						"name": "read_file",
+						"arguments": {
+							"path": "README.md"
+						},
+						"status": "pending"
+					}
+				]
+			}
+		},
+		"turn2": {
+			"events": [
+				{
+					"type": "start"
+				},
+				{
+					"type": "text.start",
+					"partIndex": 0
+				},
+				{
+					"type": "text.delta",
+					"partIndex": 0,
+					"delta": "File contents: # CodeWork"
+				},
+				{
+					"type": "text.end",
+					"partIndex": 0,
+					"content": "File contents: # CodeWork"
+				},
+				{
+					"type": "done",
+					"reason": "stop"
+				}
+			],
+			"message": {
+				"role": "assistant",
+				"protocol": "emulate",
+				"provider": "emulate",
+				"model": "emulate.tool-script",
+				"thinkingLevel": "off",
+				"responseId": "resp_emulate_1",
+				"stopReason": "stop",
+				"usage": {
+					"input": 90,
+					"output": 14,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"totalTokens": 104,
+					"cost": {
+						"input": 0,
+						"output": 0,
+						"cacheRead": 0,
+						"cacheWrite": 0,
+						"total": 0
+					}
+				},
+				"parts": [
+					{
+						"type": "text",
+						"text": "File contents: # CodeWork"
+					}
+				]
+			}
+		},
+		"recordedRequests": [
+			{
+				"turnIndex": 0,
+				"tools": [
+					"read_file"
+				],
+				"lastUserText": "Read README.md",
+				"lastToolResults": []
+			},
+			{
+				"turnIndex": 1,
+				"tools": [
+					"read_file"
+				],
+				"lastUserText": "Read README.md",
+				"lastToolResults": [
+					{
+						"toolCallId": "call_read_1",
+						"toolName": "read_file",
+						"text": "# CodeWork",
+						"isError": false
+					}
+				]
+			}
+		]
+	},
+	"builtIn": {
+		"turn1": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.tool",
+			"thinkingLevel": "off",
+			"responseId": "resp_emulate_0",
+			"stopReason": "toolUse",
+			"usage": {
+				"input": 16,
+				"output": 5,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 21,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": [
+				{
+					"type": "toolCall",
+					"callID": "call_emulate_0_0",
+					"name": "read_file",
+					"arguments": {
+						"path": "notes.txt"
+					},
+					"status": "pending"
+				}
+			]
+		},
+		"turn2": {
+			"role": "assistant",
+			"protocol": "emulate",
+			"provider": "emulate",
+			"model": "emulate.tool",
+			"thinkingLevel": "off",
+			"responseId": "resp_emulate_0",
+			"stopReason": "stop",
+			"usage": {
+				"input": 89,
+				"output": 7,
+				"cacheRead": 0,
+				"cacheWrite": 0,
+				"totalTokens": 96,
+				"cost": {
+					"input": 0,
+					"output": 0,
+					"cacheRead": 0,
+					"cacheWrite": 0,
+					"total": 0
+				}
+			},
+			"parts": [
+				{
+					"type": "text",
+					"text": "Tool completed: all clear"
+				}
+			]
+		}
+	}
+}

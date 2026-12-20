@@ -13,11 +13,13 @@ to aikit's message schema is a change to stored sessions, and readers must keep 
 The transport underneath is the AI SDK. A catalog entry's `npm` names the package that calls it, and
 that package decides the entry's `protocol` ([registry.ts](../../packages/aikit/src/llm/registry.ts)).
 A provider is the catalog's id (`deepseek`, `zai`, `anthropic`); a protocol is one of the few aikit
-knows, and many providers share `openai-compatible`. `openai-codex` and `github-copilot` have virtual
-package names that resolve to [providers/](../../packages/aikit/src/providers/). Both send
-Responses requests through our own Responses model, because it can declare tools added
-mid-conversation in place. Copilot also routes Claude models to Anthropic Messages and other
-vendors' models to Chat Completions.
+knows, and many providers share `openai-compatible`. `openai-codex`, `github-copilot` and `emulate`
+have virtual package names that resolve to [providers/](../../packages/aikit/src/providers/). Codex
+and Copilot send Responses requests through our own Responses model, because it can declare tools
+added mid-conversation in place. Copilot also routes Claude models to Anthropic Messages and other
+vendors' models to Chat Completions. `emulate` (matched by provider `emulate` or the `emulate.*`
+prefix in `Model.getModel`) is a keyless local AI SDK provider for deterministic tests and offline
+runs, kept out of `Model.getProviders()` so it never appears in a picker or default selection.
 
 A session can switch models between turns. [transform.ts](../../packages/aikit/src/llm/transform.ts)
 never replays an errored or aborted assistant message, and replays signatures and reasoning items

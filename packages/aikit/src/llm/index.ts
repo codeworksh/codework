@@ -16,6 +16,7 @@ function createAISDKProtocol(
 
 export function registerAISDKProtocols(): void {
 	Protocol.registerProtocolProvider(createAISDKProtocol(Model.KnownProviderEnum.anthropic));
+	Protocol.registerProtocolProvider(createAISDKProtocol(Model.KnownProviderEnum.emulate));
 	Protocol.registerProtocolProvider(createAISDKProtocol(Model.KnownProviderEnum.google));
 	Protocol.registerProtocolProvider(createAISDKProtocol(Model.KnownProviderEnum.googleVertex));
 	Protocol.registerProtocolProvider(createAISDKProtocol(Model.KnownProviderEnum.googleVertexAnthropic));

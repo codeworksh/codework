@@ -6,6 +6,7 @@ import { NamedError } from "../utils/error.ts";
 import type { AssistantMessageEventStream } from "../utils/eventstream.ts";
 import type {
 	AnthropicOptions,
+	EmulateOptions,
 	GitHubCopilotOptions,
 	GoogleOptions,
 	GoogleVertexAnthropicOptions,
@@ -50,6 +51,7 @@ export type CommonOptions = SharedOptions & {
 export interface OptionsByProtocol {
 	[Model.KnownProviderEnum.openai]: OpenAIOptions;
 	[Model.KnownProviderEnum.anthropic]: AnthropicOptions;
+	[Model.KnownProviderEnum.emulate]: EmulateOptions;
 	[Model.KnownProviderEnum.google]: GoogleOptions;
 	[Model.KnownProviderEnum.googleVertex]: GoogleVertexOptions;
 	[Model.KnownProviderEnum.googleVertexAnthropic]: GoogleVertexAnthropicOptions;
