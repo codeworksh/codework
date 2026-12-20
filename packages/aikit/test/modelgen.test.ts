@@ -28,14 +28,17 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 		"github-copilot",
 		[
 			model("claude-opus-4.8", "Claude Opus 4.8", { effort }),
+			model("claude-opus-5.5", "Claude Opus 5.5", { effort }),
 			model("claude-fable-5.2", "Claude Fable 5.2", { effort }),
 			model("claude-sonnet-5", "Claude Sonnet 5", { effort }),
 			// Copilot rejects it as deprecated; models.dev does not mark it.
 			model("claude-sonnet-4.6", "Claude Sonnet 4.6", { effort: ["low", "medium", "high", "max"] }),
+			model("gpt-5.3-codex", "GPT-5.3 Codex", { effort: ["low", "medium", "high", "xhigh"] }),
 			model("gpt-5.4", "GPT-5.4", { effort: ["none", "low", "medium", "high", "xhigh"] }),
 			model("gpt-5.6-luna", "GPT-5.6 Luna", { effort: ["none", ...effort] }),
-			model("gpt-6.1-terra", "GPT-6.1 Terra", { effort }),
+			model("gpt-6.1-terra", "GPT-6.1 Terra", { effort: ["none", ...effort] }),
 			model("gpt-6.2-sol", "GPT-6.2 Sol", { effort }),
+			model("gpt-6.3-astra", "GPT-6.3 Astra", { effort }),
 			model("gemini-3.6-flash", "Gemini 3.6 Flash", { effort: ["minimal", "low", "medium", "high"] }),
 			model("gemini-4-argon", "Gemini 4 Argon", { effort: ["low", "medium", "high"] }),
 			model("kimi-k3", "Kimi K3", { effort: ["none", "low", "high", "max"] }),
@@ -298,12 +301,16 @@ describe("buildCatalog from recorded sources", () => {
 		await expect(`${JSON.stringify(catalog, null, 2)}\n`).toMatchFileSnapshot("./__artifacts__/modelgen.json");
 	});
 
-	it("leaves out OpenAI chat models that are not served on Responses", () => {
+	it("leaves out deprecated OpenAI models and non-Responses chat models", () => {
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: modelsDevProvider("openai", [
 					gpt("gpt-6-luna"),
 					gpt("gpt-audio", { protocol: "chat-completions" }),
+					gpt("gpt-4o", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4o-mini", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4.1", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4.1-mini", { reasoning: false, status: "deprecated" }),
 				]),
 			},
 		});
@@ -345,6 +352,7 @@ describe("buildCatalog from recorded sources", () => {
 			"gpt-6.1-terra",
 			"gpt-6.2-astra",
 			"gpt-6.2-sol",
+			"gpt-6.3-astra",
 		];
 		const catalog = buildCatalog({
 			modelsDev: {
@@ -364,7 +372,7 @@ describe("buildCatalog from recorded sources", () => {
 		}
 		// Temperature goes out with the flag, Fable included.
 		for (const id of marked) expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
-		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBeUndefined();
+		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBe(false);
 		expect(catalog["google-vertex"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(undefined);
 		for (const id of gpt6) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
@@ -375,38 +383,53 @@ describe("buildCatalog from recorded sources", () => {
 		}
 	});
 
-	it("forces adaptive thinking on Mythos and leaves temperature out on every Sonnet 5", () => {
-		const ids = ["claude-mythos-5-2", "claude-sonnet-5", "claude-sonnet-5-20260801", "claude-sonnet-4-6"];
+	it("forces adaptive thinking on Mythos, leaves temperature out on Sonnet 5 and Fable 5, and exposes only max on Opus 4.6", () => {
 		const catalog = buildCatalog({
 			modelsDev: {
-				anthropic: anthropicProvider(ids.map((id) => claude(id))),
+				anthropic: anthropicProvider([
+					claude("claude-mythos-5-2"),
+					claude("claude-mythos-5"),
+					claude("claude-fable-5"),
+					claude("claude-sonnet-5"),
+					claude("claude-sonnet-5-20260801"),
+					claude("claude-sonnet-4-6", { toggle: true }),
+					claude("claude-opus-4-6", { toggle: true }),
+					claude("claude-future", { temperature: false }),
+				]),
 			},
 		});
 		expect(catalog.anthropic?.["claude-mythos-5-2"]?.compat?.forceAdaptiveThinking).toBe(true);
-		for (const id of ["claude-sonnet-5", "claude-sonnet-5-20260801"]) {
+		for (const id of [
+			"claude-sonnet-5",
+			"claude-sonnet-5-20260801",
+			"claude-fable-5",
+			"claude-mythos-5",
+			"claude-future",
+		]) {
 			expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
 		}
 		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsTemperature).toBeUndefined();
+		expect(catalog.anthropic?.["claude-opus-4-6"]?.thinkingLevelMap).toEqual({ max: "max" });
 	});
 
-	it("marks GPT-6.2 as taking mid-conversation developer messages on OpenAI", () => {
-		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-sol-healthcare"];
+	it("marks GPT-6.2 and GPT-6.3 as taking mid-conversation developer messages on OpenAI", () => {
+		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-sol-healthcare"];
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: openAIProvider(ids.map((id) => gpt(id))),
 			},
 		});
-		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoSystemMessages, id).toBe(true);
 		}
 		expect(catalog.openai?.["gpt-6.2-sol-healthcare"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 	});
 
-	it("gives GPT-6.1 Terra and GPT-6.2 the GPT-6 levels without models.dev's efforts", () => {
-		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+	it("gives GPT-6.1 Terra, GPT-6.2, and GPT-6.3 the GPT-6 levels without models.dev's efforts", () => {
+		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				openai: openAIProvider(ids.map((id) => gpt(id))),
+				openai: openAIProvider([...ids.map((id) => gpt(id)), gpt("gpt-5.6-cyber")]),
 			},
 		});
 		for (const id of ids) {
@@ -420,10 +443,16 @@ describe("buildCatalog from recorded sources", () => {
 				max: "max",
 			});
 		}
+		expect(catalog.openai?.["gpt-5.6-cyber"]?.thinkingLevelMap).toMatchObject({
+			off: "none",
+			minimal: null,
+			xhigh: "xhigh",
+			max: "max",
+		});
 	});
 
-	it("caps GPT-6.1 Terra and GPT-6.2 at the short context on OpenAI and serves them on Codex", () => {
-		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+	it("caps GPT-6.1 Terra, GPT-6.2, and GPT-6.3 at the short context on OpenAI and serves them on Codex", () => {
+		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: openAIProvider(
@@ -436,7 +465,7 @@ describe("buildCatalog from recorded sources", () => {
 				),
 			},
 		});
-		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(catalog.openai?.[id], id).toMatchObject({
 				contextWindow: 272_000,
 				maxTokens: 128_000,
@@ -449,11 +478,13 @@ describe("buildCatalog from recorded sources", () => {
 			"gpt-6.1-terra",
 			"gpt-6.2-astra",
 			"gpt-6.2-sol",
+			"gpt-6.3-astra",
 		]);
 		for (const [id, contextWindow] of [
 			["gpt-6.1-terra", 500_000],
 			["gpt-6.2-astra", 272_000],
 			["gpt-6.2-sol", 500_000],
+			["gpt-6.3-astra", 272_000],
 		] as const) {
 			const model = catalog["openai-codex"]?.[id];
 			expect(model, id).toMatchObject({ contextWindow, maxTokens: 128_000 });
@@ -474,6 +505,38 @@ describe("buildCatalog from recorded sources", () => {
 				max: "max",
 			});
 		}
+	});
+
+	it("marks OpenRouter inception/mercury-2 off unsupported so tool calling stays enabled", () => {
+		const catalog = buildCatalog({
+			modelsDev: {},
+			openRouter: {
+				data: [
+					{
+						id: "inception/mercury-2",
+						supported_parameters: ["tools", "reasoning"],
+						reasoning: { mandatory: false, supported_efforts: ["high", "medium", "low", "none"] },
+					},
+					{
+						id: "openai/gpt-6-luna",
+						supported_parameters: ["tools", "reasoning"],
+						reasoning: { mandatory: false, supported_efforts: ["max", "xhigh", "high", "medium", "low", "none"] },
+					},
+				],
+			},
+		});
+		expect(catalog.openrouter?.["inception/mercury-2"]?.thinkingLevelMap).toMatchObject({
+			off: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+		});
+		expect(catalog.openrouter?.["openai/gpt-6-luna"]?.thinkingLevelMap).toMatchObject({
+			off: "none",
+			minimal: null,
+			low: "low",
+			max: "max",
+		});
 	});
 
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
@@ -682,7 +745,7 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(claude.compat?.forceAdaptiveThinking).toBe(true);
 		expect(claude.thinkingLevelMap).toMatchObject({ minimal: "low", xhigh: "xhigh", max: "max" });
 
-		for (const id of ["gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(models[id]?.compat, id).toMatchObject({
 				supportsOpenAIGrammarTools: true,
 				supportsMidConvoSystemMessages: true,
@@ -722,7 +785,7 @@ describe("githubCopilotBuiltInModels", () => {
 			supportsMidConvoEffort: true,
 			supportsTemperature: false,
 		});
-		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(models[id]?.api?.method).toBe("responses");
 			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
 		}
@@ -739,18 +802,49 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(models["claude-sonnet-5"]).toBeDefined();
 	});
 
-	// Copilot forwards reasoning.effort to OpenAI unchanged, so it takes "none" exactly where OpenAI does.
-	it("turns reasoning off on the GPT-6 models OpenAI lets take none", () => {
+	it("scopes Copilot off and minimal levels to listed efforts and narrow overrides", () => {
 		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
-		expect(models["gpt-6.1-terra"]?.thinkingLevelMap).toMatchObject({
+		expect(models["gpt-6.1-terra"]?.thinkingLevelMap).toEqual({
 			off: "none",
+			minimal: null,
 			low: "low",
 			medium: "medium",
 			high: "high",
 			xhigh: "xhigh",
 			max: "max",
 		});
-		expect(models["gpt-6.2-sol"]?.thinkingLevelMap).toMatchObject({ off: null, xhigh: "xhigh", max: "max" });
+		expect(models["gpt-6.2-sol"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		});
+		expect(models["gpt-6.3-astra"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		});
+		// gpt-5.3-codex omits "none" in Copilot metadata; GPT-5* keeps the narrow minimal -> low alias.
+		expect(models["gpt-5.3-codex"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: "low",
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: null,
+		});
+		// Claude 5.5 keeps minimal: null while Claude Opus 4.8 keeps its narrow minimal -> low override.
+		expect(models["claude-opus-5.5"]?.thinkingLevelMap?.minimal).toBeNull();
+		expect(models["claude-opus-4.8"]?.thinkingLevelMap?.minimal).toBe("low");
+		expect(models["gemini-3.6-flash"]?.thinkingLevelMap?.minimal).toBe("minimal");
 	});
 
 	it("marks Copilot Responses models outside OpenAI's list that take mid-conversation system messages", () => {
@@ -767,7 +861,7 @@ describe("githubCopilotBuiltInModels", () => {
 			compat: { supportsReasoningEffort: true },
 			thinkingLevelMap: {
 				off: null,
-				minimal: "low",
+				minimal: null,
 				low: "low",
 				medium: "medium",
 				high: "high",
@@ -777,7 +871,15 @@ describe("githubCopilotBuiltInModels", () => {
 		});
 		expect(models["kimi-k3"]).toMatchObject({
 			compat: { supportsReasoningEffort: true },
-			thinkingLevelMap: { off: "none", low: "low", medium: null, high: "high", xhigh: null, max: "max" },
+			thinkingLevelMap: {
+				off: "none",
+				minimal: null,
+				low: "low",
+				medium: null,
+				high: "high",
+				xhigh: null,
+				max: "max",
+			},
 		});
 		expect(models["chat-without-efforts"]?.api?.method).toBe("chat");
 		expect(models["chat-without-efforts"]?.compat?.supportsReasoningEffort).toBeUndefined();

@@ -94,6 +94,7 @@ const OPENAI_CODEX_CACHE_MODELS = [
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ] as const;
 
 describeIfOpenAICodex.each(OPENAI_CODEX_CACHE_MODELS)("OpenAI Codex system prompt caching (%s)", (modelId) => {

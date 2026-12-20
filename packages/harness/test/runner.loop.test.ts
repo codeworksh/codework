@@ -408,7 +408,7 @@ describe("runner loop — crash healing", () => {
 			const threads = yield* Thread.Service;
 			const { sessionId, threadId } = yield* seedSession();
 			const input: LLM.Input = {
-				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-4o-mini" }),
+				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 				threadId,
 				context: { messages: [] },
 				provider: "openai",
@@ -1215,7 +1215,7 @@ describe("runner loop — resume after restart", () => {
 		yield* admit({ id, threadId, delivery: "steer" });
 		yield* inputs.promote(threadId, Number.MAX_SAFE_INTEGER, "postTools");
 		const input: LLM.Input = {
-			resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-4o-mini" }),
+			resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 			threadId,
 			context: { messages: [] },
 			provider: "openai",

@@ -19,7 +19,7 @@ import { testModel } from "./utils/model.ts";
 const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 const models = fileURLToPath(new URL("../../../models.gen.json", import.meta.url));
 // Cheap, reliable with tools, and its id contains a slash, which the model selector must keep intact.
-const LIVE_MODEL = "openrouter/openai/gpt-4.1-mini";
+const LIVE_MODEL = "openrouter/openai/gpt-6-luna";
 
 /** Every live case runs against each of these; `env` names the key that enables it. */
 const LIVE = [

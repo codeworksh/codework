@@ -24,6 +24,7 @@ export interface ModelsDevSpec {
 	status?: string;
 	canonical?: string;
 	tools?: boolean;
+	temperature?: boolean;
 	reasoning?: boolean;
 	toggle?: boolean;
 	effort?: string[];
@@ -54,6 +55,7 @@ export function modelsDevModel(id: string, spec: ModelsDevSpec): Source {
 		},
 		capabilities: {
 			tools: { supported: spec.tools ?? true },
+			...(spec.temperature === undefined ? {} : { temperature: spec.temperature }),
 			reasoning: {
 				supported: spec.reasoning ?? true,
 				...(spec.toggle ? { toggle: true } : {}),
