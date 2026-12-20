@@ -4,8 +4,14 @@
  */
 import "./env.ts";
 
+import { zstdDecompressSync } from "node:zlib";
 import { describe } from "vite-plus/test";
 import { llm } from "../../src/llm.ts";
+import {
+	getGitHubCopilotApiKey,
+	GitHubCopilotOAuthClient,
+	gitHubCopilotBaseUrl,
+} from "../../src/oauth/github/copilot.ts";
 import type {
 	AnthropicOptions,
 	GoogleOptions,
@@ -21,6 +27,7 @@ import * as Model from "../../src/model/model.ts";
 export type StreamableModel = Model.TModel<Protocol.ProtocolWithOptions>;
 
 export const describeIfAnthropic = process.env.ANTHROPIC_API_KEY ? describe : describe.skip;
+export type DescribeIf = typeof describeIfAnthropic;
 export const describeIfOpenAI = process.env.OPENAI_API_KEY ? describe : describe.skip;
 export const describeIfOpenAICodex = process.env.OPENAI_CODEX_API_KEY ? describe : describe.skip;
 export const describeIfOpenRouter = process.env.OPENROUTER_API_KEY ? describe : describe.skip;
@@ -157,4 +164,45 @@ export function getGeneratedText(message: Message.AssistantMessage): string {
 			return [];
 		})
 		.join("\n");
+}
+
+export async function loadGitHubCopilot() {
+	const apiKey = await getGitHubCopilotApiKey();
+	const credentials = await new GitHubCopilotOAuthClient().getCredentials();
+	return {
+		apiKey,
+		baseUrl: gitHubCopilotBaseUrl(credentials ?? undefined),
+		describeIf: apiKey ? describe : describe.skip,
+	};
+}
+
+export async function getGitHubCopilotModel(
+	modelId: string,
+): Promise<Model.TModel<typeof Model.KnownProviderEnum.githubCopilot>> {
+	const model = await llm("github-copilot", modelId);
+	assertProtocol(model, Model.KnownProviderEnum.githubCopilot);
+	return model;
+}
+
+/**
+ * Records each request body the provider sends (Codex zstd-compresses its own) and its
+ * `anthropic-beta` header, then forwards it to `inner`.
+ */
+export function recordRequests(inner: typeof globalThis.fetch = globalThis.fetch): {
+	bodies: Array<Record<string, unknown>>;
+	betas: Array<string[]>;
+	fetch: typeof globalThis.fetch;
+} {
+	const bodies: Array<Record<string, unknown>> = [];
+	const betas: Array<string[]> = [];
+	const record: typeof globalThis.fetch = (input, init) => {
+		const body = init?.body;
+		if (typeof body === "string") bodies.push(JSON.parse(body) as Record<string, unknown>);
+		else if (body instanceof Uint8Array) {
+			bodies.push(JSON.parse(zstdDecompressSync(body).toString()) as Record<string, unknown>);
+		}
+		betas.push(new Headers(init?.headers).get("anthropic-beta")?.split(",") ?? []);
+		return inner(input, init);
+	};
+	return { bodies, betas, fetch: record };
 }

@@ -1,14 +1,8 @@
-import { zstdDecompressSync } from "node:zlib";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
-import { llm } from "../../src/llm.ts";
 import * as Message from "../../src/message/message.ts";
-import {
-	getGitHubCopilotApiKey,
-	GitHubCopilotOAuthClient,
-	gitHubCopilotBaseUrl,
-} from "../../src/oauth/github/copilot.ts";
 import { complete } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -18,14 +12,17 @@ import {
 	describeIfOpenAICodex,
 	describeIfOpenRouter,
 	getAnthropicModel,
+	getGitHubCopilotModel,
 	getGoogleModel,
 	getOpenAICodexModel,
 	getOpenAIModel,
 	getOpenRouterModel,
 	googleOptions,
+	loadGitHubCopilot,
 	openaiCodexOptions,
 	openaiOptions,
 	openrouterOptions,
+	recordRequests,
 	type StreamableModel,
 } from "../utils/llm.ts";
 
@@ -41,32 +38,7 @@ const lateTool = Message.defineTool({
 	parameters: Type.Object({ code: Type.String() }),
 });
 
-const copilotApiKey = await getGitHubCopilotApiKey();
-const copilotBaseUrl = gitHubCopilotBaseUrl((await new GitHubCopilotOAuthClient().getCredentials()) ?? undefined);
-const describeIfGitHubCopilot = copilotApiKey ? describe : describe.skip;
-
-async function getCopilotModel(modelId: string): Promise<StreamableModel> {
-	const model = await llm("github-copilot", modelId);
-	if (!model) throw new Error(`expected github-copilot model ${modelId}`);
-	return model as StreamableModel;
-}
-
-/**
- * Records each request body the provider sends (Codex zstd-compresses its own) and its
- * `anthropic-beta` header, then forwards it.
- */
-function recordRequests() {
-	const bodies: Array<Record<string, unknown>> = [];
-	const betas: Array<string[]> = [];
-	const record: typeof fetch = (input, init) => {
-		const body = init?.body;
-		if (typeof body === "string") bodies.push(JSON.parse(body));
-		else if (body instanceof Uint8Array) bodies.push(JSON.parse(zstdDecompressSync(body).toString()));
-		betas.push(new Headers(init?.headers).get("anthropic-beta")?.split(",") ?? []);
-		return fetch(input, init);
-	};
-	return { bodies, betas, fetch: record };
-}
+const copilot = await loadGitHubCopilot();
 
 function toolName(tool: unknown): string | undefined {
 	if (typeof tool !== "object" || tool === null) return;
@@ -122,18 +94,7 @@ function anthropicToolChanges(body: Record<string, unknown>): string[] {
 async function callToolAddedMidConversation(model: StreamableModel, options: object, name: string) {
 	const context: Message.Context = {
 		systemPrompt: "You complete tasks by calling tools. Never answer in text when a tool can do the step.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				parts: [
-					{
-						type: "text",
-						text: "Call base_tool now. Once it returns, call late_tool with the code it gave you.",
-					},
-				],
-				time: { created: Date.now() },
-			}),
-		],
+		messages: [makeUserMessage("Call base_tool now. Once it returns, call late_tool with the code it gave you.")],
 		tools: [baseTool],
 	};
 
@@ -225,11 +186,11 @@ describe("Tools added mid-conversation", () => {
 		});
 	});
 
-	describeIfGitHubCopilot("GitHub Copilot provider", () => {
-		const options = (extras: object = {}) => ({ apiKey: copilotApiKey!, baseURL: copilotBaseUrl, ...extras });
+	copilot.describeIf("GitHub Copilot provider", () => {
+		const options = (extras: object = {}) => ({ apiKey: copilot.apiKey!, baseURL: copilot.baseUrl, ...extras });
 
 		it("gpt-6-luna declares tool changes in place on /responses", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getCopilotModel("gpt-6-luna");
+			const model = await getGitHubCopilotModel("gpt-6-luna");
 			const artifact = await callToolAddedMidConversation(
 				model,
 				options({ reasoning: "low" }),
@@ -239,7 +200,7 @@ describe("Tools added mid-conversation", () => {
 		});
 
 		it("claude-haiku-5.5 changes tools by reference on /v1/messages", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getCopilotModel("claude-haiku-5.5");
+			const model = await getGitHubCopilotModel("claude-haiku-5.5");
 			const artifact = await callToolAddedMidConversation(model, options(), "github-copilot-messages");
 			expect(artifact.topLevelTools).toEqual(["base_tool", "late_tool"]);
 			expect(artifact.toolChanges).toEqual([
@@ -249,7 +210,7 @@ describe("Tools added mid-conversation", () => {
 		});
 
 		it("gemini-3.8-flash takes the current tools on /chat/completions", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getCopilotModel("gemini-3.8-flash");
+			const model = await getGitHubCopilotModel("gemini-3.8-flash");
 			const artifact = await callToolAddedMidConversation(model, options(), "github-copilot-chat");
 			expect(artifact.topLevelTools).toEqual(["late_tool"]);
 		});

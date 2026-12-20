@@ -142,6 +142,7 @@ describe("provider failure normalization", () => {
 		["generic usage limit prose", { error: { message: "You have hit your usage limit for this period" } }],
 		["budget prose", { error: { message: "Organization is out of budget" } }],
 		["monthly quota prose", { error: { message: "Monthly quota exceeded" } }],
+		["Zhipu plan usage limit", { error: { code: "1308", message: "已达到 5 小时的使用上限。" } }],
 	])("classifies a %s 429 as quota, not rate limiting", (_name, data) => {
 		expect(limited(data)._tag).toBe("Quota");
 	});
@@ -190,11 +191,6 @@ describe("provider failure normalization", () => {
 			code: "cyber_policy",
 			requestId: "req_codex",
 		});
-	});
-
-	it("classifies a Zhipu plan usage limit 429 as quota", () => {
-		const failure = limited({ error: { code: "1308", message: "已达到 5 小时的使用上限。" } });
-		expect(failure._tag).toBe("Quota");
 	});
 });
 
@@ -417,22 +413,17 @@ describe("in-stream provider failures", () => {
 		usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
 	});
 
-	it("retries an OpenRouter stream that finishes with finish_reason error", async () => {
-		const message = await streamed(
-			openrouter,
-			sse([chunk({ role: "assistant", content: "hal" }), chunk({}, "error"), "[DONE]"]),
-		);
-		expect(message.stopReason).toBe("error");
-		expect(message.failure).toMatchObject({ retryable: true });
-	});
-
-	it("retries an OpenRouter stream that finishes with finish_reason network_error", async () => {
-		const message = await streamed(
-			openrouter,
-			sse([chunk({ content: "hal" }), chunk({}, "network_error"), "[DONE]"]),
-		);
-		expect(message.failure).toMatchObject({ retryable: true });
-	});
+	it.each(["error", "network_error"])(
+		"retries an OpenRouter stream that finishes with finish_reason %s",
+		async (finish) => {
+			const message = await streamed(
+				openrouter,
+				sse([chunk({ role: "assistant", content: "hal" }), chunk({}, finish), "[DONE]"]),
+			);
+			expect(message.stopReason).toBe("error");
+			expect(message.failure).toMatchObject({ retryable: true });
+		},
+	);
 
 	it("does not retry an OpenRouter content filter stop", async () => {
 		const message = await streamed(openrouter, sse([chunk({ content: "" }), chunk({}, "content_filter"), "[DONE]"]));

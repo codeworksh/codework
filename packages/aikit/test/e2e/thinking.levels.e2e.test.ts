@@ -1,7 +1,8 @@
 import { expect, it } from "vite-plus/test";
-import * as Message from "../../src/message/message.ts";
+import type * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -48,7 +49,7 @@ const ANTHROPIC_BUDGET: Model.ThinkingLevel[] = ["off", "minimal", "low", "mediu
 const ANTHROPIC_XHIGH_MAX: Model.ThinkingLevel[] = [...ANTHROPIC_BUDGET, "xhigh", "max"];
 
 // Checked live: 4.6 takes max but not xhigh (Opus maps xhigh onto max), 4.8 and 5.x take
-// both, Opus and Sonnet 5.5 reject disabled thinking, the 5.5 models take no minimal (pi), and
+// both, Opus and Sonnet 5.5 reject disabled thinking, the 5.5 models take no minimal, and
 // Haiku 4.5 only takes a budget.
 const ANTHROPIC_LEVELS: Record<(typeof ANTHROPIC_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
 	"claude-sonnet-4-6": [...ANTHROPIC_BUDGET, "max"],
@@ -105,13 +106,7 @@ async function expectLevelAccepted(model: StreamableModel, options: object) {
 		model,
 		{
 			systemPrompt: "You are a helpful assistant. Be concise.",
-			messages: [
-				Message.createUserMessage({
-					role: "user",
-					time: { created: Date.now() },
-					parts: [{ type: "text", text: `What is ${a} + ${b}? Reply with the number only.` }],
-				}),
-			],
+			messages: [makeUserMessage(`What is ${a} + ${b}? Reply with the number only.`)],
 		},
 		options,
 	);
@@ -228,7 +223,7 @@ describeIfAnthropic("Anthropic thinking levels artifact", () => {
 });
 
 // OpenRouter's listing names the efforts each model accepts and whether reasoning is
-// mandatory; the catalog takes its levels from there (pi), so off is only sent where allowed.
+// mandatory; the catalog takes its levels from there, so off is only sent where allowed.
 const OPENROUTER_LEVELS: Record<(typeof OPENROUTER_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
 	"meta/muse-spark-1.3-contributor": ["minimal", "low", "medium", "high", "xhigh", "max"],
 	"z-ai/glm-5.3-flash": ["low", "high", "max"],

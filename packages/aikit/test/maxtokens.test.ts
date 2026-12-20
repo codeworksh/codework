@@ -1,27 +1,19 @@
 import { describe, expect, it } from "vite-plus/test";
 import { clampMaxTokensToContext } from "../src/llm/shared.ts";
-import * as Message from "../src/message/message.ts";
-import { makeModel, makeUsage } from "./utils/fixtures.ts";
+import type * as Message from "../src/message/message.ts";
+import { makeAssistantMessage, makeModel, makeUsage, makeUserMessage } from "./utils/fixtures.ts";
 
 const emptyContext: Message.Context = { messages: [] };
 const WINDOW = 1_048_576;
 
 // The last assistant usage anchors the estimate, so the estimated input is exactly `inputTokens`.
 function contextWithInput(inputTokens: number): Message.Context {
-	const model = makeModel();
 	return {
 		messages: [
-			Message.createUserMessage({ role: "user", parts: [{ type: "text", text: "hi" }], time: { created: 1 } }),
-			Message.createAssistantMessage({
-				role: "assistant",
+			makeUserMessage("hi"),
+			makeAssistantMessage(makeModel(), {
 				parts: [{ type: "text", text: "ok" }],
-				protocol: model.protocol,
-				provider: model.provider,
-				model: model.id,
-				thinkingLevel: "off",
 				usage: makeUsage({ input: inputTokens, totalTokens: inputTokens }),
-				stopReason: "stop",
-				time: { created: 2, completed: 2 },
 			}),
 		],
 	};

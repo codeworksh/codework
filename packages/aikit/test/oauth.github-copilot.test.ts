@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -16,8 +16,12 @@ type Json = Record<string, unknown>;
 
 const ENV_KEYS = ["COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN", "XDG_CONFIG_HOME", "CODEWORK_CREDENTIALS"];
 
+const scratchDirs: string[] = [];
+
 async function scratchDir(): Promise<string> {
-	return mkdtemp(join(tmpdir(), "aikit-copilot-"));
+	const dir = await mkdtemp(join(tmpdir(), "aikit-copilot-"));
+	scratchDirs.push(dir);
+	return dir;
 }
 
 function oauthFixture(extra: Json = {}): Json {
@@ -77,9 +81,12 @@ beforeEach(() => {
 	for (const key of ENV_KEYS) vi.stubEnv(key, "");
 });
 
-afterEach(() => {
+afterEach(async () => {
 	vi.unstubAllEnvs();
 	vi.unstubAllGlobals();
+	while (scratchDirs.length > 0) {
+		await rm(scratchDirs.pop()!, { recursive: true, force: true });
+	}
 });
 
 describe("gitHubCopilotBaseUrl", () => {

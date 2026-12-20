@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
-import { zstdDecompressSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
 import { complete } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -24,6 +24,7 @@ import {
 	openaiCodexOptions,
 	openaiOptions,
 	openrouterOptions,
+	recordRequests,
 	type StreamableModel,
 } from "../utils/llm.ts";
 
@@ -50,18 +51,6 @@ function failToolCall(message: Message.AssistantMessage, callID: string): Messag
 	};
 }
 
-/** Records each request body the provider SDK sends (Codex zstd-compresses its own), then forwards it. */
-function recordRequests() {
-	const bodies: Array<Record<string, unknown>> = [];
-	const record: typeof fetch = (input, init) => {
-		const body = init?.body;
-		if (typeof body === "string") bodies.push(JSON.parse(body));
-		else if (body instanceof Uint8Array) bodies.push(JSON.parse(zstdDecompressSync(body).toString()));
-		return fetch(input, init);
-	};
-	return { bodies, fetch: record };
-}
-
 /** The provider payload after the assistant's tool call: what the model reads for the failed result. */
 type Tail = (body: Record<string, unknown>) => unknown;
 const after =
@@ -85,16 +74,9 @@ async function handleErrorToolWithImageResult(model: StreamableModel, options: o
 	const context: Message.Context = {
 		systemPrompt: "You are a helpful assistant that uses tools when asked.",
 		messages: [
-			Message.createUserMessage({
-				role: "user",
-				parts: [
-					{
-						type: "text",
-						text: "Call the check_screenshot tool once. It may fail; either way, describe the shape and color in its screenshot.",
-					},
-				],
-				time: { created: Date.now() },
-			}),
+			makeUserMessage(
+				"Call the check_screenshot tool once. It may fail; either way, describe the shape and color in its screenshot.",
+			),
 		],
 		tools: [
 			Message.defineTool({

@@ -1,13 +1,15 @@
 import Type, { type TSchema } from "typebox";
 import { describe, expect, it } from "vite-plus/test";
-import * as Message from "../../src/message/message.ts";
+import type * as Message from "../../src/message/message.ts";
 import { complete } from "../../src/stream.ts";
 import { fakeAnthropic, textReply } from "../utils/anthropic.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
 	describeIfAnthropic,
 	getAnthropicModel,
+	recordRequests,
 	type StreamableModel,
 } from "../utils/llm.ts";
 
@@ -65,29 +67,13 @@ const CASES = {
 
 type Case = keyof typeof CASES;
 
-/** Records each request body, then hands it to `inner`. */
-function recordRequests(inner: typeof fetch) {
-	const bodies: Array<{ tools?: Array<{ name: string; strict?: boolean }> }> = [];
-	const record: typeof fetch = (input, init) => {
-		if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
-		return inner(input, init);
-	};
-	return { bodies, fetch: record };
-}
-
 async function run(model: StreamableModel, options: object, name: Case, fetch: typeof globalThis.fetch) {
 	const requests = recordRequests(fetch);
 	const message = await complete(
 		model,
 		{
 			systemPrompt: "Reply with the single word hi. Do not call any tool.",
-			messages: [
-				Message.createUserMessage({
-					role: "user",
-					parts: [{ type: "text", text: "Say hi." }],
-					time: { created: Date.now() },
-				}),
-			],
+			messages: [makeUserMessage("Say hi.")],
 			tools: CASES[name].tools,
 		},
 		{ ...options, maxRetries: 0, factoryOptions: { fetch: requests.fetch } } as never,
@@ -98,7 +84,7 @@ async function run(model: StreamableModel, options: object, name: Case, fetch: t
 		artifact: {
 			attempts: requests.bodies.map((body) =>
 				Object.fromEntries(
-					(body.tools ?? [])
+					((body.tools ?? []) as Array<{ name: string; strict?: boolean }>)
 						.map((tool) => [tool.name, tool.strict === true] as const)
 						.sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true })),
 				),

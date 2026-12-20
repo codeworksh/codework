@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import * as Message from "../../src/message/message.ts";
 import { createOpenAICodex } from "../../src/providers/openai-codex/index.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	describeIfOpenAICodex,
 	getOpenAICodexModel,
@@ -25,13 +26,7 @@ describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex %s", (modelId)
 		const responseStream = stream(
 			model,
 			{
-				messages: [
-					Message.createUserMessage({
-						role: "user",
-						parts: [{ type: "text", text: "Call emit_token with exactly parity as its payload." }],
-						time: { created: Date.now() },
-					}),
-				],
+				messages: [makeUserMessage("Call emit_token with exactly parity as its payload.")],
 				tools: [constrainedTool],
 			},
 			openaiCodexOptions({ toolChoice: "required" }),

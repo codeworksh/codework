@@ -5,6 +5,7 @@ import Type from "typebox";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import * as Message from "../../src/message/message.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import { getAnthropicModel } from "../utils/llm.ts";
 
 const writeTool = Message.defineTool({
@@ -99,13 +100,7 @@ describe("streaming tool arguments", () => {
 	it("parses ~500 KB of streamed arguments in linear time", async () => {
 		const model = await getAnthropicModel("claude-sonnet-4-6");
 		const context: Message.Context = {
-			messages: [
-				Message.createUserMessage({
-					role: "user",
-					parts: [{ type: "text", text: "Write src/big.ts" }],
-					time: { created: Date.now() },
-				}),
-			],
+			messages: [makeUserMessage("Write src/big.ts")],
 			tools: [writeTool],
 		};
 

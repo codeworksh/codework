@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as Protocol from "../../src/llm/protocol.ts";
-import * as Message from "../../src/message/message.ts";
+import type * as Protocol from "../../src/llm/protocol.ts";
+import type * as Message from "../../src/message/message.ts";
 import { complete } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -27,20 +28,7 @@ type StreamOptionsWithExtras = Protocol.CommonOptions & Record<string, unknown>;
 async function expectResponseId(model: StreamableModel, options: StreamOptionsWithExtras = {}) {
 	const context: Message.Context = {
 		systemPrompt: "You are a helpful assistant. Be concise.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				time: {
-					created: Date.now(),
-				},
-				parts: [
-					{
-						type: "text",
-						text: "Reply with exactly: response id test",
-					},
-				],
-			}),
-		],
+		messages: [makeUserMessage("Reply with exactly: response id test")],
 	};
 
 	const response = await complete(model, context, options);

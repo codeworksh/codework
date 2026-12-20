@@ -20,9 +20,10 @@ mid-conversation in place. Copilot also routes Claude models to Anthropic Messag
 vendors' models to Chat Completions.
 
 A session can switch models between turns. [transform.ts](../../packages/aikit/src/llm/transform.ts)
-never replays an errored or aborted assistant message, and replays signatures and reasoning items
-only to the provider and protocol that produced them. Relaxing either rule sends one vendor's opaque
-state to another, which rejects it.
+never replays an errored or aborted assistant message, and
+[message.ts](../../packages/aikit/src/message/message.ts) replays signatures and reasoning items
+only to the provider, protocol and model that produced them. Relaxing either rule sends opaque state
+to a model that rejects it.
 
 A new protocol must be added to every table keyed on it: `KnownProviderEnum`, the package maps in
 `registry.ts`, `registerAISDKProtocols`, `OptionsByProtocol`, and the harness's OAuth branches if it
@@ -117,9 +118,9 @@ off the exact request body, over the requested level.
 
 ## Provider Errors
 
-aikit turns every failure into a JSON-safe `Failure`: a category, `retryable`, and status, code,
-request id and requested wait when known ([failure.ts](../../packages/aikit/src/llm/failure.ts)). It
-picks the category by provider code first, then HTTP status. A failure is retryable when the
+aikit turns every failure into a JSON-safe `Failure`
+([failure.ts](../../packages/aikit/src/llm/failure.ts)), classifying by provider code first, then
+HTTP status. A failure is retryable when the
 provider flags it or when anything it said (status, code, message, body) reads as transient, even
 on a 4xx, but never for a quota or a context overflow. A stream that ends with an error finish
 reason is judged by the provider's raw reason. Quota is told apart from rate limiting because a

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import * as Protocol from "../../src/llm/protocol.ts";
-import * as Message from "../../src/message/message.ts";
+import type * as Protocol from "../../src/llm/protocol.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -27,20 +27,7 @@ type StreamOptionsWithExtras = Protocol.CommonOptions & Record<string, unknown>;
 async function testTokensOnAbort(model: StreamableModel, options: StreamOptionsWithExtras) {
 	const context = {
 		systemPrompt: "You are a helpful assistant.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				time: {
-					created: Date.now(),
-				},
-				parts: [
-					{
-						type: "text",
-						text: "Write a long poem with 20 stanzas about the beauty of nature.",
-					},
-				],
-			}),
-		],
+		messages: [makeUserMessage("Write a long poem with 20 stanzas about the beauty of nature.")],
 	};
 
 	const controller = new AbortController();
