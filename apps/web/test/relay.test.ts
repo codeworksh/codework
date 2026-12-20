@@ -1,11 +1,10 @@
 import { Effect } from "effect";
 import { AtomRegistry } from "effect/reactivity";
 import { afterEach, expect, test, vi } from "vite-plus/test";
-import { bindEndpointAtom, meAtom, reachAtom, setSession } from "./relay";
+import { bindEndpointAtom, meAtom, reachAtom, setSession } from "../src/kernel/relay";
 
-const fetchRelay = vi.fn<typeof fetch>(async () =>
-	Response.json({ _tag: "Relay.Unauthorized", message: "Rejected" }, { status: 401 }),
-);
+const denied = () => Response.json({ _tag: "Relay.Unauthorized", message: "Rejected" }, { status: 401 });
+const fetchRelay = vi.fn<typeof fetch>(async () => denied());
 const setup = (token: () => Promise<string | null>) => {
 	vi.stubGlobal("fetch", fetchRelay);
 	vi.stubGlobal("localStorage", undefined);
@@ -15,7 +14,7 @@ const setup = (token: () => Promise<string | null>) => {
 afterEach(() => {
 	setSession(async () => null, null);
 	vi.unstubAllGlobals();
-	fetchRelay.mockClear();
+	fetchRelay.mockReset();
 });
 
 test("a token outage stops background calls before fetch", async () => {
@@ -40,10 +39,27 @@ test("a token resolving after sign-out cannot send a request or change reach", a
 	registry.dispose();
 });
 
-test("a rejected proof is not replayed and cannot sign out the account", async () => {
-	const registry = setup(async () => "token");
+test.each([200, 401])("a changed token retries the bind once, with final status %i", async (status) => {
+	const registry = setup(async (options?: { skipCache?: boolean }) => (options?.skipCache ? "fresh" : "cached"));
+	const bound = { endpointId: null, expiresAt: "2026-01-01T00:00:00Z" };
+	fetchRelay.mockResolvedValueOnce(denied()).mockResolvedValueOnce(status === 200 ? Response.json(bound) : denied());
+	registry.set(bindEndpointAtom, { jws: "proof", vouch: [] });
+	const result = await Effect.runPromiseExit(AtomRegistry.getResult(registry, bindEndpointAtom));
+	expect(result._tag).toBe(status === 200 ? "Success" : "Failure");
+	expect(fetchRelay.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"))).toEqual([
+		"Bearer cached",
+		"Bearer fresh",
+	]);
+	expect(registry.get(reachAtom)).toBe("ok");
+	registry.dispose();
+});
+
+test("an unchanged token does not replay a rejected proof or sign out the account", async () => {
+	const token = vi.fn(async () => "token");
+	const registry = setup(token);
 	registry.set(bindEndpointAtom, { jws: "proof", vouch: [] });
 	await Effect.runPromiseExit(AtomRegistry.getResult(registry, bindEndpointAtom));
+	expect(token).toHaveBeenLastCalledWith({ skipCache: true });
 	expect(fetchRelay).toHaveBeenCalledTimes(1);
 	expect(registry.get(reachAtom)).toBe("ok");
 	registry.dispose();

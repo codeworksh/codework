@@ -74,7 +74,8 @@ function Gate({
 	const clerk = useClerk();
 	const { isLoaded, isSignedIn, getToken, userId } = useAuth();
 	const { isLoaded: userLoaded, user } = useUser();
-	const signedOut = isLoaded && !isSignedIn && !clerk.client?.signedInSessions.length;
+	const signedOut =
+		isLoaded && !isSignedIn && !clerk.client?.signedInSessions.some((session) => session.status === "active");
 	// Normalize on sign-out, not when setActive navigates home before React sees the session.
 	useLayoutEffect(() => {
 		if (signedOut) setPath(normalizePath());

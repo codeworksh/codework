@@ -9,5 +9,5 @@
 		"tsBuildInfoFile": "../../.cache/typescript/web.tsbuildinfo",
 		"paths": { "@/*": ["./src/*"], "@codeworksh/schema/*": ["../../packages/schema/src/*.ts"] }
 	},
-	"include": ["src", "vite.config.ts"]
+	"include": ["src", "test", "vite.config.ts"]
 }

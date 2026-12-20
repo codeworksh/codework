@@ -10,6 +10,7 @@
 		"build": "vp build",
 		"dev": "vp dev",
 		"preview": "vp preview",
+		"test": "vp test",
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {

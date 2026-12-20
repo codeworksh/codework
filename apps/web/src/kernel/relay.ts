@@ -81,28 +81,36 @@ const authenticated = (client: HttpClient.HttpClient) =>
 				const request = yield* input;
 				const key = accountKey;
 				if (!key) return yield* pending();
-				const send = (skipCache: boolean) =>
-					Effect.gen(function* () {
-						const token = yield* currentToken(skipCache);
-						if (key !== accountKey) return yield* pending();
-						const response = yield* client.execute(HttpClientRequest.bearerToken(request, token));
-						if (key !== accountKey) return yield* pending();
-						return response;
-					}).pipe(
-						Effect.tapError((error) =>
+				const tokenForSession = (skipCache: boolean) =>
+					currentToken(skipCache).pipe(
+						Effect.tapError(() =>
 							Effect.sync(() => {
-								if (key !== accountKey) return;
-								if (error instanceof SessionPending)
-									report(navigator.onLine === false ? "unreachable" : "unavailable");
-								else if (error.reason._tag === "TransportError") report("unreachable");
+								if (key === accountKey) report(navigator.onLine === false ? "unreachable" : "unavailable");
 							}),
 						),
 					);
-				let response = yield* send(false);
+				const send = (token: string) =>
+					Effect.gen(function* () {
+						if (key !== accountKey) return yield* pending();
+						const response = yield* client.execute(HttpClientRequest.bearerToken(request, token)).pipe(
+							Effect.tapError((error) =>
+								Effect.sync(() => {
+									if (key === accountKey && error.reason._tag === "TransportError") report("unreachable");
+								}),
+							),
+						);
+						if (key !== accountKey) return yield* pending();
+						return response;
+					});
+				const token = yield* tokenForSession(false);
+				let response = yield* send(token);
 				if (response.status === 401) {
-					// A bind also rejects expired proofs. Only RelaySync can mint another one.
-					if (request.method === "POST" && request.url.endsWith("/v1/endpoints")) return response;
-					response = yield* send(true);
+					// Bind also rejects expired proofs. Replay only if the bearer changed.
+					const bind = request.method === "POST" && request.url.endsWith("/v1/endpoints");
+					const fresh = yield* tokenForSession(true);
+					if (bind && fresh === token) return response;
+					response = yield* send(fresh);
+					if (bind && response.status === 401) return response;
 				}
 				report(response.status === 401 ? "signedOut" : response.status === 503 ? "unavailable" : "ok");
 				return response;

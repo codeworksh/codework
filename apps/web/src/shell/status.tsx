@@ -62,8 +62,12 @@ export function ConnectionStatus() {
 		if (!isSignedIn) return signOut();
 		setChecking(true);
 		try {
-			const token = await getToken({ skipCache: true }).catch(() => null);
+			const token = await getToken({ skipCache: true }).catch(() => undefined);
 			if (clerk.user?.id !== userId) return;
+			if (token === null) {
+				await signOut();
+				return;
+			}
 			refreshMe();
 			const result = await Effect.runPromiseExit(
 				AtomRegistry.getResult(registry, meAtom, { suspendOnWaiting: true }),
