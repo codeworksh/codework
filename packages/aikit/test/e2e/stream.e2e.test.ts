@@ -627,6 +627,62 @@ describe("Generate E2E Tests", () => {
 		});
 	});
 
+	describeIfOpenRouter("OpenRouter Claude reasoning signature replay", () => {
+		it(
+			"captures and replays reasoning_details signatures without warnings",
+			{ retry: 2, timeout: 120_000 },
+			async () => {
+				const model = await getOpenRouterModel("anthropic/claude-haiku-5.5");
+				const options = openrouterOptions({ reasoning: "high" });
+				const warnings: Warning[] = [];
+				const previousLogger = globalThis.AI_SDK_LOG_WARNINGS;
+				globalThis.AI_SDK_LOG_WARNINGS = ({ warnings: emitted }) => warnings.push(...emitted);
+				try {
+					const question = Message.createUserMessage({
+						role: "user",
+						time: { created: Date.now() },
+						parts: [{ type: "text", text: "What is 17 multiplied by 19? Think it through." }],
+					});
+					const first = await stream.complete(model, { messages: [question] }, options);
+					expect(first.stopReason, first.errorMessage).toBe("stop");
+					const thinking = first.parts.find((part): part is Message.ThinkingContent => part.type === "thinking");
+					expect(thinking?.thinkingSignature).toBeTruthy();
+					const details = JSON.parse(thinking?.thinkingSignature ?? "null") as Array<Record<string, unknown>>;
+					expect(details).toEqual(
+						expect.arrayContaining([
+							expect.objectContaining({
+								type: "reasoning.text",
+								format: "anthropic-claude-v1",
+								signature: expect.any(String),
+							}),
+						]),
+					);
+
+					const second = await stream.complete(
+						model,
+						{
+							messages: [
+								question,
+								first,
+								Message.createUserMessage({
+									role: "user",
+									time: { created: Date.now() },
+									parts: [{ type: "text", text: "Is that result greater than 300? Answer yes or no." }],
+								}),
+							],
+						},
+						options,
+					);
+					expect(second.stopReason, second.errorMessage).toBe("stop");
+					expect(getText(second).toLowerCase()).toContain("yes");
+					expect(warnings).toEqual([]);
+				} finally {
+					globalThis.AI_SDK_LOG_WARNINGS = previousLogger;
+				}
+			},
+		);
+	});
+
 	describeIfOpenRouter("OpenRouter protocol-resolved transport without npm", () => {
 		it(
 			"resolves @openrouter/ai-sdk-provider from protocol alone when npm is omitted",

@@ -1,0 +1,126 @@
+import type { Warning } from "ai";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { RuntimeOptions } from "../src/llm/options.ts";
+import * as Model from "../src/model/model.ts";
+import { stream } from "../src/stream.ts";
+import { makeModel, makeUserMessage } from "./utils/fixtures.ts";
+import { openAICodexTextEvents } from "./utils/openai-codex.ts";
+
+const responsesEvents = openAICodexTextEvents.map((event) => {
+	if (event.type === "response.created") {
+		return { ...event, response: { ...(event.response as object), created_at: 1 } };
+	}
+	if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
+		return { ...event, output_index: 0 };
+	}
+	return event;
+});
+
+function openAIModel(id: string, method?: Model.APIMethodEnum, reasoning = true) {
+	return makeModel({
+		id,
+		provider: { id: "openai", name: "OpenAI", source: "api", env: ["OPENAI_API_KEY"] },
+		protocol: Model.KnownProviderEnum.openai,
+		npm: "@ai-sdk/openai",
+		providerOptionsKey: "openai",
+		reasoning,
+		...(method ? { api: { id, url: "https://api.openai.com/v1", method } } : {}),
+	});
+}
+
+async function captureOpenAI(model: ReturnType<typeof openAIModel>, options: RuntimeOptions) {
+	let body: Record<string, unknown> | undefined;
+	const warnings: Warning[] = [];
+	const previousLogger = globalThis.AI_SDK_LOG_WARNINGS;
+	globalThis.AI_SDK_LOG_WARNINGS = ({ warnings: emitted }) => warnings.push(...emitted);
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const url = input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
+		if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+		body = JSON.parse(init.body) as Record<string, unknown>;
+		if (url.endsWith("/chat/completions")) {
+			const sse =
+				`data: ${JSON.stringify({ id: "chatcmpl-1", model: model.id, choices: [{ index: 0, delta: { content: "ok" }, finish_reason: "stop" }] })}\n\n` +
+				"data: [DONE]\n\n";
+			return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+		}
+		const sse = responsesEvents.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+		return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+	};
+	try {
+		const message = await stream(
+			model,
+			{ messages: [makeUserMessage("hi")] },
+			{ apiKey: "sk-test", ...options, factoryOptions: { fetch } },
+		).result();
+		expect(message.stopReason, message.errorMessage).not.toBe("error");
+		if (!body) throw new Error("Request body was not captured");
+		return { body, warnings };
+	} finally {
+		globalThis.AI_SDK_LOG_WARNINGS = previousLogger;
+	}
+}
+
+describe("OpenAI prompt cache options", () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("sends prompt_cache_options without warnings on GPT-5.6+ Responses models", async () => {
+		const short = await captureOpenAI(openAIModel("gpt-6-luna"), { cacheRetention: "short", sessionId: "sess-1" });
+		expect(short.body.prompt_cache_key).toBe("sess-1");
+		expect(short.body.prompt_cache_options).toEqual({ ttl: "30m" });
+		expect(short.body).not.toHaveProperty("prompt_cache_retention");
+		expect(short.warnings).toEqual([]);
+
+		const gpt56 = await captureOpenAI(openAIModel("gpt-5.6-luna"), { cacheRetention: "short" });
+		expect(gpt56.body.prompt_cache_options).toEqual({ ttl: "30m" });
+		expect(gpt56.body).not.toHaveProperty("prompt_cache_retention");
+		expect(gpt56.warnings).toEqual([]);
+
+		const long = await captureOpenAI(openAIModel("gpt-6.2-astra"), { cacheRetention: "long" });
+		expect(long.body.prompt_cache_options).toEqual({ ttl: "12h" });
+		expect(long.body).not.toHaveProperty("prompt_cache_retention");
+		expect(long.warnings).toEqual([]);
+	});
+
+	it("caps GPT-6 Chat Completions prompt_cache_options ttl at 30m without warnings", async () => {
+		const short = await captureOpenAI(openAIModel("gpt-6-luna", Model.APIMethodEnum.chat), {
+			cacheRetention: "short",
+		});
+		expect(short.body.prompt_cache_options).toEqual({ ttl: "30m" });
+		expect(short.body).not.toHaveProperty("prompt_cache_retention");
+		expect(short.warnings).toEqual([]);
+
+		const long = await captureOpenAI(openAIModel("gpt-6-luna", Model.APIMethodEnum.chat), {
+			cacheRetention: "long",
+		});
+		expect(long.body.prompt_cache_options).toEqual({ ttl: "30m" });
+		expect(long.body).not.toHaveProperty("prompt_cache_retention");
+		expect(long.warnings).toEqual([]);
+	});
+
+	it("keeps prompt_cache_retention for pre-GPT-5.6 models", async () => {
+		const short = await captureOpenAI(openAIModel("gpt-5.4"), { cacheRetention: "short", sessionId: "sess-2" });
+		expect(short.body.prompt_cache_key).toBe("sess-2");
+		expect(short.body.prompt_cache_retention).toBe("in_memory");
+		expect(short.body).not.toHaveProperty("prompt_cache_options");
+		expect(short.warnings).toEqual([]);
+
+		const long = await captureOpenAI(openAIModel("gpt-4.1", undefined, false), { cacheRetention: "long" });
+		expect(long.body.prompt_cache_retention).toBe("24h");
+		expect(long.body).not.toHaveProperty("prompt_cache_options");
+		expect(long.warnings).toEqual([]);
+	});
+
+	it("omits cache options when cacheRetention is none or unset", async () => {
+		const disabled = await captureOpenAI(openAIModel("gpt-6-luna"), { cacheRetention: "none", sessionId: "sess-3" });
+		expect(disabled.body).not.toHaveProperty("prompt_cache_key");
+		expect(disabled.body).not.toHaveProperty("prompt_cache_options");
+		expect(disabled.body).not.toHaveProperty("prompt_cache_retention");
+
+		const unset = await captureOpenAI(openAIModel("gpt-6-luna"), { sessionId: "sess-4" });
+		expect(unset.body.prompt_cache_key).toBe("sess-4");
+		expect(unset.body).not.toHaveProperty("prompt_cache_options");
+		expect(unset.body).not.toHaveProperty("prompt_cache_retention");
+	});
+});

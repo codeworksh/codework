@@ -16,6 +16,10 @@ import type * as Failure from "./failure.ts";
 import * as Pricing from "./pricing.ts";
 import * as Model from "../model/model.ts";
 import { COPILOT_REASONING_FIELD } from "../providers/github-copilot/copilot-reasoning.ts";
+import {
+	decodeOpenRouterReasoningSignature,
+	type OpenRouterReasoningDetail,
+} from "../providers/openrouter/reasoning.ts";
 import { resolveToolGrammar, type ResponsesToolChange } from "../providers/responses/tools.ts";
 import { shortHash } from "../utils/hash.ts";
 import { sanitizeSurrogates } from "../utils/sanitize.ts";
@@ -390,6 +394,7 @@ function assistantMessages(
 	const assistantContent: Exclude<AssistantModelMessage["content"], string> = [];
 	const toolResults: ToolModelMessage["content"] = [];
 	const movedImageContent: Exclude<UserModelMessage["content"], string> = [];
+	const openrouterReasoningDetails: OpenRouterReasoningDetail[] = [];
 	// Replay metadata for our own Responses transport, only from a message it produced.
 	const responsesKey =
 		isOwnResponses(model, method) && message.protocol === model.protocol && message.provider.id === model.provider.id
@@ -474,6 +479,14 @@ function assistantMessages(
 				const openai = decodeOpenAIReasoningSignature(part.thinkingSignature);
 				if (!openai) continue;
 				reasoning.providerOptions = { openai };
+			} else if (message.protocol === Model.KnownProviderEnum.openrouter) {
+				if (model.protocol === Model.KnownProviderEnum.openrouter && part.thinkingSignature) {
+					const details = decodeOpenRouterReasoningSignature(part.thinkingSignature);
+					if (details) {
+						openrouterReasoningDetails.push(...details);
+						reasoning.providerOptions = { openrouter: { reasoning_details: details } };
+					}
+				}
 			} else if (google) {
 				reasoning.providerOptions = google;
 			} else if (part.thinkingSignature && message.protocol !== "google" && message.protocol !== "google-vertex") {
@@ -533,10 +546,15 @@ function assistantMessages(
 
 	const result: ModelMessage[] = [];
 	if (assistantContent.length > 0 || chatReasoning) {
+		const assistantProviderOptions = chatReasoning
+			? { openaiCompatible: chatReasoning }
+			: openrouterReasoningDetails.length > 0
+				? ({ openrouter: { reasoning_details: openrouterReasoningDetails } } as unknown as SharedV3ProviderOptions)
+				: undefined;
 		result.push({
 			role: "assistant",
 			content: assistantContent,
-			...(chatReasoning ? { providerOptions: { openaiCompatible: chatReasoning } } : {}),
+			...(assistantProviderOptions ? { providerOptions: assistantProviderOptions } : {}),
 		});
 	}
 	if (toolResults.length > 0) {
