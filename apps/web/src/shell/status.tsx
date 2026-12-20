@@ -110,7 +110,7 @@ export function ConnectionStatus() {
 					type="button"
 					disabled={checking}
 					onClick={() => void signIn()}
-					className="shrink-0 rounded-md px-1.5 py-1 font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring"
+					className="shrink-0 rounded-md px-1.5 py-1 font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring disabled:text-ink-muted"
 				>
 					Sign In
 				</button>

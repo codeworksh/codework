@@ -18,9 +18,14 @@ const SIGN_UP = "/sign-up";
 const HOME = "/#/";
 
 const authPath = (path: string) => path.startsWith(SIGN_IN) || path.startsWith(SIGN_UP);
+const appRedirect = () =>
+	window.location.hash.startsWith("#/") && !window.location.hash.startsWith("#/?")
+		? `/${window.location.hash}`
+		: undefined;
 const normalizePath = () => {
-	const { pathname, hash } = window.location;
-	if (!authPath(pathname)) window.history.replaceState(null, "", `${SIGN_IN}${hash}`);
+	const { pathname, search } = window.location;
+	const next = authPath(pathname) ? `${pathname}${search}` : SIGN_IN;
+	if (`${pathname}${search}${window.location.hash}` !== next) window.history.replaceState(null, "", next);
 	return window.location.pathname;
 };
 
@@ -29,10 +34,13 @@ export function Auth({ children }: { readonly children: ReactNode }) {
 	// Vite refuses to start without the key; a build made around that check says so on the crash page.
 	if (publishableKey === undefined) throw new Error("CLERK_PUBLISHABLE_KEY was not set when this app was built");
 	// Clerk moves between sign-in, sign-up and their steps through these, so the gate re-renders.
-	// The app opens at its root; Clerk's forms render only on their own paths, so it starts on sign-in.
-	// The hash, which is the app's route, is kept.
-	const [path, setPath] = useState(normalizePath);
+	// The app's hash route is remembered across sign-out and stripped while Clerk's form is mounted,
+	// because Clerk's path router otherwise treats a `#/...` suffix on `/sign-in` as its own sub-route.
+	const [path, setPath] = useState(() => window.location.pathname);
+	const [redirect, setRedirect] = useState(() => appRedirect() ?? HOME);
 	const navigate = (replace: boolean) => (to: string) => {
+		const target = appRedirect();
+		if (target !== undefined) setRedirect(target);
 		window.history[replace ? "replaceState" : "pushState"](null, "", to);
 		setPath(window.location.pathname);
 	};
@@ -46,7 +54,7 @@ export function Auth({ children }: { readonly children: ReactNode }) {
 			routerPush={navigate(false)}
 			routerReplace={navigate(true)}
 		>
-			<Gate path={path} setPath={setPath}>
+			<Gate path={path} setPath={setPath} redirect={redirect} setRedirect={setRedirect}>
 				{children}
 			</Gate>
 		</ClerkProvider>
@@ -65,10 +73,14 @@ function ShellBootPreloader() {
 function Gate({
 	path,
 	setPath,
+	redirect,
+	setRedirect,
 	children,
 }: {
 	readonly path: string;
 	readonly setPath: (path: string) => void;
+	readonly redirect: string;
+	readonly setRedirect: (redirect: string) => void;
 	readonly children: ReactNode;
 }) {
 	const clerk = useClerk();
@@ -78,11 +90,24 @@ function Gate({
 		isLoaded && !isSignedIn && !clerk.client?.signedInSessions.some((session) => session.status === "active");
 	// Normalize on sign-out, not when setActive navigates home before React sees the session.
 	useLayoutEffect(() => {
-		if (signedOut) setPath(normalizePath());
-	}, [signedOut, setPath]);
+		if (!signedOut) return;
+		const target = appRedirect();
+		if (target !== undefined) setRedirect(target);
+		setPath(normalizePath());
+	}, [signedOut, setPath, setRedirect]);
+	useEffect(() => {
+		const onHashChange = () => {
+			const target = appRedirect();
+			if (target === undefined) return;
+			setRedirect(target);
+			if (signedOut) setPath(normalizePath());
+		};
+		window.addEventListener("hashchange", onHashChange);
+		return () => window.removeEventListener("hashchange", onHashChange);
+	}, [signedOut, setPath, setRedirect]);
 	const personalWorkspaceName = user?.fullName?.trim().slice(0, 64) || undefined;
 	// Before the app renders, so the relay client's first call already carries the session.
-	setSession(getToken, userId, personalWorkspaceName);
+	setSession(getToken, clerk.session ? userId : null, personalWorkspaceName);
 	// Clerk unreachable (offline): local work keeps running; only cloud features wait for it.
 	if (clerk.status === "error") return <RegistryProvider>{children}</RegistryProvider>;
 	const ready = isLoaded && (!isSignedIn || userLoaded);
@@ -95,7 +120,7 @@ function Gate({
 			{ready && isSignedIn ? (
 				children
 			) : signedOut && authPath(path) ? (
-				<SignInScreen signingUp={path.startsWith(SIGN_UP)} />
+				<SignInScreen signingUp={path.startsWith(SIGN_UP)} redirect={redirect} />
 			) : (
 				<Screen />
 			)}
@@ -112,9 +137,8 @@ function Screen({ children }: { readonly children?: ReactNode }) {
 	);
 }
 
-function SignInScreen({ signingUp }: { readonly signingUp: boolean }) {
+function SignInScreen({ signingUp, redirect }: { readonly signingUp: boolean; readonly redirect: string }) {
 	useEffect(reveal, []);
-	const redirect = window.location.hash.startsWith("#/") ? `/${window.location.hash}` : HOME;
 	return (
 		<Screen>
 			{signingUp ? (

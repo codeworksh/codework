@@ -10,6 +10,7 @@ import {
 	isSignedOut,
 	meAtom,
 	reachAtom,
+	setSession,
 	unbindEndpointAtom,
 } from "../kernel/relay";
 import { Server } from "../kernel/rpc";
@@ -42,7 +43,8 @@ export function useSignOut() {
 	return async () => {
 		const endpointId = takeEndpoint();
 		if (endpointId !== null) await unbindEndpoint(endpointId).catch(() => undefined);
-		await clerk.signOut({ redirectUrl: `/sign-in${window.location.hash}` });
+		setSession(async () => null, null);
+		await clerk.signOut();
 	};
 }
 
