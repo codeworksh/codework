@@ -11,7 +11,7 @@ const configured: unknown = import.meta.env.CODEWORK_RELAY_URL;
 const relayUrl = typeof configured === "string" && configured !== "" ? configured : "https://relay.codework.sh";
 
 // The signed-in person's session token, read fresh for each call (Clerk's tokens live a minute). The auth
-// gate sets it once Clerk has loaded; until then calls go without one and the relay refuses them.
+// gate sets it before rendering the shell.
 type TokenSource = (options?: { readonly skipCache?: boolean }) => Promise<string | null>;
 let sessionToken: TokenSource = () => Promise.resolve(null);
 /** Where the signed-in person's account is remembered on this device, so it shows while out of reach. */
@@ -20,7 +20,11 @@ let accountKey: string | undefined;
 let personalWorkspaceName: string | undefined;
 export const setSession = (source: TokenSource, userId: string | null | undefined, workspaceName?: string) => {
 	sessionToken = source;
-	accountKey = userId == null ? undefined : `codework.account.${userId}`;
+	const next = userId == null ? undefined : `codework.account.${userId}`;
+	if (accountKey !== next) {
+		accountKey = next;
+		report("ok");
+	}
 	personalWorkspaceName = workspaceName;
 };
 
@@ -65,44 +69,58 @@ class SessionPending extends Schema.TaggedError<SessionPending>()("Relay.Session
 	message: Schema.String,
 }) {}
 const pending = () => new SessionPending({ message: "Waiting for your sign-in to load" });
-/** The current token, or none when Clerk can't give one (still loading, offline). */
 const currentToken = (skipCache = false) =>
-	Effect.tryPromise(() => sessionToken({ skipCache })).pipe(Effect.orElseSucceed(() => null));
+	Effect.tryPromise({ try: () => sessionToken({ skipCache }), catch: pending }).pipe(
+		Effect.flatMap((token) => (token ? Effect.succeed(token) : Effect.fail(pending()))),
+	);
 
-class Client extends Context.Service<Client, HttpApiClient.ForApi<typeof Relay.Api>>()("codework/web/Relay") {
+const authenticated = (client: HttpClient.HttpClient) =>
+	HttpClient.makeWith(
+		(input: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
+			Effect.gen(function* () {
+				const request = yield* input;
+				const key = accountKey;
+				if (!key) return yield* pending();
+				const send = (skipCache: boolean) =>
+					Effect.gen(function* () {
+						const token = yield* currentToken(skipCache);
+						if (key !== accountKey) return yield* pending();
+						const response = yield* client.execute(HttpClientRequest.bearerToken(request, token));
+						if (key !== accountKey) return yield* pending();
+						return response;
+					}).pipe(
+						Effect.tapError((error) =>
+							Effect.sync(() => {
+								if (key !== accountKey) return;
+								if (error instanceof SessionPending)
+									report(navigator.onLine === false ? "unreachable" : "unavailable");
+								else if (error.reason._tag === "TransportError") report("unreachable");
+							}),
+						),
+					);
+				let response = yield* send(false);
+				if (response.status === 401) {
+					// A bind also rejects expired proofs. Only RelaySync can mint another one.
+					if (request.method === "POST" && request.url.endsWith("/v1/endpoints")) return response;
+					response = yield* send(true);
+				}
+				report(response.status === 401 ? "signedOut" : response.status === 503 ? "unavailable" : "ok");
+				return response;
+			}),
+		(request) => Effect.succeed(request),
+	);
+
+class Client extends Context.Service<Client, HttpApiClient.ForApi<typeof Relay.Api, SessionPending>>()(
+	"codework/web/Relay",
+) {
 	static readonly layer = Layer.effect(
 		Client,
-		HttpApiClient.make(Relay.Api, {
-			baseUrl: relayUrl,
-			transformClient: (client) =>
-				client.pipe(
-					HttpClient.mapRequestEffect((request) =>
-						currentToken().pipe(
-							Effect.map((token) => (token === null ? request : HttpClientRequest.bearerToken(request, token))),
-						),
-					),
-					HttpClient.transform((response, request) =>
-						Effect.gen(function* () {
-							const first = yield* response;
-							if (first.status !== 401) return first;
-							const token = yield* currentToken(true);
-							return token === null
-								? first
-								: yield* client.execute(HttpClientRequest.bearerToken(request, token));
-						}),
-					),
-					HttpClient.tap((response) =>
-						Effect.sync(() =>
-							report(response.status === 401 ? "signedOut" : response.status === 503 ? "unavailable" : "ok"),
-						),
-					),
-					HttpClient.tapError((error) =>
-						Effect.sync(() => {
-							if (error.reason._tag === "TransportError") report("unreachable");
-						}),
-					),
-				),
-		}),
+		Effect.flatMap(HttpClient.HttpClient, (client) =>
+			HttpApiClient.makeWith(Relay.Api, {
+				baseUrl: relayUrl,
+				httpClient: authenticated(client),
+			}),
+		),
 	).pipe(Layer.provide(FetchHttpClient.layer));
 }
 
@@ -142,20 +160,17 @@ export const meAtom = runtime
 	.atom(
 		Effect.gen(function* () {
 			const client = yield* Client;
-			// Without a session yet there is nothing to ask the relay with; wait for one.
-			const get = Effect.gen(function* () {
-				if ((yield* currentToken()) === null) return yield* pending();
-				return yield* client.me.get({
+			return yield* client.me
+				.get({
 					query: personalWorkspaceName === undefined ? {} : { personalWorkspaceName },
-				});
-			});
-			return yield* get.pipe(
-				Effect.tap((me) => Effect.sync(() => remember(me))),
-				Effect.catchIf(isTransient, (error) => {
-					const known = remembered();
-					return known === undefined ? Effect.fail(error) : Effect.succeed(known);
-				}),
-			);
+				})
+				.pipe(
+					Effect.tap((me) => Effect.sync(() => remember(me))),
+					Effect.catchIf(isTransient, (error) => {
+						const known = remembered();
+						return known === undefined ? Effect.fail(error) : Effect.succeed(known);
+					}),
+				);
 		}),
 	)
 	.pipe(Atom.keepAlive);
@@ -219,7 +234,6 @@ export const machinesKey = (workspace: Relay.Workspace) =>
 
 /** Issues a short-lived, single-use challenge bound to the signed-in account for desktop-started connects. */
 export const requestChallenge = Effect.gen(function* () {
-	if ((yield* currentToken()) === null) return yield* pending();
 	const client = yield* Client;
 	return yield* client.me.challenge();
 }).pipe(Effect.provide(Client.layer));
@@ -369,7 +383,7 @@ export const myInvitesAtom = runtime
 	.atom(
 		Effect.gen(function* () {
 			const client = yield* Client;
-			if ((yield* currentToken()) === null) return [] as ReadonlyArray<Relay.PendingInvite>;
+			if (!accountKey) return [] as ReadonlyArray<Relay.PendingInvite>;
 			return yield* client.me.invites().pipe(Effect.catchIf(isTransient, () => Effect.succeed([])));
 		}),
 	)

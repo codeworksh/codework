@@ -1,10 +1,12 @@
-import { useClerk } from "@clerk/electron/react";
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAuth, useClerk } from "@clerk/electron/react";
+import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { RotateCw } from "lucide-react";
-import { AsyncResult } from "effect/reactivity";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Effect, Exit } from "effect";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 
 import { isSignedOut, isTransient, meAtom, reachAtom } from "../kernel/relay";
+import { useSignOut } from "./relay-sync";
 
 type Connection = "ok" | "offline" | "unreachable" | "unavailable" | "signedOut";
 
@@ -51,20 +53,40 @@ export function ConnectionStatus() {
 	const connection = useConnection();
 	const refreshMe = useAtomRefresh(meAtom);
 	const clerk = useClerk();
+	const { isSignedIn, getToken, userId } = useAuth();
+	const signOut = useSignOut();
+	const registry = useContext(RegistryContext);
+	const [checking, setChecking] = useState(false);
+	const signIn = async () => {
+		if (isSignedIn === undefined) return;
+		if (!isSignedIn) return signOut();
+		setChecking(true);
+		try {
+			const token = await getToken({ skipCache: true }).catch(() => null);
+			if (clerk.user?.id !== userId) return;
+			refreshMe();
+			const result = await Effect.runPromiseExit(
+				AtomRegistry.getResult(registry, meAtom, { suspendOnWaiting: true }),
+			);
+			if (token && Exit.isFailure(result) && isSignedOut(result.cause) && clerk.user?.id === userId) await signOut();
+		} finally {
+			setChecking(false);
+		}
+	};
 	const [reconnecting, setReconnecting] = useState(false);
 	const down = connection !== "ok" && connection !== "signedOut";
 
 	useEffect(() => {
-		if (!down) return;
+		if (!down && !(connection === "signedOut" && isSignedIn)) return;
 		window.addEventListener("focus", refreshMe);
 		window.addEventListener("online", refreshMe);
-		const timer = setInterval(refreshMe, 3_000);
+		const timer = down ? setInterval(refreshMe, 3_000) : undefined;
 		return () => {
 			window.removeEventListener("focus", refreshMe);
 			window.removeEventListener("online", refreshMe);
 			clearInterval(timer);
 		};
-	}, [down, refreshMe]);
+	}, [connection, down, isSignedIn, refreshMe]);
 
 	// "Reconnecting…" holds long enough to read, then the slot shows what the attempt found.
 	useEffect(() => {
@@ -82,7 +104,8 @@ export function ConnectionStatus() {
 			{connection === "signedOut" ? (
 				<button
 					type="button"
-					onClick={() => void clerk.signOut()}
+					disabled={checking}
+					onClick={() => void signIn()}
 					className="shrink-0 rounded-md px-1.5 py-1 font-medium text-ink outline-none hover:bg-selection-subtle focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					Sign In
