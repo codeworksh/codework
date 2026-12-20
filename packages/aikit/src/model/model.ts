@@ -294,7 +294,6 @@ export function normalizeInput(input?: string[]): Array<"text" | "image"> {
 			normalized.add(modality);
 		}
 	}
-	if (normalized.size === 0) normalized.add("text");
 	return [...normalized];
 }
 

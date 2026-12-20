@@ -75,6 +75,24 @@ describe("Model.clampThinkingLevel", () => {
 	});
 });
 
+describe("Model.normalizeInput", () => {
+	it("defaults to text when input modalities are omitted", () => {
+		expect(Model.normalizeInput()).toEqual(["text"]);
+		expect(Model.normalizeInput(undefined)).toEqual(["text"]);
+	});
+
+	it("keeps known modalities in order and drops duplicates and unknown modalities", () => {
+		expect(Model.normalizeInput(["text", "image", "audio", "text"])).toEqual(["text", "image"]);
+		expect(Model.normalizeInput(["image"])).toEqual(["image"]);
+	});
+
+	it("returns empty when only unknown modalities or an empty list are given", () => {
+		expect(Model.normalizeInput(["audio"])).toEqual([]);
+		expect(Model.normalizeInput(["audio", "video"])).toEqual([]);
+		expect(Model.normalizeInput([])).toEqual([]);
+	});
+});
+
 describe("packageForModel", () => {
 	it("resolves the AI SDK package from protocol when npm is omitted", () => {
 		expect(packageForModel(makeModel({ protocol: Model.KnownProviderEnum.anthropic }))).toBe("@ai-sdk/anthropic");

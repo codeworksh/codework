@@ -49,13 +49,10 @@ describe("isContextOverflow", () => {
 			expect(isContextOverflow(errorMessage(message))).toBe(true);
 		});
 
-		it("detects empty-body 400/413 responses (Cerebras, Mistral)", () => {
-			expect(isContextOverflow(errorMessage("400 status code (no body)"))).toBe(true);
-			expect(isContextOverflow(errorMessage("413 status code (no body)"))).toBe(true);
-			expect(isContextOverflow(errorMessage("400 (no body)"))).toBe(true);
-		});
-
-		it("does not flag empty-body 429 responses (rate limiting)", () => {
+		it("does not flag body-less 400/413/429 message strings without HTTP 413 status", () => {
+			expect(isContextOverflow(errorMessage("400 status code (no body)"))).toBe(false);
+			expect(isContextOverflow(errorMessage("413 status code (no body)"))).toBe(false);
+			expect(isContextOverflow(errorMessage("400 (no body)"))).toBe(false);
 			expect(isContextOverflow(errorMessage("429 status code (no body)"))).toBe(false);
 		});
 
@@ -183,10 +180,12 @@ describe("HTTP 413 overflow", () => {
 	it("detects a 413 whatever its body says", () => {
 		expect(isContextOverflow(rejected(413), 1_000_000)).toBe(true);
 		expect(isContextOverflow(rejected(413, "payload too large"))).toBe(true);
+		expect(isContextOverflow(rejected(413, ""))).toBe(true);
 	});
 
 	it.each([
 		["the same body under another status", rejected(400)],
+		["an empty body under HTTP 400", rejected(400, "")],
 		["413 in the body only", rejected(400, "failed to parse request: invalid value 413")],
 		["an aborted request", rejected(413, "failed to parse request", "aborted")],
 	])("does not flag %s", (_name, message) => {
