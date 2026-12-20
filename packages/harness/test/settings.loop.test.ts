@@ -541,7 +541,7 @@ describe("settings at turn boundaries", () => {
 			const select = (model: object) => writeFile(join(custom, "settings.jsonc"), JSON.stringify({ model }));
 			const cases = [
 				// A model without reasoning runs the default "high" at "off".
-				{ provider: "openai", id: "gpt-4o-mini" },
+				{ provider: "openrouter", id: "meta-llama/llama-3.3-70b-instruct" },
 				// Nearest supported level, upward first: "minimal" is null on gpt-5.4.
 				{ provider: "openai", id: "gpt-5.4", thinkingLevel: "minimal" },
 				// Then downward: gpt-5.4 maps no "max".
@@ -571,13 +571,16 @@ describe("settings at turn boundaries", () => {
 					}
 					// A session's own choice is clamped the same way, and re-fitted on a model change.
 					yield* Session.attach({ sessionId: handle.sessionId, thinkingLevel: "max" });
-					yield* Effect.promise(() => select({ provider: "openai", id: "gpt-4o-mini" }));
+					yield* Effect.promise(() => select({ provider: "openrouter", id: "meta-llama/llama-3.3-70b-instruct" }));
 					const chosenOff = (yield* Session.configuration(handle.id)).thinkingLevel;
 					yield* Effect.promise(() => select({ provider: "openai", id: "gpt-5.6-luna" }));
 					const chosenMax = (yield* Session.configuration(handle.id)).thinkingLevel;
 					rows.push({
 						chosen: "max",
-						models: { "openai/gpt-4o-mini": chosenOff, "openai/gpt-5.6-luna": chosenMax },
+						models: {
+							"openrouter/meta-llama/llama-3.3-70b-instruct": chosenOff,
+							"openai/gpt-5.6-luna": chosenMax,
+						},
 					});
 					yield* Effect.promise(() =>
 						expect(JSON.stringify(rows, null, "\t")).toMatchFileSnapshot(

@@ -113,7 +113,7 @@ describe("OAuthCommand", () => {
 			refresh: "ghu_secret",
 			expires: 0,
 			apiEndpoint: "https://api.individual.githubcopilot.com",
-			availableModelIds: ["gpt-4.1", "gpt-5.4"],
+			availableModelIds: ["gpt-6-luna", "gpt-5.4"],
 		});
 
 		await OAuthCommand.handler(args(path, { openaiCodex: false, githubCopilot: true, status: true }));

@@ -140,10 +140,31 @@ describe("Thinking.disabledProviderOptions", () => {
 	const off = (overrides: Parameters<typeof makeModel>[0]) =>
 		Thinking.reasoningProviderOptions(makeModel(overrides), planFor(makeModel(overrides)));
 
-	it("leaves OpenRouter alone, where disabling is rejected per endpoint", () => {
+	it("leaves OpenRouter alone when no off effort is mapped", () => {
 		expect(
 			off({ id: "z-ai/glm-5.3-flash", protocol: "openrouter", providerOptionsKey: "openrouter", reasoning: true }),
 		).toEqual({});
+		expect(
+			off({
+				id: "inception/mercury-2",
+				protocol: "openrouter",
+				providerOptionsKey: "openrouter",
+				reasoning: true,
+				thinkingLevelMap: { off: null, low: "low", medium: "medium", high: "high" },
+			}),
+		).toEqual({});
+	});
+
+	it("sends OpenRouter's off effort when the model maps one", () => {
+		expect(
+			off({
+				id: "openai/gpt-6-luna",
+				protocol: "openrouter",
+				providerOptionsKey: "openrouter",
+				reasoning: true,
+				thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high" },
+			}),
+		).toEqual({ openrouter: { reasoning: { effort: "none" } } });
 	});
 
 	it("uses the model's own off mapping when it has one", () => {

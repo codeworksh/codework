@@ -56,6 +56,7 @@ interface ModelsDevModel {
 	};
 	capabilities: {
 		tools: { supported: boolean };
+		temperature?: boolean;
 		reasoning: {
 			supported: boolean;
 			toggle?: boolean;
@@ -138,8 +139,9 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 ]);
 
 // Google routes a deprecated Gemini model to its successor and then shuts it down within months;
-// Anthropic retires a deprecated Claude model about two months after announcing it.
-const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex"]);
+// Anthropic retires a deprecated Claude model about two months after announcing it;
+// OpenAI deprecates models ahead of their API shutdown.
+const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex", "openai"]);
 
 /**
  * Only chat models for now; image, realtime and other model types are not served as chat. OpenAI's
@@ -307,6 +309,7 @@ const OPENAI_RESPONSES_NONE_REASONING_MODELS = new Set([
 	"gpt-5.4-mini",
 	"gpt-5.4-nano",
 	"gpt-5.5",
+	"gpt-5.6-cyber",
 	"gpt-5.6-luna",
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
@@ -323,8 +326,15 @@ const OPENAI_GPT6_MODELS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
-const OPENAI_GPT6_NO_NONE_MODELS = new Set(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"]);
+const OPENAI_GPT6_NO_NONE_MODELS = new Set([
+	"gpt-6-astra",
+	"gpt-6.1-sol",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+	"gpt-6.3-astra",
+]);
 
 // Checked live against the Responses and Codex APIs: these families reject
 // reasoning.effort "minimal".
@@ -345,6 +355,7 @@ const OPENAI_SHORT_CONTEXT_CAPPED_MODELS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
 
 // Models billed at 2x input / 1.5x output above the threshold, when models.dev has no tier for them.
@@ -353,13 +364,6 @@ const OPENAI_LONG_CONTEXT_PRICING_MODELS = new Set([
 	"gpt-5.4-pro",
 	"gpt-5.5-pro",
 ]);
-
-function openAiAcceptsNoReasoning(id: string): boolean {
-	return (
-		OPENAI_RESPONSES_NONE_REASONING_MODELS.has(id) ||
-		(OPENAI_GPT6_MODELS.has(id) && !OPENAI_GPT6_NO_NONE_MODELS.has(id))
-	);
-}
 
 function isOpenAiResponses(model: Model.Info): boolean {
 	return model.protocol === Model.KnownProviderEnum.openai || model.protocol === Model.KnownProviderEnum.openaiCodex;
@@ -495,7 +499,7 @@ function isAnthropicMessages(model: Model.Info): boolean {
 }
 
 // The Messages API rejects `temperature` on these.
-const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet)[-.]5|haiku-5[-.]5/;
+const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet|fable|mythos)[-.]5|haiku-5[-.]5/;
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
 	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
@@ -505,7 +509,7 @@ const ANTHROPIC_MID_CONVO_EFFORT =
 
 // Checked live against the Messages API: effort levels each adaptive family
 // accepts, and Sonnet 4.5's window, which is 1M only behind a beta header.
-function applyAnthropicMetadata(model: Model.Info): void {
+function applyAnthropicMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const id = model.id;
 	if (/sonnet-4[-.]5/.test(id)) model.contextWindow = 200_000;
 	// Not models.dev's efforts: Anthropic disables thinking by a toggle, not an effort of "none".
@@ -526,7 +530,9 @@ function applyAnthropicMetadata(model: Model.Info): void {
 			max: "max",
 		});
 	}
-	if (ANTHROPIC_NO_TEMPERATURE.test(id)) mergeCompat(model, { supportsTemperature: false });
+	if (source?.capabilities?.temperature === false || ANTHROPIC_NO_TEMPERATURE.test(id)) {
+		mergeCompat(model, { supportsTemperature: false });
+	}
 	// Other hosts are unverified; Copilot sets these in its own section.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
@@ -641,16 +647,13 @@ function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefine
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
 	if (isGoogle) applyGoogleMetadata(model, source);
 	// Proxied Claude ids (Copilot) keep the effort aliases the Messages API takes.
-	if (model.id.includes("opus-4-6") || model.id.includes("opus-4.6")) {
-		mergeThinkingLevelMap(model, { xhigh: "max" });
-	}
 	if (model.id.includes("opus-4-7") || model.id.includes("opus-4.7")) {
 		mergeThinkingLevelMap(model, { xhigh: "xhigh" });
 	}
 	if (isOpenAiResponses(model)) applyOpenAiMetadata(model, source);
 	// By id, for every provider serving these GPT models.
 	if (supportsOpenAiXhigh(model)) mergeThinkingLevelMap(model, { xhigh: "xhigh" });
-	if (isAnthropicMessages(model)) applyAnthropicMetadata(model);
+	if (isAnthropicMessages(model)) applyAnthropicMetadata(model, source);
 }
 
 //
@@ -674,6 +677,7 @@ const OPENAI_CODEX_MODELS: ReadonlyArray<{ readonly id: string; readonly context
 	{ id: "gpt-6.1-terra", contextWindow: 500_000 },
 	{ id: "gpt-6.2-astra" },
 	{ id: "gpt-6.2-sol", contextWindow: 500_000 },
+	{ id: "gpt-6.3-astra" },
 ];
 // These Responses models take tools added mid-conversation as `additional_tools` items, on Codex
 // and through Copilot. GPT-5.5 and older put tools loaded that way in a namespace and reject
@@ -690,6 +694,7 @@ const OPENAI_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
 // These Responses models accept developer messages after the conversation has started.
 const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
@@ -806,22 +811,20 @@ export function githubCopilotApiMethod(modelId: string): Model.APIMethodEnum {
 
 /**
  * Derive the level map from models.dev's listed efforts: a level maps to
- * itself only when the endpoint actually advertises it. `minimal` degrades to
- * `low` — the lowest effort every reasoning model accepts.
+ * itself only when the endpoint actually advertises it. On Responses and Chat,
+ * `off` maps to `"none"` only when listed; on Messages, Anthropic's own toggle
+ * decides `off`.
  */
 function githubCopilotThinkingLevels(model: ModelsDevModel, method: Model.APIMethodEnum): ThinkingLevelMap | undefined {
 	const listed = modelsDevEfforts(model);
 	const efforts = listed ? new Set(listed) : undefined;
 	const map: ThinkingLevelMap = {};
-	// Off is opt-in per model on Responses (Grok and MAI reject "none"); the chat route takes
-	// "none" only from a model that lists it.
-	if (method === Model.APIMethodEnum.responses) map.off = null;
-	if (method === Model.APIMethodEnum.chat) map.off = efforts?.has("none") ? "none" : null;
+	if (method === Model.APIMethodEnum.responses || method === Model.APIMethodEnum.chat) {
+		map.off = efforts?.has("none") ? "none" : null;
+	}
 	if (!efforts) return Object.keys(map).length > 0 ? map : undefined;
 
-	if (efforts.has("minimal")) map.minimal = "minimal";
-	else if (efforts.has("low")) map.minimal = "low";
-	for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
+	for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) {
 		map[level] = efforts.has(level) ? level : null;
 	}
 	return map;
@@ -892,7 +895,6 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.responses && OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
 			mergeCompat(info, { supportsAdditionalTools: true });
 		}
-		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { off: null, minimal: "low" });
 		if (id.includes("fable-5")) mergeThinkingLevelMap(info, { xhigh: "xhigh", max: "max" });
 
 		const levels = githubCopilotThinkingLevels(source, method);
@@ -900,13 +902,9 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.chat && modelsDevEfforts(source)) {
 			mergeCompat(info, { supportsReasoningEffort: true });
 		}
+		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { minimal: "low" });
 		const override = GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES[id];
 		if (override) mergeThinkingLevelMap(info, override);
-		// Copilot forwards reasoning.effort to OpenAI unchanged, so the GPT models OpenAI lets
-		// turn reasoning off take "none" here too (checked live).
-		if (method === Model.APIMethodEnum.responses && openAiAcceptsNoReasoning(id)) {
-			mergeThinkingLevelMap(info, { off: "none" });
-		}
 
 		models[id] = info;
 	}

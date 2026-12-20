@@ -211,6 +211,17 @@ describe("thinking level bookkeeping", () => {
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "none" });
 	});
 
+	it("sends OpenRouter's off effort on the wire when the model maps one", async () => {
+		const disableable = {
+			...openrouter,
+			id: "openai/gpt-6-luna",
+			thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high" },
+		};
+		const { body, message } = await capture(disableable, {});
+		expect(path(body, "reasoning", "effort")).toBe("none");
+		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "none" });
+	});
+
 	it.each([
 		["a token budget", budgetClaude, { reasoning: "high" }],
 		["disabled thinking", adaptiveClaude, {}],

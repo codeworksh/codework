@@ -424,7 +424,7 @@ describe("codework CLI", () => {
 		const result = runIsolated({ CODEWORK_MODELS_FILE: models }, "models");
 
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("openai/gpt-4o\n");
+		expect(result.stdout).toContain("openai/gpt-6-luna\n");
 		expect(result.stdout).toContain("anthropic/claude-sonnet-5-5\n");
 	});
 
@@ -432,7 +432,7 @@ describe("codework CLI", () => {
 		const result = runIsolated({ CODEWORK_MODELS_FILE: models }, "models", "--provider", "openai");
 
 		expect(result.status).toBe(0);
-		expect(result.stdout).toContain("openai/gpt-4o\n");
+		expect(result.stdout).toContain("openai/gpt-6-luna\n");
 		expect(result.stdout).not.toContain("anthropic/");
 	});
 
