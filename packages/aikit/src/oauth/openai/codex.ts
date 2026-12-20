@@ -353,6 +353,38 @@ export async function exchangeOpenAICodexAuthorizationCode(
 	}
 }
 
+function extractOAuthErrorCode(body: string): string | undefined {
+	try {
+		const parsed: unknown = JSON.parse(body);
+		if (!isObject(parsed)) return undefined;
+		const nested = isObject(parsed.error) ? parsed.error.code : undefined;
+		const code =
+			(typeof nested === "string" && nested) ||
+			(typeof parsed.code === "string" && parsed.code) ||
+			(typeof parsed.error === "string" && parsed.error);
+		return code ? code.trim().toLowerCase() : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+const PERMANENT_REFRESH_MESSAGES: Record<string, string> = {
+	refresh_token_expired: "Your refresh token has expired. Please sign in again.",
+	refresh_token_reused: "Your refresh token was already used. Please sign in again.",
+	refresh_token_invalidated: "Your refresh token was revoked. Please sign in again.",
+};
+
+function formatRefreshFailure(status: number, body: string, statusText: string, refreshToken: string): string {
+	const code = extractOAuthErrorCode(body);
+	const permanent = code ? PERMANENT_REFRESH_MESSAGES[code] : undefined;
+	if (permanent) {
+		return `OpenAI Codex token refresh failed (${status}): ${permanent}`;
+	}
+	const detail = redactOAuthSecrets(body || statusText, [refreshToken]);
+	const suffix = code === "invalid_grant" ? " Please sign in again." : "";
+	return `OpenAI Codex token refresh failed (${status}): ${detail}${suffix}`;
+}
+
 async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): Promise<OpenAICodexTokenResult> {
 	try {
 		const response = await fetch(TOKEN_URL, {
@@ -371,10 +403,7 @@ async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): P
 			return {
 				type: "failed",
 				status: response.status,
-				message: `OpenAI Codex token refresh failed (${response.status}): ${redactOAuthSecrets(
-					text || response.statusText,
-					[refreshToken],
-				)}`,
+				message: formatRefreshFailure(response.status, text, response.statusText, refreshToken),
 			};
 		}
 
@@ -646,10 +675,16 @@ export async function createOpenAICodexDeviceAuth(
 
 	const data: unknown = await response.json();
 	if (!isObject(data)) throw new Error("Invalid OpenAI Codex device code response");
+	const userCode =
+		typeof data.user_code === "string"
+			? data.user_code
+			: typeof data.usercode === "string"
+				? data.usercode
+				: undefined;
 	const interval = typeof data.interval === "string" ? Number(data.interval.trim()) : data.interval;
 	if (
 		typeof data.device_auth_id !== "string" ||
-		typeof data.user_code !== "string" ||
+		userCode === undefined ||
 		typeof interval !== "number" ||
 		!Number.isFinite(interval) ||
 		interval < 0
@@ -659,7 +694,7 @@ export async function createOpenAICodexDeviceAuth(
 
 	return {
 		deviceAuthId: data.device_auth_id,
-		userCode: data.user_code,
+		userCode,
 		verificationUri: DEVICE_VERIFICATION_URI,
 		intervalSeconds: interval,
 	};

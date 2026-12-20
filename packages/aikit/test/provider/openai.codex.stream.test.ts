@@ -232,6 +232,26 @@ describe("doStream", () => {
 		});
 	});
 
+	it("maps content-filter incomplete responses to ContentPolicy", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_cf", model: "gpt-6-luna" } },
+			{
+				type: "response.incomplete",
+				response: { status: "incomplete", incomplete_details: { reason: "content_filter" } },
+			},
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("blocked")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.stopReason).toBe("error");
+		expect(result.failure).toMatchObject({ _tag: "ContentPolicy", retryable: false });
+	});
+
 	it("maps incomplete responses without a max-output reason to an error", async () => {
 		const events = [{ type: "response.incomplete", response: { status: "incomplete" } }];
 		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
@@ -331,17 +351,84 @@ describe("doStream", () => {
 		}
 	});
 
-	it("treats usage-not-included errors as terminal", async () => {
-		const errorBody = JSON.stringify({
-			error: { code: "usage_not_included", message: "Codex is not included in this plan." },
-		});
-		const error = await streamError(new Response(errorBody, { status: 429 }));
+	it("treats usage-not-included, spend-limit, credit-exhausted, and flex-unavailable 429s as terminal", async () => {
+		for (const code of [
+			"usage_not_included",
+			"credit_balance_exhausted",
+			"spend_limit_reached",
+			"api_key_spend_limit_exceeded",
+			"organization_usage_limit_exceeded",
+			"flex_unavailable",
+		]) {
+			const errorBody = JSON.stringify({ error: { code, message: `failed: ${code}` } });
+			const error = await streamError(new Response(errorBody, { status: 429 }));
 
-		expect(error).toMatchObject({
-			statusCode: 429,
-			message: "Codex is not included in this plan.",
-			isRetryable: false,
-		});
+			expect(error).toMatchObject({
+				statusCode: 429,
+				message: `failed: ${code}`,
+				isRetryable: false,
+			});
+		}
+	});
+
+	it("maps Cloudflare 403 HTML block pages to a clean error message", async () => {
+		const html =
+			"<html><title>Attention Required! | Cloudflare</title><body>Sorry, you have been blocked</body></html>";
+		const error = await streamError(new Response(html, { status: 403, statusText: "Forbidden" }));
+
+		expect(APICallError.isInstance(error)).toBe(true);
+		if (APICallError.isInstance(error)) {
+			expect(error.statusCode).toBe(403);
+			expect(error.isRetryable).toBe(false);
+			expect(error.message).toBe(
+				"Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403)",
+			);
+		}
+	});
+
+	it("maps in-stream policy, model-not-found, capacity, and embedded retry-after headers", async () => {
+		const cases = [
+			{
+				event: { type: "error", code: "content_policy_violation", message: "blocked" },
+				expected: { statusCode: 400, isRetryable: false },
+			},
+			{
+				event: { type: "error", code: "inference_hook_denied", message: "hook denied" },
+				expected: { statusCode: 403, isRetryable: false },
+			},
+			{
+				event: { type: "error", code: "model_not_found", message: "unknown model" },
+				expected: { statusCode: 404, isRetryable: false },
+			},
+			{
+				event: {
+					type: "response.failed",
+					response: {
+						error: {
+							code: "policy_capacity_unavailable",
+							message: "capacity unavailable",
+							headers: { "Retry-After": "4" },
+						},
+					},
+				},
+				expected: { statusCode: 503, isRetryable: true, responseHeaders: { "retry-after": "4" } },
+			},
+		];
+
+		for (const { event, expected } of cases) {
+			const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse([event]));
+			const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+				"gpt-6-luna",
+			).doStream({
+				prompt: openAICodexUserPrompt,
+			});
+			const parts = await readOpenAICodexStream(stream);
+			const errorPart = parts.find((part) => part.type === "error");
+			expect(errorPart?.type).toBe("error");
+			if (errorPart?.type === "error") {
+				expect(errorPart.error).toMatchObject(expected);
+			}
+		}
 	});
 
 	it("throws APICallError with the backend message on other failures", async () => {

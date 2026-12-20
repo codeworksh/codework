@@ -222,8 +222,12 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			};
 		}
 
+		const serviceTier = callOptions.serviceTier ?? this.config.serviceTier;
+		// Keep routing fields first so gateways can inspect them before multi-megabyte inputs.
 		const args: Record<string, unknown> = {
 			model: this.modelId,
+			stream: true,
+			...(serviceTier !== undefined && { service_tier: serviceTier }),
 			// Reasoning replays from encrypted content, so nothing is stored server-side.
 			store: false,
 			input,
@@ -244,9 +248,6 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 
 		const promptCacheKey = clampPromptCacheKey(this.config.promptCacheKey);
 		if (promptCacheKey) args.prompt_cache_key = promptCacheKey;
-
-		const serviceTier = callOptions.serviceTier ?? this.config.serviceTier;
-		if (serviceTier) args.service_tier = serviceTier;
 
 		if (reasoningEffort) {
 			args.reasoning = {
@@ -346,8 +347,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 	}
 
 	async doStream(options: LanguageModelV3CallOptions): Promise<LanguageModelV3StreamResult> {
-		const { args, warnings, grammarToolInputProperties } = this.getArgs(options);
-		const body = { ...args, stream: true };
+		const { args: body, warnings, grammarToolInputProperties } = this.getArgs(options);
 		const { url, label } = this.config;
 
 		const headers = cleanHeaders({

@@ -40,9 +40,13 @@ export function mapResponsesFinishReason(
 		case "completed":
 			return { unified: hasToolCalls ? "tool-calls" : "stop", raw: status };
 		case "incomplete":
-			return incompleteReason === "max_output_tokens"
-				? { unified: "length", raw: `${status}.${incompleteReason}` }
-				: { unified: "error", raw: incompleteReason ? `${status}.${incompleteReason}` : status };
+			if (incompleteReason === "max_output_tokens") {
+				return { unified: "length", raw: `${status}.${incompleteReason}` };
+			}
+			if (incompleteReason === "content_filter") {
+				return { unified: "content-filter", raw: `${status}.${incompleteReason}` };
+			}
+			return { unified: "error", raw: incompleteReason ? `${status}.${incompleteReason}` : status };
 		case "failed":
 		case "cancelled":
 			return { unified: "error", raw: status };

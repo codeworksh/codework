@@ -162,6 +162,8 @@ export function createOpenAICodex(options: OpenAICodexProviderSettings = {}): Op
 
 		return {
 			originator: options.originator ?? DEFAULT_ORIGINATOR,
+			"x-codex-exclude": "tools,usage.attribution",
+			"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 			...options.headers,
 			Authorization: `Bearer ${apiKey}`,
 			"chatgpt-account-id": accountId,

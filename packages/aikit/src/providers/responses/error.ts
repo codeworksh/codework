@@ -55,6 +55,22 @@ function hasIdentifier(error: ResponsesError | undefined, identifiers: readonly 
 	return identifiers.some((identifier) => value.includes(identifier));
 }
 
+const TERMINAL_RATE_LIMIT_IDENTIFIERS = [
+	"usage_not_included",
+	"insufficient_quota",
+	"credit_balance_exhausted",
+	"spend_limit_reached",
+	"api_key_spend_limit_exceeded",
+	"project_spend_limit_exceeded",
+	"organization_spend_limit_exceeded",
+	"organization_usage_limit_exceeded",
+	"budget_reached",
+	"flex_unavailable",
+] as const;
+
+const CLOUDFLARE_BLOCKED_MESSAGE =
+	"Access blocked by Cloudflare. This usually happens when connecting from a restricted region";
+
 function isUsageLimitError(error: ResponsesError | undefined): boolean {
 	return hasIdentifier(error, ["usage_limit_reached", "gousagelimiterror", "freeusagelimiterror"]);
 }
@@ -62,7 +78,7 @@ function isUsageLimitError(error: ResponsesError | undefined): boolean {
 function isTerminalRateLimitError(body: string, payload = parseErrorPayload(body)): boolean {
 	return (
 		isUsageLimitError(payload?.error) ||
-		hasIdentifier(payload?.error, ["usage_not_included", "insufficient_quota"]) ||
+		hasIdentifier(payload?.error, TERMINAL_RATE_LIMIT_IDENTIFIERS) ||
 		/GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|out of budget|quota exceeded|billing/i.test(
 			body,
 		)
@@ -70,14 +86,17 @@ function isTerminalRateLimitError(body: string, payload = parseErrorPayload(body
 }
 
 function streamErrorStatus(error: ResponsesError | undefined): number {
-	if (isUsageLimitError(error) || hasIdentifier(error, ["usage_not_included", "insufficient_quota", "rate_limit"])) {
+	if (isUsageLimitError(error) || hasIdentifier(error, [...TERMINAL_RATE_LIMIT_IDENTIFIERS, "rate_limit"])) {
 		return 429;
 	}
-	if (hasIdentifier(error, ["server_is_overloaded", "slow_down"])) return 503;
+	if (hasIdentifier(error, ["server_is_overloaded", "slow_down", "policy_capacity_unavailable"])) return 503;
+	if (hasIdentifier(error, ["model_not_found"])) return 404;
+	if (hasIdentifier(error, ["inference_hook_denied"])) return 403;
 	if (
 		hasIdentifier(error, [
 			"context_length_exceeded",
 			"invalid_prompt",
+			"content_policy_violation",
 			"bio_policy",
 			"cyber_policy",
 			"misalignment_policy_violation",
@@ -86,6 +105,22 @@ function streamErrorStatus(error: ResponsesError | undefined): number {
 		return 400;
 	}
 	return 500;
+}
+
+function extractEmbeddedHeaders(value: unknown): Record<string, string> {
+	const record = asRecord(value);
+	const nested = asRecord(record?.error);
+	const rawHeaders = asRecord(nested?.headers) ?? asRecord(record?.headers);
+	if (!rawHeaders) return {};
+	const headers: Record<string, string> = {};
+	for (const [key, entry] of Object.entries(rawHeaders)) {
+		const name = key.trim().toLowerCase();
+		if (!name) continue;
+		if (typeof entry === "string" && entry.trim()) headers[name] = entry.trim();
+		else if (typeof entry === "number" && Number.isFinite(entry)) headers[name] = String(entry);
+		else if (typeof entry === "boolean") headers[name] = String(entry);
+	}
+	return headers;
 }
 
 function retryAfterHeader(message: string | undefined): Record<string, string> {
@@ -101,8 +136,11 @@ function retryAfterHeader(message: string | undefined): Record<string, string> {
  * ChatGPT plan exhaustion is rewritten; transient 429s retain backend detail.
  * `label` names the backend, e.g. "OpenAI Codex".
  */
-function responsesErrorMessage(label: string, body: string, statusText?: string): string {
+function responsesErrorMessage(label: string, body: string, statusText?: string, status?: number): string {
 	let message = body || statusText || `${label} request failed`;
+	if (status === 403 && body.includes("Cloudflare") && body.includes("blocked")) {
+		return `${CLOUDFLARE_BLOCKED_MESSAGE} (status ${status})`;
+	}
 	const payload = parseErrorPayload(body);
 	const error = payload?.error;
 
@@ -134,7 +172,7 @@ export async function createResponsesAPICallError(args: {
 	const data = parseErrorPayload(responseBody);
 
 	return new APICallError({
-		message: responsesErrorMessage(args.label, responseBody, response.statusText),
+		message: responsesErrorMessage(args.label, responseBody, response.statusText, response.status),
 		url,
 		requestBodyValues,
 		statusCode: response.status,
@@ -162,10 +200,21 @@ export function createResponsesStreamError(args: {
 	const error = data.error;
 	const statusCode = streamErrorStatus(error);
 	const responseBody = JSON.stringify(data);
-	const responseHeaders = {
+	const embeddedHeaders = extractEmbeddedHeaders(value);
+	const mergedHeaders: Record<string, string> = {
 		...args.responseHeaders,
-		...retryAfterHeader(error?.message),
+		...embeddedHeaders,
 	};
+	const hasRetryAfter = Object.keys(mergedHeaders).some((key) => {
+		const lower = key.toLowerCase();
+		return lower === "retry-after" || lower === "retry-after-ms";
+	});
+	const responseHeaders = hasRetryAfter
+		? mergedHeaders
+		: {
+				...mergedHeaders,
+				...retryAfterHeader(error?.message),
+			};
 
 	return new APICallError({
 		message: responsesErrorMessage(args.label, responseBody),

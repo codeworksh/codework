@@ -60,11 +60,27 @@ describe("request", () => {
 			"chatgpt-account-id": OPENAI_CODEX_TEST_ACCOUNT_ID,
 			"OpenAI-Beta": "responses=experimental",
 			originator: "codework",
+			"x-codex-exclude": "tools,usage.attribution",
+			"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 			accept: "text/event-stream",
 			"content-type": "application/json",
 			"session-id": "session-1",
 			"x-client-request-id": "session-1",
 		});
+	});
+
+	it("keeps routing fields before input in serialized Responses bodies and allows overriding exclude headers", async () => {
+		const { fetch, body, calls } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const provider = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			serviceTier: "fast",
+			headers: { "x-codex-exclude": "tools" },
+			fetch,
+		});
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt });
+
+		expect(Object.keys(body()).slice(0, 4)).toEqual(["model", "stream", "service_tier", "store"]);
+		expect(calls[0]?.init.headers["x-codex-exclude"]).toBe("tools");
 	});
 
 	it("forwards maxOutputTokens clamped to at least 16, and omits it when disabled via compat", async () => {
