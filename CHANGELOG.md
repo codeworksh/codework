@@ -6,6 +6,29 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [Unreleased]
+
+### Added
+
+- `@codeworksh/aikit`: Added `gpt-6.3-astra` support across `openai`, `openai-codex`, and `github-copilot` (with `low`–`max` reasoning on Responses), and added `fast` and `ultrafast` to `ResponsesServiceTier`.
+- `@codeworksh/aikit`: Captured and replayed OpenAI Responses assistant message `phase` (`commentary` / `final_answer`) and item IDs via backwards-compatible `textSignature` v1 encoding across both direct OpenAI (`@ai-sdk/openai`) and our Responses transport (`openai-codex` and GitHub Copilot `/responses`).
+- `@codeworksh/aikit`: Derived Gemini API capability flags (`thinkingConfig`, `requiresToolCallId`, `supportsStrictMode`) and OpenAI `supportsPromptCacheOptions` from `models.dev` in `modelgen`, supporting versionless models and rolling Gemini aliases (`gemini-flash-latest`, `gemini-pro-latest`).
+
+### Changed
+
+- `@codeworksh/aikit`: Upgraded AI SDK packages (`ai@^7.1.15` and lockstep `@ai-sdk/*` adapters), `typebox@^1.4.10` (aligned in `@codeworksh/plugin`), and `eventsource-parser@^4.1.3`.
+- `@codeworksh/aikit`: Dropped retiring OpenAI models (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from the generated catalog and refreshed `baseline.json`.
+- `@codeworksh/aikit`: Switched GPT-5.6+ OpenAI requests from `promptCacheRetention` to `promptCacheOptions` (`{ ttl }`), forwarded `max_output_tokens` (clamped to `>= 16`) on Codex unless opted out via `compat.supportsMaxOutputTokens: false`, ordered routing fields (`model`, `stream`, `service_tier`) before `input` in serialized Responses bodies, and sent default Codex stream exclusion headers (`x-codex-exclude`, `x-codex-exclude-stream-fields`).
+- `@codeworksh/aikit`, `@codeworksh/cli`: Raced the localhost:1455 OpenAI Codex OAuth callback against manual URL paste with `AbortSignal` propagation across the callback server, CLI prompt, token exchange/refresh, and device-code redemption.
+
+### Fixed
+
+- `@codeworksh/aikit`: Preserved OpenRouter `reasoning_details` signature-only chunks and kept consecutive reasoning deltas with distinct indices separate via middleware.
+- `@codeworksh/aikit`: Sent `skip_thought_signature_validator` for foreign-provider tool calls replayed to Gemini 3, silencing mixed-provider `thoughtSignature` warnings.
+- `@codeworksh/aikit`: Fixed provider reasoning option rules across OpenRouter (`off` handling and Mercury 2 `off: null`), GitHub Copilot (`minimal`/`off` scoping), and Anthropic (`opus-4-6`, `fable-5`, `mythos-5`).
+- `@codeworksh/aikit`: Hardened Responses streaming and error classification — rejecting `response.completed` when a tool call never received `output_item.done`, handling `response.refusal.delta` and `output_item.done` content/reasoning fallbacks, inserting `"\n\n"` on `reasoning_summary_part.done`, backfilling missing `encrypted_content` from `response.output`, preserving multimodal `custom_tool_call_output` arrays, mapping `response.incomplete` (`content_filter`) to `ContentPolicy`, marking terminal spend/credit/flex 429s and in-stream policy/model-not-found errors non-retryable, merging embedded in-stream `error.headers`, formatting Cloudflare 403 block pages, translating permanent OAuth refresh token failures into sign-in guidance, and accepting the device-code `usercode` alias.
+- `@codeworksh/aikit`: Stopped fabricating `"text"` in `Model.normalizeInput` for unrecognized modalities and removed the redundant body-less 413 overflow regex.
+
 ## [@codeworksh/desktop@0.9.0] - 2026-12-18
 
 ### Added
