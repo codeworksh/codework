@@ -1,5 +1,6 @@
 import type { LanguageModel } from "ai";
 import * as Model from "../model/model.ts";
+import { withOpenRouterReasoning } from "../providers/openrouter/reasoning.ts";
 import type { Options } from "./options.ts";
 import * as Protocol from "./protocol.ts";
 import { loadProviderFactory, packageForModel, resolveLanguageModel } from "./registry.ts";
@@ -113,5 +114,6 @@ export async function resolveAISDKLanguageModel(
 	}
 
 	const provider = createProvider(factoryOptions);
-	return resolveLanguageModel(provider, model, options.method);
+	const languageModel = resolveLanguageModel(provider, model, options.method);
+	return npm === "@openrouter/ai-sdk-provider" ? withOpenRouterReasoning(languageModel) : languageModel;
 }

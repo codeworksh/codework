@@ -3,11 +3,11 @@ import { fileURLToPath } from "node:url";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import type { AnthropicOptions, GoogleOptions, OpenAICodexOptions, OpenAIOptions } from "../../src/llm/options.ts";
+import { convertMessages } from "../../src/llm/transform.ts";
 import * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
-import { convertMessages } from "../../src/llm/transform.ts";
 import { complete } from "../../src/stream.ts";
-import { makeAssistantMessage, makeCompletedToolCall } from "../utils/fixtures.ts";
+import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -16,11 +16,10 @@ import {
 	describeIfOpenAI,
 	describeIfOpenAICodex,
 	describeIfOpenRouter,
-	OPENROUTER_E2E_MODELS,
 	getAnthropicModel,
 	getGoogleModel,
-	getOpenAIModel,
 	getOpenAICodexModel,
+	getOpenAIModel,
 	getOpenRouterModel,
 	getText,
 	googleOptions,
@@ -28,21 +27,17 @@ import {
 	OPENAI_E2E_MODELS,
 	openaiCodexOptions,
 	openaiOptions,
+	OPENROUTER_E2E_MODELS,
 	openrouterOptions,
+	type StreamableModel,
 } from "../utils/llm.ts";
 
-type SupportedModel =
-	| Model.TModel<typeof Model.KnownProviderEnum.anthropic>
-	| Model.TModel<typeof Model.KnownProviderEnum.openai>
-	| Model.TModel<typeof Model.KnownProviderEnum.openaiCodex>
-	| Model.TModel<typeof Model.KnownProviderEnum.openrouter>
-	| Model.TModel<typeof Model.KnownProviderEnum.google>;
 type SupportedOptions = AnthropicOptions | GoogleOptions | OpenAICodexOptions | OpenAIOptions;
 
-function getImageBase64(): string {
-	const imagePath = fileURLToPath(new URL("../data/red-circle.png", import.meta.url));
-	return readFileSync(imagePath).toString("base64");
-}
+const RED_CIRCLE_BASE64 = readFileSync(fileURLToPath(new URL("../data/red-circle.png", import.meta.url))).toString(
+	"base64",
+);
+const RED_CIRCLE_IMAGE: Message.ImageContent = { type: "image", data: RED_CIRCLE_BASE64, mimeType: "image/png" };
 
 function completeToolCall(
 	message: Message.AssistantMessage,
@@ -57,20 +52,14 @@ function completeToolCall(
 			return {
 				...part,
 				status: "completed",
-				result: {
-					content,
-					isError: false,
-				},
-				time: {
-					...part.time,
-					end: now,
-				},
+				result: { content, isError: false },
+				time: { ...part.time, end: now },
 			} satisfies Message.ToolCallCompletedPart;
 		}),
 	};
 }
 
-async function completeWithTransientRetry(model: SupportedModel, context: Message.Context, options: SupportedOptions) {
+async function completeWithTransientRetry(model: StreamableModel, context: Message.Context, options: SupportedOptions) {
 	for (let attempt = 0; ; attempt++) {
 		const response = await complete(model, context, options as never);
 		const overloaded =
@@ -81,30 +70,25 @@ async function completeWithTransientRetry(model: SupportedModel, context: Messag
 	}
 }
 
-async function handleToolWithImageResult(model: SupportedModel, options: SupportedOptions) {
+async function handleToolImageResult(model: StreamableModel, options: SupportedOptions, withText: boolean) {
 	expect(model.input).toContain("image");
-
-	const getImageTool = Message.defineTool({
-		name: "get_circle",
-		description: "Returns a circle image for visualization",
-		parameters: Type.Object({}),
-	});
+	const toolName = withText ? "get_circle_with_description" : "get_circle";
+	const prompt = withText
+		? "Use the get_circle_with_description tool and tell me what you learned. Also say what color the shape is."
+		: "Call the get_circle tool to get an image, then describe the shape and color you see.";
 
 	const context: Message.Context = {
 		systemPrompt: "You are a helpful assistant that uses tools when asked.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				parts: [
-					{
-						type: "text",
-						text: "Call the get_circle tool to get an image, then describe the shape and color you see.",
-					},
-				],
-				time: { created: Date.now() },
+		messages: [makeUserMessage(prompt)],
+		tools: [
+			Message.defineTool({
+				name: toolName,
+				description: withText
+					? "Returns a circle image with a text description"
+					: "Returns a circle image for visualization",
+				parameters: Type.Object({}),
 			}),
 		],
-		tools: [getImageTool],
 	};
 
 	const firstResponse = await completeWithTransientRetry(model, context, options);
@@ -113,81 +97,25 @@ async function handleToolWithImageResult(model: SupportedModel, options: Support
 	const toolCall = firstResponse.parts.find((block): block is Message.ToolCall => block.type === "toolCall");
 	expect(toolCall).toBeTruthy();
 	if (!toolCall) throw new Error("expected tool call");
-	expect(toolCall.name).toBe("get_circle");
+	expect(toolCall.name).toBe(toolName);
 
-	context.messages.push(
-		completeToolCall(firstResponse, toolCall, [
-			{
-				type: "image",
-				data: getImageBase64(),
-				mimeType: "image/png",
-			},
-		]),
-	);
-
-	const secondResponse = await completeWithTransientRetry(model, context, options);
-	expect(secondResponse.stopReason, secondResponse.errorMessage).toBe("stop");
-	expect(secondResponse.errorMessage).toBeFalsy();
-
-	const text = getText(secondResponse).toLowerCase();
-	expect(text).toContain("red");
-	expect(text).toMatch(/circle|dot|disc|disk|round/);
-}
-
-async function handleToolWithTextAndImageResult(model: SupportedModel, options: SupportedOptions) {
-	expect(model.input).toContain("image");
-
-	const getImageTool = Message.defineTool({
-		name: "get_circle_with_description",
-		description: "Returns a circle image with a text description",
-		parameters: Type.Object({}),
-	});
-
-	const context: Message.Context = {
-		systemPrompt: "You are a helpful assistant that uses tools when asked.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				parts: [
-					{
-						type: "text",
-						text: "Use the get_circle_with_description tool and tell me what you learned. Also say what color the shape is.",
-					},
-				],
-				time: { created: Date.now() },
-			}),
-		],
-		tools: [getImageTool],
-	};
-
-	const firstResponse = await completeWithTransientRetry(model, context, options);
-	expect(firstResponse.stopReason, firstResponse.errorMessage).toBe("toolUse");
-
-	const toolCall = firstResponse.parts.find((block): block is Message.ToolCall => block.type === "toolCall");
-	expect(toolCall).toBeTruthy();
-	if (!toolCall) throw new Error("expected tool call");
-	expect(toolCall.name).toBe("get_circle_with_description");
-
-	context.messages.push(
-		completeToolCall(firstResponse, toolCall, [
-			{
-				type: "text",
-				text: "This is a geometric shape with specific properties: it has a diameter of 100 pixels.",
-			},
-			{
-				type: "image",
-				data: getImageBase64(),
-				mimeType: "image/png",
-			},
-		]),
-	);
+	const resultContent: Array<Message.TextContent | Message.ImageContent> = withText
+		? [
+				{
+					type: "text",
+					text: "This is a geometric shape with specific properties: it has a diameter of 100 pixels.",
+				},
+				RED_CIRCLE_IMAGE,
+			]
+		: [RED_CIRCLE_IMAGE];
+	context.messages.push(completeToolCall(firstResponse, toolCall, resultContent));
 
 	const secondResponse = await completeWithTransientRetry(model, context, options);
 	expect(secondResponse.stopReason, secondResponse.errorMessage).toBe("stop");
 	expect(secondResponse.errorMessage).toBeFalsy();
 
 	const text = getText(secondResponse).toLowerCase();
-	expect(text).toMatch(/diameter|100|pixel/);
+	if (withText) expect(text).toMatch(/diameter|100|pixel/);
 	expect(text).toContain("red");
 	expect(text).toMatch(/circle|dot|disc|disk|round/);
 }
@@ -197,33 +125,28 @@ async function handleToolWithTextAndImageResult(model: SupportedModel, options: 
  * model: the provider must accept the history with every image replaced by a
  * placeholder, and the model must be able to read those placeholders back.
  */
-async function handleImagesOnTextOnlyModel(model: SupportedModel, options: SupportedOptions, name: string) {
+async function handleImagesOnTextOnlyModel(model: StreamableModel, options: SupportedOptions, name: string) {
 	const textOnly = { ...model, input: ["text" as const] };
-	const image = { type: "image" as const, data: getImageBase64(), mimeType: "image/png" };
 	const context: Message.Context = {
 		systemPrompt: "You are a helpful assistant.",
 		messages: [
 			Message.createUserMessage({
 				role: "user",
-				parts: [{ type: "text", text: "Here are two photos." }, image, image],
+				parts: [{ type: "text", text: "Here are two photos." }, RED_CIRCLE_IMAGE, RED_CIRCLE_IMAGE],
 				time: { created: Date.now() },
 			}),
 			makeAssistantMessage(textOnly, {
 				stopReason: "toolUse",
 				parts: [
-					makeCompletedToolCall("call_screenshot", "screenshot", [{ type: "text", text: "rendered" }, image]),
+					makeCompletedToolCall("call_screenshot", "screenshot", [
+						{ type: "text", text: "rendered" },
+						RED_CIRCLE_IMAGE,
+					]),
 				],
 			}),
-			Message.createUserMessage({
-				role: "user",
-				parts: [
-					{
-						type: "text",
-						text: "Quote verbatim every parenthesised note in this conversation, one per line, and nothing else.",
-					},
-				],
-				time: { created: Date.now() },
-			}),
+			makeUserMessage(
+				"Quote verbatim every parenthesised note in this conversation, one per line, and nothing else.",
+			),
 		],
 		tools: [
 			Message.defineTool({ name: "screenshot", description: "Takes a screenshot", parameters: Type.Object({}) }),
@@ -231,7 +154,7 @@ async function handleImagesOnTextOnlyModel(model: SupportedModel, options: Suppo
 	};
 
 	const wire = convertMessages(context, textOnly);
-	expect(JSON.stringify(wire)).not.toContain(image.data);
+	expect(JSON.stringify(wire)).not.toContain(RED_CIRCLE_BASE64);
 	await expect(JSON.stringify(wire, null, "\t")).toMatchFileSnapshot(`./__artifacts__/text-only-images.${name}.json`);
 
 	const response = await completeWithTransientRetry(textOnly, context, options);
@@ -246,18 +169,15 @@ describe("Tool Results with Images", () => {
 		const options = openaiOptions({ maxTokens: 256 });
 
 		it("should handle tool result with only image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenAIModel(modelId);
-			await handleToolWithImageResult(model, options);
+			await handleToolImageResult(await getOpenAIModel(modelId), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenAIModel(modelId);
-			await handleToolWithTextAndImageResult(model, options);
+			await handleToolImageResult(await getOpenAIModel(modelId), options, true);
 		});
 
 		it("should replace images with placeholders for a text-only model", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenAIModel(modelId);
-			await handleImagesOnTextOnlyModel(model, options, "openai");
+			await handleImagesOnTextOnlyModel(await getOpenAIModel(modelId), options, "openai");
 		});
 	});
 
@@ -267,13 +187,11 @@ describe("Tool Results with Images", () => {
 		const { reasoning: _, ...options } = openaiOptions({ maxTokens: 256, method: Model.APIMethodEnum.chat });
 
 		it("should handle tool result with only image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenAIModel("gpt-6-luna");
-			await handleToolWithImageResult(model, options);
+			await handleToolImageResult(await getOpenAIModel("gpt-6-luna"), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenAIModel("gpt-6-luna");
-			await handleToolWithTextAndImageResult(model, options);
+			await handleToolImageResult(await getOpenAIModel("gpt-6-luna"), options, true);
 		});
 	});
 
@@ -281,11 +199,11 @@ describe("Tool Results with Images", () => {
 		const options = googleOptions({ maxTokens: 4_096 });
 
 		it("should handle tool result with only image", { retry: 3, timeout: 60_000 }, async () => {
-			await handleToolWithImageResult(await getGoogleModel(), options);
+			await handleToolImageResult(await getGoogleModel(), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 60_000 }, async () => {
-			await handleToolWithTextAndImageResult(await getGoogleModel(), options);
+			await handleToolImageResult(await getGoogleModel(), options, true);
 		});
 	});
 
@@ -293,21 +211,18 @@ describe("Tool Results with Images", () => {
 		const options = anthropicOptions({ maxTokens: 256, temperature: 0 });
 
 		it("should handle tool result with only image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getAnthropicModel(modelId);
-			await handleToolWithImageResult(model, options);
+			await handleToolImageResult(await getAnthropicModel(modelId), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getAnthropicModel(modelId);
-			await handleToolWithTextAndImageResult(model, options);
+			await handleToolImageResult(await getAnthropicModel(modelId), options, true);
 		});
 
 		it.skipIf(modelId === "claude-haiku-5-5")(
 			"should replace images with placeholders for a text-only model",
 			{ retry: 3, timeout: 30000 },
 			async () => {
-				const model = await getAnthropicModel(modelId);
-				await handleImagesOnTextOnlyModel(model, options, "anthropic");
+				await handleImagesOnTextOnlyModel(await getAnthropicModel(modelId), options, "anthropic");
 			},
 		);
 	});
@@ -316,18 +231,15 @@ describe("Tool Results with Images", () => {
 		const options = openaiCodexOptions();
 
 		it("should handle tool result with only image", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getOpenAICodexModel(modelId);
-			await handleToolWithImageResult(model, options);
+			await handleToolImageResult(await getOpenAICodexModel(modelId), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getOpenAICodexModel(modelId);
-			await handleToolWithTextAndImageResult(model, options);
+			await handleToolImageResult(await getOpenAICodexModel(modelId), options, true);
 		});
 
 		it("should replace images with placeholders for a text-only model", { retry: 2, timeout: 120_000 }, async () => {
-			const model = await getOpenAICodexModel(modelId);
-			await handleImagesOnTextOnlyModel(model, options, "openai-codex");
+			await handleImagesOnTextOnlyModel(await getOpenAICodexModel(modelId), options, "openai-codex");
 		});
 	});
 
@@ -335,18 +247,15 @@ describe("Tool Results with Images", () => {
 		const options = openrouterOptions();
 
 		it("should handle tool result with only image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenRouterModel(modelId);
-			await handleToolWithImageResult(model, options);
+			await handleToolImageResult(await getOpenRouterModel(modelId), options, false);
 		});
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenRouterModel(modelId);
-			await handleToolWithTextAndImageResult(model, options);
+			await handleToolImageResult(await getOpenRouterModel(modelId), options, true);
 		});
 
 		it("should replace images with placeholders for a text-only model", { retry: 3, timeout: 30000 }, async () => {
-			const model = await getOpenRouterModel(modelId);
-			await handleImagesOnTextOnlyModel(model, options, "openrouter");
+			await handleImagesOnTextOnlyModel(await getOpenRouterModel(modelId), options, "openrouter");
 		});
 	});
 });

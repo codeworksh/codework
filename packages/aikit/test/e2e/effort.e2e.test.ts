@@ -1,26 +1,23 @@
 import { randomUUID } from "node:crypto";
-import { zstdDecompressSync } from "node:zlib";
-import { describe, expect, it } from "vite-plus/test";
-import { llm } from "../../src/llm.ts";
-import * as Message from "../../src/message/message.ts";
+import { expect, it } from "vite-plus/test";
+import type * as Message from "../../src/message/message.ts";
 import type * as Model from "../../src/model/model.ts";
-import {
-	getGitHubCopilotApiKey,
-	GitHubCopilotOAuthClient,
-	gitHubCopilotBaseUrl,
-} from "../../src/oauth/github/copilot.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	anthropicOptions,
 	describeIfAnthropic,
 	describeIfOpenAI,
 	describeIfOpenAICodex,
 	getAnthropicModel,
+	getGitHubCopilotModel,
 	getOpenAICodexModel,
 	getOpenAIModel,
 	getText,
+	loadGitHubCopilot,
 	openaiCodexOptions,
 	openaiOptions,
+	recordRequests,
 	type StreamableModel,
 } from "../utils/llm.ts";
 
@@ -30,21 +27,6 @@ import {
  * follow-up after a change reads the cache like one without a change.
  */
 type Wire = Record<string, unknown>;
-
-function recordBodies() {
-	const bodies: Wire[] = [];
-	const record: typeof fetch = (input, init) => {
-		const body = init?.body;
-		if (typeof body === "string") bodies.push(JSON.parse(body) as Wire);
-		// Codex zstd-compresses its body.
-		else if (body instanceof Uint8Array) bodies.push(JSON.parse(zstdDecompressSync(body).toString()) as Wire);
-		return fetch(input, init);
-	};
-	return { bodies, fetch: record };
-}
-
-const user = (text: string) =>
-	Message.createUserMessage({ role: "user", time: { created: Date.now() }, parts: [{ type: "text", text }] });
 
 /** The level-bearing fields of a request: its top-level effort and where each marker sits among the items. */
 function effortLayout(body: Wire) {
@@ -75,10 +57,10 @@ async function session(
 	after: Model.ActiveThinkingLevel,
 ): Promise<Session> {
 	const sessionId = randomUUID();
-	const { bodies, fetch } = recordBodies();
+	const { bodies, fetch } = recordRequests();
 	const context: Message.Context = {
 		systemPrompt: `You are a helpful assistant. Reply exactly as requested. Session ${sessionId}.\n\n${"Reference notes: caching keeps a long, stable prefix warm between turns. ".repeat(500)}`,
-		messages: [user("Reply with exactly: first")],
+		messages: [makeUserMessage("Reply with exactly: first")],
 	};
 	const call = (reasoning: Model.ActiveThinkingLevel) =>
 		stream.complete(model, context, { ...options, sessionId, reasoning, factoryOptions: { fetch } });
@@ -86,7 +68,7 @@ async function session(
 	const first = await call(before);
 	expect(first.stopReason, first.errorMessage).toBe("stop");
 	expect(getText(first)).toContain("first");
-	context.messages.push(first, user("Reply with exactly: second"));
+	context.messages.push(first, makeUserMessage("Reply with exactly: second"));
 
 	// Hits are best-effort: a follow-up can land on a cold replica, so allow a few.
 	let follow = await call(after);
@@ -147,13 +129,11 @@ describeIfOpenAICodex("OpenAI Codex thinking level change (gpt-6-luna)", () => {
 	});
 });
 
-const copilotApiKey = await getGitHubCopilotApiKey();
-const copilotBaseUrl = gitHubCopilotBaseUrl((await new GitHubCopilotOAuthClient().getCredentials()) ?? undefined);
+const copilot = await loadGitHubCopilot();
 
-(copilotApiKey ? describe : describe.skip)("GitHub Copilot thinking level change (gpt-6-luna)", () => {
+copilot.describeIf("GitHub Copilot thinking level change (gpt-6-luna)", () => {
 	it("keeps reasoning.effort and the cached prefix on /responses", { retry: 2, timeout: 180_000 }, async () => {
-		const model = await llm("github-copilot", "gpt-6-luna");
-		if (!model) throw new Error("expected github-copilot model gpt-6-luna");
-		await expectCacheKept("github-copilot", model, { apiKey: copilotApiKey!, baseURL: copilotBaseUrl });
+		const model = await getGitHubCopilotModel("gpt-6-luna");
+		await expectCacheKept("github-copilot", model, { apiKey: copilot.apiKey!, baseURL: copilot.baseUrl });
 	});
 });

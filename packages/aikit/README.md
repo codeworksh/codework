@@ -37,7 +37,7 @@ const message = await s.result();
 console.log(message.stopReason, message.usage.cost.total);
 ```
 
-A failed request does not throw. The stream ends with an `error` event, and the final message has `stopReason: "error"` and an `errorMessage`. `stream.complete(model, context)` skips the events and resolves the final message.
+A failed request does not throw. The stream ends with an `error` event, and the final message has `stopReason: "error"`, a structured `failure`, and an `errorMessage`. `stream.complete(model, context)` skips the events and resolves the final message.
 
 ## What It Owns
 
@@ -45,7 +45,7 @@ aikit owns the wire shape (`Message`, `Event`), the provider adapters, the catal
 
 It depends on no other CodeWork package and does not use Effect. The harness depends on it, never the reverse, so aikit stays a plain library anyone can embed. Where credentials live, how fresh the catalog is, and retries belong to the embedder.
 
-A session can switch models between turns. aikit replays signatures and reasoning only to the provider that produced them, so one vendor's opaque state never reaches another.
+A session can switch models between turns. aikit replays signatures and reasoning only to the provider, protocol and model that produced them, so opaque state never crosses to another model.
 
 ## The Model Catalog
 
@@ -57,30 +57,6 @@ The package ships an `aikit` binary:
 aikit modelgen [path]               # build the catalog from models.dev and OpenRouter's listing
 aikit auth --openai-codex           # OAuth login; --device for a device code, --status, --refresh, --logout
 aikit auth --github-copilot         # device flow; --enterprise <domain> for GitHub Enterprise
-```
-
-## Code Map
-
-- [`src/index.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/index.ts): the public exports.
-- [`src/stream.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/stream.ts): `stream` and `stream.complete`.
-- [`src/llm.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/llm.ts): model lookup over the catalog.
-- [`src/message/message.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/message/message.ts): `Context`, messages, tools and usage.
-- [`src/event/event.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/event/event.ts): the stream's events.
-- [`src/llm/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/llm): protocol registry, provider options, cross-model replay ([`transform.ts`](https://github.com/codeworksh/codework/blob/main/packages/aikit/src/llm/transform.ts)) and failures.
-- [`src/model/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/model): catalog loading and the bundled baseline.
-- [`src/providers/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/providers): the `openai-codex` and `github-copilot` providers.
-- [`src/oauth/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/oauth) and [`src/cli/`](https://github.com/codeworksh/codework/tree/main/packages/aikit/src/cli): logins and the `aikit` binary.
-
-## Working Locally
-
-From `packages/aikit`:
-
-```bash
-pnpm test        # unit tests
-pnpm test:e2e    # also runs test/e2e, which calls live providers
-pnpm typecheck
-pnpm build       # vp pack
-pnpm cli modelgen
 ```
 
 For the rules on credentials, catalog publishing and adding a protocol, see [docs/internals/03_models.md](https://github.com/codeworksh/codework/blob/main/docs/internals/03_models.md).

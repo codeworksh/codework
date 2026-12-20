@@ -35,6 +35,11 @@ interface ModelsDevApi {
 	sdk?: { aisdk?: string };
 }
 
+interface ModelsDevCacheCapability {
+	implicit?: { ttl?: string[]; min_tokens?: number };
+	explicit?: { ttl?: string[]; max_breakpoints?: number; targets?: string[]; min_tokens?: number };
+}
+
 /** A models.dev v2 model; the schema is published as experimental. */
 interface ModelsDevModel {
 	id: string;
@@ -51,11 +56,13 @@ interface ModelsDevModel {
 	};
 	capabilities: {
 		tools: { supported: boolean };
+		temperature?: boolean;
 		reasoning: {
 			supported: boolean;
 			toggle?: boolean;
 			effort?: Array<string | null>;
 		};
+		cache?: false | ModelsDevCacheCapability;
 	};
 	limit?: {
 		context?: number;
@@ -132,8 +139,9 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 ]);
 
 // Google routes a deprecated Gemini model to its successor and then shuts it down within months;
-// Anthropic retires a deprecated Claude model about two months after announcing it.
-const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex"]);
+// Anthropic retires a deprecated Claude model about two months after announcing it;
+// OpenAI deprecates models ahead of their API shutdown.
+const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex", "openai"]);
 
 /**
  * Only chat models for now; image, realtime and other model types are not served as chat. OpenAI's
@@ -301,6 +309,7 @@ const OPENAI_RESPONSES_NONE_REASONING_MODELS = new Set([
 	"gpt-5.4-mini",
 	"gpt-5.4-nano",
 	"gpt-5.5",
+	"gpt-5.6-cyber",
 	"gpt-5.6-luna",
 	"gpt-5.6-sol",
 	"gpt-5.6-terra",
@@ -317,8 +326,15 @@ const OPENAI_GPT6_MODELS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
-const OPENAI_GPT6_NO_NONE_MODELS = new Set(["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.2-sol"]);
+const OPENAI_GPT6_NO_NONE_MODELS = new Set([
+	"gpt-6-astra",
+	"gpt-6.1-sol",
+	"gpt-6.2-astra",
+	"gpt-6.2-sol",
+	"gpt-6.3-astra",
+]);
 
 // Checked live against the Responses and Codex APIs: these families reject
 // reasoning.effort "minimal".
@@ -339,6 +355,7 @@ const OPENAI_SHORT_CONTEXT_CAPPED_MODELS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
 
 // Models billed at 2x input / 1.5x output above the threshold, when models.dev has no tier for them.
@@ -347,13 +364,6 @@ const OPENAI_LONG_CONTEXT_PRICING_MODELS = new Set([
 	"gpt-5.4-pro",
 	"gpt-5.5-pro",
 ]);
-
-function openAiAcceptsNoReasoning(id: string): boolean {
-	return (
-		OPENAI_RESPONSES_NONE_REASONING_MODELS.has(id) ||
-		(OPENAI_GPT6_MODELS.has(id) && !OPENAI_GPT6_NO_NONE_MODELS.has(id))
-	);
-}
 
 function isOpenAiResponses(model: Model.Info): boolean {
 	return model.protocol === Model.KnownProviderEnum.openai || model.protocol === Model.KnownProviderEnum.openaiCodex;
@@ -410,8 +420,6 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 		if (OPENAI_LONG_CONTEXT_PRICING_MODELS.has(id) && !model.cost.tiers) {
 			model.cost = withOpenAiLongContextPricing(model.cost);
 		}
-		// models.dev reports the input sub-limit as gpt-5-pro's output.
-		if (id === "gpt-5-pro") model.maxTokens = OPENAI_MAX_TOKENS;
 		if (model.api?.method === Model.APIMethodEnum.responses && OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id)) {
 			mergeCompat(model, { supportsMidConvoSystemMessages: true });
 		}
@@ -446,6 +454,41 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 	if (id.endsWith("gpt-5.5-pro")) mergeThinkingLevelMap(model, { off: null, minimal: null, low: null });
 }
 
+function modelsDevSupportsPromptCacheOptions(source: ModelsDevModel | undefined): boolean | undefined {
+	const cache = source?.capabilities?.cache;
+	if (cache === undefined) return undefined;
+	if (cache === false) return false;
+	return (cache.explicit?.ttl?.length ?? 0) > 0;
+}
+
+function openAiSupportsPromptCacheOptions(
+	model: Model.Info,
+	source: ModelsDevModel | undefined,
+	openai: ModelsDevProvider | undefined,
+): boolean {
+	const direct = modelsDevSupportsPromptCacheOptions(source);
+	if (direct !== undefined) return direct;
+	const canonical = source?.canonical_id;
+	if (canonical?.startsWith("openai/")) {
+		const fromCanonical = modelsDevSupportsPromptCacheOptions(openai?.models[canonical.slice("openai/".length)]);
+		if (fromCanonical !== undefined) return fromCanonical;
+		if (Model.usesOpenAIPromptCacheOptionsById(canonical)) return true;
+	}
+	return Model.usesOpenAIPromptCacheOptionsById(model.id);
+}
+
+function applyOpenAiPromptCacheOptions(catalog: BuiltInModels, modelsDev: ModelsDevCatalog): void {
+	for (const [providerId, models] of Object.entries(catalog)) {
+		for (const model of Object.values(models ?? {})) {
+			if (model.protocol !== Model.KnownProviderEnum.openai) continue;
+			const source = modelsDev[providerId]?.models[model.id];
+			mergeCompat(model, {
+				supportsPromptCacheOptions: openAiSupportsPromptCacheOptions(model, source, modelsDev.openai),
+			});
+		}
+	}
+}
+
 //
 // Anthropic.
 function isAnthropicMessages(model: Model.Info): boolean {
@@ -456,7 +499,7 @@ function isAnthropicMessages(model: Model.Info): boolean {
 }
 
 // The Messages API rejects `temperature` on these.
-const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet)[-.]5|haiku-5[-.]5/;
+const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet|fable|mythos)[-.]5|haiku-5[-.]5/;
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
 	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
@@ -466,7 +509,7 @@ const ANTHROPIC_MID_CONVO_EFFORT =
 
 // Checked live against the Messages API: effort levels each adaptive family
 // accepts, and Sonnet 4.5's window, which is 1M only behind a beta header.
-function applyAnthropicMetadata(model: Model.Info): void {
+function applyAnthropicMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const id = model.id;
 	if (/sonnet-4[-.]5/.test(id)) model.contextWindow = 200_000;
 	// Not models.dev's efforts: Anthropic disables thinking by a toggle, not an effort of "none".
@@ -487,7 +530,9 @@ function applyAnthropicMetadata(model: Model.Info): void {
 			max: "max",
 		});
 	}
-	if (ANTHROPIC_NO_TEMPERATURE.test(id)) mergeCompat(model, { supportsTemperature: false });
+	if (source?.capabilities?.temperature === false || ANTHROPIC_NO_TEMPERATURE.test(id)) {
+		mergeCompat(model, { supportsTemperature: false });
+	}
 	// Other hosts are unverified; Copilot sets these in its own section.
 	if (model.provider.id === "anthropic" && ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES.test(id)) {
 		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsAdditionalTools: true });
@@ -546,20 +591,41 @@ function applyClaudeThinkingOff(catalog: BuiltInModels, modelsDev: ModelsDevCata
 
 //
 // Google.
-/** Unanchored: some hosts prefix the id, such as `google/gemini-4-hydrogen`. */
-function geminiMajorVersion(id: string): number | undefined {
-	const match = id.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
-	return match ? Number.parseInt(match[1]!, 10) : undefined;
-}
+// Checked live on the Gemini API: Gemma 4 rejects thinking levels low and medium, and budgets.
+const GEMMA_4_THINKING_LEVELS: ThinkingLevelMap = {
+	off: null,
+	minimal: "minimal",
+	low: null,
+	medium: null,
+	high: "high",
+};
 
-function applyGoogleThinkingMetadata(model: Model.Info): void {
+/**
+ * Gemini and Vertex API flags derived from models.dev thinking levels (catching versionless IDs
+ * and rolling aliases such as `gemini-helium`, `gemini-pro-latest`, `gemini-flash-latest`) and
+ * the model ID (catching versioned models models.dev lists without levels).
+ */
+function applyGoogleMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const id = model.id.toLowerCase();
-	const supportsThinkingLevel =
-		/gemini-3(?:\.\d+)?-(?:pro|flash)|gemma-?4/.test(id) ||
-		(geminiMajorVersion(id) ?? 0) >= 4 ||
-		id === "gemini-flash-latest" ||
-		id === "gemini-flash-lite-latest";
-	mergeCompat(model, { supportsThinkingLevel });
+	if (modelsDevEfforts(source)) {
+		applyEffortThinkingLevels(model, source);
+	} else if (/gemma-?4/.test(id)) {
+		mergeThinkingLevelMap(model, GEMMA_4_THINKING_LEVELS);
+	} else if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(id)) {
+		// Fallback when models.dev lists no efforts: these models cannot disable thinking or accept
+		// minimal. Expose supported levels to callers and let the shared clamp promote minimal to low.
+		mergeThinkingLevelMap(model, { off: "low", minimal: null });
+	}
+
+	const hasLevels = model.thinkingLevelMap !== undefined;
+	const supportsThinkingLevel = hasLevels || Model.usesGoogleThinkingLevelById(model.id);
+	const gemini3OrLater = Model.isGemini3OrLaterById(model.id) || (hasLevels && id.includes("gemini"));
+	mergeCompat(model, {
+		supportsThinkingLevel,
+		supportsStrictMode: gemini3OrLater,
+		supportsMultimodalToolResults: gemini3OrLater,
+		requiresThoughtSignatures: gemini3OrLater,
+	});
 	if (supportsThinkingLevel) return;
 
 	// Unknown budget-based families ask the provider to size thinking dynamically.
@@ -576,39 +642,18 @@ function applyGoogleThinkingMetadata(model: Model.Info): void {
 	};
 }
 
-// Checked live on the Gemini API: Gemma 4 rejects thinking levels low and medium, and budgets.
-const GEMMA_4_THINKING_LEVELS: ThinkingLevelMap = {
-	off: null,
-	minimal: "minimal",
-	low: null,
-	medium: null,
-	high: "high",
-};
-
 function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const isGoogle =
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
-	if (isGoogle) {
-		applyGoogleThinkingMetadata(model);
-		if (modelsDevEfforts(source)) applyEffortThinkingLevels(model, source);
-		else if (/gemma-?4/.test(model.id.toLowerCase())) mergeThinkingLevelMap(model, GEMMA_4_THINKING_LEVELS);
-		if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(model.id.toLowerCase())) {
-			// These models cannot disable thinking or accept minimal. Expose supported
-			// levels to callers and let the shared clamp promote minimal to low.
-			mergeThinkingLevelMap(model, { off: "low", minimal: null });
-		}
-	}
+	if (isGoogle) applyGoogleMetadata(model, source);
 	// Proxied Claude ids (Copilot) keep the effort aliases the Messages API takes.
-	if (model.id.includes("opus-4-6") || model.id.includes("opus-4.6")) {
-		mergeThinkingLevelMap(model, { xhigh: "max" });
-	}
 	if (model.id.includes("opus-4-7") || model.id.includes("opus-4.7")) {
 		mergeThinkingLevelMap(model, { xhigh: "xhigh" });
 	}
 	if (isOpenAiResponses(model)) applyOpenAiMetadata(model, source);
 	// By id, for every provider serving these GPT models.
 	if (supportsOpenAiXhigh(model)) mergeThinkingLevelMap(model, { xhigh: "xhigh" });
-	if (isAnthropicMessages(model)) applyAnthropicMetadata(model);
+	if (isAnthropicMessages(model)) applyAnthropicMetadata(model, source);
 }
 
 //
@@ -632,6 +677,7 @@ const OPENAI_CODEX_MODELS: ReadonlyArray<{ readonly id: string; readonly context
 	{ id: "gpt-6.1-terra", contextWindow: 500_000 },
 	{ id: "gpt-6.2-astra" },
 	{ id: "gpt-6.2-sol", contextWindow: 500_000 },
+	{ id: "gpt-6.3-astra" },
 ];
 // These Responses models take tools added mid-conversation as `additional_tools` items, on Codex
 // and through Copilot. GPT-5.5 and older put tools loaded that way in a namespace and reject
@@ -648,6 +694,7 @@ const OPENAI_ADDITIONAL_TOOLS_MODEL_IDS = new Set([
 	"gpt-6.1-terra",
 	"gpt-6.2-astra",
 	"gpt-6.2-sol",
+	"gpt-6.3-astra",
 ]);
 // These Responses models accept developer messages after the conversation has started.
 const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
@@ -659,12 +706,7 @@ const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 ]);
 // Copilot-served Responses models outside OpenAI's list that follow a developer message sent
 // mid-conversation. Following it is checked live; keeping the prompt cache with it is not.
-const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
-	"gpt-5.3-codex",
-	"mai-code-1.1-flash",
-	"mai-code-2",
-	"mai-code-2-flash",
-]);
+const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set(["gpt-5.3-codex", "mai-code-2", "mai-code-2-flash"]);
 // Checked live: the Codex backend accepts reasoning.effort "none" for these.
 const OPENAI_CODEX_NONE_REASONING_MODEL_IDS = new Set(["gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"]);
 
@@ -728,9 +770,7 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT = 1_000_000;
 // GitHub's "Models with extended capabilities" table lists these Copilot
 // models as supporting the extended 1 million token context window.
 const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
-	"claude-fable-5",
 	"claude-opus-4.8",
-	"claude-opus-5",
 	"claude-opus-5.5",
 	"claude-sonnet-5",
 	"gpt-5.3-codex",
@@ -743,7 +783,6 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 // Narrow corrections over models.dev metadata, not a catalog snapshot.
 const GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES: Record<string, ThinkingLevelMap> = {
 	"claude-opus-4.8": { minimal: "low" },
-	"claude-opus-5": { minimal: "low" },
 };
 
 /**
@@ -772,22 +811,20 @@ export function githubCopilotApiMethod(modelId: string): Model.APIMethodEnum {
 
 /**
  * Derive the level map from models.dev's listed efforts: a level maps to
- * itself only when the endpoint actually advertises it. `minimal` degrades to
- * `low` — the lowest effort every reasoning model accepts.
+ * itself only when the endpoint actually advertises it. On Responses and Chat,
+ * `off` maps to `"none"` only when listed; on Messages, Anthropic's own toggle
+ * decides `off`.
  */
 function githubCopilotThinkingLevels(model: ModelsDevModel, method: Model.APIMethodEnum): ThinkingLevelMap | undefined {
 	const listed = modelsDevEfforts(model);
 	const efforts = listed ? new Set(listed) : undefined;
 	const map: ThinkingLevelMap = {};
-	// Off is opt-in per model on Responses (Grok and MAI reject "none"); the chat route takes
-	// "none" only from a model that lists it.
-	if (method === Model.APIMethodEnum.responses) map.off = null;
-	if (method === Model.APIMethodEnum.chat) map.off = efforts?.has("none") ? "none" : null;
+	if (method === Model.APIMethodEnum.responses || method === Model.APIMethodEnum.chat) {
+		map.off = efforts?.has("none") ? "none" : null;
+	}
 	if (!efforts) return Object.keys(map).length > 0 ? map : undefined;
 
-	if (efforts.has("minimal")) map.minimal = "minimal";
-	else if (efforts.has("low")) map.minimal = "low";
-	for (const level of ["low", "medium", "high", "xhigh", "max"] as const) {
+	for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) {
 		map[level] = efforts.has(level) ? level : null;
 	}
 	return map;
@@ -800,8 +837,6 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (source.type !== "chat" || source.capabilities?.tools?.supported !== true) continue;
 		if (source.status === "deprecated") continue;
 		if (MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${GITHUB_COPILOT_PROVIDER_ID}/${id}`)) continue;
-		// The chat-latest alias races the Responses route for gpt-5 models.
-		if (id === "gpt-5-chat-latest") continue;
 
 		const base = applyModification(GITHUB_COPILOT_PROVIDER_ID, provider, source);
 		if (!base) continue;
@@ -860,7 +895,6 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.responses && OPENAI_ADDITIONAL_TOOLS_MODEL_IDS.has(id)) {
 			mergeCompat(info, { supportsAdditionalTools: true });
 		}
-		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { off: null, minimal: "low" });
 		if (id.includes("fable-5")) mergeThinkingLevelMap(info, { xhigh: "xhigh", max: "max" });
 
 		const levels = githubCopilotThinkingLevels(source, method);
@@ -868,13 +902,9 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (method === Model.APIMethodEnum.chat && modelsDevEfforts(source)) {
 			mergeCompat(info, { supportsReasoningEffort: true });
 		}
+		if (id.startsWith("gpt-5")) mergeThinkingLevelMap(info, { minimal: "low" });
 		const override = GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES[id];
 		if (override) mergeThinkingLevelMap(info, override);
-		// Copilot forwards reasoning.effort to OpenAI unchanged, so the GPT models OpenAI lets
-		// turn reasoning off take "none" here too (checked live).
-		if (method === Model.APIMethodEnum.responses && openAiAcceptsNoReasoning(id)) {
-			mergeThinkingLevelMap(info, { off: "none" });
-		}
 
 		models[id] = info;
 	}
@@ -918,6 +948,7 @@ export function buildCatalog(sources: Sources): BuiltInModels {
 		...(copilotProvider ? { [GITHUB_COPILOT_PROVIDER_ID]: githubCopilotBuiltInModels(copilotProvider) } : {}),
 	};
 	applyClaudeThinkingOff(catalog, sources.modelsDev);
+	applyOpenAiPromptCacheOptions(catalog, sources.modelsDev);
 	return sortKeys(
 		Object.fromEntries(Object.entries(catalog).filter(([, models]) => Object.keys(models ?? {}).length > 0)),
 	) as BuiltInModels;

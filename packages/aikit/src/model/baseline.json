@@ -10,7 +10,8 @@
       "compat": {
         "forceAdaptiveThinking": true,
         "supportsAdditionalTools": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsTemperature": false
       },
       "contextWindow": 1000000,
       "cost": {
@@ -299,8 +300,7 @@
       "providerOptionsKey": "anthropic",
       "reasoning": true,
       "thinkingLevelMap": {
-        "max": "max",
-        "xhigh": "max"
+        "max": "max"
       }
     },
     "claude-opus-4-7": {
@@ -625,6 +625,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.5,
@@ -656,469 +659,6 @@
       "providerOptionsKey": "openai",
       "reasoning": true
     },
-    "gpt-4.1": {
-      "api": {
-        "id": "gpt-4.1",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 1047576,
-      "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 8,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.75
-        }
-      },
-      "id": "gpt-4.1",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 32768,
-      "name": "GPT-4.1",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-4.1-mini": {
-      "api": {
-        "id": "gpt-4.1-mini",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 1047576,
-      "cost": {
-        "cacheRead": 0.1,
-        "cacheWrite": 0,
-        "input": 0.4,
-        "output": 1.6,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.75
-        }
-      },
-      "id": "gpt-4.1-mini",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 32768,
-      "name": "GPT-4.1 mini",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-4o": {
-      "api": {
-        "id": "gpt-4o",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 1.25,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.7
-        }
-      },
-      "id": "gpt-4o",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-4o",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-4o-2024-08-06": {
-      "api": {
-        "id": "gpt-4o-2024-08-06",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 1.25,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-4o-2024-08-06",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-4o (2024-08-06)",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-4o-2024-11-20": {
-      "api": {
-        "id": "gpt-4o-2024-11-20",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 1.25,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-4o-2024-11-20",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-4o (2024-11-20)",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-4o-mini": {
-      "api": {
-        "id": "gpt-4o-mini",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 128000,
-      "cost": {
-        "cacheRead": 0.075,
-        "cacheWrite": 0,
-        "input": 0.15,
-        "output": 0.6,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.666667
-        }
-      },
-      "id": "gpt-4o-mini",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 16384,
-      "name": "GPT-4o mini",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": false
-    },
-    "gpt-5": {
-      "api": {
-        "id": "gpt-5",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.125,
-        "cacheWrite": 0,
-        "input": 1.25,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "gpt-5-mini": {
-      "api": {
-        "id": "gpt-5-mini",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.025,
-        "cacheWrite": 0,
-        "input": 0.25,
-        "output": 2,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.8
-        }
-      },
-      "id": "gpt-5-mini",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5 Mini",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "gpt-5-nano": {
-      "api": {
-        "id": "gpt-5-nano",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.005,
-        "cacheWrite": 0,
-        "input": 0.05,
-        "output": 0.4,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5-nano",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5 Nano",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "gpt-5-pro": {
-      "api": {
-        "id": "gpt-5-pro",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 15,
-        "output": 120,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5 Pro",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": null,
-        "max": null,
-        "medium": null,
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "gpt-5.1": {
-      "api": {
-        "id": "gpt-5.1",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.125,
-        "cacheWrite": 0,
-        "input": 1.25,
-        "output": 10,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5.1",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5.1",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": "none",
-        "xhigh": null
-      }
-    },
     "gpt-5.2": {
       "api": {
         "id": "gpt-5.2",
@@ -1126,6 +666,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.175,
@@ -1173,6 +716,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0,
@@ -1213,53 +759,6 @@
         "xhigh": "xhigh"
       }
     },
-    "gpt-5.3-codex": {
-      "api": {
-        "id": "gpt-5.3-codex",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.175,
-        "cacheWrite": 0,
-        "input": 1.75,
-        "output": 14,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5.3-codex",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5.3 Codex",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": "none",
-        "xhigh": "xhigh"
-      }
-    },
     "gpt-5.4": {
       "api": {
         "id": "gpt-5.4",
@@ -1268,7 +767,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 272000,
       "cost": {
@@ -1327,7 +827,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 400000,
       "cost": {
@@ -1369,53 +870,6 @@
         "xhigh": "xhigh"
       }
     },
-    "gpt-5.4-nano": {
-      "api": {
-        "id": "gpt-5.4-nano",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0.02,
-        "cacheWrite": 0,
-        "input": 0.2,
-        "output": 1.25,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "gpt-5.4-nano",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 128000,
-      "name": "GPT-5.4 nano",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": "none",
-        "xhigh": "xhigh"
-      }
-    },
     "gpt-5.4-pro": {
       "api": {
         "id": "gpt-5.4-pro",
@@ -1424,7 +878,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 1050000,
       "cost": {
@@ -1483,7 +938,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 272000,
       "cost": {
@@ -1541,6 +997,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0,
@@ -1597,6 +1056,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 1.25,
@@ -1633,7 +1095,7 @@
         "max": "max",
         "medium": "medium",
         "minimal": null,
-        "off": null,
+        "off": "none",
         "xhigh": "xhigh"
       }
     },
@@ -1645,7 +1107,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1704,7 +1167,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1763,7 +1227,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1823,7 +1288,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1882,6 +1348,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 1,
@@ -1938,6 +1407,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 2,
@@ -1996,7 +1468,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2047,6 +1520,65 @@
         "xhigh": "xhigh"
       }
     },
+    "gpt-6-luna-healthcare": {
+      "api": {
+        "id": "gpt-6-luna-healthcare",
+        "method": "responses",
+        "url": "https://api.openai.com/v1"
+      },
+      "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125,
+        "input": 0.1,
+        "output": 0.5,
+        "serviceTierMultipliers": {
+          "flex": 0.5,
+          "priority": 2
+        },
+        "tiers": [
+          {
+            "cacheRead": 0.02,
+            "cacheWrite": 0.25,
+            "input": 0.2,
+            "inputTokensAbove": 272000,
+            "output": 0.75
+          }
+        ]
+      },
+      "id": "gpt-6-luna-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 128000,
+      "name": "GPT-6 Luna Healthcare",
+      "npm": "@ai-sdk/openai",
+      "protocol": "openai",
+      "provider": {
+        "env": [
+          "OPENAI_API_KEY"
+        ],
+        "id": "openai",
+        "name": "OpenAI",
+        "source": "api"
+      },
+      "providerOptionsKey": "openai",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      }
+    },
     "gpt-6-sol": {
       "api": {
         "id": "gpt-6-sol",
@@ -2056,7 +1588,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2116,7 +1649,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2175,6 +1709,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0.1,
@@ -2233,7 +1770,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2284,6 +1822,65 @@
         "xhigh": "xhigh"
       }
     },
+    "gpt-6.1-terra-healthcare": {
+      "api": {
+        "id": "gpt-6.1-terra-healthcare",
+        "method": "responses",
+        "url": "https://api.openai.com/v1"
+      },
+      "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.05,
+        "cacheWrite": 1.25,
+        "input": 1,
+        "output": 5,
+        "serviceTierMultipliers": {
+          "flex": 0.5,
+          "priority": 2
+        },
+        "tiers": [
+          {
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "input": 2,
+            "inputTokensAbove": 272000,
+            "output": 7.5
+          }
+        ]
+      },
+      "id": "gpt-6.1-terra-healthcare",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 128000,
+      "name": "GPT-6.1 Terra Healthcare",
+      "npm": "@ai-sdk/openai",
+      "protocol": "openai",
+      "provider": {
+        "env": [
+          "OPENAI_API_KEY"
+        ],
+        "id": "openai",
+        "name": "OpenAI",
+        "source": "api"
+      },
+      "providerOptionsKey": "openai",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      }
+    },
     "gpt-6.2-astra": {
       "api": {
         "id": "gpt-6.2-astra",
@@ -2293,7 +1890,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2351,6 +1949,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0.4,
@@ -2409,7 +2010,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -2467,6 +2069,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0.1,
@@ -2516,40 +2121,45 @@
         "xhigh": "xhigh"
       }
     },
-    "gpt-daybreak-blue-latest": {
+    "gpt-6.3-astra": {
       "api": {
-        "id": "gpt-daybreak-blue-latest",
+        "id": "gpt-6.3-astra",
         "method": "responses",
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 1050000,
+      "compat": {
+        "supportsMidConvoEffort": true,
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
+      },
+      "contextWindow": 272000,
       "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 6.25,
-        "input": 5,
-        "output": 30,
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
         "serviceTierMultipliers": {
           "flex": 0.5,
           "priority": 2
         },
         "tiers": [
           {
-            "cacheRead": 1,
-            "cacheWrite": 12.5,
-            "input": 10,
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
             "inputTokensAbove": 272000,
-            "output": 45
+            "output": 60
           }
         ]
       },
-      "id": "gpt-daybreak-blue-latest",
+      "id": "gpt-6.3-astra",
       "input": [
         "text",
         "image"
       ],
       "maxTokens": 128000,
-      "name": "Daybreak Blue",
+      "name": "GPT-6.3 Astra",
       "npm": "@ai-sdk/openai",
       "protocol": "openai",
       "provider": {
@@ -2568,35 +2178,47 @@
         "max": "max",
         "medium": "medium",
         "minimal": null,
-        "off": "none",
+        "off": null,
         "xhigh": "xhigh"
       }
     },
-    "gpt-daybreak-red-latest": {
+    "gpt-6.3-astra-healthcare": {
       "api": {
-        "id": "gpt-daybreak-red-latest",
+        "id": "gpt-6.3-astra-healthcare",
         "method": "responses",
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 400000,
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
+      "contextWindow": 1050000,
       "cost": {
-        "cacheRead": 1.25,
-        "cacheWrite": 15.625,
-        "input": 12.5,
-        "output": 75,
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
         "serviceTierMultipliers": {
           "flex": 0.5,
           "priority": 2
-        }
+        },
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
       },
-      "id": "gpt-daybreak-red-latest",
+      "id": "gpt-6.3-astra-healthcare",
       "input": [
         "text",
         "image"
       ],
       "maxTokens": 128000,
-      "name": "Daybreak Red",
+      "name": "GPT-6.3 Astra Healthcare",
       "npm": "@ai-sdk/openai",
       "protocol": "openai",
       "provider": {
@@ -2615,102 +2237,8 @@
         "max": "max",
         "medium": "medium",
         "minimal": null,
-        "off": "none",
+        "off": null,
         "xhigh": "xhigh"
-      }
-    },
-    "o3": {
-      "api": {
-        "id": "o3",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 8,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 1.75
-        }
-      },
-      "id": "o3",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 100000,
-      "name": "o3",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "o3-pro": {
-      "api": {
-        "id": "o3-pro",
-        "method": "responses",
-        "url": "https://api.openai.com/v1"
-      },
-      "baseUrl": "https://api.openai.com/v1",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 20,
-        "output": 80,
-        "serviceTierMultipliers": {
-          "flex": 0.5,
-          "priority": 2
-        }
-      },
-      "id": "o3-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 100000,
-      "name": "o3-pro",
-      "npm": "@ai-sdk/openai",
-      "protocol": "openai",
-      "provider": {
-        "env": [
-          "OPENAI_API_KEY"
-        ],
-        "id": "openai",
-        "name": "OpenAI",
-        "source": "api"
-      },
-      "providerOptionsKey": "openai",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": null,
-        "off": null,
-        "xhigh": null
       }
     }
   },
@@ -2943,6 +2471,42 @@
         "off": null
       }
     },
+    "amazon/ergo-1.0:tee": {
+      "api": {
+        "id": "amazon/ergo-1.0:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.028475,
+        "cacheWrite": 0,
+        "input": 0.85,
+        "output": 2.65
+      },
+      "id": "amazon/ergo-1.0:tee",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 131072,
+      "name": "Amazon Ergo (TEE)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "off": null
+      }
+    },
     "amazon/nova-2-lite-v1": {
       "api": {
         "id": "amazon/nova-2-lite-v1",
@@ -3031,40 +2595,6 @@
       ],
       "maxTokens": 5120,
       "name": "Amazon: Nova Micro 1.0",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
-    "amazon/nova-premier-v1": {
-      "api": {
-        "id": "amazon/nova-premier-v1",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1000000,
-      "cost": {
-        "cacheRead": 0.625,
-        "cacheWrite": 0,
-        "input": 2.5,
-        "output": 12.5
-      },
-      "id": "amazon/nova-premier-v1",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 32000,
-      "name": "Amazon: Nova Premier 1.0",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -3751,16 +3281,7 @@
         "cacheRead": 0.3,
         "cacheWrite": 3.75,
         "input": 3,
-        "output": 15,
-        "tiers": [
-          {
-            "cacheRead": 0.6,
-            "cacheWrite": 7.5,
-            "input": 6,
-            "inputTokensAbove": 200000,
-            "output": 22.5
-          }
-        ]
+        "output": 15
       },
       "id": "anthropic/claude-sonnet-4.5",
       "input": [
@@ -3911,26 +3432,26 @@
         "xhigh": "xhigh"
       }
     },
-    "baidu/ernie-5.5-flash-preview:free": {
+    "baidu/ernie-5.5-flash-preview": {
       "api": {
-        "id": "baidu/ernie-5.5-flash-preview:free",
+        "id": "baidu/ernie-5.5-flash-preview",
         "method": "languageModel",
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1024000,
       "cost": {
-        "cacheRead": 0,
+        "cacheRead": 0.028,
         "cacheWrite": 0,
-        "input": 0,
-        "output": 0
+        "input": 0.28,
+        "output": 1.13
       },
-      "id": "baidu/ernie-5.5-flash-preview:free",
+      "id": "baidu/ernie-5.5-flash-preview",
       "input": [
         "text"
       ],
       "maxTokens": 921600,
-      "name": "Baidu: ERNIE-5.5-Flash-Preview (free)",
+      "name": "Baidu: ERNIE-5.5-Flash-Preview",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -4476,10 +3997,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 163840,
       "cost": {
-        "cacheRead": 0.14,
+        "cacheRead": 0.13,
         "cacheWrite": 0,
-        "input": 0.259,
-        "output": 0.8
+        "input": 0.26,
+        "output": 0.38
       },
       "id": "deepseek/deepseek-v3.2",
       "input": [
@@ -4584,16 +4105,16 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.035,
+        "cacheRead": 0.015,
         "cacheWrite": 0,
-        "input": 0.0458,
-        "output": 0.27
+        "input": 0.06,
+        "output": 0.18
       },
       "id": "deepseek/deepseek-v4-flash-0731",
       "input": [
         "text"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 384000,
       "name": "DeepSeek: DeepSeek V4 Flash 0731",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -4669,10 +4190,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.23,
+        "cacheRead": 0.2,
         "cacheWrite": 0,
-        "input": 0.44292,
-        "output": 1.5356
+        "input": 0.881228,
+        "output": 1.5082
       },
       "id": "deepseek/deepseek-v4-pro",
       "input": [
@@ -4711,10 +4232,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.13,
+        "cacheRead": 0.022,
         "cacheWrite": 0,
-        "input": 0.1307,
-        "output": 4.4
+        "input": 0.66,
+        "output": 1.98
       },
       "id": "deepseek/deepseek-v4-pro-0813",
       "input": [
@@ -4755,7 +4276,7 @@
       "cost": {
         "cacheRead": 0.018,
         "cacheWrite": 0,
-        "input": 0.0503,
+        "input": 0.05,
         "output": 0.48
       },
       "id": "deepseek/deepseek-v4.1-flash",
@@ -4796,17 +4317,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.001,
+        "cacheRead": 0.00294,
         "cacheWrite": 0,
-        "input": 0.02,
-        "output": 0.2
+        "input": 0.098,
+        "output": 0.294
       },
       "id": "deepseek/deepseek-v4.1-flash-1017",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 384000,
+      "maxTokens": 393216,
       "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -4851,6 +4372,92 @@
       ],
       "maxTokens": 943718,
       "name": "DeepSeek: DeepSeek V4.1 Flash 1017 (TEE)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      }
+    },
+    "deepseek/deepseek-v4.1-flash-1214": {
+      "api": {
+        "id": "deepseek/deepseek-v4.1-flash-1214",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.0165,
+        "cacheWrite": 0,
+        "input": 0.034,
+        "output": 0.6
+      },
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 943718,
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      }
+    },
+    "deepseek/deepseek-v4.1-flash-1214:tee": {
+      "api": {
+        "id": "deepseek/deepseek-v4.1-flash-1214:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.077,
+        "cacheWrite": 0,
+        "input": 0.55,
+        "output": 1.4
+      },
+      "id": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 393216,
+      "name": "DeepSeek: DeepSeek V4.1 Flash 1214 (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -5525,7 +5132,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.2,
-        "cacheWrite": 0.375,
+        "cacheWrite": 0,
         "input": 4,
         "output": 20
       },
@@ -5568,7 +5175,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.2,
-        "cacheWrite": 0.375,
+        "cacheWrite": 0,
         "input": 4,
         "output": 20
       },
@@ -5611,7 +5218,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.075,
-        "cacheWrite": 0.083333,
+        "cacheWrite": 0,
         "input": 1.5,
         "output": 7.5
       },
@@ -5654,7 +5261,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.15,
-        "cacheWrite": 0.083333,
+        "cacheWrite": 0,
         "input": 3,
         "output": 15
       },
@@ -5687,6 +5294,49 @@
         "xhigh": "xhigh"
       }
     },
+    "google/gemini-helium": {
+      "api": {
+        "id": "google/gemini-helium",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.075,
+        "cacheWrite": 0,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "id": "google/gemini-helium",
+      "input": [
+        "image",
+        "text"
+      ],
+      "maxTokens": 65536,
+      "name": "Google: Gemini Helium",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": "minimal",
+        "off": null,
+        "xhigh": "xhigh"
+      }
+    },
     "google/gemini-nano-banana-2.1": {
       "api": {
         "id": "google/gemini-nano-banana-2.1",
@@ -5708,6 +5358,49 @@
       ],
       "maxTokens": 58982,
       "name": "Google: Nano Banana 2.1",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": null,
+        "max": null,
+        "medium": null,
+        "minimal": "minimal",
+        "off": "none",
+        "xhigh": null
+      }
+    },
+    "google/gemini-nano-banana-3": {
+      "api": {
+        "id": "google/gemini-nano-banana-3",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 131072,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 1.5,
+        "output": 7.5
+      },
+      "id": "google/gemini-nano-banana-3",
+      "input": [
+        "image",
+        "text"
+      ],
+      "maxTokens": 65536,
+      "name": "Google: Nano Banana 3",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -5807,10 +5500,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.0375,
+        "cacheRead": 0.028125,
         "cacheWrite": 0,
-        "input": 0.0675,
-        "output": 0.225
+        "input": 0.05625,
+        "output": 0.16875
       },
       "id": "google/gemma-4-26b-a4b-it",
       "input": [
@@ -5853,6 +5546,40 @@
       ],
       "maxTokens": 32768,
       "name": "Google: Gemma 4 26B A4B  (free)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
+    "google/gemma-4-26b-a4b-it:tee": {
+      "api": {
+        "id": "google/gemma-4-26b-a4b-it:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.00864,
+        "cacheWrite": 0,
+        "input": 0.032,
+        "output": 0.117
+      },
+      "id": "google/gemma-4-26b-a4b-it:tee",
+      "input": [
+        "image",
+        "text"
+      ],
+      "maxTokens": 235929,
+      "name": "Google: Gemma 4 26B A4B  (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -5921,6 +5648,40 @@
       ],
       "maxTokens": 32768,
       "name": "Google: Gemma 4 31B (free)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
+    "google/gemma-4-31b-it:tee": {
+      "api": {
+        "id": "google/gemma-4-31b-it:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.05664,
+        "cacheWrite": 0,
+        "input": 0.096,
+        "output": 0.296
+      },
+      "id": "google/gemma-4-31b-it:tee",
+      "input": [
+        "image",
+        "text"
+      ],
+      "maxTokens": 235929,
+      "name": "Google: Gemma 4 31B (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -6009,40 +5770,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": true
     },
-    "inclusionai/ling-3.0-flash-vl": {
-      "api": {
-        "id": "inclusionai/ling-3.0-flash-vl",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 131072,
-      "cost": {
-        "cacheRead": 0.012,
-        "cacheWrite": 0,
-        "input": 0.06,
-        "output": 0.18
-      },
-      "id": "inclusionai/ling-3.0-flash-vl",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 32768,
-      "name": "inclusionAI: Ling 3.0 Flash VL",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true
-    },
     "inclusionai/ling-3.1-flash": {
       "api": {
         "id": "inclusionai/ling-3.1-flash",
@@ -6052,10 +5779,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.06,
+        "cacheRead": 0.015,
         "cacheWrite": 0,
-        "input": 0.3,
-        "output": 0.9
+        "input": 0.075,
+        "output": 0.225
       },
       "id": "inclusionai/ling-3.1-flash",
       "input": [
@@ -6110,6 +5837,40 @@
       "providerOptionsKey": "openrouter",
       "reasoning": true
     },
+    "inclusionai/ling-3.2-flash": {
+      "api": {
+        "id": "inclusionai/ling-3.2-flash",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.06,
+        "cacheWrite": 0,
+        "input": 0.3,
+        "output": 0.9
+      },
+      "id": "inclusionai/ling-3.2-flash",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 235929,
+      "name": "inclusionAI: Ling 3.2 Flash",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
     "inclusionai/lingsante-3.1-air-vl": {
       "api": {
         "id": "inclusionai/lingsante-3.1-air-vl",
@@ -6119,10 +5880,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 131072,
       "cost": {
-        "cacheRead": 0.012,
+        "cacheRead": 0.024,
         "cacheWrite": 0,
-        "input": 0.06,
-        "output": 0.18
+        "input": 0.12,
+        "output": 0.36
       },
       "id": "inclusionai/lingsante-3.1-air-vl",
       "input": [
@@ -6495,6 +6256,92 @@
         "xhigh": "xhigh"
       }
     },
+    "meta/muse-ember-1.1": {
+      "api": {
+        "id": "meta/muse-ember-1.1",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.002,
+        "cacheWrite": 0,
+        "input": 0.07,
+        "output": 0.35
+      },
+      "id": "meta/muse-ember-1.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 943718,
+      "name": "Meta: Muse Ember 1.1",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": "minimal",
+        "off": null,
+        "xhigh": "xhigh"
+      }
+    },
+    "meta/muse-glimmer-1.5": {
+      "api": {
+        "id": "meta/muse-glimmer-1.5",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.04,
+        "cacheWrite": 0,
+        "input": 0.3,
+        "output": 1.2
+      },
+      "id": "meta/muse-glimmer-1.5",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 943718,
+      "name": "Meta: Muse Glimmer 1.5",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      }
+    },
     "meta/muse-glimmer-30b": {
       "api": {
         "id": "meta/muse-glimmer-30b",
@@ -6624,49 +6471,6 @@
         "xhigh": "xhigh"
       }
     },
-    "meta/muse-spark-1.2-contributor": {
-      "api": {
-        "id": "meta/muse-spark-1.2-contributor",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0.002,
-        "cacheWrite": 0,
-        "input": 0.1,
-        "output": 0.2
-      },
-      "id": "meta/muse-spark-1.2-contributor",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 943718,
-      "name": "Meta: Muse Spark 1.2 Contributor",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": "xhigh"
-      }
-    },
     "meta/muse-spark-1.3": {
       "api": {
         "id": "meta/muse-spark-1.3",
@@ -6688,49 +6492,6 @@
       ],
       "maxTokens": 943718,
       "name": "Meta: Muse Spark 1.3",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": "max",
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": null,
-        "xhigh": "xhigh"
-      }
-    },
-    "meta/muse-spark-1.3-contributor": {
-      "api": {
-        "id": "meta/muse-spark-1.3-contributor",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0.002,
-        "cacheWrite": 0,
-        "input": 0.1,
-        "output": 0.2
-      },
-      "id": "meta/muse-spark-1.3-contributor",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 943718,
-      "name": "Meta: Muse Spark 1.3 Contributor",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -7064,39 +6825,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": false
     },
-    "mistralai/devstral-2512": {
-      "api": {
-        "id": "mistralai/devstral-2512",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 262144,
-      "cost": {
-        "cacheRead": 0.04,
-        "cacheWrite": 0,
-        "input": 0.4,
-        "output": 2
-      },
-      "id": "mistralai/devstral-2512",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 209715,
-      "name": "Mistral: Devstral 2 2512",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
     "mistralai/ministral-14b-2512": {
       "api": {
         "id": "mistralai/ministral-14b-2512",
@@ -7199,26 +6927,27 @@
       "providerOptionsKey": "openrouter",
       "reasoning": false
     },
-    "mistralai/mistral-large": {
+    "mistralai/mistral-5-flash": {
       "api": {
-        "id": "mistralai/mistral-large",
+        "id": "mistralai/mistral-5-flash",
         "method": "languageModel",
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 128000,
+      "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.2,
+        "cacheRead": 0.01,
         "cacheWrite": 0,
-        "input": 2,
-        "output": 6
+        "input": 0.084,
+        "output": 0.24
       },
-      "id": "mistralai/mistral-large",
+      "id": "mistralai/mistral-5-flash",
       "input": [
-        "text"
+        "text",
+        "image"
       ],
-      "maxTokens": 102400,
-      "name": "Mistral Large",
+      "maxTokens": 262144,
+      "name": "Mistral: Mistral 5 Flash",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -7230,28 +6959,38 @@
         "source": "api"
       },
       "providerOptionsKey": "openrouter",
-      "reasoning": false
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      }
     },
-    "mistralai/mistral-large-2407": {
+    "mistralai/mistral-5-nano": {
       "api": {
-        "id": "mistralai/mistral-large-2407",
+        "id": "mistralai/mistral-5-nano",
         "method": "languageModel",
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 131072,
+      "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.2,
+        "cacheRead": 0.005,
         "cacheWrite": 0,
-        "input": 2,
-        "output": 6
+        "input": 0.042,
+        "output": 0.12
       },
-      "id": "mistralai/mistral-large-2407",
+      "id": "mistralai/mistral-5-nano",
       "input": [
-        "text"
+        "text",
+        "image"
       ],
-      "maxTokens": 104857,
-      "name": "Mistral Large 2407",
+      "maxTokens": 262144,
+      "name": "Mistral: Mistral 5 Nano",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -7263,7 +7002,16 @@
         "source": "api"
       },
       "providerOptionsKey": "openrouter",
-      "reasoning": false
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      }
     },
     "mistralai/mistral-large-2512": {
       "api": {
@@ -7418,39 +7166,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": false
     },
-    "mistralai/mistral-saba": {
-      "api": {
-        "id": "mistralai/mistral-saba",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 32768,
-      "cost": {
-        "cacheRead": 0.02,
-        "cacheWrite": 0,
-        "input": 0.2,
-        "output": 0.6
-      },
-      "id": "mistralai/mistral-saba",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 26214,
-      "name": "Mistral: Saba",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
     "mistralai/mistral-small-2603": {
       "api": {
         "id": "mistralai/mistral-small-2603",
@@ -7562,39 +7277,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": false
     },
-    "mistralai/mixtral-8x22b-instruct": {
-      "api": {
-        "id": "mistralai/mixtral-8x22b-instruct",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 65536,
-      "cost": {
-        "cacheRead": 0.2,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 6
-      },
-      "id": "mistralai/mixtral-8x22b-instruct",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 52428,
-      "name": "Mistral: Mixtral 8x22B Instruct",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
     "mistralai/voxtral-small-24b-2507": {
       "api": {
         "id": "mistralai/voxtral-small-24b-2507",
@@ -7671,10 +7353,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.16,
+        "cacheRead": 0.15,
         "cacheWrite": 0,
-        "input": 0.95,
-        "output": 4
+        "input": 0.65,
+        "output": 3.41
       },
       "id": "moonshotai/kimi-k2.6",
       "input": [
@@ -7783,20 +7465,63 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
+      "contextWindow": 770000,
       "cost": {
-        "cacheRead": 0.18,
+        "cacheRead": 0.155,
         "cacheWrite": 0,
-        "input": 0.253,
-        "output": 8.8
+        "input": 0.207,
+        "output": 8.1
       },
       "id": "moonshotai/kimi-k3.1-pro",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 693000,
       "name": "MoonshotAI: Kimi K3.1 Pro",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      }
+    },
+    "moonshotai/kimi-k3:tee": {
+      "api": {
+        "id": "moonshotai/kimi-k3:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.140045,
+        "cacheWrite": 0,
+        "input": 1.85,
+        "output": 9.5
+      },
+      "id": "moonshotai/kimi-k3:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 65535,
+      "name": "MoonshotAI: Kimi K3 (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -7839,6 +7564,40 @@
       ],
       "maxTokens": 235929,
       "name": "Motif Technologies: Motif 3",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
+    "nex-agi/nex-ic": {
+      "api": {
+        "id": "nex-agi/nex-ic",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.012,
+        "cacheWrite": 0,
+        "input": 0.6,
+        "output": 2.4
+      },
+      "id": "nex-agi/nex-ic",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 235929,
+      "name": "Nex AGI: Nex-IC",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -7970,10 +7729,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.1,
+        "cacheRead": 0.06,
         "cacheWrite": 0,
-        "input": 0.5,
-        "output": 2.15
+        "input": 0.3,
+        "output": 1.2
       },
       "id": "nvidia/nemotron-3-ultra-550b-a55b",
       "input": [
@@ -8054,16 +7813,16 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.03,
+        "cacheRead": 0.01,
         "cacheWrite": 0,
-        "input": 0.06,
-        "output": 0.16
+        "input": 0.02,
+        "output": 0.096
       },
       "id": "nvidia/nemotron-3.5-lightning",
       "input": [
         "text"
       ],
-      "maxTokens": 32768,
+      "maxTokens": 65536,
       "name": "NVIDIA: Nemotron 3.5 Lightning",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -8178,105 +7937,6 @@
       },
       "providerOptionsKey": "openrouter",
       "reasoning": true
-    },
-    "openai/gpt-3.5-turbo-0613": {
-      "api": {
-        "id": "openai/gpt-3.5-turbo-0613",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 4095,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 1,
-        "output": 2
-      },
-      "id": "openai/gpt-3.5-turbo-0613",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 3685,
-      "name": "OpenAI: GPT-3.5 Turbo (older v0613)",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
-    "openai/gpt-3.5-turbo-16k": {
-      "api": {
-        "id": "openai/gpt-3.5-turbo-16k",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 16385,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 3,
-        "output": 4
-      },
-      "id": "openai/gpt-3.5-turbo-16k",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 4096,
-      "name": "OpenAI: GPT-3.5 Turbo 16k",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
-    },
-    "openai/gpt-4": {
-      "api": {
-        "id": "openai/gpt-4",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 8191,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 30,
-        "output": 60
-      },
-      "id": "openai/gpt-4",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 4096,
-      "name": "OpenAI: GPT-4",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": false
     },
     "openai/gpt-4.1": {
       "api": {
@@ -8636,7 +8296,7 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 400000,
       "cost": {
-        "cacheRead": 0.025,
+        "cacheRead": 0.03,
         "cacheWrite": 0,
         "input": 0.25,
         "output": 2
@@ -8646,7 +8306,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 128000,
+      "maxTokens": 360000,
       "name": "OpenAI: GPT-5 Mini",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -8679,7 +8339,7 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 400000,
       "cost": {
-        "cacheRead": 0.005,
+        "cacheRead": 0.01,
         "cacheWrite": 0,
         "input": 0.05,
         "output": 0.4
@@ -8689,7 +8349,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 128000,
+      "maxTokens": 360000,
       "name": "OpenAI: GPT-5 Nano",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -8709,49 +8369,6 @@
         "max": null,
         "medium": "medium",
         "minimal": "minimal",
-        "off": null,
-        "xhigh": null
-      }
-    },
-    "openai/gpt-5-pro": {
-      "api": {
-        "id": "openai/gpt-5-pro",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 400000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 15,
-        "output": 120
-      },
-      "id": "openai/gpt-5-pro",
-      "input": [
-        "image",
-        "text"
-      ],
-      "maxTokens": 128000,
-      "name": "OpenAI: GPT-5 Pro",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": null,
-        "max": null,
-        "medium": null,
-        "minimal": null,
         "off": null,
         "xhigh": null
       }
@@ -10520,6 +10137,58 @@
         "xhigh": "xhigh"
       }
     },
+    "openai/gpt-6.3-astra": {
+      "api": {
+        "id": "openai/gpt-6.3-astra",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1050000,
+      "cost": {
+        "cacheRead": 0.4,
+        "cacheWrite": 10,
+        "input": 8,
+        "output": 40,
+        "tiers": [
+          {
+            "cacheRead": 0.8,
+            "cacheWrite": 20,
+            "input": 16,
+            "inputTokensAbove": 272000,
+            "output": 60
+          }
+        ]
+      },
+      "id": "openai/gpt-6.3-astra",
+      "input": [
+        "image",
+        "text"
+      ],
+      "maxTokens": 128000,
+      "name": "OpenAI: GPT-6.3 Astra",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": null,
+        "off": null,
+        "xhigh": "xhigh"
+      }
+    },
     "openai/gpt-audio": {
       "api": {
         "id": "openai/gpt-audio",
@@ -10629,10 +10298,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 131072,
       "cost": {
-        "cacheRead": 0,
+        "cacheRead": 0.0185,
         "cacheWrite": 0,
-        "input": 0.09,
-        "output": 0.36
+        "input": 0.037,
+        "output": 0.17
       },
       "id": "openai/gpt-oss-120b",
       "input": [
@@ -10671,16 +10340,16 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 131072,
       "cost": {
-        "cacheRead": 0.09,
+        "cacheRead": 0.03,
         "cacheWrite": 0,
-        "input": 0.17,
-        "output": 0.36
+        "input": 0.03,
+        "output": 0.13
       },
       "id": "openai/gpt-oss-20b",
       "input": [
         "text"
       ],
-      "maxTokens": 65536,
+      "maxTokens": 117964,
       "name": "OpenAI: gpt-oss-20b",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -10740,80 +10409,6 @@
         "off": null
       }
     },
-    "openai/o3": {
-      "api": {
-        "id": "openai/o3",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0.5,
-        "cacheWrite": 0,
-        "input": 2,
-        "output": 8
-      },
-      "id": "openai/o3",
-      "input": [
-        "image",
-        "text"
-      ],
-      "maxTokens": 100000,
-      "name": "OpenAI: o3",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      }
-    },
-    "openai/o3-pro": {
-      "api": {
-        "id": "openai/o3-pro",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 200000,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 20,
-        "output": 80
-      },
-      "id": "openai/o3-pro",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 100000,
-      "name": "OpenAI: o3 Pro",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "off": null
-      }
-    },
     "openrouter/auto": {
       "api": {
         "id": "openrouter/auto",
@@ -10833,7 +10428,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 4096,
+      "maxTokens": 65536,
       "name": "Auto Router",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -10867,7 +10462,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 128000,
+      "maxTokens": 65536,
       "name": "Auto Router (Beta)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -10901,7 +10496,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 128000,
+      "maxTokens": 65536,
       "name": "Auto Code",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -11026,49 +10621,6 @@
         "xhigh": "xhigh"
       }
     },
-    "particle-ai/particle-1:free": {
-      "api": {
-        "id": "particle-ai/particle-1:free",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "particle-ai/particle-1:free",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 943718,
-      "name": "Particle AI: Particle-1 (free)",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": "max",
-        "medium": "medium",
-        "minimal": "minimal",
-        "off": "none",
-        "xhigh": "xhigh"
-      }
-    },
     "perceptron/perceptron-mk1.5": {
       "api": {
         "id": "perceptron/perceptron-mk1.5",
@@ -11109,6 +10661,90 @@
         "medium": "medium",
         "minimal": "minimal",
         "off": "none",
+        "xhigh": null
+      }
+    },
+    "prime-intellect/intellect-4": {
+      "api": {
+        "id": "prime-intellect/intellect-4",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.01,
+        "cacheWrite": 0,
+        "input": 0.1,
+        "output": 0.4
+      },
+      "id": "prime-intellect/intellect-4",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 131072,
+      "name": "Prime Intellect: INTELLECT-4",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      }
+    },
+    "prime-intellect/intellect-4:free": {
+      "api": {
+        "id": "prime-intellect/intellect-4:free",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "prime-intellect/intellect-4:free",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 131072,
+      "name": "Prime Intellect: INTELLECT-4 (free)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
         "xhigh": null
       }
     },
@@ -11304,18 +10940,18 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 131072,
+      "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.05,
+        "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.14,
-        "output": 0.8
+        "input": 0.09,
+        "output": 0.55
       },
       "id": "qwen/qwen3-235b-a22b-2507",
       "input": [
         "text"
       ],
-      "maxTokens": 117964,
+      "maxTokens": 16384,
       "name": "Qwen: Qwen3 235B A22B Instruct 2507",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -11473,8 +11109,8 @@
       "cost": {
         "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.07,
-        "output": 0.28
+        "input": 0.15,
+        "output": 0.6
       },
       "id": "qwen/qwen3-coder-30b-a3b-instruct",
       "input": [
@@ -11617,7 +11253,7 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 131072,
+      "contextWindow": 262144,
       "cost": {
         "cacheRead": 0.1,
         "cacheWrite": 0,
@@ -11629,7 +11265,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 32768,
+      "maxTokens": 235929,
       "name": "Qwen: Qwen3 VL 235B A22B Instruct",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -11780,6 +11416,40 @@
       "providerOptionsKey": "openrouter",
       "reasoning": true
     },
+    "qwen/qwen3.5-27b:tee": {
+      "api": {
+        "id": "qwen/qwen3.5-27b:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.05625,
+        "cacheWrite": 0,
+        "input": 0.225,
+        "output": 1.88
+      },
+      "id": "qwen/qwen3.5-27b:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 235929,
+      "name": "Qwen: Qwen3.5-27B (TEE)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
     "qwen/qwen3.5-35b-a3b": {
       "api": {
         "id": "qwen/qwen3.5-35b-a3b",
@@ -11789,17 +11459,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.05,
+        "cacheRead": 0.0325,
         "cacheWrite": 0,
-        "input": 0.14,
-        "output": 1
+        "input": 0.065,
+        "output": 0.75
       },
       "id": "qwen/qwen3.5-35b-a3b",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 81920,
+      "maxTokens": 131072,
       "name": "Qwen: Qwen3.5-35B-A3B",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -11823,17 +11493,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.3,
+        "cacheRead": 0.22,
         "cacheWrite": 0,
-        "input": 0.5,
-        "output": 3.6
+        "input": 0.45,
+        "output": 3
       },
       "id": "qwen/qwen3.5-397b-a17b",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 235929,
+      "maxTokens": 81920,
       "name": "Qwen: Qwen3.5 397B A17B",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -11857,10 +11527,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.071,
+        "cacheRead": 0.0765,
         "cacheWrite": 0,
-        "input": 0.079,
-        "output": 0.116
+        "input": 0.085,
+        "output": 0.125
       },
       "id": "qwen/qwen3.5-9b",
       "input": [
@@ -12011,18 +11681,52 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.025,
+        "cacheRead": 0.1,
         "cacheWrite": 0,
-        "input": 0.25,
-        "output": 2
+        "input": 0.45,
+        "output": 3.2
       },
       "id": "qwen/qwen3.6-27b",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 65536,
+      "maxTokens": 32768,
       "name": "Qwen: Qwen3.6 27B",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
+    "qwen/qwen3.6-27b:tee": {
+      "api": {
+        "id": "qwen/qwen3.6-27b:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.1178,
+        "cacheWrite": 0,
+        "input": 0.31,
+        "output": 3.04
+      },
+      "id": "qwen/qwen3.6-27b:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 65536,
+      "name": "Qwen: Qwen3.6 27B (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -12045,10 +11749,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.098,
+        "cacheRead": 0.108,
         "cacheWrite": 0,
-        "input": 0.109,
-        "output": 0.815
+        "input": 0.12,
+        "output": 0.9
       },
       "id": "qwen/qwen3.6-35b-a3b",
       "input": [
@@ -12367,6 +12071,49 @@
         "xhigh": "xhigh"
       }
     },
+    "qwen/qwen3.8-27b:tee": {
+      "api": {
+        "id": "qwen/qwen3.8-27b:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.0204,
+        "cacheWrite": 0,
+        "input": 0.075,
+        "output": 1.56
+      },
+      "id": "qwen/qwen3.8-27b:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 65536,
+      "name": "Qwen: Qwen3.8 27B (TEE)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": null,
+        "low": "low",
+        "max": null,
+        "medium": "medium",
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      }
+    },
     "qwen/qwen3.8-flash": {
       "api": {
         "id": "qwen/qwen3.8-flash",
@@ -12377,7 +12124,7 @@
       "contextWindow": 1000000,
       "cost": {
         "cacheRead": 0.016,
-        "cacheWrite": 0,
+        "cacheWrite": 0.2,
         "input": 0.15,
         "output": 0.47
       },
@@ -12411,7 +12158,7 @@
       "contextWindow": 1000000,
       "cost": {
         "cacheRead": 0.25,
-        "cacheWrite": 0,
+        "cacheWrite": 2.5,
         "input": 2,
         "output": 6
       },
@@ -12528,12 +12275,12 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
+      "contextWindow": 500000,
       "cost": {
-        "cacheRead": 0.003,
+        "cacheRead": 0,
         "cacheWrite": 0,
-        "input": 0.06,
-        "output": 0.36
+        "input": 0.02,
+        "output": 0.15
       },
       "id": "qwen/qwen4-35b-a3b",
       "input": [
@@ -12542,6 +12289,49 @@
       ],
       "maxTokens": 65536,
       "name": "Qwen: Qwen4 35B A3B",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": null,
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": "xhigh"
+      }
+    },
+    "qwen/qwen4-35b-a3b:tee": {
+      "api": {
+        "id": "qwen/qwen4-35b-a3b:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.00145,
+        "cacheWrite": 0,
+        "input": 0.029,
+        "output": 0.175
+      },
+      "id": "qwen/qwen4-35b-a3b:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 235929,
+      "name": "Qwen: Qwen4 35B A3B (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -12616,10 +12406,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 262144,
       "cost": {
-        "cacheRead": 0.0375,
+        "cacheRead": 0.05,
         "cacheWrite": 0,
-        "input": 0.15,
-        "output": 1.875
+        "input": 0.2,
+        "output": 2.5
       },
       "id": "radixark/daisyrose-27b",
       "input": [
@@ -12695,16 +12485,16 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.04,
+        "cacheRead": 0.015,
         "cacheWrite": 0,
-        "input": 0.3,
-        "output": 1
+        "input": 0.125,
+        "output": 0.4
       },
       "id": "reflection/beam-1.0-501b-a23b",
       "input": [
         "text"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 131072,
       "name": "Reflection: Beam 1.0 501B A23B",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -12985,6 +12775,39 @@
         "xhigh": null
       }
     },
+    "scaledown/toolcall-fast:free": {
+      "api": {
+        "id": "scaledown/toolcall-fast:free",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 100000,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "scaledown/toolcall-fast:free",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 90000,
+      "name": "ScaleDown: Toolcall Fast (free)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": false
+    },
     "scaledown/toolcall:free": {
       "api": {
         "id": "scaledown/toolcall:free",
@@ -13017,49 +12840,6 @@
       },
       "providerOptionsKey": "openrouter",
       "reasoning": false
-    },
-    "stealth/tinsel-alpha": {
-      "api": {
-        "id": "stealth/tinsel-alpha",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0,
-        "cacheWrite": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "stealth/tinsel-alpha",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 943718,
-      "name": "Tinsel Alpha",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": null,
-        "low": null,
-        "max": "max",
-        "medium": null,
-        "minimal": null,
-        "off": null,
-        "xhigh": null
-      }
     },
     "stepfun/step-3.7-flash": {
       "api": {
@@ -13111,7 +12891,7 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
+      "contextWindow": 1000000,
       "cost": {
         "cacheRead": 0.1,
         "cacheWrite": 0,
@@ -13123,7 +12903,7 @@
         "text",
         "image"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 64000,
       "name": "StepFun: Step 5",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -13147,48 +12927,6 @@
         "xhigh": "xhigh"
       }
     },
-    "tencent/hy3": {
-      "api": {
-        "id": "tencent/hy3",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 262144,
-      "cost": {
-        "cacheRead": 0.033,
-        "cacheWrite": 0,
-        "input": 0.132,
-        "output": 0.528
-      },
-      "id": "tencent/hy3",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 128000,
-      "name": "Tencent: Hy3",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": null,
-        "minimal": null,
-        "off": "none",
-        "xhigh": null
-      }
-    },
     "tencent/hy4": {
       "api": {
         "id": "tencent/hy4",
@@ -13198,17 +12936,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.042,
+        "cacheRead": 0.021,
         "cacheWrite": 0,
-        "input": 0.834,
-        "output": 2.501
+        "input": 0.417,
+        "output": 1.2505
       },
       "id": "tencent/hy4",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 65536,
       "name": "Tencent: Hy4",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -13266,48 +13004,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": true
     },
-    "tencent/hy4-preview": {
-      "api": {
-        "id": "tencent/hy4-preview",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
-      "cost": {
-        "cacheRead": 0.042,
-        "cacheWrite": 0,
-        "input": 0.834,
-        "output": 2.501
-      },
-      "id": "tencent/hy4-preview",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 64000,
-      "name": "Tencent: Hy4 preview",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true,
-      "thinkingLevelMap": {
-        "high": "high",
-        "low": "low",
-        "max": null,
-        "medium": null,
-        "minimal": null,
-        "off": "none",
-        "xhigh": null
-      }
-    },
     "thinkingmachines/inkling": {
       "api": {
         "id": "thinkingmachines/inkling",
@@ -13315,19 +13011,19 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 524288,
+      "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.17,
+        "cacheRead": 0.27,
         "cacheWrite": 0,
-        "input": 1,
-        "output": 4.05
+        "input": 1.2,
+        "output": 5
       },
       "id": "thinkingmachines/inkling",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 471859,
+      "maxTokens": 262144,
       "name": "Thinking Machines: Inkling",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -13360,10 +13056,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.012,
+        "cacheRead": 0.01176,
         "cacheWrite": 0,
-        "input": 0.06,
-        "output": 0.24
+        "input": 0.02475,
+        "output": 0.099
       },
       "id": "thinkingmachines/inkling-2-mini",
       "input": [
@@ -13372,6 +13068,49 @@
       ],
       "maxTokens": 65536,
       "name": "Thinking Machines: Inkling 2 Mini",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": "medium",
+        "minimal": "minimal",
+        "off": "none",
+        "xhigh": null
+      }
+    },
+    "thinkingmachines/inkling-2-mini:tee": {
+      "api": {
+        "id": "thinkingmachines/inkling-2-mini:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 262144,
+      "cost": {
+        "cacheRead": 0.02838,
+        "cacheWrite": 0,
+        "input": 0.06,
+        "output": 0.24
+      },
+      "id": "thinkingmachines/inkling-2-mini:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 65536,
+      "name": "Thinking Machines: Inkling 2 Mini (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -13499,7 +13238,7 @@
         "image",
         "text"
       ],
-      "maxTokens": 128000,
+      "maxTokens": 65536,
       "name": "TypeSafe: Jev Router",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -13523,10 +13262,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 524288,
       "cost": {
-        "cacheRead": 0.001,
+        "cacheRead": 0.003,
         "cacheWrite": 0,
-        "input": 0.01,
-        "output": 0.04
+        "input": 0.03,
+        "output": 0.12
       },
       "id": "upstage/solar-mini-4-5",
       "input": [
@@ -13934,10 +13673,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.025,
+        "cacheRead": 0.05,
         "cacheWrite": 0,
-        "input": 0.25,
-        "output": 0.5
+        "input": 0.5,
+        "output": 1
       },
       "id": "xiaomi/mimo-v2.6-flash-mopd",
       "input": [
@@ -14027,39 +13766,6 @@
       "providerOptionsKey": "openrouter",
       "reasoning": true
     },
-    "z-ai/glm-4.5": {
-      "api": {
-        "id": "z-ai/glm-4.5",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 131072,
-      "cost": {
-        "cacheRead": 0.11,
-        "cacheWrite": 0,
-        "input": 0.6,
-        "output": 2.2
-      },
-      "id": "z-ai/glm-4.5",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 98304,
-      "name": "Z.ai: GLM 4.5",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true
-    },
     "z-ai/glm-4.5-air": {
       "api": {
         "id": "z-ai/glm-4.5-air",
@@ -14080,40 +13786,6 @@
       ],
       "maxTokens": 98304,
       "name": "Z.ai: GLM 4.5 Air",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true
-    },
-    "z-ai/glm-4.5v": {
-      "api": {
-        "id": "z-ai/glm-4.5v",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 65536,
-      "cost": {
-        "cacheRead": 0.11,
-        "cacheWrite": 0,
-        "input": 0.6,
-        "output": 1.8
-      },
-      "id": "z-ai/glm-4.5v",
-      "input": [
-        "text",
-        "image"
-      ],
-      "maxTokens": 16384,
-      "name": "Z.ai: GLM 4.5V",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -14267,52 +13939,19 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 202752,
+      "contextWindow": 198000,
       "cost": {
-        "cacheRead": 0.2,
+        "cacheRead": 0.12,
         "cacheWrite": 0,
-        "input": 1,
-        "output": 3.2
+        "input": 0.6,
+        "output": 1.92
       },
       "id": "z-ai/glm-5",
       "input": [
         "text"
       ],
-      "maxTokens": 131072,
+      "maxTokens": 128000,
       "name": "Z.ai: GLM 5",
-      "npm": "@openrouter/ai-sdk-provider",
-      "protocol": "openrouter",
-      "provider": {
-        "env": [
-          "OPENROUTER_API_KEY"
-        ],
-        "id": "openrouter",
-        "name": "OpenRouter",
-        "source": "api"
-      },
-      "providerOptionsKey": "openrouter",
-      "reasoning": true
-    },
-    "z-ai/glm-5-turbo": {
-      "api": {
-        "id": "z-ai/glm-5-turbo",
-        "method": "languageModel",
-        "url": "https://openrouter.ai/api/v1"
-      },
-      "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 202752,
-      "cost": {
-        "cacheRead": 0.24,
-        "cacheWrite": 0,
-        "input": 1.2,
-        "output": 4
-      },
-      "id": "z-ai/glm-5-turbo",
-      "input": [
-        "text"
-      ],
-      "maxTokens": 131072,
-      "name": "Z.ai: GLM 5 Turbo",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -14335,17 +13974,50 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 202752,
       "cost": {
-        "cacheRead": 0.26,
+        "cacheRead": 0.17014,
         "cacheWrite": 0,
-        "input": 1.4,
-        "output": 4.4
+        "input": 0.94,
+        "output": 2.95
       },
       "id": "z-ai/glm-5.1",
       "input": [
         "text"
       ],
-      "maxTokens": 131072,
+      "maxTokens": 65535,
       "name": "Z.ai: GLM 5.1",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true
+    },
+    "z-ai/glm-5.1:tee": {
+      "api": {
+        "id": "z-ai/glm-5.1:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 202752,
+      "cost": {
+        "cacheRead": 0.17014,
+        "cacheWrite": 0,
+        "input": 0.94,
+        "output": 2.95
+      },
+      "id": "z-ai/glm-5.1:tee",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 65535,
+      "name": "Z.ai: GLM 5.1 (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -14368,10 +14040,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.006,
+        "cacheRead": 0.14,
         "cacheWrite": 0,
-        "input": 0.007,
-        "output": 5.8
+        "input": 0.62,
+        "output": 2.42
       },
       "id": "z-ai/glm-5.2",
       "input": [
@@ -14452,10 +14124,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.03,
+        "cacheRead": 0.041,
         "cacheWrite": 0,
-        "input": 0.15,
-        "output": 0.5
+        "input": 0.042,
+        "output": 0.184
       },
       "id": "z-ai/glm-5.3-flash",
       "input": [
@@ -14635,6 +14307,48 @@
       ],
       "maxTokens": 131072,
       "name": "Z.ai: GLM 5.3 Prime",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      }
+    },
+    "z-ai/glm-5.3:free": {
+      "api": {
+        "id": "z-ai/glm-5.3:free",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "z-ai/glm-5.3:free",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 943718,
+      "name": "Z.ai: GLM 5.3 (free)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -14924,17 +14638,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.001,
+        "cacheRead": 0.0165,
         "cacheWrite": 0,
-        "input": 0.02,
-        "output": 0.2
+        "input": 0.034,
+        "output": 0.6
       },
       "id": "~deepseek/deepseek-flash-latest",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 384000,
+      "maxTokens": 943718,
       "name": "DeepSeek: DeepSeek Flash Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -14967,17 +14681,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.006,
+        "cacheRead": 0.077,
         "cacheWrite": 0,
-        "input": 0.3,
-        "output": 1.2
+        "input": 0.55,
+        "output": 1.4
       },
       "id": "~deepseek/deepseek-flash-latest:tee",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 393216,
       "name": "DeepSeek: DeepSeek Flash Latest (TEE)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15010,10 +14724,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.13,
+        "cacheRead": 0.022,
         "cacheWrite": 0,
-        "input": 0.1307,
-        "output": 4.4
+        "input": 0.66,
+        "output": 1.98
       },
       "id": "~deepseek/deepseek-pro-latest",
       "input": [
@@ -15052,16 +14766,16 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.035,
+        "cacheRead": 0.015,
         "cacheWrite": 0,
-        "input": 0.0458,
-        "output": 0.27
+        "input": 0.06,
+        "output": 0.18
       },
       "id": "~deepseek/deepseek-v4-flash-latest",
       "input": [
         "text"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 384000,
       "name": "DeepSeek: DeepSeek V4 Flash Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15095,7 +14809,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.2,
-        "cacheWrite": 0.375,
+        "cacheWrite": 0,
         "input": 4,
         "output": 20
       },
@@ -15138,7 +14852,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.075,
-        "cacheWrite": 0.083333,
+        "cacheWrite": 0,
         "input": 1.5,
         "output": 7.5
       },
@@ -15147,7 +14861,7 @@
         "image",
         "text"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 65536,
       "name": "Google: Gemini Flash Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15166,14 +14880,14 @@
         "low": "low",
         "max": null,
         "medium": "medium",
-        "minimal": null,
+        "minimal": "minimal",
         "off": null,
         "xhigh": "xhigh"
       }
     },
-    "~google/gemini-hydrogen-latest": {
+    "~google/gemini-helium-latest": {
       "api": {
-        "id": "~google/gemini-hydrogen-latest",
+        "id": "~google/gemini-helium-latest",
         "method": "languageModel",
         "url": "https://openrouter.ai/api/v1"
       },
@@ -15181,17 +14895,17 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.075,
-        "cacheWrite": 0.083333,
+        "cacheWrite": 0,
         "input": 1.5,
         "output": 7.5
       },
-      "id": "~google/gemini-hydrogen-latest",
+      "id": "~google/gemini-helium-latest",
       "input": [
         "image",
         "text"
       ],
-      "maxTokens": 943718,
-      "name": "Google: Gemini Hydrogen Latest",
+      "maxTokens": 65536,
+      "name": "Google: Gemini Helium Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {
@@ -15209,7 +14923,7 @@
         "low": "low",
         "max": null,
         "medium": "medium",
-        "minimal": null,
+        "minimal": "minimal",
         "off": null,
         "xhigh": "xhigh"
       }
@@ -15224,7 +14938,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.15,
-        "cacheWrite": 0.083333,
+        "cacheWrite": 0,
         "input": 3,
         "output": 15
       },
@@ -15233,7 +14947,7 @@
         "image",
         "text"
       ],
-      "maxTokens": 65536,
+      "maxTokens": 943718,
       "name": "Google: Gemini Neon Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15267,7 +14981,7 @@
       "contextWindow": 1048576,
       "cost": {
         "cacheRead": 0.2,
-        "cacheWrite": 0.375,
+        "cacheWrite": 0,
         "input": 4,
         "output": 20
       },
@@ -15309,10 +15023,10 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.14,
+        "cacheRead": 0.182,
         "cacheWrite": 0,
-        "input": 0.1453,
-        "output": 12.2894
+        "input": 0.192,
+        "output": 15.9
       },
       "id": "~moonshotai/kimi-latest",
       "input": [
@@ -15343,6 +15057,49 @@
         "xhigh": null
       }
     },
+    "~moonshotai/kimi-latest:tee": {
+      "api": {
+        "id": "~moonshotai/kimi-latest:tee",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0.140045,
+        "cacheWrite": 0,
+        "input": 1.85,
+        "output": 9.5
+      },
+      "id": "~moonshotai/kimi-latest:tee",
+      "input": [
+        "text",
+        "image"
+      ],
+      "maxTokens": 65535,
+      "name": "MoonshotAI: Kimi Latest (TEE)",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": "none",
+        "xhigh": null
+      }
+    },
     "~moonshotai/kimi-pro-latest": {
       "api": {
         "id": "~moonshotai/kimi-pro-latest",
@@ -15350,19 +15107,19 @@
         "url": "https://openrouter.ai/api/v1"
       },
       "baseUrl": "https://openrouter.ai/api/v1",
-      "contextWindow": 1048576,
+      "contextWindow": 770000,
       "cost": {
-        "cacheRead": 0.2,
+        "cacheRead": 0.155,
         "cacheWrite": 0,
-        "input": 0.2403,
-        "output": 8.1523
+        "input": 0.207,
+        "output": 8.1
       },
       "id": "~moonshotai/kimi-pro-latest",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 943718,
+      "maxTokens": 693000,
       "name": "MoonshotAI: Kimi Pro Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15734,17 +15491,17 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.03,
+        "cacheRead": 0.041,
         "cacheWrite": 0,
-        "input": 0.0356,
-        "output": 0.0815
+        "input": 0.042,
+        "output": 0.184
       },
       "id": "~z-ai/glm-flash-latest",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 131072,
+      "maxTokens": 943718,
       "name": "Z.ai: GLM Flash Latest",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
@@ -15820,18 +15577,60 @@
       "baseUrl": "https://openrouter.ai/api/v1",
       "contextWindow": 1048576,
       "cost": {
-        "cacheRead": 0.22,
+        "cacheRead": 0.26,
         "cacheWrite": 0,
-        "input": 1.2,
-        "output": 4
+        "input": 1.4,
+        "output": 4.4
       },
       "id": "~z-ai/glm-latest",
       "input": [
         "text",
         "image"
       ],
-      "maxTokens": 131072,
+      "maxTokens": 943718,
       "name": "Z.ai: GLM Latest",
+      "npm": "@openrouter/ai-sdk-provider",
+      "protocol": "openrouter",
+      "provider": {
+        "env": [
+          "OPENROUTER_API_KEY"
+        ],
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "source": "api"
+      },
+      "providerOptionsKey": "openrouter",
+      "reasoning": true,
+      "thinkingLevelMap": {
+        "high": "high",
+        "low": "low",
+        "max": "max",
+        "medium": null,
+        "minimal": null,
+        "off": null,
+        "xhigh": null
+      }
+    },
+    "~z-ai/glm-latest:free": {
+      "api": {
+        "id": "~z-ai/glm-latest:free",
+        "method": "languageModel",
+        "url": "https://openrouter.ai/api/v1"
+      },
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "contextWindow": 1048576,
+      "cost": {
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "~z-ai/glm-latest:free",
+      "input": [
+        "text"
+      ],
+      "maxTokens": 943718,
+      "name": "Z.ai: GLM Latest (free)",
       "npm": "@openrouter/ai-sdk-provider",
       "protocol": "openrouter",
       "provider": {

@@ -1,0 +1,55 @@
+[
+	{
+		"role": "user",
+		"parts": [
+			{
+				"text": "Call get_a and get_b, then reply with just their sum."
+			}
+		]
+	},
+	{
+		"role": "model",
+		"parts": [
+			{
+				"functionCall": {
+					"id": "call_1",
+					"name": "get_a",
+					"args": {}
+				},
+				"thoughtSignature": "skip_thought_signature_validator"
+			},
+			{
+				"functionCall": {
+					"id": "call_2",
+					"name": "get_b",
+					"args": {}
+				}
+			}
+		]
+	},
+	{
+		"role": "user",
+		"parts": [
+			{
+				"functionResponse": {
+					"id": "call_1",
+					"name": "get_a",
+					"response": {
+						"name": "get_a",
+						"content": "19"
+					}
+				}
+			},
+			{
+				"functionResponse": {
+					"id": "call_2",
+					"name": "get_b",
+					"response": {
+						"name": "get_b",
+						"content": "23"
+					}
+				}
+			}
+		]
+	}
+]

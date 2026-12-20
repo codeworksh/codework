@@ -1,10 +1,11 @@
-import Type from "typebox";
-import { stream } from "../../src/stream.ts";
-import * as Message from "../../src/message/message.ts";
-import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
 /** Request shaping for the OpenAI Codex Responses endpoint. */
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
+import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
+import * as Message from "../../src/message/message.ts";
 import { createOpenAICodex, openAICodexTools, resolveOpenAICodexUrl } from "../../src/providers/openai-codex/index.ts";
+import { stream } from "../../src/stream.ts";
+import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
 import {
 	createOpenAICodexMockFetch,
 	OPENAI_CODEX_TEST_ACCOUNT_ID,
@@ -18,6 +19,12 @@ import {
 	openAICodexUserPrompt,
 	readOpenAICodexStream,
 } from "../utils/openai-codex.ts";
+
+function unsupportedWarnings(parts: LanguageModelV3StreamPart[]): string[] {
+	const start = parts.find((part) => part.type === "stream-start");
+	if (start?.type !== "stream-start") return [];
+	return start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type));
+}
 
 describe("request", () => {
 	it.each(["gpt-5.6-sol", "gpt-6-luna"])(
@@ -53,6 +60,8 @@ describe("request", () => {
 			"chatgpt-account-id": OPENAI_CODEX_TEST_ACCOUNT_ID,
 			"OpenAI-Beta": "responses=experimental",
 			originator: "codework",
+			"x-codex-exclude": "tools,usage.attribution",
+			"x-codex-exclude-stream-fields": "delta.sequence_number,reasoning.added.encrypted_content",
 			accept: "text/event-stream",
 			"content-type": "application/json",
 			"session-id": "session-1",
@@ -60,22 +69,70 @@ describe("request", () => {
 		});
 	});
 
-	it("drops maxOutputTokens with a warning; the Codex backend rejects it", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+	it("keeps routing fields before input in serialized Responses bodies and allows overriding exclude headers", async () => {
+		const { fetch, body, calls } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const provider = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			serviceTier: "fast",
+			headers: { "x-codex-exclude": "tools" },
+			fetch,
+		});
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt });
+
+		expect(Object.keys(body()).slice(0, 4)).toEqual(["model", "stream", "service_tier", "store"]);
+		expect(calls[0]?.init.headers["x-codex-exclude"]).toBe("tools");
+	});
+
+	it("forwards maxOutputTokens clamped to at least 16, and omits it when disabled via compat", async () => {
+		const { fetch, body } = createOpenAICodexMockFetch([
+			openAICodexSSEResponse(openAICodexTextEvents),
+			openAICodexSSEResponse(openAICodexTextEvents),
+			openAICodexSSEResponse(openAICodexTextEvents),
+		]);
 		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-		const { stream } = await provider("gpt-5.4").doStream({
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt, maxOutputTokens: 4096 });
+		expect(body(0).max_output_tokens).toBe(4096);
+
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt, maxOutputTokens: 4 });
+		expect(body(1).max_output_tokens).toBe(16);
+
+		const disabled = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			fetch,
+			compat: { supportsMaxOutputTokens: false },
+		});
+		const { stream } = await disabled("gpt-6.3-astra").doStream({
 			prompt: openAICodexUserPrompt,
 			maxOutputTokens: 4096,
 		});
 		const parts = await readOpenAICodexStream(stream);
+		expect(body(2).max_output_tokens).toBeUndefined();
+		expect(unsupportedWarnings(parts)).toContain("maxOutputTokens");
+	});
 
-		expect(body().max_output_tokens).toBeUndefined();
-		const start = parts.find((part) => part.type === "stream-start");
-		const features =
-			start?.type === "stream-start"
-				? start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type))
-				: [];
-		expect(features).toContain("maxOutputTokens");
+	it("keeps Codex auth and protocol headers authoritative over custom caller headers", async () => {
+		const { fetch, calls } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const provider = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			headers: {
+				Authorization: "Bearer spoofed",
+				"chatgpt-account-id": "acct_spoofed",
+				"x-custom": "kept",
+			},
+			fetch,
+		});
+		await provider("gpt-6.3-astra").doStream({
+			prompt: openAICodexUserPrompt,
+			headers: { Authorization: "Bearer per-call-spoofed", "x-call": "kept" },
+		});
+
+		expect(calls[0]?.init.headers).toMatchObject({
+			Authorization: `Bearer ${OPENAI_CODEX_TEST_API_KEY}`,
+			"chatgpt-account-id": OPENAI_CODEX_TEST_ACCOUNT_ID,
+			"OpenAI-Beta": "responses=experimental",
+			"x-custom": "kept",
+			"x-call": "kept",
+		});
 	});
 
 	it("maps tools and tool choice", async () => {
@@ -259,13 +316,7 @@ describe("request", () => {
 		});
 
 		const parts = await readOpenAICodexStream(stream);
-		const start = parts.find((part) => part.type === "stream-start");
-		expect(start?.type).toBe("stream-start");
-		const features =
-			start?.type === "stream-start"
-				? start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type))
-				: [];
-		expect(features).toEqual(
+		expect(unsupportedWarnings(parts)).toEqual(
 			expect.arrayContaining([
 				"topP",
 				"topK",
@@ -294,6 +345,35 @@ describe("request", () => {
 			"https://example.com/backend-api/codex/responses",
 		);
 		expect(resolveOpenAICodexUrl("https://example.com/base/")).toBe("https://example.com/base/codex/responses");
+	});
+
+	it("replays a grammar tool's calls after the tool is removed", async () => {
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const edit = openAICodexTools.custom({
+			name: "edit",
+			description: "Edit text",
+			parameters: Type.Object({ patch: Type.String() }),
+			format: { type: "grammar", syntax: "regex", definition: "[a-z]+" },
+		});
+		const call = makeCompletedToolCall("call_1|ctc_1", "edit", [{ type: "text", text: "done" }], { patch: "abc" });
+		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const result = await stream.complete(
+			model,
+			{
+				tools: [edit],
+				messages: [
+					makeUserMessage("edit it"),
+					makeAssistantMessage(model, { stopReason: "toolUse", parts: [call] }),
+					Message.createSystemMessage({ toolsRemoved: [{ name: "edit" }] }),
+				],
+			},
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.stopReason, result.errorMessage).toBe("stop");
+		expect(body().input).toContainEqual(
+			expect.objectContaining({ type: "custom_tool_call", name: "edit", input: "abc" }),
+		);
 	});
 });
 
@@ -342,34 +422,5 @@ describe("transport failures", () => {
 		);
 		expect(calls).toBe(1);
 		expect(result.stopReason).toBe("aborted");
-	});
-
-	it("replays a grammar tool's calls after the tool is removed", async () => {
-		const model = openAICodexModels()["gpt-6-luna"]!;
-		const edit = openAICodexTools.custom({
-			name: "edit",
-			description: "Edit text",
-			parameters: Type.Object({ patch: Type.String() }),
-			format: { type: "grammar", syntax: "regex", definition: "[a-z]+" },
-		});
-		const call = makeCompletedToolCall("call_1|ctc_1", "edit", [{ type: "text", text: "done" }], { patch: "abc" });
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		const result = await stream.complete(
-			model,
-			{
-				tools: [edit],
-				messages: [
-					makeUserMessage("edit it"),
-					makeAssistantMessage(model, { stopReason: "toolUse", parts: [call] }),
-					Message.createSystemMessage({ toolsRemoved: [{ name: "edit" }] }),
-				],
-			},
-			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
-		);
-
-		expect(result.stopReason, result.errorMessage).toBe("stop");
-		expect(body().input).toContainEqual(
-			expect.objectContaining({ type: "custom_tool_call", name: "edit", input: "abc" }),
-		);
 	});
 });

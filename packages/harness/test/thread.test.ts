@@ -834,11 +834,11 @@ describe("thread runs left to resume", () => {
 			expect(yield* threads.claimRestart(main)).toEqual(Option.some(1));
 			// Streaming that attempt: its draft is open.
 			const input: LLM.Input = {
-				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-4o-mini" }),
+				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 				threadId: main,
 				context: { messages: [] },
 				provider: "openai",
-				model: "gpt-4o-mini",
+				model: "gpt-6-luna",
 			};
 			const draft = assistant(input, 1, { parts: [{ type: "text", text: "half" }] });
 			yield* events.publish(EventList.LLMStarted, {

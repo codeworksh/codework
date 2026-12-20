@@ -211,6 +211,17 @@ describe("thinking level bookkeeping", () => {
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "none" });
 	});
 
+	it("sends OpenRouter's off effort on the wire when the model maps one", async () => {
+		const disableable = {
+			...openrouter,
+			id: "openai/gpt-6-luna",
+			thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high" },
+		};
+		const { body, message } = await capture(disableable, {});
+		expect(path(body, "reasoning", "effort")).toBe("none");
+		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "none" });
+	});
+
 	it.each([
 		["a token budget", budgetClaude, { reasoning: "high" }],
 		["disabled thinking", adaptiveClaude, {}],
@@ -305,6 +316,30 @@ describe("Gemini thinking levels on the wire", () => {
 		const { body, message } = await capture(hydrogen, {});
 		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: "low" });
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "low" });
+	});
+
+	it("uses catalog flags for versionless Gemini models and falls back to ID for custom models", async () => {
+		const helium = makeModel({
+			id: "gemini-helium",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			reasoning: true,
+			compat: { supportsThinkingLevel: true },
+		});
+		const customGemini3 = makeModel({
+			id: "gemini-3.5-flash",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			reasoning: true,
+		});
+		for (const model of [helium, customGemini3]) {
+			const { body, message } = await capture(model, { reasoning: "low" });
+			expect(path(body, "generationConfig", "thinkingConfig"), model.id).toEqual({
+				thinkingLevel: "low",
+				includeThoughts: true,
+			});
+			expect(message.providerThinkingLevel, model.id).toBe("low");
+		}
 	});
 });
 

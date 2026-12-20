@@ -91,13 +91,15 @@ function cost(pricing: Pricing | undefined): Model.Info["cost"] {
 
 /**
  * `supported_efforts` uses models.dev's effort vocabulary. Off maps to `none` unless reasoning is
- * mandatory; a mandatory model without listed efforts can only refuse off.
+ * mandatory (or `none` disables tool calling, as on Mercury 2); a model without listed efforts
+ * that cannot disable reasoning only refuses off.
  */
-function thinkingLevels(reasoning: Entry["reasoning"]): Model.ThinkingLevelMap | undefined {
-	if (!reasoning) return undefined;
+function thinkingLevels(id: string, reasoning: Entry["reasoning"]): Model.ThinkingLevelMap | undefined {
+	const cannotDisable = reasoning?.mandatory === true || id.startsWith("inception/mercury-2");
+	if (!reasoning) return cannotDisable ? { off: null } : undefined;
 	const map = Model.effortThinkingLevels(reasoning.supported_efforts ?? []);
-	if (!map) return reasoning.mandatory === true ? { off: null } : undefined;
-	return { ...map, off: reasoning.mandatory === true ? null : "none" };
+	if (!map) return cannotDisable ? { off: null } : undefined;
+	return { ...map, off: cannotDisable ? null : "none" };
 }
 
 /**
@@ -106,7 +108,7 @@ function thinkingLevels(reasoning: Entry["reasoning"]): Model.ThinkingLevelMap |
  */
 function toModel(entry: Entry): Model.Info | undefined {
 	if (!entry.supported_parameters?.includes("tools") || entry.id.endsWith(":batch")) return undefined;
-	const thinkingLevelMap = thinkingLevels(entry.reasoning);
+	const thinkingLevelMap = thinkingLevels(entry.id, entry.reasoning);
 	return {
 		id: entry.id,
 		name: entry.name ?? entry.id,

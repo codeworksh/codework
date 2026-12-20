@@ -159,6 +159,10 @@ export function effortThinkingLevels(efforts: ReadonlyArray<string | null>): Thi
 export const CompatibilitySchema = Type.Object({
 	/** The Google protocol accepts thinking levels rather than a token budget. */
 	supportsThinkingLevel: Type.Optional(Type.Boolean()),
+	/** The Google protocol accepts tool result images inside `functionResponse.parts`. */
+	supportsMultimodalToolResults: Type.Optional(Type.Boolean()),
+	/** The Google protocol requires `thoughtSignature` on replayed `functionCall` parts (Gemini 3+). */
+	requiresThoughtSignatures: Type.Optional(Type.Boolean()),
 	supportsToolSearch: Type.Optional(Type.Boolean()),
 	/**
 	 * Tool changes go in place: Responses `additional_tools` items, Anthropic tool references.
@@ -185,6 +189,10 @@ export const CompatibilitySchema = Type.Object({
 	supportsTemperature: Type.Optional(Type.Boolean()),
 	/** Name of that field, when it is not the conventional `thinking_token_budget`. */
 	thinkingTokenBudgetField: Type.Optional(Type.String()),
+	/** OpenAI model takes `prompt_cache_options` (`{ ttl }`) instead of `prompt_cache_retention`. */
+	supportsPromptCacheOptions: Type.Optional(Type.Boolean()),
+	/** False when a Responses model rejects `max_output_tokens`; the request then leaves it out. */
+	supportsMaxOutputTokens: Type.Optional(Type.Boolean()),
 });
 export type Compatibility = Static<typeof CompatibilitySchema>;
 
@@ -215,6 +223,35 @@ export function isAnthropicAdaptiveThinkingModel(modelId: string): boolean {
 		"haiku-5",
 		"haiku.5",
 	].some((needle) => modelId.includes(needle));
+}
+
+/**
+ * Fallback for custom uncataloged OpenAI models lacking `compat.supportsPromptCacheOptions`.
+ * GPT-5.6 and later take `prompt_cache_options` (and GPT-6+ reject `prompt_cache_retention`).
+ */
+export function usesOpenAIPromptCacheOptionsById(modelId: string): boolean {
+	const match = /(?:^|\/)gpt-(\d+)(?:[.-](\d{1,2})(?=[.-]|$))?(?:[.-]|$)/i.exec(modelId);
+	if (match === null) return false;
+	const major = Number(match[1]);
+	const minor = match[2] === undefined ? 0 : Number(match[2]);
+	return major > 5 || (major === 5 && minor >= 6);
+}
+
+/** The major version in a Gemini model ID, such as 4 for `google/gemini-4-hydrogen`; undefined without one. */
+export function geminiMajorVersion(modelId: string): number | undefined {
+	const match = modelId.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
+	return match ? Number.parseInt(match[1]!, 10) : undefined;
+}
+
+/** Whether a model ID names Gemini 3 or later by its version, used only when catalog compat flags are absent. */
+export function isGemini3OrLaterById(modelId: string): boolean {
+	return (geminiMajorVersion(modelId) ?? 0) >= 3;
+}
+
+/** Whether a model ID names a Google model that takes `thinkingLevel` rather than `thinkingBudget`. */
+export function usesGoogleThinkingLevelById(modelId: string): boolean {
+	const id = modelId.toLowerCase();
+	return /gemini-3(?:\.\d+)?-(?:pro|flash)/.test(id) || (geminiMajorVersion(id) ?? 0) >= 4 || /gemma-?4/.test(id);
 }
 
 export const Schema = Type.Object({
@@ -294,7 +331,6 @@ export function normalizeInput(input?: string[]): Array<"text" | "image"> {
 			normalized.add(modality);
 		}
 	}
-	if (normalized.size === 0) normalized.add("text");
 	return [...normalized];
 }
 

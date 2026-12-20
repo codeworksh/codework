@@ -9,6 +9,44 @@ import type {
 import { shortHash } from "../../utils/hash.ts";
 import { toResponsesTool, type ResponsesTool, type ResponsesToolChange } from "./tools.ts";
 
+export type ResponsesMessagePhase = "commentary" | "final_answer";
+
+export function isResponsesMessagePhase(value: unknown): value is ResponsesMessagePhase {
+	return value === "commentary" || value === "final_answer";
+}
+
+/**
+ * Encode an OpenAI Responses assistant message's `id` and optional `phase` into `textSignature`.
+ * Keeps bare `id` when no `phase` is present for backwards compatibility with stored sessions.
+ */
+export function encodeResponsesTextSignature(id: string, phase?: ResponsesMessagePhase): string {
+	return phase ? JSON.stringify({ v: 1, id, phase }) : id;
+}
+
+export function parseResponsesTextSignature(
+	signature: string | undefined,
+): { id: string; phase?: ResponsesMessagePhase } | undefined {
+	if (!signature) return undefined;
+	if (signature.startsWith("{")) {
+		try {
+			const parsed = JSON.parse(signature) as { v?: unknown; id?: unknown; phase?: unknown };
+			if (parsed.v === 1 && typeof parsed.id === "string") {
+				return {
+					id: parsed.id,
+					...(isResponsesMessagePhase(parsed.phase) ? { phase: parsed.phase } : {}),
+				};
+			}
+		} catch {
+			// Fall through to legacy bare-id handling.
+		}
+	}
+	return { id: signature };
+}
+
+type ResponsesToolOutput =
+	| string
+	| Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "auto" }>;
+
 /**
  * OpenAI Responses API input item types this transport sends.
  */
@@ -25,6 +63,7 @@ export type ResponsesInputItem =
 			id: string;
 			content: Array<{ type: "output_text"; text: string; annotations: unknown[] }>;
 			status: "completed";
+			phase?: ResponsesMessagePhase;
 	  }
 	| {
 			type: "function_call";
@@ -52,14 +91,12 @@ export type ResponsesInputItem =
 	| {
 			type: "function_call_output";
 			call_id: string;
-			output:
-				| string
-				| Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "auto" }>;
+			output: ResponsesToolOutput;
 	  }
 	| {
 			type: "custom_tool_call_output";
 			call_id: string;
-			output: string;
+			output: ResponsesToolOutput;
 	  }
 	| {
 			role: "developer";
@@ -154,7 +191,7 @@ function imageUrlFromFilePart(part: LanguageModelV3FilePart | LanguageModelV4Fil
 function toolResultOutput(
 	output: LanguageModelV3ToolResultOutput | LanguageModelV4ToolResultOutput,
 	supportsImages: boolean,
-): Extract<ResponsesInputItem, { type: "function_call_output" }>["output"] {
+): ResponsesToolOutput {
 	switch (output.type) {
 		case "text":
 		case "error-text":
@@ -213,14 +250,6 @@ function customToolInput(input: unknown, toolName: string, inputProperty: string
 		throw new Error(`custom tool "${toolName}" requires string input property "${inputProperty}".`);
 	}
 	return value;
-}
-
-function customToolOutput(
-	output: LanguageModelV3ToolResultOutput | LanguageModelV4ToolResultOutput,
-	supportsImages: boolean,
-): string {
-	const value = toolResultOutput(output, supportsImages);
-	return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 function providerMetadata(
@@ -395,16 +424,23 @@ export function convertToResponsesPrompt(
 						if (item) input.push(item);
 					} else if (part.type === "text") {
 						syntheticMessageCounter++;
-						const messageId = providerMetadata(part.providerOptions, provider)?.messageId;
+						const metadata = providerMetadata(part.providerOptions, provider);
+						const parsed = parseResponsesTextSignature(
+							typeof metadata?.messageId === "string" ? metadata.messageId : undefined,
+						);
+						const phase = isResponsesMessagePhase(metadata?.phase) ? metadata.phase : parsed?.phase;
+						const id = parsed?.id
+							? parsed.id.length <= 64
+								? parsed.id
+								: `msg_${shortHash(parsed.id)}`
+							: `msg_cdwrk_aikit_${syntheticMessageCounter}`;
 						input.push({
 							type: "message",
 							role: "assistant",
-							id:
-								typeof messageId === "string" && messageId.length <= 64
-									? messageId
-									: `msg_cdwrk_aikit_${syntheticMessageCounter}`,
+							id,
 							content: [{ type: "output_text", text: part.text, annotations: [] }],
 							status: "completed",
+							...(phase !== undefined ? { phase } : {}),
 						});
 					} else if (part.type === "tool-call") {
 						// The API returns tool calls with status "completed". Replayed without it, the input no longer
@@ -447,7 +483,7 @@ export function convertToResponsesPrompt(
 						input.push({
 							type: "custom_tool_call_output",
 							call_id: callId,
-							output: customToolOutput(part.output, options.supportsImages ?? true),
+							output: toolResultOutput(part.output, options.supportsImages ?? true),
 						});
 					} else {
 						input.push({

@@ -63,15 +63,15 @@ describe("runner LLM", () => {
 				threadId,
 				context,
 				provider: "openai",
-				model: "gpt-4o-mini",
-				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-4o-mini" }),
+				model: "gpt-6-luna",
+				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 				publisher,
 			}).pipe(Effect.flip);
 
 			expect(failure._tag).toBe("Runner.ProviderError");
 			if (failure._tag !== "Runner.ProviderError") return yield* Effect.die("unexpected LLM failure type");
 			expect(failure.reason._tag).toBe("Runner.ProviderUnknownError");
-			expect(failure.message).toBe("openai/gpt-4o-mini: iterator failed");
+			expect(failure.message).toBe("openai/gpt-6-luna: iterator failed");
 		}),
 	);
 
@@ -119,8 +119,8 @@ describe("runner LLM", () => {
 				threadId,
 				context,
 				provider: "openai",
-				model: "gpt-4o-mini",
-				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-4o-mini" }),
+				model: "gpt-6-luna",
+				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 				publisher,
 			});
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { clampMaxTokensToContext } from "../src/llm/shared.ts";
 import * as Message from "../src/message/message.ts";
 import { estimateContextTokens, estimateMessageTokens, estimateTextTokens } from "../src/utils/estimate.ts";
-import { makeCompletedToolCall, makeModel, makeUsage } from "./utils/fixtures.ts";
+import { makeAssistantMessage, makeCompletedToolCall, makeModel, makeUsage } from "./utils/fixtures.ts";
 
 const model = makeModel({ contextWindow: 10_000, maxTokens: 8_000 });
 
@@ -11,15 +11,9 @@ function user(text: string, created: number): Message.UserMessage {
 }
 
 function assistant(created: number, totalTokens: number): Message.AssistantMessage {
-	return Message.createAssistantMessage({
-		role: "assistant",
+	return makeAssistantMessage(model, {
 		parts: [{ type: "text", text: "kept" }],
-		protocol: model.protocol,
-		provider: model.provider,
-		model: model.id,
-		thinkingLevel: "off",
 		usage: makeUsage({ input: totalTokens, totalTokens }),
-		stopReason: "stop",
 		time: { created, completed: created },
 	});
 }
@@ -35,27 +29,11 @@ describe("estimateMessageTokens", () => {
 	});
 
 	it("counts thinking, tool arguments, and the results a tool call carries", () => {
-		const message = Message.createAssistantMessage({
-			role: "assistant",
+		const message = makeAssistantMessage(model, {
 			parts: [
 				{ type: "thinking", thinking: "t".repeat(400) },
-				{
-					type: "toolCall",
-					callID: "c1",
-					name: "read",
-					arguments: {},
-					status: "completed",
-					result: { content: [{ type: "text", text: "r".repeat(400) }], isError: false },
-					time: { start: 1, end: 2 },
-				},
+				makeCompletedToolCall("c1", "read", [{ type: "text", text: "r".repeat(400) }]),
 			],
-			protocol: model.protocol,
-			provider: model.provider,
-			model: model.id,
-			thinkingLevel: "off",
-			usage: makeUsage(),
-			stopReason: "stop",
-			time: { created: 1, completed: 2 },
 		});
 
 		// 400 thinking + 4 name + 2 args ("{}") + 400 result = 806 chars

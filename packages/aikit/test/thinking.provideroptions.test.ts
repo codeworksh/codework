@@ -65,6 +65,37 @@ describe("Thinking.reasoningProviderOptions", () => {
 			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "low" })).google?.thinkingConfig,
 		).toEqual({ thinkingLevel: "low", includeThoughts: true });
 	});
+	it("falls back to the model ID for custom Google models without compat.supportsThinkingLevel", () => {
+		const custom = (id: string, compat?: Model.Compatibility) =>
+			makeModel({
+				id,
+				protocol: "google",
+				providerOptionsKey: "google",
+				reasoning: true,
+				...(compat ? { compat } : {}),
+			});
+
+		for (const id of ["gemini-3.5-flash", "gemini-4-hydrogen", "gemma-4-31b-it"]) {
+			expect(
+				Thinking.reasoningProviderOptions(custom(id), planFor(custom(id), { reasoning: "low" })).google
+					?.thinkingConfig,
+				id,
+			).toEqual({ thinkingLevel: "low", includeThoughts: true });
+		}
+		for (const id of ["gemini-2.5-pro", "gemini-helium"]) {
+			expect(
+				Thinking.reasoningProviderOptions(custom(id), planFor(custom(id), { reasoning: "low" })).google
+					?.thinkingConfig,
+				id,
+			).toMatchObject({ includeThoughts: true, thinkingBudget: expect.any(Number) });
+		}
+		// Explicit compat.supportsThinkingLevel: false overrides a versioned Gemini 3+ ID.
+		const forcedBudget = custom("gemini-3.5-flash", { supportsThinkingLevel: false });
+		expect(
+			Thinking.reasoningProviderOptions(forcedBudget, planFor(forcedBudget, { reasoning: "low" })).google
+				?.thinkingConfig,
+		).toMatchObject({ includeThoughts: true, thinkingBudget: expect.any(Number) });
+	});
 	it("uses model metadata for the minimum supported Google level", () => {
 		const model = { ...google("gemini-3-flash-custom"), thinkingLevelMap: { off: "low", minimal: null } };
 		expect(Thinking.reasoningProviderOptions(model, planFor(model)).google?.thinkingConfig).toEqual({
@@ -109,10 +140,31 @@ describe("Thinking.disabledProviderOptions", () => {
 	const off = (overrides: Parameters<typeof makeModel>[0]) =>
 		Thinking.reasoningProviderOptions(makeModel(overrides), planFor(makeModel(overrides)));
 
-	it("leaves OpenRouter alone, where disabling is rejected per endpoint", () => {
+	it("leaves OpenRouter alone when no off effort is mapped", () => {
 		expect(
 			off({ id: "z-ai/glm-5.3-flash", protocol: "openrouter", providerOptionsKey: "openrouter", reasoning: true }),
 		).toEqual({});
+		expect(
+			off({
+				id: "inception/mercury-2",
+				protocol: "openrouter",
+				providerOptionsKey: "openrouter",
+				reasoning: true,
+				thinkingLevelMap: { off: null, low: "low", medium: "medium", high: "high" },
+			}),
+		).toEqual({});
+	});
+
+	it("sends OpenRouter's off effort when the model maps one", () => {
+		expect(
+			off({
+				id: "openai/gpt-6-luna",
+				protocol: "openrouter",
+				providerOptionsKey: "openrouter",
+				reasoning: true,
+				thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high" },
+			}),
+		).toEqual({ openrouter: { reasoning: { effort: "none" } } });
 	});
 
 	it("uses the model's own off mapping when it has one", () => {
@@ -197,9 +249,18 @@ describe("resolveMaxOutputTokens", () => {
 		expect(resolveMaxOutputTokens(model, plan)).toBe(64_000 - 16_384);
 	});
 
-	it("never sends a ceiling to the Codex backend, which rejects it", () => {
-		const model = makeModel({ protocol: "openai-codex", providerOptionsKey: "openai-codex", reasoning: true });
-		expect(resolveMaxOutputTokens(model, planFor(model, { reasoning: "high" }))).toBeUndefined();
+	it("forwards maxTokens on Codex by default, and omits it when supportsMaxOutputTokens is false", () => {
+		const codex = makeModel({ protocol: "openai-codex", providerOptionsKey: "openai-codex", reasoning: true });
+		const plan = planFor(codex, { reasoning: "high", maxTokens: 4_096 });
+		expect(resolveMaxOutputTokens(codex, plan)).toBe(plan.maxTokens);
+
+		const optedOut = makeModel({
+			protocol: "openai-codex",
+			providerOptionsKey: "openai-codex",
+			reasoning: true,
+			compat: { supportsMaxOutputTokens: false },
+		});
+		expect(resolveMaxOutputTokens(optedOut, plan)).toBeUndefined();
 	});
 });
 

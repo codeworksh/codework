@@ -10,7 +10,7 @@ import { buildCatalog } from "../../src/cli/modelgen.ts";
 import type * as Model from "../../src/model/model.ts";
 import { modelsDevModel, modelsDevProvider } from "./modelsdev.ts";
 
-function makeJwt(payload: Record<string, unknown>): string {
+export function makeJwt(payload: Record<string, unknown>): string {
 	const encode = (value: Record<string, unknown>) => Buffer.from(JSON.stringify(value)).toString("base64url");
 	return `${encode({ alg: "none", typ: "JWT" })}.${encode(payload)}.signature`;
 }

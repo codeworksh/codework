@@ -28,20 +28,22 @@ function copilotModelsDevProvider(): Parameters<typeof githubCopilotBuiltInModel
 		"github-copilot",
 		[
 			model("claude-opus-4.8", "Claude Opus 4.8", { effort }),
+			model("claude-opus-5.5", "Claude Opus 5.5", { effort }),
 			model("claude-fable-5.2", "Claude Fable 5.2", { effort }),
 			model("claude-sonnet-5", "Claude Sonnet 5", { effort }),
 			// Copilot rejects it as deprecated; models.dev does not mark it.
 			model("claude-sonnet-4.6", "Claude Sonnet 4.6", { effort: ["low", "medium", "high", "max"] }),
+			model("gpt-5.3-codex", "GPT-5.3 Codex", { effort: ["low", "medium", "high", "xhigh"] }),
 			model("gpt-5.4", "GPT-5.4", { effort: ["none", "low", "medium", "high", "xhigh"] }),
 			model("gpt-5.6-luna", "GPT-5.6 Luna", { effort: ["none", ...effort] }),
-			model("gpt-6.1-terra", "GPT-6.1 Terra", { effort }),
+			model("gpt-6.1-terra", "GPT-6.1 Terra", { effort: ["none", ...effort] }),
 			model("gpt-6.2-sol", "GPT-6.2 Sol", { effort }),
+			model("gpt-6.3-astra", "GPT-6.3 Astra", { effort }),
 			model("gemini-3.6-flash", "Gemini 3.6 Flash", { effort: ["minimal", "low", "medium", "high"] }),
 			model("gemini-4-argon", "Gemini 4 Argon", { effort: ["low", "medium", "high"] }),
 			model("kimi-k3", "Kimi K3", { effort: ["none", "low", "high", "max"] }),
 			model("mai-code-2", "MAI-Code-2", { effort }),
 			model("chat-without-efforts", "Chat Without Efforts"),
-			model("gpt-5-chat-latest", "GPT-5 Chat Latest", { reasoning: false }),
 			model("gpt-4o", "GPT-4o", { reasoning: false, status: "deprecated" }),
 			model("gpt-realtime-2", "GPT Realtime 2", { reasoning: false, type: "realtime" }),
 		],
@@ -299,12 +301,16 @@ describe("buildCatalog from recorded sources", () => {
 		await expect(`${JSON.stringify(catalog, null, 2)}\n`).toMatchFileSnapshot("./__artifacts__/modelgen.json");
 	});
 
-	it("leaves out OpenAI chat models that are not served on Responses", () => {
+	it("leaves out deprecated OpenAI models and non-Responses chat models", () => {
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: modelsDevProvider("openai", [
 					gpt("gpt-6-luna"),
 					gpt("gpt-audio", { protocol: "chat-completions" }),
+					gpt("gpt-4o", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4o-mini", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4.1", { reasoning: false, status: "deprecated" }),
+					gpt("gpt-4.1-mini", { reasoning: false, status: "deprecated" }),
 				]),
 			},
 		});
@@ -346,6 +352,7 @@ describe("buildCatalog from recorded sources", () => {
 			"gpt-6.1-terra",
 			"gpt-6.2-astra",
 			"gpt-6.2-sol",
+			"gpt-6.3-astra",
 		];
 		const catalog = buildCatalog({
 			modelsDev: {
@@ -365,7 +372,7 @@ describe("buildCatalog from recorded sources", () => {
 		}
 		// Temperature goes out with the flag, Fable included.
 		for (const id of marked) expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
-		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBeUndefined();
+		expect(catalog.anthropic?.["claude-fable-5"]?.compat?.supportsTemperature).toBe(false);
 		expect(catalog["google-vertex"]?.["claude-fable-5-1@default"]?.compat?.supportsMidConvoEffort).toBe(undefined);
 		for (const id of gpt6) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
@@ -376,38 +383,53 @@ describe("buildCatalog from recorded sources", () => {
 		}
 	});
 
-	it("forces adaptive thinking on Mythos and leaves temperature out on every Sonnet 5", () => {
-		const ids = ["claude-mythos-5-2", "claude-sonnet-5", "claude-sonnet-5-20260801", "claude-sonnet-4-6"];
+	it("forces adaptive thinking on Mythos, leaves temperature out on Sonnet 5 and Fable 5, and exposes only max on Opus 4.6", () => {
 		const catalog = buildCatalog({
 			modelsDev: {
-				anthropic: anthropicProvider(ids.map((id) => claude(id))),
+				anthropic: anthropicProvider([
+					claude("claude-mythos-5-2"),
+					claude("claude-mythos-5"),
+					claude("claude-fable-5"),
+					claude("claude-sonnet-5"),
+					claude("claude-sonnet-5-20260801"),
+					claude("claude-sonnet-4-6", { toggle: true }),
+					claude("claude-opus-4-6", { toggle: true }),
+					claude("claude-future", { temperature: false }),
+				]),
 			},
 		});
 		expect(catalog.anthropic?.["claude-mythos-5-2"]?.compat?.forceAdaptiveThinking).toBe(true);
-		for (const id of ["claude-sonnet-5", "claude-sonnet-5-20260801"]) {
+		for (const id of [
+			"claude-sonnet-5",
+			"claude-sonnet-5-20260801",
+			"claude-fable-5",
+			"claude-mythos-5",
+			"claude-future",
+		]) {
 			expect(catalog.anthropic?.[id]?.compat?.supportsTemperature, id).toBe(false);
 		}
 		expect(catalog.anthropic?.["claude-sonnet-4-6"]?.compat?.supportsTemperature).toBeUndefined();
+		expect(catalog.anthropic?.["claude-opus-4-6"]?.thinkingLevelMap).toEqual({ max: "max" });
 	});
 
-	it("marks GPT-6.2 as taking mid-conversation developer messages on OpenAI", () => {
-		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-sol-healthcare"];
+	it("marks GPT-6.2 and GPT-6.3 as taking mid-conversation developer messages on OpenAI", () => {
+		const ids = ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-sol-healthcare"];
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: openAIProvider(ids.map((id) => gpt(id))),
 			},
 		});
-		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(catalog.openai?.[id]?.compat?.supportsMidConvoSystemMessages, id).toBe(true);
 		}
 		expect(catalog.openai?.["gpt-6.2-sol-healthcare"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
 	});
 
-	it("gives GPT-6.1 Terra and GPT-6.2 the GPT-6 levels without models.dev's efforts", () => {
-		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+	it("gives GPT-6.1 Terra, GPT-6.2, and GPT-6.3 the GPT-6 levels without models.dev's efforts", () => {
+		const ids = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 		const catalog = buildCatalog({
 			modelsDev: {
-				openai: openAIProvider(ids.map((id) => gpt(id))),
+				openai: openAIProvider([...ids.map((id) => gpt(id)), gpt("gpt-5.6-cyber")]),
 			},
 		});
 		for (const id of ids) {
@@ -421,10 +443,16 @@ describe("buildCatalog from recorded sources", () => {
 				max: "max",
 			});
 		}
+		expect(catalog.openai?.["gpt-5.6-cyber"]?.thinkingLevelMap).toMatchObject({
+			off: "none",
+			minimal: null,
+			xhigh: "xhigh",
+			max: "max",
+		});
 	});
 
-	it("caps GPT-6.1 Terra and GPT-6.2 at the short context on OpenAI and serves them on Codex", () => {
-		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"];
+	it("caps GPT-6.1 Terra, GPT-6.2, and GPT-6.3 at the short context on OpenAI and serves them on Codex", () => {
+		const ids = ["gpt-5.3-codex-spark", "gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"];
 		const catalog = buildCatalog({
 			modelsDev: {
 				openai: openAIProvider(
@@ -437,7 +465,7 @@ describe("buildCatalog from recorded sources", () => {
 				),
 			},
 		});
-		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(catalog.openai?.[id], id).toMatchObject({
 				contextWindow: 272_000,
 				maxTokens: 128_000,
@@ -450,11 +478,13 @@ describe("buildCatalog from recorded sources", () => {
 			"gpt-6.1-terra",
 			"gpt-6.2-astra",
 			"gpt-6.2-sol",
+			"gpt-6.3-astra",
 		]);
 		for (const [id, contextWindow] of [
 			["gpt-6.1-terra", 500_000],
 			["gpt-6.2-astra", 272_000],
 			["gpt-6.2-sol", 500_000],
+			["gpt-6.3-astra", 272_000],
 		] as const) {
 			const model = catalog["openai-codex"]?.[id];
 			expect(model, id).toMatchObject({ contextWindow, maxTokens: 128_000 });
@@ -475,6 +505,38 @@ describe("buildCatalog from recorded sources", () => {
 				max: "max",
 			});
 		}
+	});
+
+	it("marks OpenRouter inception/mercury-2 off unsupported so tool calling stays enabled", () => {
+		const catalog = buildCatalog({
+			modelsDev: {},
+			openRouter: {
+				data: [
+					{
+						id: "inception/mercury-2",
+						supported_parameters: ["tools", "reasoning"],
+						reasoning: { mandatory: false, supported_efforts: ["high", "medium", "low", "none"] },
+					},
+					{
+						id: "openai/gpt-6-luna",
+						supported_parameters: ["tools", "reasoning"],
+						reasoning: { mandatory: false, supported_efforts: ["max", "xhigh", "high", "medium", "low", "none"] },
+					},
+				],
+			},
+		});
+		expect(catalog.openrouter?.["inception/mercury-2"]?.thinkingLevelMap).toMatchObject({
+			off: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+		});
+		expect(catalog.openrouter?.["openai/gpt-6-luna"]?.thinkingLevelMap).toMatchObject({
+			off: "none",
+			minimal: null,
+			low: "low",
+			max: "max",
+		});
 	});
 
 	// Hosts list no thinking toggle on any Claude model, so Anthropic's own entry decides "off".
@@ -544,6 +606,62 @@ describe("buildCatalog from recorded sources", () => {
 			["openrouter", "anthropic/claude-haiku-5.5"],
 		] as const) {
 			expect(offers(provider, id), `${provider}/${id}`).toBe(true);
+		}
+	});
+
+	it("marks OpenAI promptCacheOptions support from models.dev cache metadata on direct and proxied providers", () => {
+		const explicitCache = { implicit: { min_tokens: 1024 }, explicit: { ttl: ["30m", "12h"], min_tokens: 1024 } };
+		const implicitOnly = { implicit: { ttl: ["24h"], min_tokens: 1024 } };
+		const proxied = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+			gpt(id, { baseUrl: "https://proxy.example.com/v1", ...extra });
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: openAIProvider([
+					gpt("gpt-5.6-luna", { cache: explicitCache }),
+					gpt("gpt-6-luna", { cache: explicitCache }),
+					gpt("gpt-daybreak-red-latest", { canonical: "openai/gpt-5.6-cyber", cache: explicitCache }),
+					gpt("gpt-5.4", { cache: implicitOnly }),
+					gpt("gpt-5.5-pro", { cache: false }),
+					// Absent cache metadata falls back to model ID version detection.
+					gpt("gpt-6.3-astra"),
+					gpt("gpt-5.3-codex"),
+				]),
+				neon: modelsDevProvider("neon", [
+					proxied("neon/gpt-5-6-luna", { canonical: "openai/gpt-5.6-luna" }),
+					proxied("neon/daybreak-alias", { canonical: "openai/gpt-daybreak-red-latest" }),
+					proxied("neon/gpt-5-4", { canonical: "openai/gpt-5.4" }),
+					proxied("neon/explicit-cache-model", { cache: explicitCache }),
+					proxied("neon/gpt-5-6-uncanonical"),
+				]),
+				"github-copilot": modelsDevProvider("github-copilot", [
+					gpt("gpt-5.6-luna", { baseUrl: "https://api.githubcopilot.com", cache: explicitCache }),
+					gpt("gpt-5.4", { baseUrl: "https://api.githubcopilot.com", cache: implicitOnly }),
+				]),
+			},
+		});
+
+		for (const id of ["gpt-5.6-luna", "gpt-6-luna", "gpt-daybreak-red-latest", "gpt-6.3-astra"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsPromptCacheOptions, `openai/${id}`).toBe(true);
+		}
+		for (const id of ["gpt-5.4", "gpt-5.5-pro", "gpt-5.3-codex"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsPromptCacheOptions, `openai/${id}`).toBe(false);
+		}
+		for (const id of [
+			"neon/gpt-5-6-luna",
+			"neon/daybreak-alias",
+			"neon/explicit-cache-model",
+			"neon/gpt-5-6-uncanonical",
+		]) {
+			expect(catalog.neon?.[id]?.compat?.supportsPromptCacheOptions, `neon/${id}`).toBe(true);
+		}
+		expect(catalog.neon?.["neon/gpt-5-4"]?.compat?.supportsPromptCacheOptions).toBe(false);
+
+		// Codex and Copilot use their own protocols and only send prompt_cache_key.
+		for (const model of Object.values(catalog["openai-codex"] ?? {})) {
+			expect(model.compat?.supportsPromptCacheOptions, `openai-codex/${model.id}`).toBeUndefined();
+		}
+		for (const model of Object.values(catalog["github-copilot"] ?? {})) {
+			expect(model.compat?.supportsPromptCacheOptions, `github-copilot/${model.id}`).toBeUndefined();
 		}
 	});
 });
@@ -627,7 +745,7 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(claude.compat?.forceAdaptiveThinking).toBe(true);
 		expect(claude.thinkingLevelMap).toMatchObject({ minimal: "low", xhigh: "xhigh", max: "max" });
 
-		for (const id of ["gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(models[id]?.compat, id).toMatchObject({
 				supportsOpenAIGrammarTools: true,
 				supportsMidConvoSystemMessages: true,
@@ -667,7 +785,7 @@ describe("githubCopilotBuiltInModels", () => {
 			supportsMidConvoEffort: true,
 			supportsTemperature: false,
 		});
-		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol"]) {
+		for (const id of ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra"]) {
 			expect(models[id]?.api?.method).toBe("responses");
 			expect(models[id]?.compat?.supportsMidConvoEffort, id).toBe(true);
 		}
@@ -684,18 +802,49 @@ describe("githubCopilotBuiltInModels", () => {
 		expect(models["claude-sonnet-5"]).toBeDefined();
 	});
 
-	// Copilot forwards reasoning.effort to OpenAI unchanged, so it takes "none" exactly where OpenAI does.
-	it("turns reasoning off on the GPT-6 models OpenAI lets take none", () => {
+	it("scopes Copilot off and minimal levels to listed efforts and narrow overrides", () => {
 		const models = githubCopilotBuiltInModels(copilotModelsDevProvider());
-		expect(models["gpt-6.1-terra"]?.thinkingLevelMap).toMatchObject({
+		expect(models["gpt-6.1-terra"]?.thinkingLevelMap).toEqual({
 			off: "none",
+			minimal: null,
 			low: "low",
 			medium: "medium",
 			high: "high",
 			xhigh: "xhigh",
 			max: "max",
 		});
-		expect(models["gpt-6.2-sol"]?.thinkingLevelMap).toMatchObject({ off: null, xhigh: "xhigh", max: "max" });
+		expect(models["gpt-6.2-sol"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		});
+		expect(models["gpt-6.3-astra"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: null,
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: "max",
+		});
+		// gpt-5.3-codex omits "none" in Copilot metadata; GPT-5* keeps the narrow minimal -> low alias.
+		expect(models["gpt-5.3-codex"]?.thinkingLevelMap).toEqual({
+			off: null,
+			minimal: "low",
+			low: "low",
+			medium: "medium",
+			high: "high",
+			xhigh: "xhigh",
+			max: null,
+		});
+		// Claude 5.5 keeps minimal: null while Claude Opus 4.8 keeps its narrow minimal -> low override.
+		expect(models["claude-opus-5.5"]?.thinkingLevelMap?.minimal).toBeNull();
+		expect(models["claude-opus-4.8"]?.thinkingLevelMap?.minimal).toBe("low");
+		expect(models["gemini-3.6-flash"]?.thinkingLevelMap?.minimal).toBe("minimal");
 	});
 
 	it("marks Copilot Responses models outside OpenAI's list that take mid-conversation system messages", () => {
@@ -712,7 +861,7 @@ describe("githubCopilotBuiltInModels", () => {
 			compat: { supportsReasoningEffort: true },
 			thinkingLevelMap: {
 				off: null,
-				minimal: "low",
+				minimal: null,
 				low: "low",
 				medium: "medium",
 				high: "high",
@@ -722,12 +871,170 @@ describe("githubCopilotBuiltInModels", () => {
 		});
 		expect(models["kimi-k3"]).toMatchObject({
 			compat: { supportsReasoningEffort: true },
-			thinkingLevelMap: { off: "none", low: "low", medium: null, high: "high", xhigh: null, max: "max" },
+			thinkingLevelMap: {
+				off: "none",
+				minimal: null,
+				low: "low",
+				medium: null,
+				high: "high",
+				xhigh: null,
+				max: "max",
+			},
 		});
 		expect(models["chat-without-efforts"]?.api?.method).toBe("chat");
 		expect(models["chat-without-efforts"]?.compat?.supportsReasoningEffort).toBeUndefined();
 		for (const id of ["claude-opus-4.8", "gpt-5.4"]) {
 			expect(models[id]?.compat?.supportsReasoningEffort).toBeUndefined();
 		}
+	});
+
+	it("does not carry dead overrides for models upstream no longer lists", () => {
+		const provider = modelsDevProvider(
+			"github-copilot",
+			[
+				modelsDevModel("claude-fable-5", {
+					sdk: "@ai-sdk/anthropic",
+					baseUrl: "https://api.githubcopilot.com/v1",
+					limit: { context: 200_000, output: 64_000 },
+				}),
+				modelsDevModel("claude-opus-5", {
+					sdk: "@ai-sdk/anthropic",
+					baseUrl: "https://api.githubcopilot.com/v1",
+					limit: { context: 200_000, output: 64_000 },
+					effort: ["low", "medium", "high"],
+				}),
+				modelsDevModel("mai-code-1.1-flash", {
+					sdk: "@ai-sdk/openai",
+					baseUrl: "https://api.githubcopilot.com",
+					limit: { context: 200_000, output: 64_000 },
+				}),
+			],
+			{ name: "GitHub Copilot", env: ["GITHUB_TOKEN"] },
+		);
+		const models = githubCopilotBuiltInModels(provider);
+		expect(models["claude-fable-5"]?.contextWindow).toBe(200_000);
+		expect(models["claude-opus-5"]?.contextWindow).toBe(200_000);
+		expect(models["mai-code-1.1-flash"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+	});
+});
+
+describe("Google catalog flags and rolling aliases", () => {
+	const GEMINI_3_FLAGS = {
+		supportsThinkingLevel: true,
+		supportsStrictMode: true,
+		supportsMultimodalToolResults: true,
+		requiresThoughtSignatures: true,
+	};
+	const GEMINI_2_5_FLAGS = {
+		supportsThinkingLevel: false,
+		supportsStrictMode: false,
+		supportsMultimodalToolResults: false,
+		requiresThoughtSignatures: false,
+	};
+	const googleUrls = {
+		google: "https://generativelanguage.googleapis.com/v1beta",
+		"google-vertex":
+			"https://${GOOGLE_VERTEX_ENDPOINT}/v1beta1/projects/${GOOGLE_VERTEX_PROJECT}/locations/${GOOGLE_VERTEX_LOCATION}",
+	} as const;
+
+	it("derives Gemini API flags from models.dev efforts for versionless models and rolling aliases", () => {
+		const catalog = buildCatalog({
+			modelsDev: Object.fromEntries(
+				Object.entries(googleUrls).map(([providerId, baseUrl]) => {
+					const m = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+						modelsDevModel(id, { sdk: `@ai-sdk/${providerId}`, baseUrl, ...extra });
+					return [
+						providerId,
+						modelsDevProvider(providerId, [
+							m("gemini-helium", {
+								effort: ["minimal", "low", "medium", "high", "xhigh"],
+								cost: { input: 1.5, output: 7.5 },
+							}),
+							m("gemini-pro-latest", {
+								effort: ["low", "medium", "high"],
+								cost: { input: 2, output: 12 },
+							}),
+							m("gemini-flash-latest", {
+								effort: ["low", "medium", "high"],
+								cost: { input: 1.5, output: 7.5 },
+							}),
+							m("gemini-flash-lite-latest", {
+								effort: ["minimal", "low", "medium", "high"],
+								cost: { input: 0.3, output: 2.5 },
+							}),
+							m("gemini-robotics-er-2-preview", {
+								effort: ["minimal", "low", "medium", "high"],
+								cost: { input: 1, output: 5 },
+							}),
+							m("gemini-3.9-flash"),
+							m("gemini-2.5-flash", { toggle: true, cost: { input: 0.3, output: 2.5 } }),
+							m("gemma-4-31b-it", { toggle: true }),
+						]),
+					];
+				}),
+			),
+		});
+
+		for (const providerId of ["google", "google-vertex"] as const) {
+			const models = catalog[providerId]!;
+			for (const id of [
+				"gemini-helium",
+				"gemini-pro-latest",
+				"gemini-flash-latest",
+				"gemini-flash-lite-latest",
+				"gemini-robotics-er-2-preview",
+				"gemini-3.9-flash",
+			]) {
+				expect(models[id]?.compat, `${providerId}/${id}`).toEqual(GEMINI_3_FLAGS);
+				expect(models[id]?.thinkingBudgets, `${providerId}/${id}`).toBeUndefined();
+			}
+
+			expect(models["gemini-helium"]?.thinkingLevelMap).toEqual({
+				off: null,
+				minimal: "minimal",
+				low: "low",
+				medium: "medium",
+				high: "high",
+				xhigh: "xhigh",
+				max: null,
+			});
+			// Rolling aliases come straight from their own models.dev entries (levels and prices).
+			expect(models["gemini-flash-latest"]?.thinkingLevelMap?.minimal).toBeNull();
+			expect(models["gemini-flash-latest"]?.cost).toMatchObject({ input: 1.5, output: 7.5 });
+			expect(models["gemini-flash-lite-latest"]?.thinkingLevelMap?.minimal).toBe("minimal");
+			expect(models["gemini-flash-lite-latest"]?.cost).toMatchObject({ input: 0.3, output: 2.5 });
+			expect(models["gemini-pro-latest"]?.thinkingLevelMap?.minimal).toBeNull();
+			expect(models["gemini-pro-latest"]?.cost).toMatchObject({ input: 2, output: 12 });
+
+			expect(models["gemini-2.5-flash"]?.compat).toEqual(GEMINI_2_5_FLAGS);
+			expect(models["gemini-2.5-flash"]?.thinkingBudgets).toEqual({
+				minimal: 128,
+				low: 2048,
+				medium: 8192,
+				high: 24576,
+			});
+			// Gemma 4 takes thinking levels but is not a Gemini model.
+			expect(models["gemma-4-31b-it"]?.compat).toEqual({
+				supportsThinkingLevel: true,
+				supportsStrictMode: false,
+				supportsMultimodalToolResults: false,
+				requiresThoughtSignatures: false,
+			});
+		}
+	});
+
+	it("does not hardcode rolling aliases when models.dev lists no efforts for them", () => {
+		const catalog = buildCatalog({
+			modelsDev: {
+				google: modelsDevProvider("google", [
+					modelsDevModel("gemini-flash-latest", {
+						sdk: "@ai-sdk/google",
+						baseUrl: googleUrls.google,
+						cost: { input: 0.3, output: 2.5 },
+					}),
+				]),
+			},
+		});
+		expect(catalog.google?.["gemini-flash-latest"]?.compat).toEqual(GEMINI_2_5_FLAGS);
 	});
 });

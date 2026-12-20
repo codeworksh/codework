@@ -1,7 +1,7 @@
 [
 	{
 		"requested": "medium",
-		"model": "openai/gpt-4o-mini",
+		"model": "openrouter/meta-llama/llama-3.3-70b-instruct",
 		"configuration": "off",
 		"request": {
 			"reasoning": null,
@@ -42,7 +42,7 @@
 	{
 		"chosen": "max",
 		"models": {
-			"openai/gpt-4o-mini": "off",
+			"openrouter/meta-llama/llama-3.3-70b-instruct": "off",
 			"openai/gpt-5.6-luna": "max"
 		}
 	}
