@@ -1,25 +1,15 @@
-import "../utils/env.ts";
-
-import { describe, expect, it } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { githubCopilotApiMethod } from "../../src/cli/modelgen.ts";
-import * as Message from "../../src/message/message.ts";
-import * as Model from "../../src/model/model.ts";
-import {
-	getGitHubCopilotApiKey,
-	GitHubCopilotOAuthClient,
-	gitHubCopilotBaseUrl,
-} from "../../src/oauth/github/copilot.ts";
+import type * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
-import { getText } from "../utils/llm.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
+import { getText, loadGitHubCopilot } from "../utils/llm.ts";
 
 // gpt-4.1 is callable on every Copilot plan, including Copilot Free — where
 // it is typically the only model the account can reach.
 const MODEL_ID = "gpt-4.1";
 
-const apiKey = await getGitHubCopilotApiKey();
-const credentials = await new GitHubCopilotOAuthClient().getCredentials();
-const baseUrl = gitHubCopilotBaseUrl(credentials ?? undefined);
-const describeIfGitHubCopilot = apiKey ? describe : describe.skip;
+const copilot = await loadGitHubCopilot();
 
 function copilotModel(): Model.TModel<"github-copilot"> {
 	return {
@@ -31,33 +21,25 @@ function copilotModel(): Model.TModel<"github-copilot"> {
 			source: "custom",
 			env: ["COPILOT_GITHUB_TOKEN", "GITHUB_TOKEN"],
 		},
-		baseUrl,
+		baseUrl: copilot.baseUrl,
 		reasoning: false,
 		input: ["text", "image"],
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128_000,
 		maxTokens: 16_384,
 		npm: "@codeworksh/ai-sdk-github-copilot",
-		api: { id: MODEL_ID, url: baseUrl, method: githubCopilotApiMethod(MODEL_ID) },
+		api: { id: MODEL_ID, url: copilot.baseUrl, method: githubCopilotApiMethod(MODEL_ID) },
 		providerOptionsKey: "github-copilot",
 		protocol: "github-copilot",
 	};
 }
 
-function user(text: string): Message.UserMessage {
-	return Message.createUserMessage({
-		role: "user",
-		parts: [{ type: "text", text }],
-		time: { created: Date.now() },
-	});
-}
-
-describeIfGitHubCopilot(`GitHub Copilot ${MODEL_ID}`, () => {
+copilot.describeIf(`GitHub Copilot ${MODEL_ID}`, () => {
 	it("streams text over the Chat Completions route", { retry: 2, timeout: 120_000 }, async () => {
 		const responseStream = stream(
 			copilotModel(),
-			{ messages: [user("Reply with exactly the word parity.")] },
-			{ apiKey: apiKey!, maxTokens: 64 },
+			{ messages: [makeUserMessage("Reply with exactly the word parity.")] },
+			{ apiKey: copilot.apiKey!, maxTokens: 64 },
 		);
 		const response = await responseStream.result();
 
@@ -69,7 +51,7 @@ describeIfGitHubCopilot(`GitHub Copilot ${MODEL_ID}`, () => {
 		const responseStream = stream(
 			copilotModel(),
 			{
-				messages: [user("Call the emit_token tool with payload parity.")],
+				messages: [makeUserMessage("Call the emit_token tool with payload parity.")],
 				tools: [
 					{
 						name: "emit_token",
@@ -82,7 +64,7 @@ describeIfGitHubCopilot(`GitHub Copilot ${MODEL_ID}`, () => {
 					},
 				],
 			},
-			{ apiKey: apiKey!, maxTokens: 256, toolChoice: "required" },
+			{ apiKey: copilot.apiKey!, maxTokens: 256, toolChoice: "required" },
 		);
 		const response = await responseStream.result();
 		const toolCall = response.parts.find((part) => part.type === "toolCall");

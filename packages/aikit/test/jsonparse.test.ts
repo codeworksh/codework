@@ -55,8 +55,8 @@ describe("parseStreamingJson", () => {
 			expect(parseStreamingJson("certainly not json")).toEqual({});
 		});
 
-		it("returns an empty object for a trailing backslash fragment", () => {
-			expect(parseStreamingJson('{"a": "foo\\')).toBeTypeOf("object");
+		it("repairs a trailing backslash in a streaming string", () => {
+			expect(parseStreamingJson('{"a": "foo\\')).toEqual({ a: "foo\\" });
 		});
 	});
 });

@@ -3,29 +3,15 @@ import Schema from "typebox/schema";
 import * as Message from "../../src/message/message.ts";
 
 const validateToolCallSchema = Schema.Compile(Message.ToolCallSchema);
-let latestErrors: unknown[] = [];
-
-function formatErrors(): string {
-	return JSON.stringify(latestErrors, null, 2);
-}
 
 export function expectValidToolCall(toolCall: Message.ToolCall, expectedStatus?: Message.ToolCall["status"]): void {
 	const [valid, errors] = validateToolCallSchema.Errors(toolCall);
-	latestErrors = errors;
-
 	if (!valid) {
-		throw new Error(`invalid Message.ToolCall shape:\n${formatErrors()}`);
+		throw new Error(`invalid Message.ToolCall shape:\n${JSON.stringify(errors, null, 2)}`);
 	}
 
-	expect(toolCall.type).toBe("toolCall");
-	expect(typeof toolCall.callID).toBe("string");
 	expect(toolCall.callID.length).toBeGreaterThan(0);
-	expect(typeof toolCall.name).toBe("string");
 	expect(toolCall.name.length).toBeGreaterThan(0);
-	expect(toolCall.arguments).toBeTypeOf("object");
-	expect(toolCall.arguments).not.toBeNull();
-	expect(typeof toolCall.time.start).toBe("number");
-	expect(typeof toolCall.time.end).toBe("number");
 	expect(toolCall.time.end).toBeGreaterThanOrEqual(toolCall.time.start);
 
 	if (expectedStatus) {

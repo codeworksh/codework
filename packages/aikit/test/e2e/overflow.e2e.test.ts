@@ -1,7 +1,7 @@
 import { expect, it } from "vite-plus/test";
-import * as Message from "../../src/message/message.ts";
 import { stream } from "../../src/stream.ts";
 import { isContextOverflow } from "../../src/utils/overflow.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -65,13 +65,7 @@ async function expectContextOverflow(model: StreamableModel, options: object, na
 		model,
 		{
 			systemPrompt: "You are a helpful assistant.",
-			messages: [
-				Message.createUserMessage({
-					role: "user",
-					time: { created: Date.now() },
-					parts: [{ type: "text", text: filler(targetChars) }],
-				}),
-			],
+			messages: [makeUserMessage(filler(targetChars))],
 		},
 		options,
 	);

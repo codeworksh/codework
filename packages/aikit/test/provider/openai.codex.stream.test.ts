@@ -28,9 +28,16 @@ describe("usage and finish-reason mapping", () => {
 	});
 });
 
-// ── streaming ────────────────────────────────────────────────────────────────
-
 describe("doStream", () => {
+	const streamError = (response: Response) => {
+		const { fetch } = createOpenAICodexMockFetch(response);
+		return createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-5.4")
+			.doStream({ prompt: openAICodexUserPrompt })
+			.then(
+				() => undefined,
+				(thrown: unknown) => thrown,
+			);
+	};
 	it("finishes and cancels the SSE body at the terminal response event", async () => {
 		const encoder = new TextEncoder();
 		let cancelled = false;
@@ -284,17 +291,7 @@ describe("doStream", () => {
 				resets_at: Math.round(Date.now() / 1000) + 30 * 60,
 			},
 		});
-		const { fetch } = createOpenAICodexMockFetch(
-			new Response(errorBody, { status: 429, statusText: "Too Many Requests" }),
-		);
-		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-
-		const error = await provider("gpt-5.4")
-			.doStream({ prompt: openAICodexUserPrompt })
-			.then(
-				() => undefined,
-				(thrown: unknown) => thrown,
-			);
+		const error = await streamError(new Response(errorBody, { status: 429, statusText: "Too Many Requests" }));
 
 		expect(APICallError.isInstance(error)).toBe(true);
 		if (APICallError.isInstance(error)) {
@@ -313,20 +310,13 @@ describe("doStream", () => {
 				message: "Rate limit reached. Please try again in 1.5s.",
 			},
 		});
-		const { fetch } = createOpenAICodexMockFetch(
+		const error = await streamError(
 			new Response(errorBody, {
 				status: 429,
 				statusText: "Too Many Requests",
 				headers: { "x-oai-request-id": "req_codex" },
 			}),
 		);
-
-		const error = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-5.4")
-			.doStream({ prompt: openAICodexUserPrompt })
-			.then(
-				() => undefined,
-				(thrown: unknown) => thrown,
-			);
 
 		expect(APICallError.isInstance(error)).toBe(true);
 		if (APICallError.isInstance(error)) {
@@ -342,14 +332,7 @@ describe("doStream", () => {
 		const errorBody = JSON.stringify({
 			error: { code: "usage_not_included", message: "Codex is not included in this plan." },
 		});
-		const { fetch } = createOpenAICodexMockFetch(new Response(errorBody, { status: 429 }));
-
-		const error = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-5.4")
-			.doStream({ prompt: openAICodexUserPrompt })
-			.then(
-				() => undefined,
-				(thrown: unknown) => thrown,
-			);
+		const error = await streamError(new Response(errorBody, { status: 429 }));
 
 		expect(error).toMatchObject({
 			statusCode: 429,
@@ -360,17 +343,7 @@ describe("doStream", () => {
 
 	it("throws APICallError with the backend message on other failures", async () => {
 		const errorBody = JSON.stringify({ error: { code: "server_error", message: "something broke" } });
-		const { fetch } = createOpenAICodexMockFetch(
-			new Response(errorBody, { status: 500, statusText: "Server Error" }),
-		);
-		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-
-		const error = await provider("gpt-5.4")
-			.doStream({ prompt: openAICodexUserPrompt })
-			.then(
-				() => undefined,
-				(thrown: unknown) => thrown,
-			);
+		const error = await streamError(new Response(errorBody, { status: 500, statusText: "Server Error" }));
 
 		expect(APICallError.isInstance(error)).toBe(true);
 		if (APICallError.isInstance(error)) {
@@ -380,8 +353,6 @@ describe("doStream", () => {
 		}
 	});
 });
-
-// ── doGenerate ───────────────────────────────────────────────────────────────
 
 describe("doGenerate", () => {
 	it("propagates stream errors as rejections", async () => {

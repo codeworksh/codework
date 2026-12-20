@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 import { convertMessages } from "../../src/llm/transform.ts";
 import * as Message from "../../src/message/message.ts";
 import { stream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -40,17 +41,13 @@ const doubleTool = Message.defineTool({
 
 type Target = { model: StreamableModel; options: object };
 
-function user(text: string): Message.UserMessage {
-	return Message.createUserMessage({ role: "user", time: { created: Date.now() }, parts: [{ type: "text", text }] });
-}
-
 /** A real turn that calls double_number, with the tool call completed as 42. */
 async function toolTurn({ model, options }: Target): Promise<Message.AssistantMessage> {
 	const response = await stream.complete(
 		model,
 		{
 			systemPrompt: "You are a helpful assistant. Always use the tool when asked.",
-			messages: [user("Use the double_number tool to double 21.")],
+			messages: [makeUserMessage("Use the double_number tool to double 21.")],
 			tools: [doubleTool],
 		},
 		options,
@@ -73,9 +70,9 @@ async function expectContinues(target: Target, history: Message.AssistantMessage
 		{
 			systemPrompt: "You are a helpful assistant. Answer concisely.",
 			messages: [
-				user("Use the double_number tool to double 21."),
+				makeUserMessage("Use the double_number tool to double 21."),
 				history,
-				user("What was the result? Number only."),
+				makeUserMessage("What was the result? Number only."),
 			],
 			tools: [doubleTool],
 		},
@@ -88,7 +85,7 @@ async function expectContinues(target: Target, history: Message.AssistantMessage
 /** A turn aborted after reasoning: only the signed thinking part survives. */
 async function expectAbortedReasoningReplays({ model, options }: Target) {
 	// Trivial tool calls skip reasoning; a multiplication at high effort reliably reasons.
-	const question = user("What is 17 multiplied by 19? Think it through.");
+	const question = makeUserMessage("What is 17 multiplied by 19? Think it through.");
 	const first = await stream.complete(model, { messages: [question] }, options);
 	const thinking = first.parts.find((part) => part.type === "thinking" && part.thinkingSignature);
 	expect(thinking, "expected signed reasoning").toBeDefined();
@@ -100,7 +97,7 @@ async function expectAbortedReasoningReplays({ model, options }: Target) {
 			messages: [
 				question,
 				{ ...first, parts: thinking ? [thinking] : [], stopReason: "aborted" },
-				user("Say hello to confirm you can continue."),
+				makeUserMessage("Say hello to confirm you can continue."),
 			],
 		},
 		options,
@@ -266,7 +263,7 @@ describeIfOpenRouter.each(OPENROUTER_E2E_MODELS)("OpenRouter handoff (%s)", (mod
  * picks the conversation up from it.
  */
 async function expectThinkingDropped(source: Target, target: Target, name: string) {
-	const question = user("What is 17 multiplied by 19? Think it through, then give the number.");
+	const question = makeUserMessage("What is 17 multiplied by 19? Think it through, then give the number.");
 	const first = await stream.complete(source.model, { messages: [question] }, source.options);
 	expect(first.stopReason, first.errorMessage).toBe("stop");
 	const thinking = first.parts.filter((part) => part.type === "thinking");
@@ -274,7 +271,7 @@ async function expectThinkingDropped(source: Target, target: Target, name: strin
 
 	const context = {
 		systemPrompt: "You are a helpful assistant. Answer concisely.",
-		messages: [question, first, user("What was the result? Number only.")],
+		messages: [question, first, makeUserMessage("What was the result? Number only.")],
 	};
 	const wire = convertMessages(context, target.model);
 	const serialized = JSON.stringify(wire);

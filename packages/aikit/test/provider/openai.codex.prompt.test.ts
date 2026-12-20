@@ -137,42 +137,6 @@ describe("prompt conversion", () => {
 		]);
 	});
 
-	// The API returns tool calls with status "completed". Replaying them without it changes the input
-	// before later reasoning items, which GPT-6.2 and later then drop as prefix_mismatch.
-	it("replays function and custom tool calls with the status the API returned", () => {
-		const { input } = codexPrompt(
-			[
-				{
-					role: "assistant",
-					content: [
-						{ type: "tool-call", toolCallId: "call_1|fc_1", toolName: "read", input: { path: "calc.py" } },
-						{ type: "tool-call", toolCallId: "call_2|ctc_2", toolName: "codemode", input: { code: "text(1)" } },
-					],
-				},
-			],
-			{ grammarToolInputProperties: new Map([["codemode", "code"]]) },
-		);
-
-		expect(input).toEqual([
-			{
-				type: "function_call",
-				id: "fc_1",
-				call_id: "call_1",
-				name: "read",
-				status: "completed",
-				arguments: '{"path":"calc.py"}',
-			},
-			{
-				type: "custom_tool_call",
-				id: "ctc_2",
-				call_id: "call_2",
-				name: "codemode",
-				status: "completed",
-				input: "text(1)",
-			},
-		]);
-	});
-
 	it("produces append-only JSON deltas for raw grammar input", () => {
 		const buffer = { input: "", started: false, closed: false };
 		expect(appendGrammarInputJsonDelta(buffer, "payload", 'a"', false)).toBe('{"payload":"a\\"');

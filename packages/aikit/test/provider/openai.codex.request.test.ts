@@ -1,10 +1,11 @@
-import Type from "typebox";
-import { stream } from "../../src/stream.ts";
-import * as Message from "../../src/message/message.ts";
-import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
 /** Request shaping for the OpenAI Codex Responses endpoint. */
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
+import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
+import * as Message from "../../src/message/message.ts";
 import { createOpenAICodex, openAICodexTools, resolveOpenAICodexUrl } from "../../src/providers/openai-codex/index.ts";
+import { stream } from "../../src/stream.ts";
+import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
 import {
 	createOpenAICodexMockFetch,
 	OPENAI_CODEX_TEST_ACCOUNT_ID,
@@ -18,6 +19,12 @@ import {
 	openAICodexUserPrompt,
 	readOpenAICodexStream,
 } from "../utils/openai-codex.ts";
+
+function unsupportedWarnings(parts: LanguageModelV3StreamPart[]): string[] {
+	const start = parts.find((part) => part.type === "stream-start");
+	if (start?.type !== "stream-start") return [];
+	return start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type));
+}
 
 describe("request", () => {
 	it.each(["gpt-5.6-sol", "gpt-6-luna"])(
@@ -70,12 +77,7 @@ describe("request", () => {
 		const parts = await readOpenAICodexStream(stream);
 
 		expect(body().max_output_tokens).toBeUndefined();
-		const start = parts.find((part) => part.type === "stream-start");
-		const features =
-			start?.type === "stream-start"
-				? start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type))
-				: [];
-		expect(features).toContain("maxOutputTokens");
+		expect(unsupportedWarnings(parts)).toContain("maxOutputTokens");
 	});
 
 	it("maps tools and tool choice", async () => {
@@ -259,13 +261,7 @@ describe("request", () => {
 		});
 
 		const parts = await readOpenAICodexStream(stream);
-		const start = parts.find((part) => part.type === "stream-start");
-		expect(start?.type).toBe("stream-start");
-		const features =
-			start?.type === "stream-start"
-				? start.warnings.map((warning) => (warning.type === "unsupported" ? warning.feature : warning.type))
-				: [];
-		expect(features).toEqual(
+		expect(unsupportedWarnings(parts)).toEqual(
 			expect.arrayContaining([
 				"topP",
 				"topK",
@@ -294,6 +290,35 @@ describe("request", () => {
 			"https://example.com/backend-api/codex/responses",
 		);
 		expect(resolveOpenAICodexUrl("https://example.com/base/")).toBe("https://example.com/base/codex/responses");
+	});
+
+	it("replays a grammar tool's calls after the tool is removed", async () => {
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const edit = openAICodexTools.custom({
+			name: "edit",
+			description: "Edit text",
+			parameters: Type.Object({ patch: Type.String() }),
+			format: { type: "grammar", syntax: "regex", definition: "[a-z]+" },
+		});
+		const call = makeCompletedToolCall("call_1|ctc_1", "edit", [{ type: "text", text: "done" }], { patch: "abc" });
+		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const result = await stream.complete(
+			model,
+			{
+				tools: [edit],
+				messages: [
+					makeUserMessage("edit it"),
+					makeAssistantMessage(model, { stopReason: "toolUse", parts: [call] }),
+					Message.createSystemMessage({ toolsRemoved: [{ name: "edit" }] }),
+				],
+			},
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.stopReason, result.errorMessage).toBe("stop");
+		expect(body().input).toContainEqual(
+			expect.objectContaining({ type: "custom_tool_call", name: "edit", input: "abc" }),
+		);
 	});
 });
 
@@ -342,34 +367,5 @@ describe("transport failures", () => {
 		);
 		expect(calls).toBe(1);
 		expect(result.stopReason).toBe("aborted");
-	});
-
-	it("replays a grammar tool's calls after the tool is removed", async () => {
-		const model = openAICodexModels()["gpt-6-luna"]!;
-		const edit = openAICodexTools.custom({
-			name: "edit",
-			description: "Edit text",
-			parameters: Type.Object({ patch: Type.String() }),
-			format: { type: "grammar", syntax: "regex", definition: "[a-z]+" },
-		});
-		const call = makeCompletedToolCall("call_1|ctc_1", "edit", [{ type: "text", text: "done" }], { patch: "abc" });
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		const result = await stream.complete(
-			model,
-			{
-				tools: [edit],
-				messages: [
-					makeUserMessage("edit it"),
-					makeAssistantMessage(model, { stopReason: "toolUse", parts: [call] }),
-					Message.createSystemMessage({ toolsRemoved: [{ name: "edit" }] }),
-				],
-			},
-			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
-		);
-
-		expect(result.stopReason, result.errorMessage).toBe("stop");
-		expect(body().input).toContainEqual(
-			expect.objectContaining({ type: "custom_tool_call", name: "edit", input: "abc" }),
-		);
 	});
 });
