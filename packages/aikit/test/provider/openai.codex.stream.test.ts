@@ -2,11 +2,14 @@
 import { APICallError } from "@ai-sdk/provider";
 import { describe, expect, it } from "vite-plus/test";
 import { createOpenAICodex } from "../../src/providers/openai-codex/index.ts";
-import { joinToolCallId } from "../../src/providers/responses/prompt.ts";
+import { encodeResponsesTextSignature, joinToolCallId } from "../../src/providers/responses/prompt.ts";
 import { convertResponsesUsage } from "../../src/providers/responses/usage.ts";
+import { stream as aikitStream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	createOpenAICodexMockFetch,
 	OPENAI_CODEX_TEST_API_KEY,
+	openAICodexModels,
 	openAICodexSSEResponse,
 	openAICodexUserPrompt,
 	readOpenAICodexStream,
@@ -229,6 +232,26 @@ describe("doStream", () => {
 		});
 	});
 
+	it("maps content-filter incomplete responses to ContentPolicy", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_cf", model: "gpt-6-luna" } },
+			{
+				type: "response.incomplete",
+				response: { status: "incomplete", incomplete_details: { reason: "content_filter" } },
+			},
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("blocked")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.stopReason).toBe("error");
+		expect(result.failure).toMatchObject({ _tag: "ContentPolicy", retryable: false });
+	});
+
 	it("maps incomplete responses without a max-output reason to an error", async () => {
 		const events = [{ type: "response.incomplete", response: { status: "incomplete" } }];
 		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
@@ -328,17 +351,84 @@ describe("doStream", () => {
 		}
 	});
 
-	it("treats usage-not-included errors as terminal", async () => {
-		const errorBody = JSON.stringify({
-			error: { code: "usage_not_included", message: "Codex is not included in this plan." },
-		});
-		const error = await streamError(new Response(errorBody, { status: 429 }));
+	it("treats usage-not-included, spend-limit, credit-exhausted, and flex-unavailable 429s as terminal", async () => {
+		for (const code of [
+			"usage_not_included",
+			"credit_balance_exhausted",
+			"spend_limit_reached",
+			"api_key_spend_limit_exceeded",
+			"organization_usage_limit_exceeded",
+			"flex_unavailable",
+		]) {
+			const errorBody = JSON.stringify({ error: { code, message: `failed: ${code}` } });
+			const error = await streamError(new Response(errorBody, { status: 429 }));
 
-		expect(error).toMatchObject({
-			statusCode: 429,
-			message: "Codex is not included in this plan.",
-			isRetryable: false,
-		});
+			expect(error).toMatchObject({
+				statusCode: 429,
+				message: `failed: ${code}`,
+				isRetryable: false,
+			});
+		}
+	});
+
+	it("maps Cloudflare 403 HTML block pages to a clean error message", async () => {
+		const html =
+			"<html><title>Attention Required! | Cloudflare</title><body>Sorry, you have been blocked</body></html>";
+		const error = await streamError(new Response(html, { status: 403, statusText: "Forbidden" }));
+
+		expect(APICallError.isInstance(error)).toBe(true);
+		if (APICallError.isInstance(error)) {
+			expect(error.statusCode).toBe(403);
+			expect(error.isRetryable).toBe(false);
+			expect(error.message).toBe(
+				"Access blocked by Cloudflare. This usually happens when connecting from a restricted region (status 403)",
+			);
+		}
+	});
+
+	it("maps in-stream policy, model-not-found, capacity, and embedded retry-after headers", async () => {
+		const cases = [
+			{
+				event: { type: "error", code: "content_policy_violation", message: "blocked" },
+				expected: { statusCode: 400, isRetryable: false },
+			},
+			{
+				event: { type: "error", code: "inference_hook_denied", message: "hook denied" },
+				expected: { statusCode: 403, isRetryable: false },
+			},
+			{
+				event: { type: "error", code: "model_not_found", message: "unknown model" },
+				expected: { statusCode: 404, isRetryable: false },
+			},
+			{
+				event: {
+					type: "response.failed",
+					response: {
+						error: {
+							code: "policy_capacity_unavailable",
+							message: "capacity unavailable",
+							headers: { "Retry-After": "4" },
+						},
+					},
+				},
+				expected: { statusCode: 503, isRetryable: true, responseHeaders: { "retry-after": "4" } },
+			},
+		];
+
+		for (const { event, expected } of cases) {
+			const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse([event]));
+			const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+				"gpt-6-luna",
+			).doStream({
+				prompt: openAICodexUserPrompt,
+			});
+			const parts = await readOpenAICodexStream(stream);
+			const errorPart = parts.find((part) => part.type === "error");
+			expect(errorPart?.type).toBe("error");
+			if (errorPart?.type === "error") {
+				expect(errorPart.error).toMatchObject(expected);
+			}
+		}
 	});
 
 	it("throws APICallError with the backend message on other failures", async () => {
@@ -351,6 +441,191 @@ describe("doStream", () => {
 			expect(error.message).toContain("something broke");
 			expect(error.isRetryable).toBe(true);
 		}
+	});
+
+	it("captures assistant message phase and encodes it into textSignature", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_phase", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "message", id: "msg_phase", role: "assistant", phase: "commentary", content: [] },
+			},
+			{ type: "response.output_text.delta", output_index: 0, delta: "Checking" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_phase",
+					role: "assistant",
+					phase: "commentary",
+					content: [{ type: "output_text", text: "Checking", annotations: [] }],
+				},
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("check")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.parts[0]).toMatchObject({
+			type: "text",
+			text: "Checking",
+			textSignature: encodeResponsesTextSignature("msg_phase", "commentary"),
+		});
+	});
+
+	it("rejects response.completed when a tool call never received output_item.done", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_unfinished", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "bash", arguments: "" },
+			},
+			{ type: "response.function_call_arguments.delta", output_index: 0, delta: '{"cmd":"ls' },
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({ prompt: openAICodexUserPrompt });
+		const parts = await readOpenAICodexStream(stream);
+		const last = parts.at(-1);
+
+		expect(parts.some((part) => part.type === "finish")).toBe(false);
+		expect(last?.type).toBe("error");
+		if (last?.type === "error") {
+			expect(APICallError.isInstance(last.error)).toBe(true);
+			expect(last.error).toMatchObject({
+				message: expect.stringContaining("unfinished tool call: bash"),
+				isRetryable: true,
+			});
+		}
+	});
+
+	it("streams refusal deltas and falls back to output_item.done content when no deltas arrive", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_refusal", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "message", id: "msg_r1", role: "assistant", content: [] },
+			},
+			{ type: "response.refusal.delta", output_index: 0, delta: "Cannot help" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_r1",
+					role: "assistant",
+					content: [{ type: "refusal", refusal: "Cannot help" }],
+				},
+			},
+			{
+				type: "response.output_item.done",
+				output_index: 1,
+				item: {
+					type: "message",
+					id: "msg_r2",
+					role: "assistant",
+					content: [{ type: "refusal", refusal: "Policy refusal" }],
+				},
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({ prompt: openAICodexUserPrompt });
+		const parts = await readOpenAICodexStream(stream);
+		const deltas = parts.filter((part) => part.type === "text-delta").map((part) => part.delta);
+
+		expect(deltas).toEqual(["Cannot help", "Policy refusal"]);
+	});
+
+	it("inserts paragraph separators on reasoning_summary_part.done and backfills encrypted_content from response.output", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_rs", model: "gpt-6.3-astra" } },
+			{ type: "response.output_item.added", output_index: 0, item: { type: "reasoning", id: "rs_1" } },
+			{ type: "response.reasoning_summary_text.delta", output_index: 0, delta: "First" },
+			{ type: "response.reasoning_summary_part.done", output_index: 0 },
+			{ type: "response.reasoning_summary_text.delta", output_index: 0, delta: "Second" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "First" }] },
+			},
+			{
+				type: "response.completed",
+				response: {
+					status: "completed",
+					output: [{ type: "reasoning", id: "rs_1", encrypted_content: "enc_backfilled" }],
+				},
+			},
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("think")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.parts[0]).toMatchObject({
+			type: "thinking",
+			thinking: "First\n\nSecond",
+			thinkingSignature: expect.stringContaining('"encrypted_content":"enc_backfilled"'),
+		});
+	});
+
+	it("seeds initial tool arguments/input on output_item.added and handles function_call_arguments.done", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_seed", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "lookup", arguments: '{"q":' },
+			},
+			{ type: "response.function_call_arguments.done", output_index: 0, arguments: '{"q":"ok"}' },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "lookup" },
+			},
+			{
+				type: "response.output_item.added",
+				output_index: 1,
+				item: { type: "custom_tool_call", id: "ctc_1", call_id: "call_2", name: "edit", input: "hel" },
+			},
+			{ type: "response.custom_tool_call_input.delta", output_index: 1, delta: "lo" },
+			{
+				type: "response.output_item.done",
+				output_index: 1,
+				item: { type: "custom_tool_call", id: "ctc_1", call_id: "call_2", name: "edit", input: "hello" },
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({
+			prompt: openAICodexUserPrompt,
+			providerOptions: { "openai-codex": { grammarToolInputProperties: { edit: "patch" } } },
+		});
+		const parts = await readOpenAICodexStream(stream);
+		const toolCalls = parts.filter((part) => part.type === "tool-call");
+
+		expect(toolCalls).toEqual([
+			expect.objectContaining({ toolName: "lookup", input: '{"q":"ok"}' }),
+			expect.objectContaining({ toolName: "edit", input: '{"patch":"hello"}' }),
+		]);
 	});
 });
 

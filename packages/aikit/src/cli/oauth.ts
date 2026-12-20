@@ -76,7 +76,7 @@ async function runOpenAICodexAuth(args: AuthArgs): Promise<void> {
 			}
 		},
 		onProgress: (message) => console.warn(message),
-		onPrompt: async (prompt) => promptLine(prompt.message),
+		onPrompt: async (prompt) => promptLine(prompt.message, { signal: prompt.signal }),
 	});
 
 	console.warn(oauthNotice("saved", "openai-codex", storage.path));

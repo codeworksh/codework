@@ -191,6 +191,8 @@ export const CompatibilitySchema = Type.Object({
 	thinkingTokenBudgetField: Type.Optional(Type.String()),
 	/** OpenAI model takes `prompt_cache_options` (`{ ttl }`) instead of `prompt_cache_retention`. */
 	supportsPromptCacheOptions: Type.Optional(Type.Boolean()),
+	/** False when a Responses model rejects `max_output_tokens`; the request then leaves it out. */
+	supportsMaxOutputTokens: Type.Optional(Type.Boolean()),
 });
 export type Compatibility = Static<typeof CompatibilitySchema>;
 

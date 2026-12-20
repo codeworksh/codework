@@ -129,7 +129,17 @@ const includes = (value: string | undefined, terms: ReadonlyArray<string>): bool
  * `GoUsageLimitError`/`FreeUsageLimitError`; the prose covers providers that only say it in words,
  * except when they describe a per-minute window, which is throttling however it is phrased.
  */
-const QUOTA_CODE_TERMS = ["quota", "billing", "credit", "usage_limit", "usagelimit"];
+const QUOTA_CODE_TERMS = [
+	"quota",
+	"billing",
+	"credit",
+	"usage_limit",
+	"usagelimit",
+	"spend_limit",
+	"budget_reached",
+	"usage_not_included",
+];
+const NON_RETRYABLE_CODE_TERMS = ["flex_unavailable"];
 const QUOTA_MESSAGE =
 	/usage limit|quota exceeded|insufficient (?:quota|credits?)|credit balance|billing|out of budget|available balance/i;
 const RATE_LIMIT_CODE_TERMS = ["rate_limit", "ratelimit"];
@@ -154,6 +164,7 @@ const TRANSIENT_MESSAGE = new RegExp(
 		"servers are currently busy",
 		"currently experiencing high demand",
 		"model is at capacity",
+		"policy_capacity_unavailable",
 		"admission ceiling",
 		"rate.?limit",
 		"too many requests",
@@ -220,7 +231,10 @@ const TRANSIENT_MESSAGE = new RegExp(
  * provider flagged; otherwise the provider's own flag or transient wording decides.
  */
 const worthRetrying = (flagged: boolean, code: string | undefined, said: string, status?: number): boolean =>
-	!isQuota({ code, message: said }) && !isOverflowText(said, status) && (flagged || TRANSIENT_MESSAGE.test(said));
+	!includes(code, NON_RETRYABLE_CODE_TERMS) &&
+	!isQuota({ code, message: said }) &&
+	!isOverflowText(said, status) &&
+	(flagged || TRANSIENT_MESSAGE.test(said));
 
 /** Classify by provider error code, then HTTP status; shared by request and in-stream failures. */
 const classify = (statusCode: number | undefined, details: Metadata): Failure => {

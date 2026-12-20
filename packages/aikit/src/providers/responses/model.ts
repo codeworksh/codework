@@ -16,8 +16,15 @@ import {
 	responsesFetchError,
 	createResponsesPrematureCloseError,
 	createResponsesStreamError,
+	createResponsesUnfinishedToolCallError,
 } from "./error.ts";
-import { collectInPlaceToolNames, convertToResponsesPrompt, joinToolCallId } from "./prompt.ts";
+import {
+	collectInPlaceToolNames,
+	convertToResponsesPrompt,
+	isResponsesMessagePhase,
+	joinToolCallId,
+	type ResponsesMessagePhase,
+} from "./prompt.ts";
 import { parseResponsesSSEStream } from "./sse.ts";
 import {
 	appendGrammarInputJsonDelta,
@@ -44,7 +51,7 @@ function compressRequest(body: string): Uint8Array | undefined {
 		const compressed = zlib.zstdCompressSync(body, {
 			params: { [zlib.constants.ZSTD_c_compressionLevel]: REQUEST_COMPRESSION_ZSTD_LEVEL },
 		});
-		return new Uint8Array(compressed.buffer, compressed.byteOffset, compressed.byteLength);
+		return new Uint8Array(compressed);
 	} catch {
 		return undefined;
 	}
@@ -58,13 +65,15 @@ export function clampPromptCacheKey(key: string | undefined): string | undefined
 		: characters.slice(0, PROMPT_CACHE_KEY_MAX_LENGTH).join("");
 }
 
-export type ResponsesServiceTier = "auto" | "default" | "flex" | "scale" | "priority";
+export type ResponsesServiceTier = "auto" | "default" | "flex" | "scale" | "priority" | "fast" | "ultrafast";
 
 export type ResponsesCompatibility = {
 	/** Internal transport capability derived from the model's input modalities. */
 	supportsImages?: boolean;
 	/** Every function tool carries an explicit `strict`; otherwise a non-strict tool sends `strict: null`. */
 	supportsStrictMode?: boolean;
+	/** False when the model rejects `max_output_tokens`; the request then leaves it out. */
+	supportsMaxOutputTokens?: boolean;
 };
 
 /**
@@ -87,7 +96,7 @@ export type ResponsesLanguageModelOptions = {
 
 /** How one Responses backend takes a request. */
 export type ResponsesRequestProfile = {
-	/** Whether `max_output_tokens` is sent; the ChatGPT Codex backend rejects it. */
+	/** Whether `max_output_tokens` is sent by default (can still be disabled via `compat.supportsMaxOutputTokens: false`). */
 	maxOutputTokens: boolean;
 	/** Whether `reasoning.encrypted_content` is requested on every call or only with an effort. */
 	encryptedReasoning: "always" | "withEffort";
@@ -169,7 +178,9 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 		if (options.frequencyPenalty != null) warnings.push({ type: "unsupported", feature: "frequencyPenalty" });
 		if (options.seed != null) warnings.push({ type: "unsupported", feature: "seed" });
 		if (options.stopSequences != null) warnings.push({ type: "unsupported", feature: "stopSequences" });
-		if (options.maxOutputTokens != null && !this.config.request.maxOutputTokens) {
+		const sendsMaxOutputTokens =
+			this.config.request.maxOutputTokens && this.config.compat?.supportsMaxOutputTokens !== false;
+		if (options.maxOutputTokens != null && !sendsMaxOutputTokens) {
 			warnings.push({ type: "unsupported", feature: "maxOutputTokens" });
 		}
 		if (options.responseFormat?.type === "json" && options.responseFormat.schema === undefined) {
@@ -186,13 +197,14 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			toolChoice: options.toolChoice,
 			inPlaceToolNames: collectInPlaceToolNames(options.prompt, provider),
 		});
+		const grammarToolInputProperties = new Map([
+			...Object.entries(callOptions.grammarToolInputProperties ?? {}),
+			...tools.grammarToolInputProperties,
+		]);
 		const { input, effort } = convertToResponsesPrompt(options.prompt, {
 			provider,
 			...(request.effortBaseline !== undefined && { effortBaseline: request.effortBaseline }),
-			grammarToolInputProperties: new Map([
-				...Object.entries(callOptions.grammarToolInputProperties ?? {}),
-				...tools.grammarToolInputProperties,
-			]),
+			grammarToolInputProperties,
 			supportsImages: this.config.compat?.supportsImages ?? false,
 			defaultToolStrict: defaultStrict,
 		});
@@ -210,8 +222,12 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			};
 		}
 
+		const serviceTier = callOptions.serviceTier ?? this.config.serviceTier;
+		// Keep routing fields first so gateways can inspect them before multi-megabyte inputs.
 		const args: Record<string, unknown> = {
 			model: this.modelId,
+			stream: true,
+			...(serviceTier !== undefined && { service_tier: serviceTier }),
 			// Reasoning replays from encrypted content, so nothing is stored server-side.
 			store: false,
 			input,
@@ -226,15 +242,12 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 
 		if (tools.responsesTools) args.tools = tools.responsesTools;
 		if (options.temperature != null) args.temperature = options.temperature;
-		if (request.maxOutputTokens && options.maxOutputTokens != null) {
+		if (sendsMaxOutputTokens && options.maxOutputTokens != null) {
 			args.max_output_tokens = Math.max(options.maxOutputTokens, MIN_OUTPUT_TOKENS);
 		}
 
 		const promptCacheKey = clampPromptCacheKey(this.config.promptCacheKey);
 		if (promptCacheKey) args.prompt_cache_key = promptCacheKey;
-
-		const serviceTier = callOptions.serviceTier ?? this.config.serviceTier;
-		if (serviceTier) args.service_tier = serviceTier;
 
 		if (reasoningEffort) {
 			args.reasoning = {
@@ -243,7 +256,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			};
 		}
 
-		return { args, warnings, grammarToolInputProperties: tools.grammarToolInputProperties };
+		return { args, warnings, grammarToolInputProperties };
 	}
 
 	async doGenerate(options: LanguageModelV3CallOptions): Promise<LanguageModelV3GenerateResult> {
@@ -334,13 +347,12 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 	}
 
 	async doStream(options: LanguageModelV3CallOptions): Promise<LanguageModelV3StreamResult> {
-		const { args, warnings, grammarToolInputProperties } = this.getArgs(options);
-		const body = { ...args, stream: true };
+		const { args: body, warnings, grammarToolInputProperties } = this.getArgs(options);
 		const { url, label } = this.config;
 
 		const headers = cleanHeaders({
-			...(await this.config.headers()),
 			...options.headers,
+			...(await this.config.headers()),
 		});
 		const bodyJson = JSON.stringify(body);
 		const compressedBody = this.config.request.compress ? compressRequest(bodyJson) : undefined;
@@ -400,15 +412,17 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 		let finished = false;
 		let servedServiceTier: string | undefined;
 		let inputTransformations: JSONValue | undefined;
+		const finishedReasoningItems = new Map<string, Record<string, unknown>>();
+		let backfilledReasoningItems: Record<string, string> | undefined;
 		/*
 		 * Items are tracked by `output_index`: Copilot sends a different item id on every
 		 * event of the same item. Tool parts use the composite `call_id|item_id` from the
 		 * item's first event so multi-turn replay can recover both halves.
 		 */
 		type Slot =
-			| { kind: "text"; id: string }
-			| { kind: "reasoning"; id: string }
-			| { kind: "function"; toolCallId: string; toolName: string }
+			| { kind: "text"; id: string; phase?: ResponsesMessagePhase; hasDelta: boolean }
+			| { kind: "reasoning"; id: string; hasDelta: boolean }
+			| { kind: "function"; toolCallId: string; toolName: string; arguments: string }
 			| {
 					kind: "custom";
 					toolCallId: string;
@@ -430,6 +444,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 				...(servedServiceTier !== undefined && { serviceTier: servedServiceTier }),
 				// Named as @ai-sdk/openai names it, so both Responses paths report it the same way.
 				...(inputTransformations !== undefined && { inputTransformations }),
+				...(backfilledReasoningItems !== undefined && { backfilledReasoningItems }),
 			};
 			controller.enqueue({
 				type: "finish",
@@ -444,6 +459,39 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			controller.enqueue({ type: "error", error });
 			controller.terminate();
 		};
+		const messageContentText = (item: ResponsesEvent): string => {
+			if (!Array.isArray(item.content)) return "";
+			let text = "";
+			for (const entry of item.content) {
+				const part = asRecord(entry);
+				if (!part) continue;
+				if (part.type === "output_text" && typeof part.text === "string") text += part.text;
+				else if (part.type === "refusal" && typeof part.refusal === "string") text += part.refusal;
+			}
+			return text;
+		};
+		const reasoningItemText = (item: ResponsesEvent): string => {
+			const joinText = (list: unknown): string => {
+				if (!Array.isArray(list)) return "";
+				return list
+					.map((entry) => asString(asRecord(entry)?.text))
+					.filter((text): text is string => Boolean(text))
+					.join("\n\n");
+			};
+			return joinText(item.summary) || joinText(item.content);
+		};
+		const backfillReasoningFromOutput = (output: unknown): void => {
+			if (!Array.isArray(output)) return;
+			for (const entry of output) {
+				const item = asRecord(entry);
+				const id = asString(item?.id);
+				const encrypted = asString(item?.encrypted_content);
+				if (item?.type !== "reasoning" || !id || !encrypted) continue;
+				const stored = finishedReasoningItems.get(id);
+				if (!stored || asString(stored.encrypted_content)) continue;
+				(backfilledReasoningItems ??= {})[id] = JSON.stringify({ ...stored, encrypted_content: encrypted });
+			}
+		};
 
 		const startSlot = (
 			key: string,
@@ -456,27 +504,44 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 
 			let slot: Slot | undefined;
 			if (itemType === "message") {
-				slot = { kind: "text", id: itemId };
+				const phase = isResponsesMessagePhase(item.phase) ? item.phase : undefined;
+				slot = { kind: "text", id: itemId, ...(phase !== undefined && { phase }), hasDelta: false };
 				controller.enqueue({ type: "text-start", id: itemId });
 			} else if (itemType === "reasoning") {
-				slot = { kind: "reasoning", id: itemId };
+				slot = { kind: "reasoning", id: itemId, hasDelta: false };
 				controller.enqueue({ type: "reasoning-start", id: itemId });
 			} else if (itemType === "function_call") {
 				const toolName = asString(item.name) ?? "";
-				slot = { kind: "function", toolCallId: joinToolCallId(asString(item.call_id) ?? itemId, itemId), toolName };
+				const initialArgs = asString(item.arguments) ?? "";
+				slot = {
+					kind: "function",
+					toolCallId: joinToolCallId(asString(item.call_id) ?? itemId, itemId),
+					toolName,
+					arguments: initialArgs,
+				};
 				hasToolCalls = true;
 				controller.enqueue({ type: "tool-input-start", id: slot.toolCallId, toolName });
+				if (initialArgs) {
+					controller.enqueue({ type: "tool-input-delta", id: slot.toolCallId, delta: initialArgs });
+				}
 			} else if (itemType === "custom_tool_call") {
 				const toolName = asString(item.name) ?? "";
+				const initialInput = asString(item.input) ?? "";
+				const inputProperty = grammarToolInputProperties.get(toolName) ?? "input";
+				const buffer: GrammarInputBuffer = { input: "", started: false, closed: false };
 				slot = {
 					kind: "custom",
 					toolCallId: joinToolCallId(asString(item.call_id) ?? itemId, itemId),
 					toolName,
-					inputProperty: grammarToolInputProperties.get(toolName) ?? "input",
-					buffer: { input: "", started: false, closed: false },
+					inputProperty,
+					buffer,
 				};
 				hasToolCalls = true;
 				controller.enqueue({ type: "tool-input-start", id: slot.toolCallId, toolName });
+				if (initialInput) {
+					const jsonDelta = appendGrammarInputJsonDelta(buffer, inputProperty, initialInput, false);
+					if (jsonDelta) controller.enqueue({ type: "tool-input-delta", id: slot.toolCallId, delta: jsonDelta });
+				}
 			}
 			if (slot) slots.set(key, slot);
 			return slot;
@@ -494,21 +559,37 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 			const namespaceMetadata = namespace ? { providerMetadata: { [provider]: { namespace } } } : {};
 
 			if (slot.kind === "text") {
+				if (!slot.hasDelta) {
+					const fallback = messageContentText(item);
+					if (fallback) controller.enqueue({ type: "text-delta", id: slot.id, delta: fallback });
+				}
 				const messageId = asString(item.id) ?? slot.id;
-				controller.enqueue({ type: "text-end", id: slot.id, providerMetadata: { [provider]: { messageId } } });
+				const phase = isResponsesMessagePhase(item.phase) ? item.phase : slot.phase;
+				controller.enqueue({
+					type: "text-end",
+					id: slot.id,
+					providerMetadata: { [provider]: { messageId, ...(phase !== undefined && { phase }) } },
+				});
 			} else if (slot.kind === "reasoning") {
+				if (!slot.hasDelta) {
+					const fallback = reasoningItemText(item);
+					if (fallback) controller.enqueue({ type: "reasoning-delta", id: slot.id, delta: fallback });
+				}
+				const reasoningId = asString(item.id) ?? slot.id;
+				finishedReasoningItems.set(reasoningId, item);
 				controller.enqueue({
 					type: "reasoning-end",
 					id: slot.id,
 					providerMetadata: { [provider]: { reasoningItem: JSON.stringify(item) } },
 				});
 			} else if (slot.kind === "function") {
+				const finalArgs = asString(item.arguments) ?? slot.arguments;
 				controller.enqueue({ type: "tool-input-end", id: slot.toolCallId });
 				controller.enqueue({
 					type: "tool-call",
 					toolCallId: slot.toolCallId,
 					toolName: asString(item.name) ?? slot.toolName,
-					input: asString(item.arguments) ?? "",
+					input: finalArgs,
 					...namespaceMetadata,
 				});
 			} else {
@@ -559,10 +640,14 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 						break;
 					}
 
-					case "response.output_text.delta": {
+					case "response.output_text.delta":
+					case "response.refusal.delta": {
 						const slot = slots.get(slotKey(event) ?? "");
 						const delta = asString(event.delta);
-						if (slot?.kind === "text" && delta) controller.enqueue({ type: "text-delta", id: slot.id, delta });
+						if (slot?.kind === "text" && delta) {
+							slot.hasDelta = true;
+							controller.enqueue({ type: "text-delta", id: slot.id, delta });
+						}
 						break;
 					}
 
@@ -571,7 +656,16 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 						const slot = slots.get(slotKey(event) ?? "");
 						const delta = asString(event.delta);
 						if (slot?.kind === "reasoning" && delta) {
+							slot.hasDelta = true;
 							controller.enqueue({ type: "reasoning-delta", id: slot.id, delta });
+						}
+						break;
+					}
+
+					case "response.reasoning_summary_part.done": {
+						const slot = slots.get(slotKey(event) ?? "");
+						if (slot?.kind === "reasoning" && slot.hasDelta) {
+							controller.enqueue({ type: "reasoning-delta", id: slot.id, delta: "\n\n" });
 						}
 						break;
 					}
@@ -580,7 +674,22 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 						const slot = slots.get(slotKey(event) ?? "");
 						const delta = asString(event.delta);
 						if (slot?.kind === "function" && delta) {
+							slot.arguments += delta;
 							controller.enqueue({ type: "tool-input-delta", id: slot.toolCallId, delta });
+						}
+						break;
+					}
+
+					case "response.function_call_arguments.done": {
+						const slot = slots.get(slotKey(event) ?? "");
+						const fullArgs = asString(event.arguments);
+						if (slot?.kind === "function" && fullArgs !== undefined) {
+							if (fullArgs.startsWith(slot.arguments)) {
+								const suffix = fullArgs.slice(slot.arguments.length);
+								if (suffix)
+									controller.enqueue({ type: "tool-input-delta", id: slot.toolCallId, delta: suffix });
+							}
+							slot.arguments = fullArgs;
 						}
 						break;
 					}
@@ -608,6 +717,7 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 					case "response.completed":
 					case "response.incomplete": {
 						const response = asRecord(event.response);
+						backfillReasoningFromOutput(response?.output);
 						usage = (response?.usage as ResponsesUsage | undefined) ?? usage;
 						servedServiceTier = asString(response?.service_tier) ?? servedServiceTier;
 						inputTransformations = response?.input_transformations as JSONValue | undefined;
@@ -615,6 +725,23 @@ export class ResponsesLanguageModel implements LanguageModelV3 {
 							asString(response?.status) ?? (type === "response.incomplete" ? "incomplete" : "completed");
 						const incompleteReason = asString(asRecord(response?.incomplete_details)?.reason);
 						finishReason = mapResponsesFinishReason(status, hasToolCalls, incompleteReason);
+						if (finishReason.unified === "tool-calls") {
+							const unfinished = [...slots.values()].find(
+								(slot): slot is Extract<Slot, { kind: "function" | "custom" }> =>
+									slot.kind === "function" || slot.kind === "custom",
+							);
+							if (unfinished) {
+								fail(
+									controller,
+									createResponsesUnfinishedToolCallError({
+										...request,
+										toolName: unfinished.toolName,
+										toolCallId: unfinished.toolCallId,
+									}),
+								);
+								break;
+							}
+						}
 						finish(controller);
 						controller.terminate();
 						break;

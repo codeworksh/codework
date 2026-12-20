@@ -31,12 +31,12 @@ export async function openBrowser(url: string, onError?: (error: Error) => void)
 	child.unref();
 }
 
-/** Read one line from stdin, prompting on stdout. */
-export async function promptLine(message: string): Promise<string> {
+/** Read one line from stdin, prompting on stdout. Closes cleanly if `signal` aborts. */
+export async function promptLine(message: string, options: { signal?: AbortSignal | undefined } = {}): Promise<string> {
 	const { createInterface } = await import("node:readline/promises");
 	const readline = createInterface({ input: process.stdin, output: process.stdout });
 	try {
-		return await readline.question(`${message} `);
+		return await readline.question(`${message} `, options.signal ? { signal: options.signal } : {});
 	} finally {
 		readline.close();
 	}

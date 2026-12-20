@@ -143,8 +143,20 @@ describe("provider failure normalization", () => {
 		["budget prose", { error: { message: "Organization is out of budget" } }],
 		["monthly quota prose", { error: { message: "Monthly quota exceeded" } }],
 		["Zhipu plan usage limit", { error: { code: "1308", message: "已达到 5 小时的使用上限。" } }],
+		["spend limit reached", { error: { code: "spend_limit_reached", message: "Spend limit reached" } }],
+		["API key spend limit", { error: { code: "api_key_spend_limit_exceeded", message: "Spend limit exceeded" } }],
+		["session budget reached", { error: { code: "budget_reached", message: "Budget reached" } }],
+		["usage not included", { error: { code: "usage_not_included", message: "Not included in plan" } }],
 	])("classifies a %s 429 as quota, not rate limiting", (_name, data) => {
 		expect(limited(data)._tag).toBe("Quota");
+	});
+
+	it("marks flex_unavailable as non-retryable without misclassifying it as quota", () => {
+		expect(limited({ error: { code: "flex_unavailable", message: "Flex capacity unavailable." } })).toMatchObject({
+			_tag: "RateLimit",
+			code: "flex_unavailable",
+			retryable: false,
+		});
 	});
 
 	it.each([
@@ -229,6 +241,7 @@ describe("transient failures that arrive as text", () => {
 		["The system is currently experiencing high demand and cannot process your request.", undefined],
 		["ResourceExhausted: Worker local total request limit reached (288/48)", undefined],
 		["Usage cannot be checked.", "subscription_sharing_usage_unavailable"],
+		["Policy capacity temporarily unavailable.", "policy_capacity_unavailable"],
 	])("retries a stream error: %s", (message, code) => {
 		expect(inStream(message, code)).toMatchObject({ retryable: true });
 	});
@@ -386,7 +399,7 @@ describe("error finish reasons", () => {
 		expect(Failure.fromFinishReason(reason, raw).retryable).toBe(false);
 	});
 
-	it.each(["content_filter", "SAFETY", "refusal"])(
+	it.each(["content_filter", "SAFETY", "refusal", "incomplete.content_filter"])(
 		"calls a %s content filter stop a content policy failure",
 		(raw) => {
 			expect(Failure.fromFinishReason("content-filter", raw)).toEqual({

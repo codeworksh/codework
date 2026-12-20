@@ -372,6 +372,61 @@ describe("OpenAICodexOAuthClient", () => {
 		expect(await refreshOpenAICodexToken("refresh")).not.toHaveProperty("idToken");
 	});
 
+	it("translates permanent OpenAI refresh token failure codes into sign-in guidance", async () => {
+		const cases = [
+			["refresh_token_expired", /expired.*sign in again/i],
+			["refresh_token_reused", /already used.*sign in again/i],
+			["refresh_token_invalidated", /revoked.*sign in again/i],
+		] as const;
+
+		for (const [code, pattern] of cases) {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(
+					async () =>
+						new Response(JSON.stringify({ error: { code }, refresh_token: "super-secret" }), { status: 401 }),
+				),
+			);
+			const error = await refreshOpenAICodexToken("super-secret").then(
+				() => undefined,
+				(thrown: unknown) => thrown,
+			);
+			expect(error).toBeInstanceOf(Error);
+			if (error instanceof Error) {
+				expect(error.message).toMatch(pattern);
+				expect(error.message).not.toContain("super-secret");
+			}
+		}
+	});
+
+	it("accepts the usercode alias in device code responses", async () => {
+		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_alias" } });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: string | URL | Request) => {
+				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+				if (url.endsWith("/deviceauth/usercode")) {
+					return Response.json({ device_auth_id: "dev_alias", usercode: "ABCD-EFGH", interval: "0" });
+				}
+				if (url.endsWith("/deviceauth/token")) {
+					return Response.json({ authorization_code: "code_alias", code_verifier: "verifier_alias" });
+				}
+				return Response.json({ access_token: access, refresh_token: "refresh_alias", expires_in: 3600 });
+			}),
+		);
+
+		let code: string | undefined;
+		const credentials = await new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
+			device: true,
+			onAuth: (info) => {
+				code = info.userCode;
+			},
+			onPrompt: async () => "",
+		});
+		expect(code).toBe("ABCD-EFGH");
+		expect(credentials.accountId).toBe("acct_alias");
+	});
+
 	it("redacts refresh tokens from endpoint failures", async () => {
 		const storage = new MemoryStorage();
 		const refresh = "refresh-super-secret";
@@ -418,5 +473,57 @@ describe("OpenAICodexOAuthClient", () => {
 			expect(error.message).not.toContain(access);
 			expect(error.message).not.toContain(refresh);
 		}
+	});
+
+	it("lets manual URL paste win the race while port 1455 is listening and closes the server", async () => {
+		const nativeFetch = globalThis.fetch;
+		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_race" } });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ access_token: access, refresh_token: "refresh-race", expires_in: 3600 })),
+		);
+
+		let state: string | null = null;
+		let promptSignal: AbortSignal | undefined;
+		const credentials = await new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
+			onAuth: ({ url }) => {
+				state = new URL(url).searchParams.get("state");
+			},
+			onPrompt: async (prompt) => {
+				promptSignal = prompt.signal;
+				return `http://localhost:1455/auth/callback?code=manual-race-code&state=${state}`;
+			},
+		});
+
+		expect(credentials.accountId).toBe("acct_race");
+		expect(promptSignal?.aborted).toBe(true);
+		await expect(
+			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
+		).rejects.toThrow();
+	});
+
+	it("cancels browser login via AbortSignal and closes the callback server", async () => {
+		const nativeFetch = globalThis.fetch;
+		const controller = new AbortController();
+		let promptSignal: AbortSignal | undefined;
+
+		const loginPromise = new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
+			signal: controller.signal,
+			onAuth: () => {
+				setTimeout(() => controller.abort(), 15);
+			},
+			onPrompt: (prompt) => {
+				promptSignal = prompt.signal;
+				return new Promise<string>((_resolve, reject) => {
+					prompt.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+				});
+			},
+		});
+
+		await expect(loginPromise).rejects.toThrow(/cancelled/i);
+		expect(promptSignal?.aborted).toBe(true);
+		await expect(
+			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
+		).rejects.toThrow();
 	});
 });
