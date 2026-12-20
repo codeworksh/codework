@@ -16,7 +16,7 @@ const responsesEvents = openAICodexTextEvents.map((event) => {
 	return event;
 });
 
-function openAIModel(id: string, method?: Model.APIMethodEnum, reasoning = true) {
+function openAIModel(id: string, method?: Model.APIMethodEnum, reasoning = true, compat?: Model.Compatibility) {
 	return makeModel({
 		id,
 		provider: { id: "openai", name: "OpenAI", source: "api", env: ["OPENAI_API_KEY"] },
@@ -25,6 +25,7 @@ function openAIModel(id: string, method?: Model.APIMethodEnum, reasoning = true)
 		providerOptionsKey: "openai",
 		reasoning,
 		...(method ? { api: { id, url: "https://api.openai.com/v1", method } } : {}),
+		...(compat ? { compat } : {}),
 	});
 }
 
@@ -122,5 +123,44 @@ describe("OpenAI prompt cache options", () => {
 		expect(unset.body.prompt_cache_key).toBe("sess-4");
 		expect(unset.body).not.toHaveProperty("prompt_cache_options");
 		expect(unset.body).not.toHaveProperty("prompt_cache_retention");
+	});
+
+	it("prefers catalog compat.supportsPromptCacheOptions over the model ID", async () => {
+		const daybreak = await captureOpenAI(
+			openAIModel("gpt-daybreak-red-latest", undefined, true, { supportsPromptCacheOptions: true }),
+			{ cacheRetention: "long" },
+		);
+		expect(daybreak.body.prompt_cache_options).toEqual({ ttl: "12h" });
+		expect(daybreak.body).not.toHaveProperty("prompt_cache_retention");
+
+		const overridden = await captureOpenAI(
+			openAIModel("gpt-5.6-luna", undefined, true, { supportsPromptCacheOptions: false }),
+			{ cacheRetention: "short" },
+		);
+		expect(overridden.body.prompt_cache_retention).toBe("in_memory");
+		expect(overridden.body).not.toHaveProperty("prompt_cache_options");
+		expect(overridden.warnings).toEqual([]);
+	});
+
+	it("falls back to Model.usesOpenAIPromptCacheOptionsById when compat is absent", async () => {
+		const hyphenated = await captureOpenAI(openAIModel("neon/gpt-5-6-luna"), { cacheRetention: "short" });
+		expect(hyphenated.body.prompt_cache_options).toEqual({ ttl: "30m" });
+		expect(hyphenated.body).not.toHaveProperty("prompt_cache_retention");
+
+		const prefixed = await captureOpenAI(openAIModel("openai/gpt-6.3-astra"), { cacheRetention: "long" });
+		expect(prefixed.body.prompt_cache_options).toEqual({ ttl: "12h" });
+		expect(prefixed.body).not.toHaveProperty("prompt_cache_retention");
+
+		const dated = await captureOpenAI(openAIModel("gpt-5-2025-08-07"), { cacheRetention: "short" });
+		expect(dated.body.prompt_cache_retention).toBe("in_memory");
+		expect(dated.body).not.toHaveProperty("prompt_cache_options");
+
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-5.6-luna")).toBe(true);
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-5-6-luna")).toBe(true);
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-6-luna")).toBe(true);
+		expect(Model.usesOpenAIPromptCacheOptionsById("openai/gpt-6.3-astra")).toBe(true);
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-5.5")).toBe(false);
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-5-2025-08-07")).toBe(false);
+		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-daybreak-red-latest")).toBe(false);
 	});
 });

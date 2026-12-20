@@ -579,6 +579,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 1047576,
       "cost": {
         "cacheRead": 0.5,
@@ -617,6 +620,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 1047576,
       "cost": {
         "cacheRead": 0.1,
@@ -655,6 +661,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 128000,
       "cost": {
         "cacheRead": 1.25,
@@ -693,6 +702,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 128000,
       "cost": {
         "cacheRead": 1.25,
@@ -731,6 +743,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 128000,
       "cost": {
         "cacheRead": 1.25,
@@ -769,6 +784,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 128000,
       "cost": {
         "cacheRead": 0.075,
@@ -807,6 +825,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.125,
@@ -854,6 +875,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.025,
@@ -901,6 +925,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.005,
@@ -948,6 +975,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0,
@@ -995,6 +1025,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.125,
@@ -1042,6 +1075,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.175,
@@ -1089,6 +1125,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0,
@@ -1136,6 +1175,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.175,
@@ -1184,7 +1226,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 272000,
       "cost": {
@@ -1243,7 +1286,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 400000,
       "cost": {
@@ -1292,6 +1336,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 0.02,
@@ -1340,7 +1387,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 1050000,
       "cost": {
@@ -1399,7 +1447,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": false
       },
       "contextWindow": 272000,
       "cost": {
@@ -1457,6 +1506,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0,
@@ -1514,7 +1566,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1573,7 +1626,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1632,7 +1686,8 @@
       },
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1692,7 +1747,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1753,7 +1809,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1813,7 +1870,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1873,7 +1931,8 @@
       "baseUrl": "https://api.openai.com/v1",
       "compat": {
         "supportsMidConvoEffort": true,
-        "supportsMidConvoSystemMessages": true
+        "supportsMidConvoSystemMessages": true,
+        "supportsPromptCacheOptions": true
       },
       "contextWindow": 272000,
       "cost": {
@@ -1932,6 +1991,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 1050000,
       "cost": {
         "cacheRead": 0.5,
@@ -1988,6 +2050,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": true
+      },
       "contextWindow": 400000,
       "cost": {
         "cacheRead": 1.25,
@@ -2035,6 +2100,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 200000,
       "cost": {
         "cacheRead": 0.5,
@@ -2082,6 +2150,9 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "compat": {
+        "supportsPromptCacheOptions": false
+      },
       "contextWindow": 200000,
       "cost": {
         "cacheRead": 0,

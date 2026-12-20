@@ -68,16 +68,6 @@ function configuredCacheRetention(options: RuntimeOptions): "none" | "short" | "
 	if (env === "none" || env === "short" || env === "long") return env;
 }
 
-/** GPT-5.6 and later take `prompt_cache_options` (and GPT-6+ reject `prompt_cache_retention` outright). */
-function usesOpenAIPromptCacheOptions(model: Model.Info): boolean {
-	const id = model.api?.id ?? model.id;
-	const match = /(?:^|\/)gpt-(\d+)(?:\.(\d+))?(?:[.-]|$)/i.exec(id);
-	if (match === null) return false;
-	const major = Number(match[1]);
-	const minor = match[2] === undefined ? 0 : Number(match[2]);
-	return major > 5 || (major === 5 && minor >= 6);
-}
-
 function cacheProviderOptions(model: Model.Info, options: RuntimeOptions): ProviderOptionBag {
 	const retention = configuredCacheRetention(options);
 	const key = Model.optionsKey(model);
@@ -88,7 +78,10 @@ function cacheProviderOptions(model: Model.Info, options: RuntimeOptions): Provi
 		const openai: Record<string, unknown> = {};
 		if (options.sessionId) openai.promptCacheKey = options.sessionId;
 		if (retention) {
-			if (usesOpenAIPromptCacheOptions(model)) {
+			const usesPromptCacheOptions =
+				model.compat?.supportsPromptCacheOptions ??
+				Model.usesOpenAIPromptCacheOptionsById(model.api?.id ?? model.id);
+			if (usesPromptCacheOptions) {
 				const method = resolveMethod(model, options.method);
 				// Chat Completions only accepts a 30m TTL in promptCacheOptions.
 				const ttl = retention === "long" && method !== Model.APIMethodEnum.chat ? "12h" : "30m";

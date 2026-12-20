@@ -27,6 +27,7 @@ export interface ModelsDevSpec {
 	reasoning?: boolean;
 	toggle?: boolean;
 	effort?: string[];
+	cache?: Source["capabilities"]["cache"];
 	/** `text`, `image` or `audio`, written as models.dev's MIME types. */
 	input?: string[];
 	/** Per million tokens. */
@@ -58,6 +59,7 @@ export function modelsDevModel(id: string, spec: ModelsDevSpec): Source {
 				...(spec.toggle ? { toggle: true } : {}),
 				...(spec.effort ? { effort: spec.effort } : {}),
 			},
+			...(spec.cache !== undefined ? { cache: spec.cache } : {}),
 		},
 		...(spec.limit ? { limit: spec.limit } : {}),
 		...(spec.cost
