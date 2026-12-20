@@ -20,8 +20,6 @@ import type * as Message from "../message/message.ts";
  * - GitHub Copilot: HTTP 413 '{"message":"failed to parse request","code":""}' - matched by status below
  * - MiniMax: "invalid params, context window exceeds limit"
  * - Kimi For Coding: "Your request exceeded model token limit: X (requested: Y)"
- * - Cerebras: Returns "400/413 status code (no body)" - handled separately below
- * - Mistral: Returns "400/413 status code (no body)" - handled separately below
  * - OpenCode Go: "Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes" (HTTP 400)
  * - z.ai: Does NOT error, accepts overflow silently - handled via usage.input > contextWindow
  * - Ollama: Silently truncates input - not detectable via error message
@@ -52,7 +50,6 @@ const OVERFLOW_PATTERNS = [
 	/context[_ ]length[_ ]exceeded/i, // Generic fallback
 	/too many tokens/i, // Generic fallback
 	/token limit exceeded/i, // Generic fallback
-	/^4(?:00|13)\s*(?:status code)?\s*\(no body\)/i, // Cerebras / Mistral: 400 or 413 with no body
 ];
 
 /**
@@ -102,8 +99,6 @@ export function isOverflowText(text: string, status?: number): boolean {
  * - xAI (Grok): "maximum prompt length is X but request contains Y"
  * - Groq: "reduce the length of the messages"
  * - GitHub Copilot: HTTP 413 "failed to parse request" (request byte-size overflow)
- * - Cerebras: 400/413 status code (no body)
- * - Mistral: 400/413 status code (no body)
  * - OpenCode Go: HTTP 400 "decoded body exceeds X bytes" (request byte-size overflow)
  * - OpenRouter (all backends): "maximum context length is X tokens"
  * - llama.cpp: "exceeds the available context size"
