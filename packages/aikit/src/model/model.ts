@@ -185,6 +185,8 @@ export const CompatibilitySchema = Type.Object({
 	supportsTemperature: Type.Optional(Type.Boolean()),
 	/** Name of that field, when it is not the conventional `thinking_token_budget`. */
 	thinkingTokenBudgetField: Type.Optional(Type.String()),
+	/** OpenAI model takes `prompt_cache_options` (`{ ttl }`) instead of `prompt_cache_retention`. */
+	supportsPromptCacheOptions: Type.Optional(Type.Boolean()),
 });
 export type Compatibility = Static<typeof CompatibilitySchema>;
 
@@ -215,6 +217,18 @@ export function isAnthropicAdaptiveThinkingModel(modelId: string): boolean {
 		"haiku-5",
 		"haiku.5",
 	].some((needle) => modelId.includes(needle));
+}
+
+/**
+ * Fallback for custom uncataloged OpenAI models lacking `compat.supportsPromptCacheOptions`.
+ * GPT-5.6 and later take `prompt_cache_options` (and GPT-6+ reject `prompt_cache_retention`).
+ */
+export function usesOpenAIPromptCacheOptionsById(modelId: string): boolean {
+	const match = /(?:^|\/)gpt-(\d+)(?:[.-](\d{1,2})(?=[.-]|$))?(?:[.-]|$)/i.exec(modelId);
+	if (match === null) return false;
+	const major = Number(match[1]);
+	const minor = match[2] === undefined ? 0 : Number(match[2]);
+	return major > 5 || (major === 5 && minor >= 6);
 }
 
 export const Schema = Type.Object({

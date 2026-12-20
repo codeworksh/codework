@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Warning } from "ai";
 import { expect, it } from "vite-plus/test";
 import * as Message from "../../src/message/message.ts";
 import { stream } from "../../src/stream.ts";
@@ -60,7 +61,15 @@ async function expectCachedPrefix(model: StreamableModel, options: object, requi
 
 describeIfOpenAI.each(OPENAI_E2E_MODELS)("OpenAI prompt caching (%s)", (modelId) => {
 	it("reads a cached prefix within a session", { retry: 2, timeout: 120_000 }, async () => {
-		await expectCachedPrefix(await getOpenAIModel(modelId), openaiOptions());
+		const warnings: Warning[] = [];
+		const previousLogger = globalThis.AI_SDK_LOG_WARNINGS;
+		globalThis.AI_SDK_LOG_WARNINGS = ({ warnings: emitted }) => warnings.push(...emitted);
+		try {
+			await expectCachedPrefix(await getOpenAIModel(modelId), openaiOptions({ cacheRetention: "short" }));
+			expect(warnings).toEqual([]);
+		} finally {
+			globalThis.AI_SDK_LOG_WARNINGS = previousLogger;
+		}
 	});
 });
 

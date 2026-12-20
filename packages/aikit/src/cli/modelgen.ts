@@ -35,6 +35,11 @@ interface ModelsDevApi {
 	sdk?: { aisdk?: string };
 }
 
+interface ModelsDevCacheCapability {
+	implicit?: { ttl?: string[]; min_tokens?: number };
+	explicit?: { ttl?: string[]; max_breakpoints?: number; targets?: string[]; min_tokens?: number };
+}
+
 /** A models.dev v2 model; the schema is published as experimental. */
 interface ModelsDevModel {
 	id: string;
@@ -56,6 +61,7 @@ interface ModelsDevModel {
 			toggle?: boolean;
 			effort?: Array<string | null>;
 		};
+		cache?: false | ModelsDevCacheCapability;
 	};
 	limit?: {
 		context?: number;
@@ -444,6 +450,41 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 	if (supportsOpenAiMax(model)) mergeThinkingLevelMap(model, { max: "max" });
 	if (OPENAI_NO_MINIMAL_REASONING.test(id)) mergeThinkingLevelMap(model, { minimal: null });
 	if (id.endsWith("gpt-5.5-pro")) mergeThinkingLevelMap(model, { off: null, minimal: null, low: null });
+}
+
+function modelsDevSupportsPromptCacheOptions(source: ModelsDevModel | undefined): boolean | undefined {
+	const cache = source?.capabilities?.cache;
+	if (cache === undefined) return undefined;
+	if (cache === false) return false;
+	return (cache.explicit?.ttl?.length ?? 0) > 0;
+}
+
+function openAiSupportsPromptCacheOptions(
+	model: Model.Info,
+	source: ModelsDevModel | undefined,
+	openai: ModelsDevProvider | undefined,
+): boolean {
+	const direct = modelsDevSupportsPromptCacheOptions(source);
+	if (direct !== undefined) return direct;
+	const canonical = source?.canonical_id;
+	if (canonical?.startsWith("openai/")) {
+		const fromCanonical = modelsDevSupportsPromptCacheOptions(openai?.models[canonical.slice("openai/".length)]);
+		if (fromCanonical !== undefined) return fromCanonical;
+		if (Model.usesOpenAIPromptCacheOptionsById(canonical)) return true;
+	}
+	return Model.usesOpenAIPromptCacheOptionsById(model.id);
+}
+
+function applyOpenAiPromptCacheOptions(catalog: BuiltInModels, modelsDev: ModelsDevCatalog): void {
+	for (const [providerId, models] of Object.entries(catalog)) {
+		for (const model of Object.values(models ?? {})) {
+			if (model.protocol !== Model.KnownProviderEnum.openai) continue;
+			const source = modelsDev[providerId]?.models[model.id];
+			mergeCompat(model, {
+				supportsPromptCacheOptions: openAiSupportsPromptCacheOptions(model, source, modelsDev.openai),
+			});
+		}
+	}
 }
 
 //
@@ -918,6 +959,7 @@ export function buildCatalog(sources: Sources): BuiltInModels {
 		...(copilotProvider ? { [GITHUB_COPILOT_PROVIDER_ID]: githubCopilotBuiltInModels(copilotProvider) } : {}),
 	};
 	applyClaudeThinkingOff(catalog, sources.modelsDev);
+	applyOpenAiPromptCacheOptions(catalog, sources.modelsDev);
 	return sortKeys(
 		Object.fromEntries(Object.entries(catalog).filter(([, models]) => Object.keys(models ?? {}).length > 0)),
 	) as BuiltInModels;

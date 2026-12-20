@@ -9,6 +9,7 @@ import {
 } from "ai";
 import * as Message from "../message/message.ts";
 import * as Model from "../model/model.ts";
+import { encodeOpenRouterReasoningSignature } from "../providers/openrouter/reasoning.ts";
 import { AssistantMessageEventStream } from "../utils/eventstream.ts";
 import { compact } from "../utils/helpers.ts";
 import { parseToolCallArguments } from "../utils/jsonparse.ts";
@@ -76,8 +77,19 @@ function cacheProviderOptions(model: Model.Info, options: RuntimeOptions): Provi
 	if (key === "openai") {
 		const openai: Record<string, unknown> = {};
 		if (options.sessionId) openai.promptCacheKey = options.sessionId;
-		if (retention === "short") openai.promptCacheRetention = "in_memory";
-		if (retention === "long") openai.promptCacheRetention = "24h";
+		if (retention) {
+			const usesPromptCacheOptions =
+				model.compat?.supportsPromptCacheOptions ??
+				Model.usesOpenAIPromptCacheOptionsById(model.api?.id ?? model.id);
+			if (usesPromptCacheOptions) {
+				const method = resolveMethod(model, options.method);
+				// Chat Completions only accepts a 30m TTL in promptCacheOptions.
+				const ttl = retention === "long" && method !== Model.APIMethodEnum.chat ? "12h" : "30m";
+				openai.promptCacheOptions = { ttl };
+			} else {
+				openai.promptCacheRetention = retention === "long" ? "24h" : "in_memory";
+			}
+		}
 		return Object.keys(openai).length > 0 ? { [key]: openai } : {};
 	}
 
@@ -356,7 +368,8 @@ function handlePart(
 				typeof reasoningItem === "string"
 					? reasoningItem
 					: (encodeOpenAIReasoningSignature(part.providerMetadata) ??
-							encodeCopilotChatReasoningSignature(metadata)),
+							encodeCopilotChatReasoningSignature(metadata) ??
+							encodeOpenRouterReasoningSignature(part.providerMetadata)),
 			);
 			break;
 		}
@@ -394,6 +407,17 @@ function handlePart(
 			if (part.response.modelId && part.response.modelId !== model.id)
 				output.responseModel ||= part.response.modelId;
 			pricing.providerMetadata = part.providerMetadata ?? pricing.providerMetadata;
+			if (model.protocol === Model.KnownProviderEnum.openrouter) {
+				const openRouterSignature = encodeOpenRouterReasoningSignature(part.providerMetadata);
+				if (openRouterSignature) {
+					const thinking = output.parts.findLast((item) => item.type === "thinking");
+					if (thinking) {
+						thinking.thinkingSignature = openRouterSignature;
+					} else {
+						output.parts.push({ type: "thinking", thinking: "", thinkingSignature: openRouterSignature });
+					}
+				}
+			}
 			appendReasoningRemovals(output, responsesMetadata(part.providerMetadata, model)?.inputTransformations);
 			output.usage = mapUsage(part.usage, model, resolvePricing(model, pricing), pricing.providerMetadata);
 			output.stopReason = mapFinishReason(part.finishReason);

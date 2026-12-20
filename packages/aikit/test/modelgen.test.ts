@@ -546,6 +546,62 @@ describe("buildCatalog from recorded sources", () => {
 			expect(offers(provider, id), `${provider}/${id}`).toBe(true);
 		}
 	});
+
+	it("marks OpenAI promptCacheOptions support from models.dev cache metadata on direct and proxied providers", () => {
+		const explicitCache = { implicit: { min_tokens: 1024 }, explicit: { ttl: ["30m", "12h"], min_tokens: 1024 } };
+		const implicitOnly = { implicit: { ttl: ["24h"], min_tokens: 1024 } };
+		const proxied = (id: string, extra: Partial<ModelsDevSpec> = {}) =>
+			gpt(id, { baseUrl: "https://proxy.example.com/v1", ...extra });
+		const catalog = buildCatalog({
+			modelsDev: {
+				openai: openAIProvider([
+					gpt("gpt-5.6-luna", { cache: explicitCache }),
+					gpt("gpt-6-luna", { cache: explicitCache }),
+					gpt("gpt-daybreak-red-latest", { canonical: "openai/gpt-5.6-cyber", cache: explicitCache }),
+					gpt("gpt-5.4", { cache: implicitOnly }),
+					gpt("gpt-5.5-pro", { cache: false }),
+					// Absent cache metadata falls back to model ID version detection.
+					gpt("gpt-6.3-astra"),
+					gpt("gpt-5.3-codex"),
+				]),
+				neon: modelsDevProvider("neon", [
+					proxied("neon/gpt-5-6-luna", { canonical: "openai/gpt-5.6-luna" }),
+					proxied("neon/daybreak-alias", { canonical: "openai/gpt-daybreak-red-latest" }),
+					proxied("neon/gpt-5-4", { canonical: "openai/gpt-5.4" }),
+					proxied("neon/explicit-cache-model", { cache: explicitCache }),
+					proxied("neon/gpt-5-6-uncanonical"),
+				]),
+				"github-copilot": modelsDevProvider("github-copilot", [
+					gpt("gpt-5.6-luna", { baseUrl: "https://api.githubcopilot.com", cache: explicitCache }),
+					gpt("gpt-5.4", { baseUrl: "https://api.githubcopilot.com", cache: implicitOnly }),
+				]),
+			},
+		});
+
+		for (const id of ["gpt-5.6-luna", "gpt-6-luna", "gpt-daybreak-red-latest", "gpt-6.3-astra"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsPromptCacheOptions, `openai/${id}`).toBe(true);
+		}
+		for (const id of ["gpt-5.4", "gpt-5.5-pro", "gpt-5.3-codex"]) {
+			expect(catalog.openai?.[id]?.compat?.supportsPromptCacheOptions, `openai/${id}`).toBe(false);
+		}
+		for (const id of [
+			"neon/gpt-5-6-luna",
+			"neon/daybreak-alias",
+			"neon/explicit-cache-model",
+			"neon/gpt-5-6-uncanonical",
+		]) {
+			expect(catalog.neon?.[id]?.compat?.supportsPromptCacheOptions, `neon/${id}`).toBe(true);
+		}
+		expect(catalog.neon?.["neon/gpt-5-4"]?.compat?.supportsPromptCacheOptions).toBe(false);
+
+		// Codex and Copilot use their own protocols and only send prompt_cache_key.
+		for (const model of Object.values(catalog["openai-codex"] ?? {})) {
+			expect(model.compat?.supportsPromptCacheOptions, `openai-codex/${model.id}`).toBeUndefined();
+		}
+		for (const model of Object.values(catalog["github-copilot"] ?? {})) {
+			expect(model.compat?.supportsPromptCacheOptions, `github-copilot/${model.id}`).toBeUndefined();
+		}
+	});
 });
 
 describe("generateModels refetch", () => {
