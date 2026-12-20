@@ -249,9 +249,18 @@ describe("resolveMaxOutputTokens", () => {
 		expect(resolveMaxOutputTokens(model, plan)).toBe(64_000 - 16_384);
 	});
 
-	it("never sends a ceiling to the Codex backend, which rejects it", () => {
-		const model = makeModel({ protocol: "openai-codex", providerOptionsKey: "openai-codex", reasoning: true });
-		expect(resolveMaxOutputTokens(model, planFor(model, { reasoning: "high" }))).toBeUndefined();
+	it("forwards maxTokens on Codex by default, and omits it when supportsMaxOutputTokens is false", () => {
+		const codex = makeModel({ protocol: "openai-codex", providerOptionsKey: "openai-codex", reasoning: true });
+		const plan = planFor(codex, { reasoning: "high", maxTokens: 4_096 });
+		expect(resolveMaxOutputTokens(codex, plan)).toBe(plan.maxTokens);
+
+		const optedOut = makeModel({
+			protocol: "openai-codex",
+			providerOptionsKey: "openai-codex",
+			reasoning: true,
+			compat: { supportsMaxOutputTokens: false },
+		});
+		expect(resolveMaxOutputTokens(optedOut, plan)).toBeUndefined();
 	});
 });
 

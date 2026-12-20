@@ -2,11 +2,14 @@
 import { APICallError } from "@ai-sdk/provider";
 import { describe, expect, it } from "vite-plus/test";
 import { createOpenAICodex } from "../../src/providers/openai-codex/index.ts";
-import { joinToolCallId } from "../../src/providers/responses/prompt.ts";
+import { encodeResponsesTextSignature, joinToolCallId } from "../../src/providers/responses/prompt.ts";
 import { convertResponsesUsage } from "../../src/providers/responses/usage.ts";
+import { stream as aikitStream } from "../../src/stream.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	createOpenAICodexMockFetch,
 	OPENAI_CODEX_TEST_API_KEY,
+	openAICodexModels,
 	openAICodexSSEResponse,
 	openAICodexUserPrompt,
 	readOpenAICodexStream,
@@ -351,6 +354,191 @@ describe("doStream", () => {
 			expect(error.message).toContain("something broke");
 			expect(error.isRetryable).toBe(true);
 		}
+	});
+
+	it("captures assistant message phase and encodes it into textSignature", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_phase", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "message", id: "msg_phase", role: "assistant", phase: "commentary", content: [] },
+			},
+			{ type: "response.output_text.delta", output_index: 0, delta: "Checking" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_phase",
+					role: "assistant",
+					phase: "commentary",
+					content: [{ type: "output_text", text: "Checking", annotations: [] }],
+				},
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("check")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.parts[0]).toMatchObject({
+			type: "text",
+			text: "Checking",
+			textSignature: encodeResponsesTextSignature("msg_phase", "commentary"),
+		});
+	});
+
+	it("rejects response.completed when a tool call never received output_item.done", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_unfinished", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "bash", arguments: "" },
+			},
+			{ type: "response.function_call_arguments.delta", output_index: 0, delta: '{"cmd":"ls' },
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({ prompt: openAICodexUserPrompt });
+		const parts = await readOpenAICodexStream(stream);
+		const last = parts.at(-1);
+
+		expect(parts.some((part) => part.type === "finish")).toBe(false);
+		expect(last?.type).toBe("error");
+		if (last?.type === "error") {
+			expect(APICallError.isInstance(last.error)).toBe(true);
+			expect(last.error).toMatchObject({
+				message: expect.stringContaining("unfinished tool call: bash"),
+				isRetryable: true,
+			});
+		}
+	});
+
+	it("streams refusal deltas and falls back to output_item.done content when no deltas arrive", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_refusal", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "message", id: "msg_r1", role: "assistant", content: [] },
+			},
+			{ type: "response.refusal.delta", output_index: 0, delta: "Cannot help" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_r1",
+					role: "assistant",
+					content: [{ type: "refusal", refusal: "Cannot help" }],
+				},
+			},
+			{
+				type: "response.output_item.done",
+				output_index: 1,
+				item: {
+					type: "message",
+					id: "msg_r2",
+					role: "assistant",
+					content: [{ type: "refusal", refusal: "Policy refusal" }],
+				},
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({ prompt: openAICodexUserPrompt });
+		const parts = await readOpenAICodexStream(stream);
+		const deltas = parts.filter((part) => part.type === "text-delta").map((part) => part.delta);
+
+		expect(deltas).toEqual(["Cannot help", "Policy refusal"]);
+	});
+
+	it("inserts paragraph separators on reasoning_summary_part.done and backfills encrypted_content from response.output", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_rs", model: "gpt-6.3-astra" } },
+			{ type: "response.output_item.added", output_index: 0, item: { type: "reasoning", id: "rs_1" } },
+			{ type: "response.reasoning_summary_text.delta", output_index: 0, delta: "First" },
+			{ type: "response.reasoning_summary_part.done", output_index: 0 },
+			{ type: "response.reasoning_summary_text.delta", output_index: 0, delta: "Second" },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "First" }] },
+			},
+			{
+				type: "response.completed",
+				response: {
+					status: "completed",
+					output: [{ type: "reasoning", id: "rs_1", encrypted_content: "enc_backfilled" }],
+				},
+			},
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const model = openAICodexModels()["gpt-6-luna"]!;
+		const result = await aikitStream.complete(
+			model,
+			{ messages: [makeUserMessage("think")] },
+			{ apiKey: OPENAI_CODEX_TEST_API_KEY, factoryOptions: { fetch } },
+		);
+
+		expect(result.parts[0]).toMatchObject({
+			type: "thinking",
+			thinking: "First\n\nSecond",
+			thinkingSignature: expect.stringContaining('"encrypted_content":"enc_backfilled"'),
+		});
+	});
+
+	it("seeds initial tool arguments/input on output_item.added and handles function_call_arguments.done", async () => {
+		const events = [
+			{ type: "response.created", response: { id: "resp_seed", model: "gpt-6.3-astra" } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "lookup", arguments: '{"q":' },
+			},
+			{ type: "response.function_call_arguments.done", output_index: 0, arguments: '{"q":"ok"}' },
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: { type: "function_call", id: "fc_1", call_id: "call_1", name: "lookup" },
+			},
+			{
+				type: "response.output_item.added",
+				output_index: 1,
+				item: { type: "custom_tool_call", id: "ctc_1", call_id: "call_2", name: "edit", input: "hel" },
+			},
+			{ type: "response.custom_tool_call_input.delta", output_index: 1, delta: "lo" },
+			{
+				type: "response.output_item.done",
+				output_index: 1,
+				item: { type: "custom_tool_call", id: "ctc_1", call_id: "call_2", name: "edit", input: "hello" },
+			},
+			{ type: "response.completed", response: { status: "completed" } },
+		];
+		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
+		const { stream } = await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })(
+			"gpt-6.3-astra",
+		).doStream({
+			prompt: openAICodexUserPrompt,
+			providerOptions: { "openai-codex": { grammarToolInputProperties: { edit: "patch" } } },
+		});
+		const parts = await readOpenAICodexStream(stream);
+		const toolCalls = parts.filter((part) => part.type === "tool-call");
+
+		expect(toolCalls).toEqual([
+			expect.objectContaining({ toolName: "lookup", input: '{"q":"ok"}' }),
+			expect.objectContaining({ toolName: "edit", input: '{"patch":"hello"}' }),
+		]);
 	});
 });
 

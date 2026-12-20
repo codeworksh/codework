@@ -29,9 +29,9 @@ export type OpenAICodexModelId =
 
 export type OpenAICodexCompatibility = ResponsesCompatibility;
 
-/** The ChatGPT Codex backend rejects `max_output_tokens` and takes a zstd-compressed body. */
+/** The ChatGPT Codex backend takes a zstd-compressed body and forwards `max_output_tokens` unless disabled via compat. */
 const CODEX_REQUEST: ResponsesRequestProfile = {
-	maxOutputTokens: false,
+	maxOutputTokens: true,
 	encryptedReasoning: "always",
 	compress: true,
 	toolDefaults: true,
@@ -161,14 +161,14 @@ export function createOpenAICodex(options: OpenAICodexProviderSettings = {}): Op
 		const accountId = resolveAccountId(options, apiKey);
 
 		return {
+			originator: options.originator ?? DEFAULT_ORIGINATOR,
+			...options.headers,
 			Authorization: `Bearer ${apiKey}`,
 			"chatgpt-account-id": accountId,
 			"OpenAI-Beta": "responses=experimental",
-			originator: options.originator ?? DEFAULT_ORIGINATOR,
 			accept: "text/event-stream",
 			"content-type": "application/json",
 			...(sessionId ? { "session-id": sessionId, "x-client-request-id": sessionId } : {}),
-			...options.headers,
 		};
 	};
 

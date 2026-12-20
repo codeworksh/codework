@@ -163,4 +163,90 @@ describe("OpenAI prompt cache options", () => {
 		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-5-2025-08-07")).toBe(false);
 		expect(Model.usesOpenAIPromptCacheOptionsById("gpt-daybreak-red-latest")).toBe(false);
 	});
+
+	it("captures and replays assistant itemId and phase on direct OpenAI Responses", async () => {
+		const model = openAIModel("gpt-6.3-astra");
+		const bodies: Array<Record<string, unknown>> = [];
+		const turn1Events = [
+			{ type: "response.created", response: { id: "resp_1", model: "gpt-6.3-astra", created_at: 1 } },
+			{
+				type: "response.output_item.added",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_oai_phase",
+					role: "assistant",
+					status: "in_progress",
+					phase: "commentary",
+					content: [],
+				},
+			},
+			{
+				type: "response.output_text.delta",
+				item_id: "msg_oai_phase",
+				output_index: 0,
+				content_index: 0,
+				delta: "Working",
+			},
+			{
+				type: "response.output_item.done",
+				output_index: 0,
+				item: {
+					type: "message",
+					id: "msg_oai_phase",
+					role: "assistant",
+					status: "completed",
+					phase: "commentary",
+					content: [{ type: "output_text", text: "Working", annotations: [] }],
+				},
+			},
+			{
+				type: "response.completed",
+				response: {
+					id: "resp_1",
+					model: "gpt-6.3-astra",
+					status: "completed",
+					usage: { input_tokens: 10, output_tokens: 5 },
+				},
+			},
+		];
+		const sse = (events: Array<Record<string, unknown>>) =>
+			new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+				status: 200,
+				headers: { "content-type": "text/event-stream" },
+			});
+		let call = 0;
+		const fetch: typeof globalThis.fetch = async (_input, init) => {
+			if (typeof init?.body !== "string") throw new Error("Expected JSON request body");
+			bodies.push(JSON.parse(init.body) as Record<string, unknown>);
+			call++;
+			return sse(call === 1 ? turn1Events : responsesEvents);
+		};
+
+		const first = await stream(
+			model,
+			{ messages: [makeUserMessage("start")] },
+			{ apiKey: "sk-test", factoryOptions: { fetch } },
+		).result();
+		expect(first.stopReason, first.errorMessage).toBe("stop");
+		expect(first.parts[0]).toMatchObject({
+			type: "text",
+			text: "Working",
+			textSignature: JSON.stringify({ v: 1, id: "msg_oai_phase", phase: "commentary" }),
+		});
+
+		const second = await stream(
+			model,
+			{ messages: [makeUserMessage("start"), first, makeUserMessage("continue")] },
+			{ apiKey: "sk-test", factoryOptions: { fetch } },
+		).result();
+		expect(second.stopReason, second.errorMessage).toBe("stop");
+		expect(bodies[1]?.input).toContainEqual(
+			expect.objectContaining({
+				role: "assistant",
+				content: "Working",
+				phase: "commentary",
+			}),
+		);
+	});
 });

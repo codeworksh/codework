@@ -196,6 +196,24 @@ export function createResponsesPrematureCloseError(args: {
 	});
 }
 
+/** A stream failure when `response.completed` arrives before a tool call's `output_item.done`. */
+export function createResponsesUnfinishedToolCallError(args: {
+	label: string;
+	toolName: string;
+	toolCallId: string;
+	url: string;
+	requestBodyValues: unknown;
+	responseHeaders?: Record<string, string>;
+}): APICallError {
+	return new APICallError({
+		message: `${args.label} stream completed with an unfinished tool call: ${args.toolName} (${args.toolCallId})`,
+		url: args.url,
+		requestBodyValues: args.requestBodyValues,
+		...(args.responseHeaders !== undefined && { responseHeaders: args.responseHeaders }),
+		isRetryable: true,
+	});
+}
+
 /**
  * A fetch that rejects never produced a response, but its body was still sent. Wrap
  * it the way AI SDK providers do, so it reads as a retryable transport failure that

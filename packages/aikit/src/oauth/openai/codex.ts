@@ -83,6 +83,8 @@ export type OpenAICodexLoginPrompt = {
 	message: string;
 	placeholder?: string;
 	allowEmpty?: boolean;
+	/** Aborted automatically when the browser callback completes or login is cancelled. */
+	signal?: AbortSignal | undefined;
 };
 
 export type OpenAICodexDeviceAuth = {
@@ -310,6 +312,7 @@ export async function exchangeOpenAICodexAuthorizationCode(
 	code: string,
 	verifier: string,
 	redirectUri: string = DEFAULT_REDIRECT_URI,
+	options: { signal?: AbortSignal | undefined } = {},
 ): Promise<OpenAICodexTokenResult> {
 	try {
 		const response = await fetch(TOKEN_URL, {
@@ -322,6 +325,7 @@ export async function exchangeOpenAICodexAuthorizationCode(
 				code_verifier: verifier,
 				redirect_uri: redirectUri,
 			}),
+			signal: options.signal ?? null,
 		});
 
 		if (!response.ok) {
@@ -338,6 +342,7 @@ export async function exchangeOpenAICodexAuthorizationCode(
 
 		return tokenEndpointResult((await response.json()) as TokenEndpointPayload, "exchange");
 	} catch (error) {
+		if (options.signal?.aborted) throw new Error("Login cancelled");
 		return {
 			type: "failed",
 			message: `OpenAI Codex token exchange error: ${redactOAuthSecrets(
@@ -348,7 +353,7 @@ export async function exchangeOpenAICodexAuthorizationCode(
 	}
 }
 
-async function refreshAccessToken(refreshToken: string): Promise<OpenAICodexTokenResult> {
+async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): Promise<OpenAICodexTokenResult> {
 	try {
 		const response = await fetch(TOKEN_URL, {
 			method: "POST",
@@ -358,6 +363,7 @@ async function refreshAccessToken(refreshToken: string): Promise<OpenAICodexToke
 				refresh_token: refreshToken,
 				client_id: CLIENT_ID,
 			}),
+			signal: signal ?? null,
 		});
 
 		if (!response.ok) {
@@ -374,6 +380,7 @@ async function refreshAccessToken(refreshToken: string): Promise<OpenAICodexToke
 
 		return tokenEndpointResult((await response.json()) as TokenEndpointPayload, "refresh");
 	} catch (error) {
+		if (signal?.aborted) throw new Error("Token refresh cancelled");
 		return {
 			type: "failed",
 			message: `OpenAI Codex token refresh error: ${redactOAuthSecrets(
@@ -384,7 +391,12 @@ async function refreshAccessToken(refreshToken: string): Promise<OpenAICodexToke
 	}
 }
 
-async function startLocalOAuthServer(state: string, redirectUri: string): Promise<OAuthServerInfo> {
+async function startLocalOAuthServer(
+	state: string,
+	redirectUri: string,
+	signal?: AbortSignal,
+): Promise<OAuthServerInfo> {
+	if (signal?.aborted) throw new Error("Login cancelled");
 	// The port and path are the ones the authorization server will redirect to:
 	// binding anything else means the callback arrives somewhere we are not.
 	const callback = new URL(redirectUri);
@@ -396,14 +408,29 @@ async function startLocalOAuthServer(state: string, redirectUri: string): Promis
 	}
 
 	let settleWait: ((value: { code: string } | null) => void) | undefined;
-	const waitForCodePromise = new Promise<{ code: string } | null>((resolve) => {
-		let settled = false;
+	let rejectWait: ((error: Error) => void) | undefined;
+	let settled = false;
+	const waitForCodePromise = new Promise<{ code: string } | null>((resolve, reject) => {
 		settleWait = (value) => {
 			if (settled) return;
 			settled = true;
+			signal?.removeEventListener("abort", onAbort);
 			resolve(value);
 		};
+		rejectWait = (error) => {
+			if (settled) return;
+			settled = true;
+			signal?.removeEventListener("abort", onAbort);
+			reject(error);
+		};
 	});
+	// Avoid unhandled rejection if waitForCode is rejected after the caller moved on.
+	waitForCodePromise.catch(() => undefined);
+
+	const onAbort = () => {
+		rejectWait?.(new Error("Login cancelled"));
+		void close();
+	};
 
 	const server = http.createServer((req, res) => {
 		try {
@@ -419,6 +446,16 @@ async function startLocalOAuthServer(state: string, redirectUri: string): Promis
 				res.statusCode = 400;
 				res.setHeader("Content-Type", "text/html; charset=utf-8");
 				res.end(oauthErrorHtml("State mismatch."));
+				return;
+			}
+
+			const oauthError = url.searchParams.get("error");
+			if (oauthError) {
+				const description = url.searchParams.get("error_description") ?? oauthError;
+				res.statusCode = 400;
+				res.setHeader("Content-Type", "text/html; charset=utf-8");
+				res.end(oauthErrorHtml("OpenAI authorization failed.", description));
+				rejectWait?.(new Error(`OpenAI authorization failed: ${description}`));
 				return;
 			}
 
@@ -446,6 +483,8 @@ async function startLocalOAuthServer(state: string, redirectUri: string): Promis
 		}
 	});
 	const close = async (): Promise<void> => {
+		signal?.removeEventListener("abort", onAbort);
+		settleWait?.(null);
 		if (!server.listening) return;
 		await new Promise<void>((resolve) => {
 			server.close(() => resolve());
@@ -456,6 +495,11 @@ async function startLocalOAuthServer(state: string, redirectUri: string): Promis
 	return new Promise((resolve) => {
 		server
 			.listen(port, readEnv(CODEWORK_OAUTH_CALLBACK_HOST) || "127.0.0.1", () => {
+				if (signal?.aborted) {
+					onAbort();
+				} else {
+					signal?.addEventListener("abort", onAbort, { once: true });
+				}
 				resolve({
 					close,
 					waitForCode: () => waitForCodePromise,
@@ -476,10 +520,11 @@ async function startLocalOAuthServer(state: string, redirectUri: string): Promis
 // which persists the credentials. Server integrations should use the
 // storage-free authorization helpers instead of this localhost-callback flow.
 async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenAICodexOAuthCredentials> {
+	if (options.signal?.aborted) throw new Error("Login cancelled");
 	if (options.device) return loginOpenAICodexDeviceCode(options);
 
 	const flow = await createOpenAICodexAuthorizationFlow(options);
-	const server = await startLocalOAuthServer(flow.state, flow.redirectUri);
+	const server = await startLocalOAuthServer(flow.state, flow.redirectUri, options.signal);
 
 	options.onAuth({
 		url: flow.url,
@@ -497,26 +542,61 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 		);
 	}
 
-	let code: string | undefined;
-	try {
-		const result = await server.waitForCode();
-		if (result?.code) code = result.code;
+	const parseManualCode = (input: string): string | undefined => {
+		const parsed = parseOpenAICodexAuthorizationInput(input);
+		if (parsed.state && parsed.state !== flow.state) throw new Error("state mismatch");
+		return parsed.code;
+	};
 
-		// The callback never arrived -- the port was taken, or the browser could
-		// not reach us. Ask for the redirect URL instead.
-		if (!code) {
+	let code: string | undefined;
+	const promptAbort = new AbortController();
+	const onSignalAbort = () => promptAbort.abort();
+	options.signal?.addEventListener("abort", onSignalAbort, { once: true });
+	try {
+		if (server.listenError) {
 			const input = await options.onPrompt({
 				message: "Paste the authorization code or full redirect URL:",
+				placeholder: flow.redirectUri,
+				signal: promptAbort.signal,
 			});
-			const parsed = parseOpenAICodexAuthorizationInput(input);
-			if (parsed.state && parsed.state !== flow.state) throw new Error("state mismatch");
-			code = parsed.code;
+			code = parseManualCode(input);
+		} else {
+			// Race the loopback callback against manual URL paste so headless/SSH
+			// sessions where 1455 binds locally can still complete by pasting.
+			type RaceResult = { kind: "callback"; code?: string } | { kind: "manual"; input: string };
+			const callbackRace: Promise<RaceResult> = server.waitForCode().then((result) => ({
+				kind: "callback",
+				...(result?.code ? { code: result.code } : {}),
+			}));
+			const manualRace: Promise<RaceResult> = Promise.resolve()
+				.then(() =>
+					options.onPrompt({
+						message: "Complete login in your browser, or paste the authorization code / redirect URL:",
+						placeholder: flow.redirectUri,
+						signal: promptAbort.signal,
+					}),
+				)
+				.then(
+					(input) => ({ kind: "manual" as const, input }),
+					() => callbackRace,
+				);
+
+			const winner = await Promise.race([callbackRace, manualRace]);
+			promptAbort.abort();
+			if (winner.kind === "callback") {
+				code = winner.code;
+			} else {
+				code = parseManualCode(winner.input);
+			}
 		}
 
+		if (options.signal?.aborted) throw new Error("Login cancelled");
 		if (!code) throw new Error("missing authorization code");
 
-		return await credentialsFromCode(code, flow.verifier, flow.redirectUri);
+		return await credentialsFromCode(code, flow.verifier, flow.redirectUri, options.signal);
 	} finally {
+		promptAbort.abort();
+		options.signal?.removeEventListener("abort", onSignalAbort);
 		await server.close();
 	}
 }
@@ -526,8 +606,9 @@ async function credentialsFromCode(
 	code: string,
 	verifier: string,
 	redirectUri: string,
+	signal?: AbortSignal,
 ): Promise<OpenAICodexOAuthCredentials> {
-	const tokenResult = await exchangeOpenAICodexAuthorizationCode(code, verifier, redirectUri);
+	const tokenResult = await exchangeOpenAICodexAuthorizationCode(code, verifier, redirectUri, { signal });
 	if (tokenResult.type !== "success") throw new Error(tokenResult.message);
 
 	const accountId = getOpenAICodexAccountId(tokenResult.access);
@@ -650,13 +731,14 @@ async function loginOpenAICodexDeviceCode(options: OpenAICodexLoginOptions): Pro
 	});
 
 	const { authorizationCode, codeVerifier } = await pollOpenAICodexDeviceAuth(device, options);
-	return credentialsFromCode(authorizationCode, codeVerifier, DEVICE_REDIRECT_URI);
+	return credentialsFromCode(authorizationCode, codeVerifier, DEVICE_REDIRECT_URI, options.signal);
 }
 
 export async function refreshOpenAICodexToken(
 	refreshToken: string,
+	options: { signal?: AbortSignal | undefined } = {},
 ): Promise<OpenAICodexOAuthCredentials & { idToken?: string }> {
-	const result = await refreshAccessToken(refreshToken);
+	const result = await refreshAccessToken(refreshToken, options.signal);
 	if (result.type !== "success") {
 		throw new Error(result.message);
 	}

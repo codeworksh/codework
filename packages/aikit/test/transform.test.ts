@@ -1001,14 +1001,65 @@ describe("convertMessages", () => {
 		expect(convertMessages({ messages: [assistant] }, openAIModel)).toEqual([]);
 	});
 
-	it("attaches Codex message ids from text signatures", () => {
+	it("attaches Codex message ids and phase from text signatures", () => {
 		const codexModel = makeCodexModel();
 		const assistant = makeAssistantMessage(codexModel, {
-			parts: [{ type: "text", text: "calling", textSignature: "msg_1" }],
+			parts: [
+				{ type: "text", text: "calling", textSignature: "msg_1" },
+				{
+					type: "text",
+					text: "done",
+					textSignature: JSON.stringify({ v: 1, id: "msg_2", phase: "final_answer" }),
+				},
+			],
 		});
 		expect(convertMessages({ messages: [assistant] }, codexModel)).toMatchObject([
-			{ content: [{ type: "text", text: "calling", providerOptions: { "openai-codex": { messageId: "msg_1" } } }] },
+			{
+				content: [
+					{ type: "text", text: "calling", providerOptions: { "openai-codex": { messageId: "msg_1" } } },
+					{
+						type: "text",
+						text: "done",
+						providerOptions: { "openai-codex": { messageId: "msg_2", phase: "final_answer" } },
+					},
+				],
+			},
 		]);
+	});
+
+	it("replays itemId and phase for direct OpenAI Responses on the same model only", () => {
+		const openAIModel = makeOpenAIModel();
+		const assistant = makeAssistantMessage(openAIModel, {
+			parts: [
+				{
+					type: "text",
+					text: "working",
+					textSignature: JSON.stringify({ v: 1, id: "msg_oai_1", phase: "commentary" }),
+				},
+			],
+		});
+		expect(convertMessages({ messages: [assistant] }, openAIModel)).toMatchObject([
+			{
+				content: [
+					{
+						type: "text",
+						text: "working",
+						providerOptions: { openai: { itemId: "msg_oai_1", phase: "commentary" } },
+					},
+				],
+			},
+		]);
+
+		const chatMessages = convertMessages({ messages: [assistant] }, openAIModel, Model.APIMethodEnum.chat);
+		expect(
+			(chatMessages[0] as { content: Array<{ providerOptions?: unknown }> }).content[0]?.providerOptions,
+		).toBeUndefined();
+
+		const otherOpenAIModel = makeOpenAIModel({ id: "gpt-6.2-sol" });
+		const crossModel = convertMessages({ messages: [assistant] }, otherOpenAIModel);
+		expect(
+			(crossModel[0] as { content: Array<{ providerOptions?: unknown }> }).content[0]?.providerOptions,
+		).toBeUndefined();
 	});
 
 	it("attaches Codex reasoning items from thinking signatures", () => {

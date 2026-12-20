@@ -1,7 +1,11 @@
 /** AI SDK prompt conversion for the OpenAI Codex Responses protocol. */
 import type { LanguageModelV3Prompt } from "@ai-sdk/provider";
 import { describe, expect, it } from "vite-plus/test";
-import { convertToResponsesPrompt, type ResponsesPromptOptions } from "../../src/providers/responses/prompt.ts";
+import {
+	convertToResponsesPrompt,
+	encodeResponsesTextSignature,
+	type ResponsesPromptOptions,
+} from "../../src/providers/responses/prompt.ts";
 import { appendGrammarInputJsonDelta } from "../../src/providers/responses/tools.ts";
 
 /** Codex's prompt shape: options under `openai-codex`. */
@@ -200,6 +204,74 @@ describe("prompt conversion", () => {
 			type: "function_call_output",
 			call_id: "call_1",
 			output: "the page",
+		});
+	});
+
+	it("replays assistant phase metadata and hashes overlong message ids deterministically", () => {
+		const longId = `msg_${"x".repeat(80)}`;
+		const { input } = codexPrompt([
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: "checking files",
+						providerOptions: { "openai-codex": { messageId: "msg_1", phase: "commentary" } },
+					},
+					{
+						type: "text",
+						text: "all done",
+						providerOptions: {
+							"openai-codex": { messageId: encodeResponsesTextSignature(longId, "final_answer") },
+						},
+					},
+				],
+			},
+		]);
+
+		expect(input[0]).toEqual({
+			type: "message",
+			role: "assistant",
+			id: "msg_1",
+			content: [{ type: "output_text", text: "checking files", annotations: [] }],
+			status: "completed",
+			phase: "commentary",
+		});
+		const second = input[1] as { id?: string; phase?: string };
+		expect(second.phase).toBe("final_answer");
+		expect(second.id).toMatch(/^msg_[0-9a-z]+$/);
+		expect(second.id!.length).toBeLessThanOrEqual(64);
+	});
+
+	it("preserves multimodal image arrays inside custom_tool_call_output", () => {
+		const grammarToolInputProperties = new Map([["edit", "patch"]]);
+		const prompt: LanguageModelV3Prompt = [
+			{
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						toolCallId: "call_1|ctc_1",
+						toolName: "edit",
+						output: {
+							type: "content",
+							value: [
+								{ type: "text", text: "rendered" },
+								{ type: "file-data", data: "aGVsbG8=", mediaType: "image/png" },
+							],
+						},
+					},
+				],
+			},
+		];
+
+		expect(codexPrompt(prompt, { grammarToolInputProperties, supportsImages: true }).input[0]).toEqual({
+			type: "custom_tool_call_output",
+			call_id: "call_1",
+			output: [
+				{ type: "input_text", text: "rendered" },
+				{ type: "input_image", image_url: "data:image/png;base64,aGVsbG8=", detail: "auto" },
+			],
 		});
 	});
 });

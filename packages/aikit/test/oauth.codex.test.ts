@@ -419,4 +419,56 @@ describe("OpenAICodexOAuthClient", () => {
 			expect(error.message).not.toContain(refresh);
 		}
 	});
+
+	it("lets manual URL paste win the race while port 1455 is listening and closes the server", async () => {
+		const nativeFetch = globalThis.fetch;
+		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_race" } });
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => Response.json({ access_token: access, refresh_token: "refresh-race", expires_in: 3600 })),
+		);
+
+		let state: string | null = null;
+		let promptSignal: AbortSignal | undefined;
+		const credentials = await new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
+			onAuth: ({ url }) => {
+				state = new URL(url).searchParams.get("state");
+			},
+			onPrompt: async (prompt) => {
+				promptSignal = prompt.signal;
+				return `http://localhost:1455/auth/callback?code=manual-race-code&state=${state}`;
+			},
+		});
+
+		expect(credentials.accountId).toBe("acct_race");
+		expect(promptSignal?.aborted).toBe(true);
+		await expect(
+			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
+		).rejects.toThrow();
+	});
+
+	it("cancels browser login via AbortSignal and closes the callback server", async () => {
+		const nativeFetch = globalThis.fetch;
+		const controller = new AbortController();
+		let promptSignal: AbortSignal | undefined;
+
+		const loginPromise = new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
+			signal: controller.signal,
+			onAuth: () => {
+				setTimeout(() => controller.abort(), 15);
+			},
+			onPrompt: (prompt) => {
+				promptSignal = prompt.signal;
+				return new Promise<string>((_resolve, reject) => {
+					prompt.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+				});
+			},
+		});
+
+		await expect(loginPromise).rejects.toThrow(/cancelled/i);
+		expect(promptSignal?.aborted).toBe(true);
+		await expect(
+			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
+		).rejects.toThrow();
+	});
 });

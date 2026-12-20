@@ -20,6 +20,7 @@ import {
 	decodeOpenRouterReasoningSignature,
 	type OpenRouterReasoningDetail,
 } from "../providers/openrouter/reasoning.ts";
+import { parseResponsesTextSignature } from "../providers/responses/prompt.ts";
 import { resolveToolGrammar, type ResponsesToolChange } from "../providers/responses/tools.ts";
 import { shortHash } from "../utils/hash.ts";
 import { sanitizeSurrogates } from "../utils/sanitize.ts";
@@ -418,6 +419,14 @@ function assistantMessages(
 		isOwnResponses(model, method) && message.protocol === model.protocol && message.provider.id === model.provider.id
 			? Model.optionsKey(model)
 			: undefined;
+	// Replay message itemId + phase for direct OpenAI Responses (@ai-sdk/openai), same model only.
+	const openAIResponsesReplay =
+		!responsesKey &&
+		model.protocol === Model.KnownProviderEnum.openai &&
+		method !== Model.APIMethodEnum.chat &&
+		message.protocol === model.protocol &&
+		message.provider.id === model.provider.id &&
+		message.model === model.id;
 	const googleReplay =
 		isGoogleProtocol(model) &&
 		message.protocol === model.protocol &&
@@ -447,13 +456,31 @@ function assistantMessages(
 		if (part.type === "text") {
 			const text = sanitizeSurrogates(part.text);
 			if (text.trim().length === 0) continue;
+			const parsedResponsesText =
+				part.textSignature && (responsesKey || openAIResponsesReplay)
+					? parseResponsesTextSignature(part.textSignature)
+					: undefined;
+			const textProviderOptions = google
+				? google
+				: parsedResponsesText && responsesKey
+					? {
+							[responsesKey]: {
+								messageId: parsedResponsesText.id,
+								...(parsedResponsesText.phase !== undefined ? { phase: parsedResponsesText.phase } : {}),
+							},
+						}
+					: parsedResponsesText && openAIResponsesReplay
+						? {
+								openai: {
+									itemId: parsedResponsesText.id,
+									...(parsedResponsesText.phase !== undefined ? { phase: parsedResponsesText.phase } : {}),
+								},
+							}
+						: undefined;
 			assistantContent.push({
 				type: "text",
 				text,
-				...(google ? { providerOptions: google } : {}),
-				...(part.textSignature && responsesKey
-					? { providerOptions: { [responsesKey]: { messageId: part.textSignature } } }
-					: {}),
+				...(textProviderOptions ? { providerOptions: textProviderOptions } : {}),
 			});
 			continue;
 		}

@@ -10,6 +10,11 @@ import {
 import * as Message from "../message/message.ts";
 import * as Model from "../model/model.ts";
 import { encodeOpenRouterReasoningSignature } from "../providers/openrouter/reasoning.ts";
+import {
+	encodeResponsesTextSignature,
+	isResponsesMessagePhase,
+	type ResponsesMessagePhase,
+} from "../providers/responses/prompt.ts";
 import { AssistantMessageEventStream } from "../utils/eventstream.ts";
 import { compact } from "../utils/helpers.ts";
 import { parseToolCallArguments } from "../utils/jsonparse.ts";
@@ -42,7 +47,7 @@ import {
 	toolCallFromPart,
 } from "./transform.ts";
 
-type TextBlock = Message.TextContent & { streamId?: string };
+type TextBlock = Message.TextContent & { streamId?: string; phase?: ResponsesMessagePhase };
 type ThinkingBlock = Message.ThinkingContent & { streamId?: string };
 
 type StreamBlock = TextBlock | ThinkingBlock | Message.ToolCallPendingPart;
@@ -220,6 +225,7 @@ function finishTextBlock(
 	if (textSignature) block.textSignature = textSignature;
 	const index = partIndex(output, block);
 	delete (block as { streamId?: string }).streamId;
+	delete (block as { phase?: ResponsesMessagePhase }).phase;
 	stream.push({ type: "text.end", partIndex: index, content: block.text, partial: output });
 }
 
@@ -322,9 +328,12 @@ function handlePart(
 	toolArgs: Map<string, ToolCallArgumentsStream>,
 ): void {
 	switch (part.type) {
-		case "text-start":
-			ensureTextBlock(output, part.id, stream);
+		case "text-start": {
+			const block = ensureTextBlock(output, part.id, stream);
+			const phase = responsesMetadata(part.providerMetadata, model)?.phase;
+			if (isResponsesMessagePhase(phase)) block.phase = phase;
 			break;
+		}
 		case "text-delta": {
 			const block = ensureTextBlock(output, part.id, stream);
 			const signature = googleThoughtSignature(part.providerMetadata);
@@ -334,8 +343,18 @@ function handlePart(
 			break;
 		}
 		case "text-end": {
-			const messageId = responsesMetadata(part.providerMetadata, model)?.messageId;
-			finishTextBlock(output, part.id, stream, typeof messageId === "string" ? messageId : undefined);
+			const metadata = responsesMetadata(part.providerMetadata, model);
+			const id =
+				typeof metadata?.messageId === "string"
+					? metadata.messageId
+					: typeof metadata?.itemId === "string"
+						? metadata.itemId
+						: undefined;
+			const existing = output.parts.find(
+				(item) => item.type === "text" && (item as TextBlock).streamId === part.id,
+			) as TextBlock | undefined;
+			const phase = isResponsesMessagePhase(metadata?.phase) ? metadata.phase : existing?.phase;
+			finishTextBlock(output, part.id, stream, id ? encodeResponsesTextSignature(id, phase) : undefined);
 			break;
 		}
 		case "reasoning-start":
@@ -418,7 +437,9 @@ function handlePart(
 					}
 				}
 			}
-			appendReasoningRemovals(output, responsesMetadata(part.providerMetadata, model)?.inputTransformations);
+			const stepMetadata = responsesMetadata(part.providerMetadata, model);
+			backfillReasoningSignatures(output, stepMetadata?.backfilledReasoningItems);
+			appendReasoningRemovals(output, stepMetadata?.inputTransformations);
 			output.usage = mapUsage(part.usage, model, resolvePricing(model, pricing), pricing.providerMetadata);
 			output.stopReason = mapFinishReason(part.finishReason);
 			finish.reason = part.finishReason;
@@ -437,6 +458,26 @@ function handlePart(
 			break;
 		case "error":
 			throw part.error instanceof Error ? part.error : new Error(formatThrownError(part.error));
+	}
+}
+
+function backfillReasoningSignatures(output: Message.AssistantMessage, backfilled: unknown): void {
+	if (typeof backfilled !== "object" || backfilled === null || Array.isArray(backfilled)) return;
+	const items = backfilled as Record<string, unknown>;
+	for (const part of output.parts) {
+		if (part.type !== "thinking" || !part.thinkingSignature) continue;
+		try {
+			const parsed = JSON.parse(part.thinkingSignature) as {
+				type?: unknown;
+				id?: unknown;
+				encrypted_content?: unknown;
+			};
+			if (parsed.type !== "reasoning" || typeof parsed.id !== "string" || parsed.encrypted_content) continue;
+			const replacement = items[parsed.id];
+			if (typeof replacement === "string") part.thinkingSignature = replacement;
+		} catch {
+			// Non-JSON signature (e.g. Anthropic / Google).
+		}
 	}
 }
 
@@ -500,9 +541,7 @@ function resolvePricing(model: Model.Info, pricing: Pricing): number {
  * unchanged -- subtracting there would quietly under-ask by the whole budget.
  */
 export function resolveMaxOutputTokens(model: Model.Info, plan: Thinking.Plan): number | undefined {
-	const key = Model.optionsKey(model);
-	// The ChatGPT Codex backend rejects max_output_tokens, so never send it.
-	if (key === "openai-codex") return undefined;
+	if (model.compat?.supportsMaxOutputTokens === false) return undefined;
 	if (plan.maxTokens === undefined) return undefined;
 
 	const sendsBudget = Thinking.isAnthropicMessagesModel(model) && !model.compat?.forceAdaptiveThinking;

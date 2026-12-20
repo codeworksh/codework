@@ -67,17 +67,56 @@ describe("request", () => {
 		});
 	});
 
-	it("drops maxOutputTokens with a warning; the Codex backend rejects it", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+	it("forwards maxOutputTokens clamped to at least 16, and omits it when disabled via compat", async () => {
+		const { fetch, body } = createOpenAICodexMockFetch([
+			openAICodexSSEResponse(openAICodexTextEvents),
+			openAICodexSSEResponse(openAICodexTextEvents),
+			openAICodexSSEResponse(openAICodexTextEvents),
+		]);
 		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-		const { stream } = await provider("gpt-5.4").doStream({
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt, maxOutputTokens: 4096 });
+		expect(body(0).max_output_tokens).toBe(4096);
+
+		await provider("gpt-6.3-astra").doStream({ prompt: openAICodexUserPrompt, maxOutputTokens: 4 });
+		expect(body(1).max_output_tokens).toBe(16);
+
+		const disabled = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			fetch,
+			compat: { supportsMaxOutputTokens: false },
+		});
+		const { stream } = await disabled("gpt-6.3-astra").doStream({
 			prompt: openAICodexUserPrompt,
 			maxOutputTokens: 4096,
 		});
 		const parts = await readOpenAICodexStream(stream);
-
-		expect(body().max_output_tokens).toBeUndefined();
+		expect(body(2).max_output_tokens).toBeUndefined();
 		expect(unsupportedWarnings(parts)).toContain("maxOutputTokens");
+	});
+
+	it("keeps Codex auth and protocol headers authoritative over custom caller headers", async () => {
+		const { fetch, calls } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
+		const provider = createOpenAICodex({
+			apiKey: OPENAI_CODEX_TEST_API_KEY,
+			headers: {
+				Authorization: "Bearer spoofed",
+				"chatgpt-account-id": "acct_spoofed",
+				"x-custom": "kept",
+			},
+			fetch,
+		});
+		await provider("gpt-6.3-astra").doStream({
+			prompt: openAICodexUserPrompt,
+			headers: { Authorization: "Bearer per-call-spoofed", "x-call": "kept" },
+		});
+
+		expect(calls[0]?.init.headers).toMatchObject({
+			Authorization: `Bearer ${OPENAI_CODEX_TEST_API_KEY}`,
+			"chatgpt-account-id": OPENAI_CODEX_TEST_ACCOUNT_ID,
+			"OpenAI-Beta": "responses=experimental",
+			"x-custom": "kept",
+			"x-call": "kept",
+		});
 	});
 
 	it("maps tools and tool choice", async () => {

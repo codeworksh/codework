@@ -77,7 +77,7 @@ const codexOps = (storage: OpenAICodexAuthStorage, path: string): Ops => {
 				device: options.device,
 				onAuth: (info) => announce(info, options.browser),
 				onProgress: (message) => void process.stderr.write(`${message}\n`),
-				onPrompt: (prompt) => promptLine(prompt.message),
+				onPrompt: (prompt) => promptLine(prompt.message, { signal: prompt.signal }),
 			});
 			return { wire: { provider: "openai-codex", ...credentials }, summary: summarizeOpenAICodex(credentials) };
 		},
