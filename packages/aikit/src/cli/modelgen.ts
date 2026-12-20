@@ -416,8 +416,6 @@ function applyOpenAiMetadata(model: Model.Info, source: ModelsDevModel | undefin
 		if (OPENAI_LONG_CONTEXT_PRICING_MODELS.has(id) && !model.cost.tiers) {
 			model.cost = withOpenAiLongContextPricing(model.cost);
 		}
-		// models.dev reports the input sub-limit as gpt-5-pro's output.
-		if (id === "gpt-5-pro") model.maxTokens = OPENAI_MAX_TOKENS;
 		if (model.api?.method === Model.APIMethodEnum.responses && OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS.has(id)) {
 			mergeCompat(model, { supportsMidConvoSystemMessages: true });
 		}
@@ -587,20 +585,41 @@ function applyClaudeThinkingOff(catalog: BuiltInModels, modelsDev: ModelsDevCata
 
 //
 // Google.
-/** Unanchored: some hosts prefix the id, such as `google/gemini-4-hydrogen`. */
-function geminiMajorVersion(id: string): number | undefined {
-	const match = id.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
-	return match ? Number.parseInt(match[1]!, 10) : undefined;
-}
+// Checked live on the Gemini API: Gemma 4 rejects thinking levels low and medium, and budgets.
+const GEMMA_4_THINKING_LEVELS: ThinkingLevelMap = {
+	off: null,
+	minimal: "minimal",
+	low: null,
+	medium: null,
+	high: "high",
+};
 
-function applyGoogleThinkingMetadata(model: Model.Info): void {
+/**
+ * Gemini and Vertex API flags derived from models.dev thinking levels (catching versionless IDs
+ * and rolling aliases such as `gemini-helium`, `gemini-pro-latest`, `gemini-flash-latest`) and
+ * the model ID (catching versioned models models.dev lists without levels).
+ */
+function applyGoogleMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const id = model.id.toLowerCase();
-	const supportsThinkingLevel =
-		/gemini-3(?:\.\d+)?-(?:pro|flash)|gemma-?4/.test(id) ||
-		(geminiMajorVersion(id) ?? 0) >= 4 ||
-		id === "gemini-flash-latest" ||
-		id === "gemini-flash-lite-latest";
-	mergeCompat(model, { supportsThinkingLevel });
+	if (modelsDevEfforts(source)) {
+		applyEffortThinkingLevels(model, source);
+	} else if (/gemma-?4/.test(id)) {
+		mergeThinkingLevelMap(model, GEMMA_4_THINKING_LEVELS);
+	} else if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(id)) {
+		// Fallback when models.dev lists no efforts: these models cannot disable thinking or accept
+		// minimal. Expose supported levels to callers and let the shared clamp promote minimal to low.
+		mergeThinkingLevelMap(model, { off: "low", minimal: null });
+	}
+
+	const hasLevels = model.thinkingLevelMap !== undefined;
+	const supportsThinkingLevel = hasLevels || Model.usesGoogleThinkingLevelById(model.id);
+	const gemini3OrLater = Model.isGemini3OrLaterById(model.id) || (hasLevels && id.includes("gemini"));
+	mergeCompat(model, {
+		supportsThinkingLevel,
+		supportsStrictMode: gemini3OrLater,
+		supportsMultimodalToolResults: gemini3OrLater,
+		requiresThoughtSignatures: gemini3OrLater,
+	});
 	if (supportsThinkingLevel) return;
 
 	// Unknown budget-based families ask the provider to size thinking dynamically.
@@ -617,28 +636,10 @@ function applyGoogleThinkingMetadata(model: Model.Info): void {
 	};
 }
 
-// Checked live on the Gemini API: Gemma 4 rejects thinking levels low and medium, and budgets.
-const GEMMA_4_THINKING_LEVELS: ThinkingLevelMap = {
-	off: null,
-	minimal: "minimal",
-	low: null,
-	medium: null,
-	high: "high",
-};
-
 function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const isGoogle =
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
-	if (isGoogle) {
-		applyGoogleThinkingMetadata(model);
-		if (modelsDevEfforts(source)) applyEffortThinkingLevels(model, source);
-		else if (/gemma-?4/.test(model.id.toLowerCase())) mergeThinkingLevelMap(model, GEMMA_4_THINKING_LEVELS);
-		if (/gemini-3(?:\.\d+)?-pro|gemini-3\.[78]-flash/.test(model.id.toLowerCase())) {
-			// These models cannot disable thinking or accept minimal. Expose supported
-			// levels to callers and let the shared clamp promote minimal to low.
-			mergeThinkingLevelMap(model, { off: "low", minimal: null });
-		}
-	}
+	if (isGoogle) applyGoogleMetadata(model, source);
 	// Proxied Claude ids (Copilot) keep the effort aliases the Messages API takes.
 	if (model.id.includes("opus-4-6") || model.id.includes("opus-4.6")) {
 		mergeThinkingLevelMap(model, { xhigh: "max" });
@@ -700,12 +701,7 @@ const OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
 ]);
 // Copilot-served Responses models outside OpenAI's list that follow a developer message sent
 // mid-conversation. Following it is checked live; keeping the prompt cache with it is not.
-const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set([
-	"gpt-5.3-codex",
-	"mai-code-1.1-flash",
-	"mai-code-2",
-	"mai-code-2-flash",
-]);
+const GITHUB_COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = new Set(["gpt-5.3-codex", "mai-code-2", "mai-code-2-flash"]);
 // Checked live: the Codex backend accepts reasoning.effort "none" for these.
 const OPENAI_CODEX_NONE_REASONING_MODEL_IDS = new Set(["gpt-5.6-luna", "gpt-6-luna", "gpt-6-sol", "gpt-6.1-terra"]);
 
@@ -769,9 +765,7 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT = 1_000_000;
 // GitHub's "Models with extended capabilities" table lists these Copilot
 // models as supporting the extended 1 million token context window.
 const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
-	"claude-fable-5",
 	"claude-opus-4.8",
-	"claude-opus-5",
 	"claude-opus-5.5",
 	"claude-sonnet-5",
 	"gpt-5.3-codex",
@@ -784,7 +778,6 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 // Narrow corrections over models.dev metadata, not a catalog snapshot.
 const GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES: Record<string, ThinkingLevelMap> = {
 	"claude-opus-4.8": { minimal: "low" },
-	"claude-opus-5": { minimal: "low" },
 };
 
 /**
@@ -841,8 +834,6 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 		if (source.type !== "chat" || source.capabilities?.tools?.supported !== true) continue;
 		if (source.status === "deprecated") continue;
 		if (MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${GITHUB_COPILOT_PROVIDER_ID}/${id}`)) continue;
-		// The chat-latest alias races the Responses route for gpt-5 models.
-		if (id === "gpt-5-chat-latest") continue;
 
 		const base = applyModification(GITHUB_COPILOT_PROVIDER_ID, provider, source);
 		if (!base) continue;

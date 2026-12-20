@@ -306,6 +306,30 @@ describe("Gemini thinking levels on the wire", () => {
 		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: "low" });
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "low" });
 	});
+
+	it("uses catalog flags for versionless Gemini models and falls back to ID for custom models", async () => {
+		const helium = makeModel({
+			id: "gemini-helium",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			reasoning: true,
+			compat: { supportsThinkingLevel: true },
+		});
+		const customGemini3 = makeModel({
+			id: "gemini-3.5-flash",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+			reasoning: true,
+		});
+		for (const model of [helium, customGemini3]) {
+			const { body, message } = await capture(model, { reasoning: "low" });
+			expect(path(body, "generationConfig", "thinkingConfig"), model.id).toEqual({
+				thinkingLevel: "low",
+				includeThoughts: true,
+			});
+			expect(message.providerThinkingLevel, model.id).toBe("low");
+		}
+	});
 });
 
 /*

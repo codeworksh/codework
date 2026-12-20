@@ -65,6 +65,37 @@ describe("Thinking.reasoningProviderOptions", () => {
 			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "low" })).google?.thinkingConfig,
 		).toEqual({ thinkingLevel: "low", includeThoughts: true });
 	});
+	it("falls back to the model ID for custom Google models without compat.supportsThinkingLevel", () => {
+		const custom = (id: string, compat?: Model.Compatibility) =>
+			makeModel({
+				id,
+				protocol: "google",
+				providerOptionsKey: "google",
+				reasoning: true,
+				...(compat ? { compat } : {}),
+			});
+
+		for (const id of ["gemini-3.5-flash", "gemini-4-hydrogen", "gemma-4-31b-it"]) {
+			expect(
+				Thinking.reasoningProviderOptions(custom(id), planFor(custom(id), { reasoning: "low" })).google
+					?.thinkingConfig,
+				id,
+			).toEqual({ thinkingLevel: "low", includeThoughts: true });
+		}
+		for (const id of ["gemini-2.5-pro", "gemini-helium"]) {
+			expect(
+				Thinking.reasoningProviderOptions(custom(id), planFor(custom(id), { reasoning: "low" })).google
+					?.thinkingConfig,
+				id,
+			).toMatchObject({ includeThoughts: true, thinkingBudget: expect.any(Number) });
+		}
+		// Explicit compat.supportsThinkingLevel: false overrides a versioned Gemini 3+ ID.
+		const forcedBudget = custom("gemini-3.5-flash", { supportsThinkingLevel: false });
+		expect(
+			Thinking.reasoningProviderOptions(forcedBudget, planFor(forcedBudget, { reasoning: "low" })).google
+				?.thinkingConfig,
+		).toMatchObject({ includeThoughts: true, thinkingBudget: expect.any(Number) });
+	});
 	it("uses model metadata for the minimum supported Google level", () => {
 		const model = { ...google("gemini-3-flash-custom"), thinkingLevelMap: { off: "low", minimal: null } };
 		expect(Thinking.reasoningProviderOptions(model, planFor(model)).google?.thinkingConfig).toEqual({
