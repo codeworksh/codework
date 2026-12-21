@@ -167,7 +167,7 @@ function ConnectorRow({
 		<div
 			className={
 				inset
-					? "flex min-h-16 items-center gap-3 py-3 pr-4 pl-8 @min-[440px]:pl-15"
+					? "flex min-h-15 items-center gap-3 py-2.5 pr-4 pl-13"
 					: "flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4"
 			}
 		>
@@ -462,284 +462,350 @@ export function ConnectorsPage({
 							/>
 						) : (
 							<Group>
-								{connections.map((conn, index) => {
-									const isCustom = conn.source === "custom";
-									const spec = isCustom ? conn.spec : catalogById.get(conn.connectorId);
-									const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
-									const isAddModel = isOpen && expanded.mode === "add-model";
-									const isLast = index === connections.length - 1;
-									const group = groups?.get(conn.connectorId);
-									const inset = group !== undefined && group.length > 1;
-									const providerName = spec?.name ?? conn.connectorId;
-									const displayName = (inset ? conn.accountLabel : undefined) ?? conn.label ?? providerName;
-									const canChoose =
-										!conn.isDefault &&
-										(kind !== "provider" ||
-											(inset &&
-												conn.enabled &&
-												conn.status === "active" &&
-												(!conn.readOnly || conn.cliLogin)));
-									const mark = (
-										<ConnectorMark spec={spec} fallbackId={conn.connectorId} fallbackName={providerName} />
-									);
-									const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
-									const modelSummary = isCustom ? customModelsSummary(conn) : undefined;
-									const status = [
-										statusLabel(conn, isPersonal),
-										conn.plan,
-										inset ? undefined : conn.accountLabel,
-									]
-										.filter((part) => part !== undefined && part.length > 0)
-										.join(" · ");
-									return (
-										<div
-											key={conn.id}
-											data-connector
-											className={
-												kind === "provider"
-													? "dark:[--cw-ink-muted:color-mix(in_oklch,var(--ui-muted-foreground)_80%,var(--cw-ink))]"
-													: undefined
-											}
-										>
-											{inset && group[0] === conn && (
-												<h3 className="flex items-center gap-3 border-b border-edge px-4 py-3 font-medium">
-													{mark}
-													{providerName}
-												</h3>
-											)}
-											<ConnectorRow
-												inset={inset}
-												mark={inset ? undefined : mark}
-												title={
-													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-														<span className="truncate" title={displayName}>
-															{displayName}
-														</span>
-														{!conn.cliLogin && (
-															<code
-																className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
-																title={conn.uid}
-															>
-																{conn.uid}
-															</code>
-														)}
-													</span>
-												}
-												description={
-													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-														<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
-														{modelSummary !== undefined && (
-															<code
-																className="max-w-full truncate rounded-sm bg-selection px-1.5 py-0.5 font-mono text-2xs text-ink-muted tabular-nums"
-																title={modelSummary.title}
-															>
-																{modelSummary.label}
-															</code>
-														)}
-														{conn.isDefault && siblings > 1 && (
-															<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-secondary">
-																Default
-															</span>
-														)}
-													</span>
+								{(() => {
+									const renderConnection = (
+										conn: ConnectionSummary,
+										inset: boolean,
+										isLast: boolean,
+										tree?: { readonly first: boolean; readonly last: boolean },
+									) => {
+										const isCustom = conn.source === "custom";
+										const spec = isCustom ? conn.spec : catalogById.get(conn.connectorId);
+										const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
+										const isAddModel = isOpen && expanded.mode === "add-model";
+										const providerName = spec?.name ?? conn.connectorId;
+										const displayName = (inset ? conn.accountLabel : undefined) ?? conn.label ?? providerName;
+										const canChoose =
+											!conn.isDefault &&
+											(kind !== "provider" ||
+												(inset &&
+													conn.enabled &&
+													conn.status === "active" &&
+													(!conn.readOnly || conn.cliLogin)));
+										const mark = (
+											<ConnectorMark spec={spec} fallbackId={conn.connectorId} fallbackName={providerName} />
+										);
+										const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
+										const modelSummary = isCustom ? customModelsSummary(conn) : undefined;
+										const status = [
+											statusLabel(conn, isPersonal),
+											conn.plan,
+											inset ? undefined : conn.accountLabel,
+										]
+											.filter((part) => part !== undefined && part.length > 0)
+											.join(" · ");
+										return (
+											<div
+												key={conn.id}
+												data-connector
+												className={
+													[
+														tree ? "relative" : undefined,
+														kind === "provider"
+															? "dark:[--cw-ink-muted:color-mix(in_oklch,var(--ui-muted-foreground)_80%,var(--cw-ink))]"
+															: undefined,
+													]
+														.filter(Boolean)
+														.join(" ") || undefined
 												}
 											>
-												<div className="flex shrink-0 items-center gap-2">
-													{(inset || conn.cliLogin) && (
-														<span className="rounded-sm bg-ink/10 px-1.5 py-0.5 text-2xs font-medium leading-4 tracking-wide text-ink">
-															{conn.cliLogin ? "CLI" : conn.authType === "env" ? "Env" : "Desktop"}
-														</span>
-													)}
-													{!conn.readOnly && kind === "mcp" && (
-														<Switch
-															checked={conn.enabled}
-															aria-label={`Enable ${conn.uid}`}
-															onCheckedChange={(checked) => void handleToggleEnabled(conn, checked)}
+												{tree && !tree.last && (
+													<span
+														aria-hidden
+														className={`pointer-events-none absolute ${tree.first ? "-top-1.5" : "top-0"} bottom-0 left-8 w-px bg-edge`}
+													/>
+												)}
+												{tree && !tree.first && (
+													<span
+														aria-hidden
+														className="pointer-events-none absolute top-0 right-4 left-13 h-px bg-edge/70"
+													/>
+												)}
+												<div className={tree ? "relative" : undefined}>
+													{tree && (
+														<span
+															aria-hidden
+															className="pointer-events-none absolute top-0 left-8 h-5 w-3 rounded-bl-md border-b border-l border-edge"
 														/>
 													)}
-													{!conn.readOnly && isCustom && (conn.status !== "active" || isOpen) && (
-														<CustomAddToggle
-															open={isOpen}
-															label="Edit"
-															name={displayName}
-															onClick={() =>
-																setExpanded(
-																	isOpen
-																		? null
-																		: { kind: "connection", connectionId: conn.id, mode: "edit" },
-																)
-															}
-														/>
-													)}
-													{!conn.readOnly &&
-														!isCustom &&
-														(conn.status !== "active" || isOpen) &&
-														spec !== undefined && (
-															<ConnectToggle
-																open={isOpen}
-																name={displayName}
-																action="sign-in"
-																onClick={() =>
-																	setExpanded(
-																		isOpen ? null : { kind: "connection", connectionId: conn.id },
-																	)
-																}
-															/>
-														)}
-													{!conn.readOnly || (conn.cliLogin && canChoose) ? (
-														<Menu>
-															<MenuTrigger asChild>
-																<Button
-																	type="button"
-																	variant="ghost"
-																	size="icon-sm"
-																	aria-label={`Actions for ${conn.uid}`}
-																	className="relative text-ink-muted after:absolute after:-inset-1.5 hover:text-ink sm:after:-inset-2"
-																>
-																	<Ellipsis strokeWidth={2.25} aria-hidden />
-																</Button>
-															</MenuTrigger>
-															<MenuContent align="end">
-																{isCustom ? (
-																	<>
-																		<MenuItem
-																			className={MENU_DENSE}
-																			onSelect={() =>
-																				setExpanded({
-																					kind: "connection",
-																					connectionId: conn.id,
-																					mode: "add-model",
-																				})
-																			}
-																		>
-																			<Plus aria-hidden />
-																			<span>Add Model</span>
-																		</MenuItem>
-																		<MenuItem
-																			className={MENU_DENSE}
-																			onSelect={() =>
-																				setExpanded({
-																					kind: "connection",
-																					connectionId: conn.id,
-																					mode: "edit",
-																				})
-																			}
-																		>
-																			<Pencil aria-hidden />
-																			<span>Edit</span>
-																		</MenuItem>
-																	</>
-																) : (
-																	!conn.readOnly &&
-																	spec !== undefined && (
-																		<MenuItem
-																			className={MENU_DENSE}
-																			onSelect={() =>
-																				setExpanded({
-																					kind: "connection",
-																					connectionId: conn.id,
-																				})
-																			}
-																		>
-																			<RefreshCw aria-hidden />
-																			<span>Reconnect</span>
-																		</MenuItem>
-																	)
-																)}
-																{canChoose && (
-																	<MenuItem
-																		className={MENU_DENSE}
-																		onSelect={() => void handleMakeDefault(conn)}
+													<ConnectorRow
+														inset={inset}
+														mark={inset ? undefined : mark}
+														title={
+															<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+																<span className="truncate" title={displayName}>
+																	{displayName}
+																</span>
+																{!conn.cliLogin && (
+																	<code
+																		className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
+																		title={conn.uid}
 																	>
-																		<Star aria-hidden />
-																		<span>
-																			{kind === "provider" ? "Make Default" : "Set as Default"}
-																		</span>
-																	</MenuItem>
+																		{conn.uid}
+																	</code>
 																)}
-																{!conn.readOnly && (
-																	<>
-																		{conn.status === "active" && (
+															</span>
+														}
+														description={
+															<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+																<StatusDot tone={statusTone(conn.status)}>{status}</StatusDot>
+																{modelSummary !== undefined && (
+																	<code
+																		className="max-w-full truncate rounded-sm bg-selection px-1.5 py-0.5 font-mono text-2xs text-ink-muted tabular-nums"
+																		title={modelSummary.title}
+																	>
+																		{modelSummary.label}
+																	</code>
+																)}
+																{conn.isDefault && siblings > 1 && (
+																	<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-secondary">
+																		Default
+																	</span>
+																)}
+															</span>
+														}
+													>
+														<div className="flex shrink-0 items-center gap-2">
+															{(inset || conn.cliLogin) && (
+																<span className="rounded-sm bg-ink/10 px-1.5 py-0.5 text-2xs font-medium leading-4 tracking-wide text-ink">
+																	{conn.cliLogin ? "CLI" : conn.authType === "env" ? "Env" : "Desktop"}
+																</span>
+															)}
+															{!conn.readOnly && kind === "mcp" && (
+																<Switch
+																	checked={conn.enabled}
+																	aria-label={`Enable ${conn.uid}`}
+																	onCheckedChange={(checked) =>
+																		void handleToggleEnabled(conn, checked)
+																	}
+																/>
+															)}
+															{!conn.readOnly && isCustom && (conn.status !== "active" || isOpen) && (
+																<CustomAddToggle
+																	open={isOpen}
+																	label="Edit"
+																	name={displayName}
+																	onClick={() =>
+																		setExpanded(
+																			isOpen
+																				? null
+																				: {
+																						kind: "connection",
+																						connectionId: conn.id,
+																						mode: "edit",
+																					},
+																		)
+																	}
+																/>
+															)}
+															{!conn.readOnly &&
+																!isCustom &&
+																(conn.status !== "active" || isOpen) &&
+																spec !== undefined && (
+																	<ConnectToggle
+																		open={isOpen}
+																		name={displayName}
+																		action="sign-in"
+																		onClick={() =>
+																			setExpanded(
+																				isOpen
+																					? null
+																					: { kind: "connection", connectionId: conn.id },
+																			)
+																		}
+																	/>
+																)}
+															{!conn.readOnly || (conn.cliLogin && canChoose) ? (
+																<Menu>
+																	<MenuTrigger asChild>
+																		<Button
+																			type="button"
+																			variant="ghost"
+																			size="icon-sm"
+																			aria-label={`Actions for ${conn.uid}`}
+																			className="relative text-ink-muted after:absolute after:-inset-1.5 hover:text-ink sm:after:-inset-2"
+																		>
+																			<Ellipsis strokeWidth={2.25} aria-hidden />
+																		</Button>
+																	</MenuTrigger>
+																	<MenuContent align="end">
+																		{isCustom ? (
+																			<>
+																				<MenuItem
+																					className={MENU_DENSE}
+																					onSelect={() =>
+																						setExpanded({
+																							kind: "connection",
+																							connectionId: conn.id,
+																							mode: "add-model",
+																						})
+																					}
+																				>
+																					<Plus aria-hidden />
+																					<span>Add Model</span>
+																				</MenuItem>
+																				<MenuItem
+																					className={MENU_DENSE}
+																					onSelect={() =>
+																						setExpanded({
+																							kind: "connection",
+																							connectionId: conn.id,
+																							mode: "edit",
+																						})
+																					}
+																				>
+																					<Pencil aria-hidden />
+																					<span>Edit</span>
+																				</MenuItem>
+																			</>
+																		) : (
+																			!conn.readOnly &&
+																			spec !== undefined && (
+																				<MenuItem
+																					className={MENU_DENSE}
+																					onSelect={() =>
+																						setExpanded({
+																							kind: "connection",
+																							connectionId: conn.id,
+																						})
+																					}
+																				>
+																					<RefreshCw aria-hidden />
+																					<span>Reconnect</span>
+																				</MenuItem>
+																			)
+																		)}
+																		{canChoose && (
 																			<MenuItem
 																				className={MENU_DENSE}
-																				onSelect={() => void handleDisconnect(conn)}
+																				onSelect={() => void handleMakeDefault(conn)}
 																			>
-																				<Plug aria-hidden />
-																				<span>Disconnect</span>
+																				<Star aria-hidden />
+																				<span>
+																					{kind === "provider" ? "Make Default" : "Set as Default"}
+																				</span>
 																			</MenuItem>
 																		)}
-																		<MenuItem
-																			className={MENU_DENSE}
-																			variant="destructive"
-																			onSelect={() => setRemoving(conn)}
-																		>
-																			<Trash2 aria-hidden />
-																			<span>Remove</span>
-																		</MenuItem>
-																	</>
-																)}
-															</MenuContent>
-														</Menu>
-													) : (
-														inset && <span className="w-8 sm:w-7" aria-hidden />
+																		{!conn.readOnly && (
+																			<>
+																				{conn.status === "active" && (
+																					<MenuItem
+																						className={MENU_DENSE}
+																						onSelect={() => void handleDisconnect(conn)}
+																					>
+																						<Plug aria-hidden />
+																						<span>Disconnect</span>
+																					</MenuItem>
+																				)}
+																				<MenuItem
+																					className={MENU_DENSE}
+																					variant="destructive"
+																					onSelect={() => setRemoving(conn)}
+																				>
+																					<Trash2 aria-hidden />
+																					<span>Remove</span>
+																				</MenuItem>
+																			</>
+																		)}
+																	</MenuContent>
+																</Menu>
+															) : (
+																inset && <span className="w-8 sm:w-7" aria-hidden />
+															)}
+														</div>
+													</ConnectorRow>
+												</div>
+
+												{isCustom ? (
+													<CollapsiblePanel open={isOpen}>
+														{isAddModel ? (
+															<AddCustomModelPanel
+																key={`${machineId ?? "default"}-${conn.id}-add-${conn.updatedAt}`}
+																existing={conn}
+																initialModel={expanded.seed?.model}
+																initialAdvanced={expanded.seed?.advanced}
+																machineId={machineId}
+																roundedBottom={isLast}
+																onSaved={(providerName, modelName) => {
+																	refreshConnections();
+																	toast.success(`Added ${modelName} to ${providerName}`);
+																}}
+																onClose={() => setExpanded(null)}
+															/>
+														) : (
+															<CustomProviderPanel
+																key={`${machineId ?? "default"}-${conn.id}-${conn.updatedAt}`}
+																existing={conn}
+																machineId={machineId}
+																machineName={machine?.name}
+																roundedBottom={isLast}
+																onSaved={(name) => {
+																	refreshConnections();
+																	toast.success(`Updated ${name}`);
+																}}
+																onClose={() => setExpanded(null)}
+															/>
+														)}
+													</CollapsiblePanel>
+												) : (
+													spec !== undefined && (
+														<CollapsiblePanel open={isOpen}>
+															<InlineConnectPanel
+																key={`${machineId ?? "default"}-${conn.id}`}
+																open={isOpen}
+																connector={spec}
+																existing={conn}
+																machineId={machineId}
+																machineName={machine?.name}
+																isPersonal={isPersonal}
+																onConnected={() => {
+																	refreshConnections();
+																	toast.success(`Updated ${spec.name}`);
+																}}
+																onClose={() => setExpanded(null)}
+															/>
+														</CollapsiblePanel>
+													)
+												)}
+											</div>
+										);
+									};
+
+									if (groups) {
+										const entries = Array.from(groups.entries());
+										return entries.map(([connectorId, rows], groupIndex) => {
+											const isLastGroup = groupIndex === entries.length - 1;
+											if (rows.length <= 1) {
+												return renderConnection(rows[0]!, false, isLastGroup);
+											}
+											const first = rows[0]!;
+											const spec = first.source === "custom" ? first.spec : catalogById.get(connectorId);
+											const providerName = spec?.name ?? connectorId;
+											return (
+												<div key={connectorId} className="pb-1.5">
+													<h3 className="flex items-center gap-3 px-4 pt-3 pb-1.5 font-medium">
+														<ConnectorMark
+															spec={spec}
+															fallbackId={connectorId}
+															fallbackName={providerName}
+														/>
+														{providerName}
+													</h3>
+													{rows.map((conn, rowIndex) =>
+														renderConnection(conn, true, isLastGroup && rowIndex === rows.length - 1, {
+															first: rowIndex === 0,
+															last: rowIndex === rows.length - 1,
+														}),
 													)}
 												</div>
-											</ConnectorRow>
+											);
+										});
+									}
 
-											{isCustom ? (
-												<CollapsiblePanel open={isOpen}>
-													{isAddModel ? (
-														<AddCustomModelPanel
-															key={`${machineId ?? "default"}-${conn.id}-add-${conn.updatedAt}`}
-															existing={conn}
-															initialModel={expanded.seed?.model}
-															initialAdvanced={expanded.seed?.advanced}
-															machineId={machineId}
-															roundedBottom={isLast}
-															onSaved={(providerName, modelName) => {
-																refreshConnections();
-																toast.success(`Added ${modelName} to ${providerName}`);
-															}}
-															onClose={() => setExpanded(null)}
-														/>
-													) : (
-														<CustomProviderPanel
-															key={`${machineId ?? "default"}-${conn.id}-${conn.updatedAt}`}
-															existing={conn}
-															machineId={machineId}
-															machineName={machine?.name}
-															roundedBottom={isLast}
-															onSaved={(name) => {
-																refreshConnections();
-																toast.success(`Updated ${name}`);
-															}}
-															onClose={() => setExpanded(null)}
-														/>
-													)}
-												</CollapsiblePanel>
-											) : (
-												spec !== undefined && (
-													<CollapsiblePanel open={isOpen}>
-														<InlineConnectPanel
-															key={`${machineId ?? "default"}-${conn.id}`}
-															open={isOpen}
-															connector={spec}
-															existing={conn}
-															machineId={machineId}
-															machineName={machine?.name}
-															isPersonal={isPersonal}
-															onConnected={() => {
-																refreshConnections();
-																toast.success(`Updated ${spec.name}`);
-															}}
-															onClose={() => setExpanded(null)}
-														/>
-													</CollapsiblePanel>
-												)
-											)}
-										</div>
+									return connections.map((conn, index) =>
+										renderConnection(conn, false, index === connections.length - 1),
 									);
-								})}
+								})()}
 							</Group>
 						)}
 						{connections.some((conn) => conn.cliLogin) && (

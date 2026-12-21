@@ -67,12 +67,13 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 			)
 				return undefined;
 		}
-		const { accountLabel, plan } = secret.accountId
+		const isCodex = spec.id === "com.openai.codex";
+		const { accountLabel, plan } = isCodex
 			? codexDetails(secret)
 			: { accountLabel: secret.enterpriseUrl ?? "github.com", plan: undefined };
 		// A new login must not inherit another account's priority. Codex rotates its tokens; Copilot keeps its user token.
 		const identity = createHash("sha256")
-			.update(secret.accountId ? `${secret.accountId}:${accountLabel}` : secret.accessToken)
+			.update(isCodex ? `${secret.accountId ?? ""}:${accountLabel}` : secret.accessToken)
 			.digest("hex");
 		const preferred = db.cliDefault(actor.scope, spec.id) === identity;
 		let uid = formatUid(spec.id, "cli");
@@ -95,6 +96,7 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 			cliLogin: true,
 			...(accountLabel ? { accountLabel } : {}),
 			...(plan ? { plan } : {}),
+			...(secret.expiresAt !== undefined && secret.expiresAt > 0 ? { expiresAt: secret.expiresAt } : {}),
 			allowedHosts: spec.allowedHosts,
 			config: {},
 			readOnly: true,
@@ -104,15 +106,21 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 		return { summary, identity, secret, preferred };
 	});
 	const refresh = Effect.fn("Connector.cliRefresh")(function* (summary: ConnectionSummary) {
-		const expired = new AuthRequiredError({
-			connectionId: summary.id,
-			connectorId: summary.connectorId,
-			uid: summary.uid,
-			reason: "expired",
-			message: "Sign in again with codework auth login openai-codex",
+		const fallbackMessage = "Sign in again with codework auth login openai-codex";
+		const authError = (message: string) =>
+			new AuthRequiredError({
+				connectionId: summary.id,
+				connectorId: summary.connectorId,
+				uid: summary.uid,
+				reason: "expired",
+				message,
+			});
+		const login = yield* Effect.tryPromise({
+			try: () => codex.getCredentials(),
+			catch: (cause) =>
+				authError(cause instanceof Error && cause.message.trim().length > 0 ? cause.message : fallbackMessage),
 		});
-		const login = yield* Effect.tryPromise({ try: () => codex.getCredentials(), catch: () => expired });
-		if (!login) return yield* expired;
+		if (!login) return yield* authError(fallbackMessage);
 		return {
 			type: "oauth" as const,
 			accessToken: login.access,

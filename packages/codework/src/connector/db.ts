@@ -63,6 +63,7 @@ export interface ConnectionRow {
 	readonly ownership: Ownership;
 	readonly enabled: boolean;
 	readonly isDefault: boolean;
+	readonly clearCliDefault?: boolean | undefined;
 	readonly allowedHosts: ReadonlyArray<string>;
 	readonly config: ConnectionConfig;
 	readonly spec: ConnectorSpec | undefined;
@@ -235,6 +236,7 @@ export interface InsertConnectionInput {
 	readonly ownership: Ownership;
 	readonly enabled: boolean;
 	readonly isDefault: boolean;
+	readonly clearCliDefault?: boolean | undefined;
 	readonly allowedHosts: ReadonlyArray<string>;
 	readonly config: ConnectionConfig;
 	readonly spec?: ConnectorSpec | undefined;
@@ -356,7 +358,7 @@ export class ConnectionsDb {
 	insertConnection(input: InsertConnectionInput): ConnectionRow {
 		this.withImmediateTx(() => {
 			if (input.isDefault) {
-				this.clearCliDefault(input.workspaceId, input.connectorId);
+				if (input.clearCliDefault) this.clearCliDefault(input.workspaceId, input.connectorId);
 				this.db
 					.prepare("UPDATE connection SET is_default = 0 WHERE workspace_id = ? AND connector_id = ?")
 					.run(input.workspaceId, input.connectorId);
@@ -524,7 +526,7 @@ export class ConnectionsDb {
 		this.setMeta(`cli-default:${workspaceId}:${connectorId}`, identity);
 	}
 
-	private clearCliDefault(workspaceId: string, connectorId: string) {
+	clearCliDefault(workspaceId: string, connectorId: string) {
 		this.db.prepare("DELETE FROM meta WHERE key = ?").run(`cli-default:${workspaceId}:${connectorId}`);
 	}
 }

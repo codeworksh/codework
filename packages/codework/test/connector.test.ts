@@ -383,11 +383,29 @@ describe("connectors & connections", () => {
 				const token = () =>
 					svc.resolveProvider("openai-codex").pipe(Effect.map((value) => value && Redacted.value(value.token)));
 				const cliToken = login("work");
+				// Unauthenticated create (e.g. cancelled sign-in) must not shadow an active CLI login.
+				const pending = yield* svc.create({ connector: "com.openai.codex", slug: "pending", authType: "oauth" });
+				expect((yield* svc.get(pending.id)).isDefault).toBe(false);
+				yield* svc.remove(pending.id);
+
+				// A disabled stored connection with slug "cli" must not collide with the CLI login UID.
+				const disabledCli = yield* svc.create({
+					connector: "com.openai.codex",
+					slug: "cli",
+					authType: "oauth",
+					enabled: false,
+				});
+				const rowsWithDisabled = yield* svc.list({ kind: "provider" });
+				const cliWithDisabled = rowsWithDisabled.find((row) => row.cliLogin);
+				expect(cliWithDisabled?.uid).toBe("com.openai.codex/cli-2");
+				yield* svc.remove(disabledCli.id);
+
 				const rows = yield* svc.list({ kind: "provider" });
 				const cli = rows.find((row) => row.cliLogin);
 				expect(cli).toMatchObject({
 					accountLabel: "work@example.org",
 					plan: "ChatGPT Pro",
+					expiresAt: 4102444800000,
 					readOnly: true,
 					isDefault: false,
 				});
@@ -395,15 +413,63 @@ describe("connectors & connections", () => {
 				expect(JSON.stringify(rows)).not.toContain("private-refresh");
 				expect(yield* token()).toBe("desktop");
 				if (!cli) throw new Error("Missing CLI account");
-				yield* svc.update({ ref: cli.id, isDefault: true });
+				// Update works by UID as well as synthetic id.
+				yield* svc.update({ ref: cli.uid, isDefault: true });
 				expect(yield* token()).toBe(cliToken);
+				expect((yield* svc.resolve({ ref: cli.uid })).expiresAt).toBe(4102444800000);
 				expect((yield* svc.listProviderStates()).find((s) => s.providerId === "openai-codex")?.uid).toBe(cli.uid);
 				expect((yield* svc.get(stored.id)).isDefault).toBe(false);
 				yield* svc.update({ ref: stored.id, isDefault: true });
 				expect(yield* token()).toBe("desktop");
+				// Disconnecting the Desktop credential falls back to the active CLI login instead of breaking the provider.
+				yield* svc.disconnect(stored.id);
+				expect(yield* token()).toBe(cliToken);
+				expect((yield* svc.get(cli.uid)).isDefault).toBe(true);
+				const dbRestore = new ConnectionsDb(connectionsDbPath(home));
+				dbRestore.upsertCredential({
+					connectionId: stored.id,
+					subjectType: "user",
+					subjectId: "local",
+					secret: { type: "oauth", accessToken: "desktop", accountId: "personal" },
+					status: "active",
+					now: 2,
+				});
+				dbRestore.close();
+				expect(yield* token()).toBe("desktop");
 				yield* svc.update({ ref: cli.id, isDefault: true });
 				return stored;
 			}),
+		);
+		// Env + CLI with no stored connection: switching to CLI and back to env is reversible.
+		const envHome = makeHome();
+		mkdirSync(join(envHome, "aikit"));
+		const envClaims = {
+			"https://api.openai.com/auth": { chatgpt_account_id: "env-cli", chatgpt_plan_type: "pro" },
+			"https://api.openai.com/profile": { email: "env-cli@example.org" },
+		};
+		const envCliToken = `test.${Buffer.from(JSON.stringify(envClaims)).toString("base64url")}.signature`;
+		writeFileSync(
+			join(envHome, "aikit/auth.json"),
+			JSON.stringify({
+				"openai-codex": { access: envCliToken, accountId: "env-cli", refresh: "r", expires: 4102444800000 },
+			}),
+		);
+		await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+			const resolveTok = () =>
+				svc.resolveProvider("openai-codex").pipe(Effect.map((value) => value && Redacted.value(value.token)));
+			expect(yield* resolveTok()).toBe("sk-env-codex");
+			expect((yield* svc.get("env:com.openai.codex")).isDefault).toBe(true);
+			yield* svc.update({ ref: "com.openai.codex/cli", isDefault: true });
+			expect(yield* resolveTok()).toBe(envCliToken);
+			expect((yield* svc.get("env:com.openai.codex")).isDefault).toBe(false);
+			yield* svc.update({ ref: "env:com.openai.codex", isDefault: true });
+			expect(yield* resolveTok()).toBe("sk-env-codex");
+			expect((yield* svc.get("env:com.openai.codex")).isDefault).toBe(true);
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(ConnectorService.layer({ home: envHome, env: { OPENAI_CODEX_API_KEY: "sk-env-codex" } })),
+			Effect.runPromise,
 		);
 		const artifact = await run(
 			Effect.gen(function* () {

@@ -216,6 +216,9 @@ const summarizeStored = (row: ConnectionRow, cred: CredentialRow | undefined, no
 	};
 };
 
+const withDefault = (summary: ConnectionSummary, isDefault: boolean): ConnectionSummary =>
+	summary.isDefault === isDefault ? summary : Object.assign({}, summary, { isDefault });
+
 const summarizeEnv = (spec: ConnectorSpec, workspaceId: string, envVar: string): ConnectionSummary => ({
 	id: `env:${spec.id}`,
 	uid: formatUid(spec.id, "env"),
@@ -698,24 +701,74 @@ const make = (options: LayerOptions = {}) =>
 					};
 				});
 
+			const isCliConnector = (spec: ConnectorSpec | undefined): spec is ConnectorSpec =>
+				spec !== undefined &&
+				spec.capabilities.provider !== undefined &&
+				(spec.id === "com.openai.codex" || spec.id === "com.github.copilot");
+
 			const providerSources = Effect.fn("Connector.providerSources")(function* (
 				spec: ConnectorSpec,
 				actor: Actor.ActorRef,
 				now: number,
 			) {
-				const rows = db.listConnections(actor.scope, { connectorId: spec.id, enabled: true });
-				const stored = rows[0];
+				const allRows = db.listConnections(actor.scope, { connectorId: spec.id });
+				const enabledRows = allRows.filter((row) => row.enabled);
+				const stored = enabledRows[0];
+				const activeStored = enabledRows.find((row) => {
+					const subject = subjectFor(row, actor);
+					return summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now).status === "active";
+				});
 				const env = spec.auth.env && readEnvVar(getEnv(), spec.auth.env.vars);
-				const login = yield* cli.read(spec, actor, rows, now);
-				const useCli = login !== undefined && (login.preferred || (!stored && !env));
+				const login = yield* cli.read(spec, actor, allRows, now);
+				const cliActive = login !== undefined && login.summary.status === "active";
+				const useCli =
+					login !== undefined &&
+					((login.preferred && cliActive) ||
+						(activeStored === undefined && !env && (cliActive || stored === undefined)));
 				return {
+					activeStored,
 					stored,
 					env,
 					login,
 					useCli,
-					defaultId: useCli ? login.summary.id : (stored?.id ?? (env ? `env:${spec.id}` : undefined)),
+					defaultId: useCli
+						? login.summary.id
+						: (activeStored?.id ?? stored?.id ?? (env ? `env:${spec.id}` : undefined)),
 				};
 			});
+
+			const findCliRef = Effect.fn("Connector.findCliRef")(function* (
+				ref: string,
+				actor: Actor.ActorRef,
+				now: number,
+			) {
+				if (!ref.startsWith("cli:") && !ref.includes("/cli")) return undefined;
+				const connectorId = ref.startsWith("cli:") ? ref.slice(4) : ref.split("/")[0]!;
+				const spec = cachedCatalog.connectors[connectorId];
+				if (!isCliConnector(spec)) return undefined;
+				const sources = yield* providerSources(spec, actor, now);
+				if (!sources.login || (sources.login.summary.id !== ref && sources.login.summary.uid !== ref)) {
+					return undefined;
+				}
+				return { spec, sources, login: sources.login };
+			});
+
+			const findEnvRef = (
+				ref: string,
+			):
+				| { readonly spec: ConnectorSpec; readonly found: { readonly name: string; readonly value: string } }
+				| undefined => {
+				const connectorId = ref.startsWith("env:")
+					? ref.slice(4)
+					: ref.endsWith("/env")
+						? ref.slice(0, -4)
+						: undefined;
+				if (connectorId === undefined) return undefined;
+				const spec = cachedCatalog.connectors[connectorId];
+				if (spec?.auth.env === undefined) return undefined;
+				const found = readEnvVar(getEnv(), spec.auth.env.vars);
+				return found === undefined ? undefined : { spec, found };
+			};
 
 			const resolveCli = Effect.fn("Connector.resolveCli")(function* (
 				spec: ConnectorSpec,
@@ -736,6 +789,7 @@ const make = (options: LayerOptions = {}) =>
 					sourceLabel: summary.sourceLabel,
 					...(derived.headers ? { headers: derived.headers } : {}),
 					...(derived.baseUrl ? { baseUrl: derived.baseUrl } : {}),
+					...(current.expiresAt !== undefined && current.expiresAt > 0 ? { expiresAt: current.expiresAt } : {}),
 				};
 			});
 
@@ -775,10 +829,7 @@ const make = (options: LayerOptions = {}) =>
 							for (const spec of Object.values(cachedCatalog.connectors)) {
 								if (filter.kind !== undefined && !spec.kinds.includes(filter.kind)) continue;
 								if (filter.connectorId !== undefined && spec.id !== filter.connectorId) continue;
-								if (
-									spec.capabilities.provider &&
-									(spec.id === "com.openai.codex" || spec.id === "com.github.copilot")
-								) {
+								if (isCliConnector(spec)) {
 									const { login, defaultId } = yield* providerSources(spec, actor, now);
 									if (login) summaries.push(login.summary);
 									if (defaultId) defaults.set(spec.id, defaultId);
@@ -789,14 +840,41 @@ const make = (options: LayerOptions = {}) =>
 							}
 						}
 						return summaries.map((s) =>
-							defaults.has(s.connectorId) ? { ...s, isDefault: s.id === defaults.get(s.connectorId) } : s,
+							defaults.has(s.connectorId) ? withDefault(s, s.id === defaults.get(s.connectorId)) : s,
 						);
 					}),
 
 				get: (ref) =>
 					Effect.gen(function* () {
-						const found = (yield* service.list()).find((s) => s.id === ref || s.uid === ref);
-						if (found) return found;
+						const actor = yield* Actor.Current;
+						const now = yield* Clock.currentTimeMillis;
+						const row = db.findConnection(actor.scope, ref);
+						if (row !== undefined) {
+							const subject = subjectFor(row, actor);
+							const summary = summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now);
+							const spec = specForRow(row);
+							if (isCliConnector(spec)) {
+								const { defaultId } = yield* providerSources(spec, actor, now);
+								if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
+							}
+							return summary;
+						}
+						const cliMatch = yield* findCliRef(ref, actor, now);
+						if (cliMatch !== undefined) {
+							return withDefault(
+								cliMatch.login.summary,
+								cliMatch.login.summary.id === cliMatch.sources.defaultId,
+							);
+						}
+						const envMatch = findEnvRef(ref);
+						if (envMatch !== undefined) {
+							const summary = summarizeEnv(envMatch.spec, actor.scope, envMatch.found.name);
+							if (isCliConnector(envMatch.spec)) {
+								const { defaultId } = yield* providerSources(envMatch.spec, actor, now);
+								if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
+							}
+							return summary;
+						}
 						return yield* new ConnectionNotFoundError({
 							ref,
 							message: `Connection "${ref}" not found`,
@@ -868,6 +946,7 @@ const make = (options: LayerOptions = {}) =>
 							ownership,
 							enabled: input.enabled ?? true,
 							isDefault,
+							clearCliDefault: input.isDefault === true,
 							allowedHosts: spec.allowedHosts,
 							config: input.config ?? {},
 							now,
@@ -911,6 +990,7 @@ const make = (options: LayerOptions = {}) =>
 							ownership,
 							enabled: input.enabled ?? true,
 							isDefault,
+							clearCliDefault: input.isDefault === true,
 							allowedHosts: spec.allowedHosts,
 							config: input.config ?? {},
 							spec,
@@ -931,35 +1011,49 @@ const make = (options: LayerOptions = {}) =>
 				update: (input) =>
 					Effect.gen(function* () {
 						const actor = yield* Actor.Current;
-						if (input.ref.startsWith("cli:")) {
-							const spec = cachedCatalog.connectors[input.ref.slice(4)];
-							const login = spec && (yield* providerSources(spec, actor, yield* Clock.currentTimeMillis)).login;
-							if (!login || login.summary.id !== input.ref)
-								return yield* new ConnectionNotFoundError({
-									ref: input.ref,
-									message: "CLI login no longer available",
-								});
-							if (
+						const now = yield* Clock.currentTimeMillis;
+						const row = db.findConnection(actor.scope, input.ref);
+						if (row === undefined) {
+							const hasUnsupportedPatch =
 								!input.isDefault ||
 								input.uid !== undefined ||
 								input.label !== undefined ||
 								input.ownership !== undefined ||
 								input.enabled !== undefined ||
-								input.config !== undefined ||
-								login.summary.status !== "active"
-							)
-								return yield* new ConnectorValidationError({
-									message:
-										"Only active CLI logins can be made default. Manage credentials with codework auth.",
-								});
-							db.selectCli(actor.scope, login.summary.connectorId, login.identity);
-							return { ...login.summary, isDefault: true };
-						}
-						const row = db.findConnection(actor.scope, input.ref);
-						if (row === undefined) {
+								input.config !== undefined;
+							const cliMatch = yield* findCliRef(input.ref, actor, now);
+							if (cliMatch !== undefined) {
+								if (hasUnsupportedPatch || cliMatch.login.summary.status !== "active") {
+									return yield* new ConnectorValidationError({
+										message:
+											"Only active CLI logins can be made default. Manage credentials with codework auth.",
+									});
+								}
+								db.selectCli(actor.scope, cliMatch.login.summary.connectorId, cliMatch.login.identity);
+								return withDefault(cliMatch.login.summary, true);
+							}
+							const envMatch = findEnvRef(input.ref);
+							if (envMatch !== undefined) {
+								if (hasUnsupportedPatch) {
+									return yield* new ConnectorValidationError({
+										message:
+											"Host environment connections are read-only and can only be selected as default.",
+									});
+								}
+								const { stored } = yield* providerSources(envMatch.spec, actor, now);
+								if (stored !== undefined) {
+									return yield* new ConnectorValidationError({
+										message: "Stored connections take precedence over host environment variables.",
+									});
+								}
+								db.clearCliDefault(actor.scope, envMatch.spec.id);
+								return withDefault(summarizeEnv(envMatch.spec, actor.scope, envMatch.found.name), true);
+							}
 							return yield* new ConnectionNotFoundError({
 								ref: input.ref,
-								message: `Connection "${input.ref}" not found`,
+								message: input.ref.startsWith("cli:")
+									? "CLI login no longer available"
+									: `Connection "${input.ref}" not found`,
 							});
 						}
 						if (input.uid !== undefined && input.uid !== row.uid) {
@@ -975,7 +1069,6 @@ const make = (options: LayerOptions = {}) =>
 								});
 							}
 						}
-						const now = yield* Clock.currentTimeMillis;
 						const updated = db.updateConnection(row.id, {
 							uid: input.uid,
 							label: input.label,
@@ -992,7 +1085,13 @@ const make = (options: LayerOptions = {}) =>
 							});
 						}
 						const subject = subjectFor(updated, actor);
-						return summarizeStored(updated, db.getCredential(updated.id, subject.type, subject.id), now);
+						const summary = summarizeStored(updated, db.getCredential(updated.id, subject.type, subject.id), now);
+						const spec = specForRow(updated);
+						if (isCliConnector(spec)) {
+							const { defaultId } = yield* providerSources(spec, actor, now);
+							if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
+						}
+						return summary;
 					}),
 
 				updateCustom: (input) =>
@@ -1243,21 +1342,20 @@ const make = (options: LayerOptions = {}) =>
 								minValidityMs: input.minValidityMs,
 							});
 						}
-						if (input.ref.startsWith("cli:") || input.ref.includes("/cli")) {
-							const spec =
-								cachedCatalog.connectors[
-									input.ref.startsWith("cli:") ? input.ref.slice(4) : input.ref.split("/")[0]!
-								];
-							const login = spec && (yield* providerSources(spec, actor, yield* Clock.currentTimeMillis)).login;
-							if (spec && login && (input.ref === login.summary.uid || input.ref === login.summary.id))
-								return yield* resolveCli(spec, login.summary, login.secret, input.targetHost);
+						const cliMatch = yield* findCliRef(input.ref, actor, yield* Clock.currentTimeMillis);
+						if (cliMatch !== undefined) {
+							return yield* resolveCli(
+								cliMatch.spec,
+								cliMatch.login.summary,
+								cliMatch.login.secret,
+								input.targetHost,
+							);
 						}
 						// Support resolving an ambient env projection (`env:<id>` or `<id>/env`).
-						for (const spec of Object.values(cachedCatalog.connectors)) {
-							if (input.ref === `env:${spec.id}` || input.ref === formatUid(spec.id, "env")) {
-								const resolved = yield* resolveEnvFallback(spec, input.targetHost);
-								if (resolved !== undefined) return resolved;
-							}
+						const envMatch = findEnvRef(input.ref);
+						if (envMatch !== undefined) {
+							const resolved = yield* resolveEnvFallback(envMatch.spec, input.targetHost);
+							if (resolved !== undefined) return resolved;
 						}
 						return yield* new ConnectionNotFoundError({
 							ref: input.ref,
@@ -1270,12 +1368,13 @@ const make = (options: LayerOptions = {}) =>
 						const actor = yield* Actor.Current;
 						const spec = findConnectorByProviderId(cachedCatalog, providerId);
 						if (spec !== undefined) {
-							const {
-								stored: chosen,
-								login,
-								useCli,
-							} = yield* providerSources(spec, actor, yield* Clock.currentTimeMillis);
+							const { activeStored, stored, login, useCli } = yield* providerSources(
+								spec,
+								actor,
+								yield* Clock.currentTimeMillis,
+							);
 							if (useCli && login) return yield* resolveCli(spec, login.summary, login.secret);
+							const chosen = activeStored ?? stored;
 							if (chosen !== undefined) {
 								return yield* resolveRowSecret(chosen, actor, {});
 							}
@@ -1335,7 +1434,13 @@ const make = (options: LayerOptions = {}) =>
 						for (const spec of Object.values(cachedCatalog.connectors)) {
 							const providerId = spec.capabilities.provider?.providerId;
 							if (providerId === undefined) continue;
-							const { stored: chosen, login, useCli, env: found } = yield* providerSources(spec, actor, now);
+							const {
+								activeStored,
+								stored,
+								login,
+								useCli,
+								env: found,
+							} = yield* providerSources(spec, actor, now);
 							if (useCli && login) {
 								const { summary, secret } = login;
 								states.push({
@@ -1350,6 +1455,7 @@ const make = (options: LayerOptions = {}) =>
 								});
 								continue;
 							}
+							const chosen = activeStored ?? stored;
 							if (chosen !== undefined) {
 								const subject = subjectFor(chosen, actor);
 								const cred = db.getCredential(chosen.id, subject.type, subject.id);
