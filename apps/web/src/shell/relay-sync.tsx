@@ -4,7 +4,15 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo } from "react";
 
-import { bindEndpointAtom, fetchRelayMachinesAtom, meAtom, reachAtom, unbindEndpointAtom } from "../kernel/relay";
+import {
+	bindEndpointAtom,
+	fetchRelayMachinesAtom,
+	isSignedOut,
+	meAtom,
+	reachAtom,
+	setSession,
+	unbindEndpointAtom,
+} from "../kernel/relay";
 import { Server } from "../kernel/rpc";
 import { serversAtom } from "../kernel/servers";
 
@@ -35,6 +43,7 @@ export function useSignOut() {
 	return async () => {
 		const endpointId = takeEndpoint();
 		if (endpointId !== null) await unbindEndpoint(endpointId).catch(() => undefined);
+		setSession(async () => null, null);
 		await clerk.signOut();
 	};
 }
@@ -89,14 +98,17 @@ export function RelaySync({ loaded, signedIn }: { readonly loaded: boolean; read
 	useEffect(() => {
 		if (accountId === null || !reachable) return;
 		let cancelled = false;
+		const bind = async () => {
+			const { endpointId, jws, vouches } = await getProof({ payload: { accountId } });
+			if (cancelled) return;
+			rememberEndpoint(endpointId);
+			return bindEndpoint({ jws, vouch: vouches });
+		};
 		const run = () => {
-			void getProof({ payload: { accountId } })
-				.then(({ endpointId, jws, vouches }) => {
-					if (cancelled) return;
-					rememberEndpoint(endpointId);
-					return bindEndpoint({ jws, vouch: vouches });
-				})
-				.catch(() => undefined);
+			// Sleep can age a proof past Relay's freshness window. Retry once with a new proof.
+			void bind().catch((error) => {
+				if (!cancelled && isSignedOut(error)) return bind().catch(() => undefined);
+			});
 		};
 		run();
 		const timer = setInterval(run, BIND_REFRESH_MS);
