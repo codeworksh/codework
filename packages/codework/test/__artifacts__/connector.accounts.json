@@ -1,0 +1,15 @@
+{
+	"persisted": [
+		"com.openai.codex/cli"
+	],
+	"switched": [
+		"com.openai.codex/default"
+	],
+	"loggedOut": [
+		"com.openai.codex/default"
+	],
+	"fallback": [
+		"com.openai.codex/cli"
+	],
+	"empty": []
+}

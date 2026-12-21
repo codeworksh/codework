@@ -19,6 +19,7 @@ import { immediateOpen } from "../../harness/test/fixtures/llm.ts";
 import * as Client from "../src/server/client.ts";
 import * as Clones from "../src/server/clones.ts";
 import * as ConnectorService from "../src/connector/service.ts";
+import { ConnectionsDb, connectionsDbPath } from "../src/connector/db.ts";
 import * as Contract from "../src/server/contract.ts";
 import * as Envelope from "../src/server/envelope.ts";
 import * as EventFeed from "../src/server/feed.ts";
@@ -1132,9 +1133,48 @@ describe("WebSocket client", () => {
 				availableModels: 2,
 			});
 
+			const logins = () =>
+				rpc["connections.list"]({ kind: "provider", includeEnv: false }).pipe(
+					Effect.map((rows) => rows.filter((row) => row.cliLogin)),
+				);
+			const accounts = yield* logins();
+			expect(accounts.map((row) => row.connectorId).sort()).toEqual(["com.github.copilot", "com.openai.codex"]);
+			expect(accounts.some((row) => Object.values(row).some((value) => String(value).includes("codex-token")))).toBe(
+				false,
+			);
+			const stored = yield* rpc["connections.create"]({
+				connector: "com.openai.codex",
+				slug: "personal",
+				authType: "oauth",
+			});
+			const cli = accounts.find((row) => row.connectorId === "com.openai.codex");
+			if (!cli) throw new Error("CLI login not listed");
+			// Unauthenticated stored connection must not steal default from an active CLI login.
+			expect(yield* rpc["connections.get"]({ ref: cli.uid })).toMatchObject({ isDefault: true });
+			expect(yield* rpc["connections.get"]({ ref: stored.id })).toMatchObject({ isDefault: false });
+			const db = new ConnectionsDb(connectionsDbPath(homes.at(-1)!));
+			db.upsertCredential({
+				connectionId: stored.id,
+				subjectType: "user",
+				subjectId: "local",
+				secret: { type: "oauth", accessToken: "desktop-token", accountId: "acct_desktop" },
+				status: "active",
+				now: 1,
+			});
+			db.close();
+			expect(yield* rpc["connections.get"]({ ref: stored.id })).toMatchObject({ isDefault: true });
+			expect(yield* rpc["connections.update"]({ ref: cli.uid, isDefault: true })).toMatchObject({
+				isDefault: true,
+				cliLogin: true,
+			});
+			expect(yield* rpc["connections.get"]({ ref: stored.id })).toMatchObject({ isDefault: false });
+			yield* rpc["connections.update"]({ ref: stored.id, isDefault: true });
+			expect(yield* rpc["connections.get"]({ ref: cli.id })).toMatchObject({ isDefault: false });
+
 			// One auth.json holds both providers; clearing one leaves the other.
 			yield* rpc["auth.logout"]({ provider: "github-copilot" });
 			expect(yield* rpc["auth.status"]({ provider: "github-copilot" })).toBeNull();
+			expect((yield* logins()).map((row) => row.id)).toEqual([cli.id]);
 			expect(yield* rpc["auth.status"]({ provider: "openai-codex" })).toMatchObject({ accountId: "acct_server" });
 		}).pipe(Effect.scoped, Effect.provide(websocket()), Effect.timeout("10 seconds"), Effect.runPromise));
 

@@ -44,8 +44,13 @@ A Connector supports up to three auth modes: `oauth` (`personal` by default, or 
 (`shared` by default) and `env` (a read-only, machine-global projection of host `process.env` that
 is never written to the database). Provider lookup resolves in order: an explicit connection ref,
 the workspace's default stored connection, a matching host `env` variable, then a single stored
-connection. Stored connections therefore own the provider over ambient env variables. Existing
-`<home>/aikit/auth.json` logins are imported once, non-destructively, when `connections.db` opens.
+connection. Stored connections therefore own the provider over ambient env variables. Live `<home>/aikit/auth.json` logins are projected as read-only CLI connections, with credentials
+read from that file rather than copied. A CLI login explicitly selected as default (remembered by
+its account identity) takes precedence over stored connections and host `env` tokens; otherwise an
+active stored connection or host `env` token wins, and an active CLI login serves as default when no
+stored connection is active and no `env` token is set (falling back to a stored connection if logged
+out or replaced). Exact copies from older imports are deduplicated. `codework auth` is legacy;
+`codework connector` manages saved connections.
 
 Copilot's `env` projection reads only `COPILOT_GITHUB_TOKEN`, never `GITHUB_TOKEN`, `GH_TOKEN` or
 another app's sign-in: those usually lack Copilot access, and a token CodeWork was never given must
