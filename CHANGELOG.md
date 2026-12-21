@@ -6,17 +6,33 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
-## [Unreleased]
+## [@codeworksh/desktop@0.9.2] - 2026-12-21
 
 ### Added
 
-- Projected live `<home>/aikit/auth.json` CLI logins (`openai-codex` and `github-copilot`) as read-only provider connections without copying credentials into `connections.db`, persisting selected CLI defaults by account identity with automatic fallback to stored connections or reversible host `env` defaults (`@codeworksh/cli`, `@codeworksh/schema`).
-- Added `getOpenAICodexAccountPlan` in `@codeworksh/aikit` to extract display-only ChatGPT plan metadata from Codex JWTs, and added optional `plan` and `cliLogin` fields to `ConnectionSummary` in `@codeworksh/schema`.
-- Grouped providers with multiple credentials into an explorer-style tree under the provider header in Settings → Providers, with `Desktop` / `CLI` / `Env` badges, `Make Default` switching, and stable row ordering while keeping single-credential rows flat (`@codeworksh/desktop`).
+- Grouped providers with multiple credentials into an explorer-style tree under the provider header in Settings → Providers, with `Desktop` / `CLI` / `Env` badges, `Make Default` switching, and stable row ordering while keeping single-credential rows flat.
+
+## [@codeworksh/cli@0.13.2] - 2026-12-21
+
+### Added
+
+- Projected live `<home>/aikit/auth.json` CLI logins (`openai-codex` and `github-copilot`) as read-only provider connections without copying credentials into `connections.db`, persisting selected CLI defaults by account identity with automatic fallback to stored connections or reversible host `env` defaults.
 
 ### Changed
 
-- Removed one-time `aikit/auth.json` import copying on `connections.db` open in favor of live CLI projection with exact-token deduplication against earlier imports, kept unauthenticated or disconnected stored connections from shadowing active CLI logins, and resolved `connections.get` directly (`@codeworksh/cli`).
+- Removed one-time `aikit/auth.json` import copying on `connections.db` open in favor of live CLI projection with exact-token deduplication against earlier imports, kept unauthenticated or disconnected stored connections from shadowing active CLI logins, and resolved `connections.get` directly.
+
+## [@codeworksh/schema@0.4.1] - 2026-12-21
+
+### Added
+
+- Added optional `plan` and `cliLogin` fields to `ConnectionSummary`.
+
+## [@codeworksh/aikit@0.16.1] - 2026-12-21
+
+### Added
+
+- Added `getOpenAICodexAccountPlan` to extract display-only ChatGPT plan metadata from OpenAI Codex JWTs.
 
 ## [@codeworksh/desktop@0.9.1] - 2026-12-20
 
