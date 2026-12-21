@@ -117,6 +117,7 @@ export type JsonOpenAICodexAuthStorageOptions = {
 type JwtPayload = {
 	[JWT_CLAIM_PATH]?: {
 		chatgpt_account_id?: string;
+		chatgpt_plan_type?: unknown;
 	};
 	[JWT_PROFILE_PATH]?: {
 		email?: unknown;
@@ -277,6 +278,13 @@ export function getOpenAICodexAccountId(accessToken: string): string | null {
 	const auth = payload?.[JWT_CLAIM_PATH];
 	const accountId = auth?.chatgpt_account_id;
 	return typeof accountId === "string" && accountId.length > 0 ? accountId : null;
+}
+
+/** Display metadata only. A plan claim does not establish access to a specific model. */
+export function getOpenAICodexAccountPlan(token: string): string | undefined {
+	const plan = decodeJwt(token)?.[JWT_CLAIM_PATH]?.chatgpt_plan_type;
+	if (typeof plan !== "string" || !/^[a-z]{2,24}$/i.test(plan)) return undefined;
+	return `ChatGPT ${plan.charAt(0).toUpperCase()}${plan.slice(1).toLowerCase()}`;
 }
 
 /** The account's email from the id_token: its own claim first, then the profile claim. */

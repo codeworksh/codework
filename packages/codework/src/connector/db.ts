@@ -1,7 +1,7 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- machine-local connections store uses node:sqlite and 0600 file permissions. */
 /* @effect-diagnostics preferSchemaOverJson:off -- SQLite columns store JSON payloads validated at boundary. */
 /* @effect-diagnostics schemaSync:off -- synchronous node:sqlite rows decode immediately inside transactions. */
-import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -11,10 +11,8 @@ import {
 	type ConnectorSource,
 	ConnectorSpec,
 	type CredentialStatus,
-	DEFAULT_CONNECTOR_CATALOG,
 	type Ownership,
 	type StoredAuthType,
-	formatUid,
 } from "@codeworksh/schema/connector";
 import { Schema } from "effect";
 
@@ -358,6 +356,7 @@ export class ConnectionsDb {
 	insertConnection(input: InsertConnectionInput): ConnectionRow {
 		this.withImmediateTx(() => {
 			if (input.isDefault) {
+				this.clearCliDefault(input.workspaceId, input.connectorId);
 				this.db
 					.prepare("UPDATE connection SET is_default = 0 WHERE workspace_id = ? AND connector_id = ?")
 					.run(input.workspaceId, input.connectorId);
@@ -397,6 +396,7 @@ export class ConnectionsDb {
 			const existing = this.findConnectionById(id);
 			if (existing === undefined) return undefined;
 			if (input.isDefault === true) {
+				this.clearCliDefault(existing.workspaceId, existing.connectorId);
 				this.db
 					.prepare("UPDATE connection SET is_default = 0 WHERE workspace_id = ? AND connector_id = ? AND id != ?")
 					.run(existing.workspaceId, existing.connectorId, id);
@@ -515,82 +515,16 @@ export class ConnectionsDb {
 		return info.changes > 0;
 	}
 
-	/**
-	 * Non-destructive one-time import of existing `<home>/aikit/auth.json` Codex / Copilot OAuth logins
-	 * into the `local` workspace so existing users stay signed in when upgrading to connections.db.
-	 */
-	importLegacyAikitAuth(authFile: string | undefined, now: number): void {
-		if (authFile === undefined || !existsSync(authFile)) return;
-		if (this.getMeta("legacy_aikit_imported") === "1") return;
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(readFileSync(authFile, "utf-8"));
-		} catch {
-			return;
-		}
-		if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return;
-		const entries = parsed as Record<string, unknown>;
+	// The saved database default remains the fallback when the selected CLI account disappears.
+	cliDefault(workspaceId: string, connectorId: string) {
+		return this.getMeta(`cli-default:${workspaceId}:${connectorId}`);
+	}
 
-		const importOne = (
-			legacyKey: "openai-codex" | "github-copilot",
-			connectorId: "com.openai.codex" | "com.github.copilot",
-		) => {
-			const raw = entries[legacyKey];
-			if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
-			const record = raw as Record<string, unknown>;
-			if (typeof record["access"] !== "string" || record["access"].length === 0) return;
-			const spec = DEFAULT_CONNECTOR_CATALOG.connectors[connectorId];
-			if (spec === undefined) return;
-			const uid = formatUid(connectorId, "default");
-			if (this.findConnection("local", uid) !== undefined) return;
-			const id = ConnectionID.create();
-			const existingSame = this.listConnections("local", { connectorId });
-			const enterpriseUrl = typeof record["enterpriseUrl"] === "string" ? record["enterpriseUrl"] : undefined;
-			this.insertConnection({
-				id,
-				workspaceId: "local",
-				uid,
-				label: spec.name,
-				source: "catalog",
-				connectorId,
-				kinds: spec.kinds,
-				authType: "oauth",
-				ownership: "personal",
-				enabled: true,
-				isDefault: existingSame.length === 0,
-				allowedHosts: spec.allowedHosts,
-				config: enterpriseUrl ? { fields: { enterpriseUrl } } : {},
-				now,
-			});
-			const expires = typeof record["expires"] === "number" && record["expires"] > 0 ? record["expires"] : undefined;
-			const availableModelIds = Array.isArray(record["availableModelIds"])
-				? record["availableModelIds"].filter((m): m is string => typeof m === "string")
-				: undefined;
-			const secret: StoredOAuthSecret = {
-				type: "oauth",
-				accessToken: record["access"],
-				...(typeof record["refresh"] === "string" && record["refresh"].length > 0
-					? { refreshToken: record["refresh"] }
-					: {}),
-				...(expires !== undefined ? { expiresAt: expires } : {}),
-				...(typeof record["accountId"] === "string" ? { accountId: record["accountId"] } : {}),
-				...(typeof record["apiEndpoint"] === "string" ? { apiEndpoint: record["apiEndpoint"] } : {}),
-				...(enterpriseUrl !== undefined ? { enterpriseUrl } : {}),
-				...(availableModelIds !== undefined ? { availableModelIds } : {}),
-			};
-			this.upsertCredential({
-				connectionId: id,
-				subjectType: "user",
-				subjectId: "local",
-				secret,
-				status: "active",
-				...(expires !== undefined ? { expiresAt: expires } : {}),
-				now,
-			});
-		};
+	selectCli(workspaceId: string, connectorId: string, identity: string) {
+		this.setMeta(`cli-default:${workspaceId}:${connectorId}`, identity);
+	}
 
-		importOne("openai-codex", "com.openai.codex");
-		importOne("github-copilot", "com.github.copilot");
-		this.setMeta("legacy_aikit_imported", "1");
+	private clearCliDefault(workspaceId: string, connectorId: string) {
+		this.db.prepare("DELETE FROM meta WHERE key = ?").run(`cli-default:${workspaceId}:${connectorId}`);
 	}
 }

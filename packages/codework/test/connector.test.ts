@@ -346,8 +346,99 @@ describe("connectors & connections", () => {
 		);
 	});
 
+	it("tracks live CLI accounts, persists the selected login and falls back on logout", async () => {
+		const home = makeHome();
+		mkdirSync(join(home, "aikit"));
+		const path = join(home, "aikit/auth.json");
+		const login = (accountId: string) => {
+			const claims = {
+				"https://api.openai.com/auth": { chatgpt_account_id: accountId, chatgpt_plan_type: "pro" },
+				"https://api.openai.com/profile": { email: `${accountId}@example.org` },
+			};
+			const access = `test.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.signature`;
+			writeFileSync(
+				path,
+				JSON.stringify({
+					"openai-codex": { access, accountId, refresh: "private-refresh", expires: 4102444800000 },
+				}),
+			);
+			return access;
+		};
+		const run = <A, E>(program: Effect.Effect<A, E, ConnectorService.Service>) =>
+			program.pipe(Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+		const desktop = await run(
+			Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const stored = yield* svc.create({ connector: "com.openai.codex", authType: "oauth" });
+				const db = new ConnectionsDb(connectionsDbPath(home));
+				db.upsertCredential({
+					connectionId: stored.id,
+					subjectType: "user",
+					subjectId: "local",
+					secret: { type: "oauth", accessToken: "desktop", accountId: "personal" },
+					status: "active",
+					now: 1,
+				});
+				db.close();
+				const token = () =>
+					svc.resolveProvider("openai-codex").pipe(Effect.map((value) => value && Redacted.value(value.token)));
+				const cliToken = login("work");
+				const rows = yield* svc.list({ kind: "provider" });
+				const cli = rows.find((row) => row.cliLogin);
+				expect(cli).toMatchObject({
+					accountLabel: "work@example.org",
+					plan: "ChatGPT Pro",
+					readOnly: true,
+					isDefault: false,
+				});
+				expect(JSON.stringify(rows)).not.toContain(cliToken);
+				expect(JSON.stringify(rows)).not.toContain("private-refresh");
+				expect(yield* token()).toBe("desktop");
+				if (!cli) throw new Error("Missing CLI account");
+				yield* svc.update({ ref: cli.id, isDefault: true });
+				expect(yield* token()).toBe(cliToken);
+				expect((yield* svc.listProviderStates()).find((s) => s.providerId === "openai-codex")?.uid).toBe(cli.uid);
+				expect((yield* svc.get(stored.id)).isDefault).toBe(false);
+				yield* svc.update({ ref: stored.id, isDefault: true });
+				expect(yield* token()).toBe("desktop");
+				yield* svc.update({ ref: cli.id, isDefault: true });
+				return stored;
+			}),
+		);
+		const artifact = await run(
+			Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const defaults = () =>
+					svc
+						.list({ kind: "provider" })
+						.pipe(Effect.map((rows) => rows.filter((r) => r.isDefault).map((r) => r.uid)));
+				const persisted = yield* defaults();
+				login("other");
+				const switched = yield* defaults();
+				writeFileSync(path, "{}");
+				const loggedOut = yield* defaults();
+				login("other");
+				yield* svc.remove(desktop.id);
+				const fallback = yield* defaults();
+				writeFileSync(path, "{}");
+				const empty = yield* defaults();
+				return { persisted, switched, loggedOut, fallback, empty };
+			}),
+		);
+		expect(artifact).toEqual({
+			persisted: ["com.openai.codex/cli"],
+			switched: [desktop.uid],
+			loggedOut: [desktop.uid],
+			fallback: ["com.openai.codex/cli"],
+			empty: [],
+		});
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.accounts.json",
+		);
+	});
+
 	it(
-		"imports legacy aikit/auth.json logins non-destructively once and runs codework connector CLI end-to-end",
+		"projects live aikit/auth.json logins without copying credentials and runs codework connector CLI end-to-end",
 		{ timeout: 15_000 },
 		async () => {
 			const home = makeHome();
@@ -459,7 +550,10 @@ describe("connectors & connections", () => {
 			};
 
 			expect(artifact.discoveredMcpIds).toEqual(["app.linear"]);
-			expect(artifact.listedUids.some((i) => i.uid === "com.github.copilot/default")).toBe(true);
+			expect(items.find((i) => i.uid === "com.github.copilot/cli")).toMatchObject({
+				cliLogin: true,
+				readOnly: true,
+			});
 			expect(artifact.listedUids.some((i) => i.uid === "com.anthropic/work")).toBe(true);
 			expect(artifact.leftoverCredAfterRemove).toBeNull();
 			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(

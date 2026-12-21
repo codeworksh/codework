@@ -76,13 +76,13 @@ const authLabel = (conn: ConnectionSummary, isPersonal: boolean): string => {
 const statusLabel = (conn: ConnectionSummary, isPersonal: boolean): string => {
 	switch (conn.status) {
 		case "active":
-			return conn.readOnly
+			return conn.authType === "env"
 				? `Host Env · ${authLabel(conn, isPersonal)}`
 				: `Connected · ${authLabel(conn, isPersonal)}`;
 		case "not_connected":
 			return conn.authType === "apikey" ? "Needs API Key" : "Needs Sign-In";
 		case "expired":
-			return "Expired · Reconnect";
+			return conn.cliLogin ? "Expired · Sign in with codework auth" : "Expired · Reconnect";
 		case "revoked":
 			return "Revoked · Reconnect";
 		case "error":
@@ -151,18 +151,26 @@ function ConnectorMark({
 
 /** Matches `Row`'s rhythm while keeping an optional leading mark optically centered with both text lines. */
 function ConnectorRow({
+	inset,
 	mark,
 	title,
 	description,
 	children,
 }: {
+	readonly inset?: boolean;
 	readonly mark?: ReactNode;
 	readonly title: ReactNode;
 	readonly description?: ReactNode;
 	readonly children?: ReactNode;
 }) {
 	return (
-		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
+		<div
+			className={
+				inset
+					? "flex min-h-16 items-center gap-3 py-3 pr-4 pl-8 @min-[440px]:pl-15"
+					: "flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4"
+			}
+		>
 			<div className="flex w-full min-w-0 flex-1 items-center gap-3 @min-[560px]:w-auto">
 				{mark}
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -237,7 +245,21 @@ export function ConnectorsPage({
 	}
 
 	const catalog = AsyncResult.isSuccess(catalogResult) ? catalogResult.value : undefined;
-	const connections = AsyncResult.isSuccess(connectionsResult) ? connectionsResult.value : undefined;
+	const listed = AsyncResult.isSuccess(connectionsResult) ? connectionsResult.value : undefined;
+	const groups = useMemo(() => {
+		if (kind !== "provider" || !listed) return undefined;
+		const grouped = new Map<string, ConnectionSummary[]>();
+		for (const conn of listed) {
+			const rows = grouped.get(conn.connectorId);
+			if (rows) rows.push(conn);
+			else grouped.set(conn.connectorId, [conn]);
+		}
+		// The host lists defaults first. Don't move accounts around when the selection changes.
+		for (const rows of grouped.values())
+			rows.sort((a, b) => Number(a.readOnly) - Number(b.readOnly) || a.createdAt - b.createdAt);
+		return grouped;
+	}, [kind, listed]);
+	const connections = useMemo(() => (groups ? Array.from(groups.values()).flat() : listed), [groups, listed]);
 	const catalogById = useMemo(() => new Map((catalog?.connectors ?? []).map((spec) => [spec.id, spec])), [catalog]);
 
 	const slugsByConnector = useMemo(() => {
@@ -303,7 +325,7 @@ export function ConnectorsPage({
 				reactivityKeys: codeworkKey,
 			});
 			refreshConnections();
-			toast.success(`${conn.uid} set as default`);
+			toast.success(`${conn.accountLabel ?? conn.uid} set as default`);
 		} catch (cause) {
 			toast.error(errorMessage(cause));
 		}
@@ -347,7 +369,10 @@ export function ConnectorsPage({
 	const removeName =
 		removeShown === null
 			? ""
-			: (removeShown.label ?? catalogById.get(removeShown.connectorId)?.name ?? removeShown.connectorId);
+			: (removeShown.accountLabel ??
+				removeShown.label ??
+				catalogById.get(removeShown.connectorId)?.name ??
+				removeShown.connectorId);
 	const useDirectory = kind !== "provider";
 	const emptyDirectory = useDirectory && catalog?.connectors.length === 0 && connections?.length === 0;
 
@@ -412,7 +437,7 @@ export function ConnectorsPage({
 
 			<Section
 				title={emptyDirectory ? "Catalog" : "Connected"}
-				count={connections?.length}
+				count={groups?.size ?? connections?.length}
 				description={
 					emptyDirectory
 						? undefined
@@ -443,31 +468,61 @@ export function ConnectorsPage({
 									const isOpen = expanded?.kind === "connection" && expanded.connectionId === conn.id;
 									const isAddModel = isOpen && expanded.mode === "add-model";
 									const isLast = index === connections.length - 1;
-									const displayName = conn.label ?? spec?.name ?? conn.connectorId;
+									const group = groups?.get(conn.connectorId);
+									const inset = group !== undefined && group.length > 1;
+									const providerName = spec?.name ?? conn.connectorId;
+									const displayName = (inset ? conn.accountLabel : undefined) ?? conn.label ?? providerName;
+									const canChoose =
+										!conn.isDefault &&
+										(kind !== "provider" ||
+											(inset &&
+												conn.enabled &&
+												conn.status === "active" &&
+												(!conn.readOnly || conn.cliLogin)));
+									const mark = (
+										<ConnectorMark spec={spec} fallbackId={conn.connectorId} fallbackName={providerName} />
+									);
 									const siblings = slugsByConnector.get(conn.connectorId)?.size ?? 0;
 									const modelSummary = isCustom ? customModelsSummary(conn) : undefined;
-									const status = [statusLabel(conn, isPersonal), conn.accountLabel]
+									const status = [
+										statusLabel(conn, isPersonal),
+										conn.plan,
+										inset ? undefined : conn.accountLabel,
+									]
 										.filter((part) => part !== undefined && part.length > 0)
 										.join(" · ");
 									return (
-										<div key={conn.id} data-connector>
+										<div
+											key={conn.id}
+											data-connector
+											className={
+												kind === "provider"
+													? "dark:[--cw-ink-muted:color-mix(in_oklch,var(--ui-muted-foreground)_80%,var(--cw-ink))]"
+													: undefined
+											}
+										>
+											{inset && group[0] === conn && (
+												<h3 className="flex items-center gap-3 border-b border-edge px-4 py-3 font-medium">
+													{mark}
+													{providerName}
+												</h3>
+											)}
 											<ConnectorRow
-												mark={
-													<ConnectorMark
-														spec={spec}
-														fallbackId={conn.connectorId}
-														fallbackName={displayName}
-													/>
-												}
+												inset={inset}
+												mark={inset ? undefined : mark}
 												title={
 													<span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-														<span className="truncate">{displayName}</span>
-														<code
-															className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
-															title={conn.uid}
-														>
-															{conn.uid}
-														</code>
+														<span className="truncate" title={displayName}>
+															{displayName}
+														</span>
+														{!conn.cliLogin && (
+															<code
+																className="max-w-full truncate bg-transparent p-0 font-mono text-2xs font-normal text-ink-muted"
+																title={conn.uid}
+															>
+																{conn.uid}
+															</code>
+														)}
 													</span>
 												}
 												description={
@@ -482,7 +537,7 @@ export function ConnectorsPage({
 															</code>
 														)}
 														{conn.isDefault && siblings > 1 && (
-															<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-muted">
+															<span className="shrink-0 rounded-full bg-selection-current px-1.5 py-px text-2xs text-ink-secondary">
 																Default
 															</span>
 														)}
@@ -490,6 +545,11 @@ export function ConnectorsPage({
 												}
 											>
 												<div className="flex shrink-0 items-center gap-2">
+													{(inset || conn.cliLogin) && (
+														<span className="rounded-sm bg-ink/10 px-1.5 py-0.5 text-2xs font-medium leading-4 tracking-wide text-ink">
+															{conn.cliLogin ? "CLI" : conn.authType === "env" ? "Env" : "Desktop"}
+														</span>
+													)}
 													{!conn.readOnly && kind === "mcp" && (
 														<Switch
 															checked={conn.enabled}
@@ -526,7 +586,7 @@ export function ConnectorsPage({
 																}
 															/>
 														)}
-													{!conn.readOnly && (
+													{!conn.readOnly || (conn.cliLogin && canChoose) ? (
 														<Menu>
 															<MenuTrigger asChild>
 																<Button
@@ -534,7 +594,7 @@ export function ConnectorsPage({
 																	variant="ghost"
 																	size="icon-sm"
 																	aria-label={`Actions for ${conn.uid}`}
-																	className="relative before:absolute before:-inset-1.5 before:content-['']"
+																	className="relative text-ink-muted after:absolute after:-inset-1.5 hover:text-ink sm:after:-inset-2"
 																>
 																	<Ellipsis strokeWidth={2.25} aria-hidden />
 																</Button>
@@ -570,11 +630,15 @@ export function ConnectorsPage({
 																		</MenuItem>
 																	</>
 																) : (
+																	!conn.readOnly &&
 																	spec !== undefined && (
 																		<MenuItem
 																			className={MENU_DENSE}
 																			onSelect={() =>
-																				setExpanded({ kind: "connection", connectionId: conn.id })
+																				setExpanded({
+																					kind: "connection",
+																					connectionId: conn.id,
+																				})
 																			}
 																		>
 																			<RefreshCw aria-hidden />
@@ -582,34 +646,42 @@ export function ConnectorsPage({
 																		</MenuItem>
 																	)
 																)}
-																{!conn.isDefault && (
+																{canChoose && (
 																	<MenuItem
 																		className={MENU_DENSE}
 																		onSelect={() => void handleMakeDefault(conn)}
 																	>
 																		<Star aria-hidden />
-																		<span>Set as Default</span>
+																		<span>
+																			{kind === "provider" ? "Make Default" : "Set as Default"}
+																		</span>
 																	</MenuItem>
 																)}
-																{conn.status === "active" && (
-																	<MenuItem
-																		className={MENU_DENSE}
-																		onSelect={() => void handleDisconnect(conn)}
-																	>
-																		<Plug aria-hidden />
-																		<span>Disconnect</span>
-																	</MenuItem>
+																{!conn.readOnly && (
+																	<>
+																		{conn.status === "active" && (
+																			<MenuItem
+																				className={MENU_DENSE}
+																				onSelect={() => void handleDisconnect(conn)}
+																			>
+																				<Plug aria-hidden />
+																				<span>Disconnect</span>
+																			</MenuItem>
+																		)}
+																		<MenuItem
+																			className={MENU_DENSE}
+																			variant="destructive"
+																			onSelect={() => setRemoving(conn)}
+																		>
+																			<Trash2 aria-hidden />
+																			<span>Remove</span>
+																		</MenuItem>
+																	</>
 																)}
-																<MenuItem
-																	className={MENU_DENSE}
-																	variant="destructive"
-																	onSelect={() => setRemoving(conn)}
-																>
-																	<Trash2 aria-hidden />
-																	<span>Remove</span>
-																</MenuItem>
 															</MenuContent>
 														</Menu>
+													) : (
+														inset && <span className="w-8 sm:w-7" aria-hidden />
 													)}
 												</div>
 											</ConnectorRow>
@@ -669,6 +741,12 @@ export function ConnectorsPage({
 									);
 								})}
 							</Group>
+						)}
+						{connections.some((conn) => conn.cliLogin) && (
+							<p className="text-xs leading-relaxed text-pretty text-ink-secondary">
+								Manage CLI accounts in your terminal with{" "}
+								<code className="whitespace-nowrap font-mono text-ink">codework auth</code>.
+							</p>
 						)}
 
 						{kind === "provider" && (
@@ -874,6 +952,9 @@ export function ConnectorsPage({
 						<AlertDialogDescription>
 							<code className="font-mono text-xs break-all">{removeShown?.uid}</code> and its stored credentials
 							are deleted from {machine?.name ?? "this machine"}.
+							{removeShown?.isDefault &&
+								groups?.get(removeShown.connectorId)?.some((row) => row.cliLogin) &&
+								" The CLI login will remain available."}
 						</AlertDialogDescription>
 						{removeError !== null && <Failure>{removeError}</Failure>}
 					</AlertDialogHeader>

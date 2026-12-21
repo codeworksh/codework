@@ -314,6 +314,9 @@ const ConnectionSummaryStruct = Schema.Struct({
 	sourceLabel: Schema.String,
 	envVar: optional(Schema.String),
 	accountLabel: optional(Schema.String),
+	plan: optional(Schema.String),
+	/** Live `codework auth` login. Its credentials are read-only; it can be selected as default. */
+	cliLogin: optional(Schema.Boolean),
 	lastError: optional(Schema.String),
 	expiresAt: optional(Schema.Number),
 	allowedHosts: Schema.Array(Schema.String),

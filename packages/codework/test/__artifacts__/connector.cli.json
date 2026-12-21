@@ -6,11 +6,6 @@
 	"createdStatus": "active",
 	"listedUids": [
 		{
-			"uid": "com.github.copilot/default",
-			"authType": "oauth",
-			"status": "active"
-		},
-		{
 			"uid": "com.anthropic/work",
 			"authType": "apikey",
 			"status": "active"
@@ -18,6 +13,11 @@
 		{
 			"uid": "custom.ollama-cli/default",
 			"authType": "apikey",
+			"status": "active"
+		},
+		{
+			"uid": "com.github.copilot/cli",
+			"authType": "oauth",
 			"status": "active"
 		}
 	],
