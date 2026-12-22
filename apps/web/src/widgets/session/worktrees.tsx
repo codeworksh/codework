@@ -7,10 +7,9 @@ import { AlertTriangle, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "luci
 import { useContext, useId, useState } from "react";
 import { toast } from "sonner";
 
-import { branchesOf, worktreeKeys, worktreePreviewBranch, worktreesOf } from "@/components/worktree";
+import { branchesOf, CopyPathButton, worktreeKeys, worktreePreviewBranch, worktreesOf } from "@/components/worktree";
 import { cn } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
-import { failed } from "../threads/common";
 import { asRecord, Row, Section, SettingsMachine, Tag, useSettingsFile, useSettingsSet, useTilde } from "./config";
 
 const refreshWorktrees = Server.mutation("worktree.refresh");
@@ -79,7 +78,11 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 			});
 			reloadList();
 		} catch (error) {
-			failed(error);
+			const description =
+				typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
+					? error.message
+					: undefined;
+			toast.error("Could Not Refresh Worktrees", description === undefined ? {} : { description });
 		} finally {
 			setRefreshing(false);
 		}
@@ -101,7 +104,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		});
 		setSubmittingCreate(false);
 		if (exit._tag === "Success") {
-			toast.success(`Created worktree ${exit.value.branch ?? exit.value.name}`);
+			toast.success("Worktree Created", { description: exit.value.branch ?? exit.value.name });
 			setCreating(false);
 			setNewBranch("");
 			setStartFromRemote(false);
@@ -109,7 +112,8 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 			return;
 		}
 		const err = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
-		toast.error(err !== undefined && "message" in err ? String(err.message) : "Could not create worktree");
+		const description = err !== undefined && "message" in err ? String(err.message) : undefined;
+		toast.error("Could Not Create Worktree", description === undefined ? {} : { description });
 	};
 
 	const handleRemove = async (entry: WorktreeEntry, force: boolean, deleteBranch: boolean) => {
@@ -126,7 +130,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		setRemoving(undefined);
 		if (exit._tag === "Success") {
 			setConfirmRemove(undefined);
-			toast.success("Worktree removed");
+			toast.success("Worktree Removed", { description: entry.branch ?? entry.location.split("/").at(-1) });
 			reloadList();
 			return;
 		}
@@ -135,7 +139,8 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 			setConfirmRemove({ location: entry.location, reason: err.message, deleteBranch });
 			return;
 		}
-		toast.error(err !== undefined && "message" in err ? String(err.message) : "Could not remove worktree");
+		const description = err !== undefined && "message" in err ? String(err.message) : undefined;
+		toast.error("Could Not Remove Worktree", description === undefined ? {} : { description });
 	};
 
 	const includeValue = Array.isArray(worktreeCfg.include)
@@ -191,7 +196,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 							<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
 								<div className="flex flex-col gap-1">
 									<label htmlFor={newBaseId} className="text-2xs font-medium text-ink-muted select-none">
-										Base branch
+										Base Branch
 									</label>
 									<select
 										id={newBaseId}
@@ -210,7 +215,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 								<div className="flex flex-col gap-1">
 									<div className="flex items-baseline justify-between gap-2">
 										<label htmlFor={newBranchId} className="text-2xs font-medium text-ink-muted select-none">
-											Branch name
+											Branch Name
 										</label>
 										<span className="truncate font-mono text-2xs text-ink-muted">
 											{worktreePreviewBranch(prefix, newBranch)}
@@ -238,19 +243,19 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 									<Switch
 										id={newRemoteId}
 										type="button"
-										aria-label="Start from remote"
+										aria-label="Start from Remote"
 										checked={startFromRemote}
 										onCheckedChange={setStartFromRemote}
 										className="[--thumb-size:--spacing(3.5)]"
 									/>
-									<span>Start from remote</span>
+									<span>Start from Remote</span>
 								</label>
 								<div className="flex items-center gap-1.5">
 									<button type="button" onClick={() => setCreating(false)} className={btnClass}>
 										Cancel
 									</button>
 									<button type="submit" disabled={submittingCreate} className={primaryBtnClass}>
-										{submittingCreate ? "Creating…" : "Create worktree"}
+										{submittingCreate ? "Creating…" : "Create Worktree"}
 									</button>
 								</div>
 							</div>
@@ -283,33 +288,50 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 												</span>
 												{entry.main && <Tag>main</Tag>}
 												{entry.prunable && (
-													<span className="inline-flex h-4.5 shrink-0 items-center rounded-sm bg-warning/15 px-1.5 text-2xs text-warning">
-														missing on disk
+													<span className="shrink-0 text-2xs font-medium text-warning-foreground">
+														Missing on Disk
 													</span>
 												)}
 											</>
 										}
-										path
-										description={<bdi title={entry.location}>{shorten(entry.location)}</bdi>}
+										description={
+											<span className="inline-flex max-w-full items-center gap-1 font-mono text-2xs text-ink-muted">
+												<MiddleTruncate
+													value={shorten(entry.location)}
+													showTitle={false}
+													className="max-w-72"
+												/>
+											</span>
+										}
 									>
-										{!entry.main && (
-											<button
-												type="button"
-												disabled={busy}
-												onClick={() => void handleRemove(entry, false, false)}
-												className={cn(btnClass, "text-ink-muted hover:text-destructive")}
-												title="Remove worktree"
-											>
-												<Trash2 className="size-3" aria-hidden />
-												{busy ? "Removing…" : "Remove"}
-											</button>
-										)}
+										<div className="flex shrink-0 items-center gap-1">
+											<CopyPathButton
+												path={entry.location}
+												label="Copy worktree path"
+												className="size-7 rounded-md"
+											/>
+											{!entry.main && (
+												<button
+													type="button"
+													disabled={busy}
+													aria-label="Remove worktree"
+													title="Remove worktree"
+													onClick={() => void handleRemove(entry, false, false)}
+													className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 active:scale-[0.95] disabled:pointer-events-none disabled:opacity-50"
+												>
+													<Trash2 className="size-3.5" aria-hidden />
+												</button>
+											)}
+										</div>
 									</Row>
 									{confirming !== undefined && (
-										<div className="flex flex-col gap-2 border-t border-warning/30 bg-warning/8 px-4 py-2.5 text-xs">
+										<div className="flex flex-col gap-2 border-t border-warning/30 bg-[color-mix(in_oklab,var(--cw-warning)_7%,var(--cw-frame))] px-4 py-2.5 text-xs">
 											<div className="flex items-start gap-2 text-ink">
-												<AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
-												<span className="min-w-0 flex-1">{confirming.reason}</span>
+												<AlertTriangle
+													className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+													aria-hidden
+												/>
+												<span className="min-w-0 flex-1 text-ink-muted">{confirming.reason}</span>
 											</div>
 											<div className="flex flex-wrap items-center justify-between gap-2 pl-5.5">
 												<label
@@ -325,7 +347,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 														}
 														className="[--thumb-size:--spacing(3.5)]"
 													/>
-													<span>Also delete local branch</span>
+													<span>Also Delete Local Branch</span>
 												</label>
 												<div className="flex items-center gap-1.5">
 													<button
@@ -339,9 +361,9 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 														type="button"
 														disabled={busy}
 														onClick={() => void handleRemove(entry, true, confirming.deleteBranch)}
-														className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive px-2.5 text-xs text-white outline-none transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:opacity-50"
+														className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive px-2.5 text-xs font-medium text-white outline-none transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:opacity-50"
 													>
-														Force remove
+														Force Remove
 													</button>
 												</div>
 											</div>

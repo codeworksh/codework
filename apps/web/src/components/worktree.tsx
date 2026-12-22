@@ -11,11 +11,12 @@ import {
 	PopoverTrigger,
 	Switch,
 } from "@codeworksh/ui";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Predicate } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { ChevronDown, FolderGit2, GitBranch, GitFork, Plus, RefreshCw, Search } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Check, ChevronDown, Copy, FolderGit2, GitBranch, GitFork, Plus, RefreshCw, Search } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
 import { Server } from "../kernel/rpc";
@@ -135,6 +136,51 @@ interface WorktreeSelectorProps {
 	readonly className?: string | undefined;
 }
 
+/** Quiet icon-only button that copies an absolute path to the clipboard with brief check feedback. */
+export function CopyPathButton({
+	path,
+	label = "Copy path",
+	className,
+}: {
+	readonly path: string;
+	readonly label?: string;
+	readonly className?: string;
+}) {
+	const [copied, setCopied] = useState(false);
+	const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+	useEffect(() => () => clearTimeout(timerRef.current), []);
+
+	const copy = () => {
+		void navigator.clipboard
+			.writeText(path)
+			.then(() => {
+				setCopied(true);
+				clearTimeout(timerRef.current);
+				timerRef.current = setTimeout(() => setCopied(false), 1500);
+			})
+			.catch(() => {
+				toast.error("Could Not Copy Path");
+			});
+	};
+
+	return (
+		<button
+			type="button"
+			aria-label={copied ? "Copied path" : label}
+			title={copied ? "Copied" : label}
+			onClick={copy}
+			className={cn(
+				"grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 active:scale-[0.95]",
+				copied && "text-ink",
+				className,
+			)}
+		>
+			{copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+		</button>
+	);
+}
+
 /**
  * Dense Branch & Worktree selector used in the New Session composer tray and inside the
  * Deleted-Worktree recovery banner. Gracefully renders nothing for non-git folders.
@@ -153,6 +199,8 @@ export function WorktreeSelector({
 }: WorktreeSelectorProps) {
 	const branchesResult = useAtomValue(branchesOf(directory, machineId));
 	const worktreesResult = useAtomValue(worktreesOf({ directory }, machineId));
+	const refreshBranches = useAtomRefresh(branchesOf(directory, machineId));
+	const refreshWorktrees = useAtomRefresh(worktreesOf({ directory }, machineId));
 	const settingsResult = useAtomValue(worktreeSettingsAtom(JSON.stringify([machineId ?? null, projectId ?? null])));
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
@@ -259,7 +307,12 @@ export function WorktreeSelector({
 				open={open}
 				onOpenChange={(next) => {
 					setOpen(next);
-					if (!next) setQuery("");
+					if (next) {
+						refreshBranches();
+						refreshWorktrees();
+					} else {
+						setQuery("");
+					}
 				}}
 			>
 				<PopoverTrigger

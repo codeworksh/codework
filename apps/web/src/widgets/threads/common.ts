@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { ThreadRef } from "../session/schema";
 
 export const failed = (error: unknown) =>
-	toast.error("Not saved", {
+	toast.error("Not Saved", {
 		description:
 			typeof error === "object" && error !== null && "message" in error && typeof error.message === "string"
 				? error.message

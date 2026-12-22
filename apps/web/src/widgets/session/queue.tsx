@@ -11,7 +11,7 @@ const decodeCancelled = Schema.decodeUnknownOption(Json.Cancelled);
 const unreachable = "The CodeWork server is not reachable.";
 
 /** The shape of a card stacked on the composer's top edge, a queued prompt or a notice; each brings its own colors. */
-export const trayCard = "border border-b-0 bg-frame px-3 text-ui text-ink";
+const trayCard = "border border-b-0 bg-frame px-3 text-ui text-ink";
 
 /** A card's height, how much of each card behind the front one shows, and how many show at most. */
 const ROW = 32;
@@ -127,7 +127,7 @@ export const Queue = memo(function Queue({
 	const peeks = Math.min(queued.length - 1 + lift, PEEKS);
 	return (
 		<div
-			className="relative mx-2"
+			className="relative z-0 mx-2"
 			style={{ height: (behind ? 0 : ROW) + peeks * PEEK }}
 			onPointerEnter={() => setHovered(true)}
 			onPointerLeave={() => setHovered(false)}
@@ -139,7 +139,7 @@ export const Queue = memo(function Queue({
 			<ol
 				aria-label="Queued messages"
 				// Behind a notice, the last card's hidden lower part runs under it; open, the list lifts clear.
-				style={{ bottom: !behind ? 0 : spread ? 4 : PEEK - ROW }}
+				style={{ bottom: !behind ? 0 : spread ? 6 : PEEK - ROW }}
 				className="absolute inset-x-0 isolate flex flex-col transition-[bottom] duration-200 ease-out motion-reduce:transition-none"
 			>
 				{queued.map((prompt, index) => {

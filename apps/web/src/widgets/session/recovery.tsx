@@ -2,12 +2,11 @@ import { Button } from "@codeworksh/ui";
 import { useBus } from "@codeworksh/widget/view";
 import { useAtomSet } from "@effect/atom-react";
 import { Option, Schema } from "effect";
-import { AlertTriangle, Folder, GitFork } from "lucide-react";
 import { useState } from "react";
 
-import { WorktreeSelector, type WorktreeSelection, worktreeKeys } from "@/components/worktree";
+import type { AlertItem } from "@/components/banner";
+import { CopyPathButton, WorktreeSelector, type WorktreeSelection, worktreeKeys } from "@/components/worktree";
 import { Server } from "../../kernel/rpc";
-import { trayCard } from "./queue";
 import { type Info, Json, type ThreadRef, topics } from "./schema";
 
 const encodeRelink = Schema.encodeSync(Json.Relink);
@@ -29,10 +28,10 @@ export function needsWorktreeRecovery(info: Info): boolean {
 }
 
 /**
- * Explicit 1-click recovery banner shown directly above the session composer whenever the
- * thread's linked worktree is archived or missing on disk. Reuses the shared WorktreeSelector.
+ * Compact single-row controls rendered inside the Worktree Directory Unavailable alert.
+ * Keeps CTAs subtle and on one line so recovery feels calm instead of noisy.
  */
-export function WorktreeRecoveryBanner({
+function WorktreeRecoveryControls({
 	thread,
 	info,
 	onError,
@@ -76,7 +75,7 @@ export function WorktreeRecoveryBanner({
 				.then((res) => Option.getOrUndefined(decodeReply(res.payload)))
 				.catch(() => undefined);
 			if (reply?._tag !== "Done") {
-				onError(reply?.message ?? "Could not relink session to main checkout.");
+				onError(reply?.message ?? "The CodeWork server is not reachable.");
 			}
 		} catch (error) {
 			onError(error instanceof Error ? error.message : "Could not switch branch before relinking.");
@@ -115,70 +114,76 @@ export function WorktreeRecoveryBanner({
 			.catch(() => undefined);
 		setBusy(undefined);
 		if (reply?._tag !== "Done") {
-			onError(reply?.message ?? "Could not relink session to worktree.");
+			onError(reply?.message ?? "The CodeWork server is not reachable.");
 		}
 	};
 
 	const primaryLabel =
-		selection.mode === "local"
-			? "Relink to Main Checkout"
-			: selection.existingDirectory !== undefined
-				? "Relink to Worktree"
-				: "Create Worktree & Relink";
+		selection.mode === "worktree" && selection.existingDirectory === undefined ? "Create & Relink" : "Relink";
 
 	return (
-		<div
-			role="region"
-			aria-label="Worktree recovery"
-			className={`${trayCard} relative mx-2 flex flex-col gap-2.5 rounded-t-lg border-warning/35 bg-warning/8 px-3.5 py-2.5 text-xs`}
-		>
-			<div className="flex items-start gap-2">
-				<AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
-				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-					<span className="font-medium text-ink">Worktree directory is unavailable</span>
-					<span className="truncate text-ink-muted" title={info.directory}>
-						{info.directory ?? "This session's worktree was removed."} Pick a branch or worktree below to continue
-						without losing conversation history.
-					</span>
-				</div>
-			</div>
-			<div className="flex flex-wrap items-center justify-between gap-2 pl-6">
-				<WorktreeSelector
-					directory={hostDir}
-					machineId={info.machineId}
-					projectId={info.project?.id}
-					value={selection}
-					onChange={setSelection}
-					variant="compact"
-					side="top"
-				/>
-				<div className="flex shrink-0 items-center gap-1.5">
-					{selection.mode === "worktree" && (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={busy !== undefined}
-							onClick={() => void relinkToMain()}
-							className="h-7 rounded-md border-edge bg-frame px-2.5 text-xs font-medium text-ink shadow-none hover:bg-selection-hover sm:h-7"
-						>
-							<Folder className="size-3.5 text-ink-muted" aria-hidden />
-							{busy === "main" ? "Relinking…" : "Use main checkout"}
-						</Button>
-					)}
+		<div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
+			<WorktreeSelector
+				directory={hostDir}
+				machineId={info.machineId}
+				projectId={info.project?.id}
+				value={selection}
+				onChange={setSelection}
+				variant="compact"
+				side="top"
+				className="min-w-0 flex-1"
+			/>
+			<div className="flex shrink-0 items-center gap-1">
+				{info.directory !== undefined && (
+					<CopyPathButton path={info.directory} label="Copy unavailable worktree path" className="size-6.5" />
+				)}
+				{selection.mode === "worktree" && (
 					<Button
 						type="button"
-						variant="primary"
-						size="sm"
+						variant="ghost"
+						size="xs"
 						disabled={busy !== undefined}
-						onClick={() => void relinkSelected()}
-						className="h-7 rounded-md px-2.5 text-xs font-medium shadow-none sm:h-7"
+						title="Relink to main checkout"
+						onClick={() => void relinkToMain()}
+						className="h-6.5 rounded-md border border-edge/70 bg-frame/70 px-2 text-2xs font-medium text-ink-muted shadow-none hover:bg-selection hover:text-ink sm:h-6.5"
 					>
-						<GitFork className="size-3.5" aria-hidden />
-						{busy === "primary" ? "Relinking…" : primaryLabel}
+						{busy === "main" ? "Relinking…" : "Main"}
 					</Button>
-				</div>
+				)}
+				<Button
+					type="button"
+					variant="outline"
+					size="xs"
+					disabled={busy !== undefined}
+					onClick={() => void relinkSelected()}
+					className="h-6.5 rounded-md border-warning/35 bg-warning/12 px-2 text-2xs font-medium text-warning-foreground shadow-none hover:bg-warning/20 sm:h-6.5"
+				>
+					{busy === "primary" ? "Relinking…" : primaryLabel}
+				</Button>
 			</div>
 		</div>
 	);
+}
+
+/** Builds a unified ComposerAlertStack item for an unavailable linked worktree. */
+export function buildWorktreeRecoveryAlert({
+	thread,
+	info,
+	onError,
+	onDismiss,
+}: {
+	readonly thread: ThreadRef;
+	readonly info: Info;
+	readonly onError: (message: string | undefined) => void;
+	readonly onDismiss: () => void;
+}): AlertItem | undefined {
+	if (!needsWorktreeRecovery(info)) return undefined;
+	return {
+		id: `worktree-recovery:${info.spaceId}`,
+		title: "Worktree Directory Unavailable",
+		description: "Pick a branch or worktree below to continue without losing history.",
+		tone: "warning",
+		onDismiss,
+		body: <WorktreeRecoveryControls thread={thread} info={info} onError={onError} />,
+	};
 }

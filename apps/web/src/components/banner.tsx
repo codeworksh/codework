@@ -1,15 +1,20 @@
-import { Clock, Download, type LucideIcon as Icon, AlertCircle, AlertTriangle, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, ChevronUp, Clock, Download, type LucideIcon as Icon, X } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
 import { useLast } from "@/hooks/last";
+import { cn } from "@/lib/utils";
 
 /**
- * Something the reader should know before writing more: a short title, and a line only when it adds
- * a fact. `expired` is a state the session is in, not a fault, so it reads neutral rather than red.
+ * Something the reader should know before writing more: a short Title Case heading, and a concise
+ * description only when it adds a fact. `expired` is a state the session is in, not a fault.
  */
 export interface Notice {
 	readonly title: string;
 	readonly description?: string;
 	readonly tone: "error" | "warning" | "info" | "expired";
 	readonly actions?: ReadonlyArray<NoticeAction>;
+	/** Optional compact inline row rendered beneath the alert copy (e.g. worktree recovery controls). */
+	readonly body?: ReactNode;
 }
 
 export interface NoticeAction {
@@ -19,148 +24,273 @@ export interface NoticeAction {
 	readonly onClick: () => void;
 }
 
-const tones: Record<Notice["tone"], { readonly icon: Icon; readonly text: string; readonly surface: string }> = {
-	// Icons distinguish severity without relying on color.
+export interface AlertItem extends Notice {
+	readonly id: string;
+	readonly onDismiss?: () => void;
+}
+
+const tones: Record<
+	Notice["tone"],
+	{
+		readonly icon: Icon;
+		readonly iconClass: string;
+		readonly titleClass: string;
+		readonly surface: string;
+		readonly peekMix: string;
+	}
+> = {
 	error: {
 		icon: AlertCircle,
-		text: "text-ink",
-		surface: "border-input bg-frame",
+		iconClass: "text-destructive",
+		titleClass: "text-destructive-foreground",
+		surface: "border-destructive/25 bg-[color-mix(in_oklab,var(--cw-danger)_5%,var(--cw-frame))]",
+		peekMix: "var(--cw-danger)",
 	},
 	warning: {
 		icon: AlertTriangle,
-		text: "text-ink",
-		surface: "border-input bg-frame",
+		iconClass: "text-warning-foreground",
+		titleClass: "text-warning-foreground",
+		surface: "border-warning/30 bg-[color-mix(in_oklab,var(--cw-warning)_7%,var(--cw-frame))]",
+		peekMix: "var(--cw-warning)",
 	},
 	info: {
 		icon: Download,
-		text: "text-ink-muted",
-		surface: "border-edge bg-frame",
+		iconClass: "text-ink-muted",
+		titleClass: "text-ink",
+		surface: "border-edge bg-frame-top",
+		peekMix: "var(--cw-ink)",
 	},
 	expired: {
 		icon: Clock,
-		text: "text-ink",
-		surface: "border-input bg-frame",
+		iconClass: "text-ink-muted",
+		titleClass: "text-ink",
+		surface: "border-edge bg-frame",
+		peekMix: "var(--cw-ink)",
 	},
 };
 
-/** The tone's surface and border, for a notice set on a surface of its own. */
-export const noticeSurface = (tone: Notice["tone"]) => tones[tone].surface;
+/** Strips raw CLI/git `error:` prefixes and normalizes collapsed newlines for alert descriptions. */
+export function cleanAlertMessage(raw: string): string {
+	const cleaned = raw
+		.replace(/^(?:error|fatal):\s*/i, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	if (cleaned === "") return raw.trim();
+	return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
 
-/**
- * A notice as a card of its own. Dismissible when `onDismiss` is given; a notice about a state
- * clears itself instead. The description is clamped to two lines, whole on hover.
- */
-function NoticeCard({
+/** True when a failure message indicates the local or remote CodeWork server could not be reached. */
+export function isUnreachableMessage(message: string): boolean {
+	return /not reachable|did not answer|not connected/i.test(message);
+}
+
+/** Dense subtle alert card used above composers: Title Case title, text-xs description, optional body/actions, and dismiss cross. */
+function ComposerAlertCard({
 	title,
 	description,
 	tone,
 	actions = [],
+	body,
 	onDismiss,
-}: Notice & { readonly onDismiss?: () => void }) {
-	const { icon: Icon, text, surface } = tones[tone];
+	stackBadge,
+	className,
+}: Notice & {
+	readonly onDismiss?: () => void;
+	readonly stackBadge?: ReactNode;
+	readonly className?: string;
+}) {
+	const { icon: Icon, iconClass, titleClass, surface } = tones[tone];
 	return (
 		<div
 			role="alert"
-			className={`flex items-start gap-2 rounded-xl border ${surface} px-3 py-2 transition-[translate,opacity] duration-180 ease-out starting:translate-y-1 starting:opacity-0`}
+			className={cn("flex flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-xs", surface, className)}
 		>
-			{/* Centered on the title's line, so a two-line description does not pull it down. */}
-			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} strokeWidth={2.25} aria-hidden />
-			<div className="min-w-0 flex-1">
-				<p className="text-ui font-medium text-ink">{title}</p>
-				{description !== undefined && (
-					<p title={description} className="mt-0.5 line-clamp-2 text-xs leading-snug text-ink-muted">
-						{description}
-					</p>
+			<div className="flex items-start gap-2">
+				<Icon className={cn("mt-0.5 size-3.5 shrink-0", iconClass)} strokeWidth={2} aria-hidden />
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center gap-1.5">
+						<p className={cn("min-w-0 truncate text-xs leading-4 font-medium", titleClass)}>{title}</p>
+					</div>
+					{description !== undefined && (
+						<p title={description} className="mt-0.5 line-clamp-2 text-xs leading-4 text-ink-muted">
+							{description}
+						</p>
+					)}
+				</div>
+				{actions.length > 0 && (
+					<div className="flex shrink-0 items-center gap-1 self-start">
+						{actions.map((action) => (
+							<button
+								key={action.label}
+								type="button"
+								disabled={action.disabled}
+								onClick={action.onClick}
+								className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-edge/80 bg-frame/70 px-2 text-2xs font-medium text-ink transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection focus-visible:outline-2 focus-visible:outline-ring motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-55"
+							>
+								{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2} aria-hidden />}
+								{action.label}
+							</button>
+						))}
+					</div>
+				)}
+				{stackBadge}
+				{onDismiss !== undefined && (
+					<button
+						type="button"
+						aria-label={`Dismiss ${title}`}
+						title="Dismiss"
+						onClick={onDismiss}
+						className="-mr-0.5 grid size-5 shrink-0 place-items-center rounded text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:outline-2 focus-visible:outline-ring motion-safe:enabled:active:scale-[0.95]"
+					>
+						<X className="size-3" aria-hidden />
+					</button>
 				)}
 			</div>
-			{actions.map((action) => (
-				<button
-					key={action.label}
-					type="button"
-					disabled={action.disabled}
-					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-md border border-edge px-2 py-0.5 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
-				>
-					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
-					{action.label}
-				</button>
-			))}
-			{onDismiss !== undefined && (
-				<button
-					type="button"
-					aria-label="Dismiss"
-					onClick={onDismiss}
-					className="-mr-1 grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/10 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
-				>
-					<X className="size-3.5" aria-hidden />
-				</button>
-			)}
+			{body !== undefined && <div className="pl-5.5">{body}</div>}
 		</div>
 	);
 }
 
-/**
- * A notice as a line of the conversation, where a reply would be: the tone's icon, the title, and
- * the fact after it, with no box around them. Its dismiss and actions show on hover.
- */
-export function NoticeLine({
-	title,
-	description,
-	tone,
-	actions = [],
-	onDismiss,
-}: Notice & { readonly onDismiss?: () => void }) {
-	const { icon: Icon, text } = tones[tone];
-	return (
-		<div
-			role="alert"
-			className="group flex max-w-full items-start gap-2 text-ui transition-[opacity,translate] duration-180 ease-out starting:translate-y-1 starting:opacity-0"
-		>
-			<Icon className={`mt-0.5 size-3.5 shrink-0 ${text}`} strokeWidth={2.25} aria-hidden />
-			<p className="min-w-0 text-ink-muted">
-				<span className="font-medium text-ink">{title}</span>
-				{description !== undefined && <span> · {description}</span>}
-			</p>
-			{actions.map((action) => (
-				<button
-					key={action.label}
-					type="button"
-					disabled={action.disabled}
-					onClick={action.onClick}
-					className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-xs font-medium text-ink-muted transition-[scale,background-color,color] duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring hover:bg-ink/5 hover:text-ink focus-visible:bg-ink/5 motion-safe:enabled:active:scale-[0.96] disabled:pointer-events-none disabled:opacity-60"
-				>
-					{action.icon !== undefined && <action.icon className="size-3" strokeWidth={2.25} aria-hidden />}
-					{action.label}
-				</button>
-			))}
-			{onDismiss !== undefined && (
-				<button
-					type="button"
-					aria-label="Dismiss"
-					onClick={onDismiss}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color,opacity] duration-150 ease-out hover:bg-ink/10 hover:text-ink focus-visible:opacity-100 motion-safe:enabled:active:scale-[0.96] pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
-				>
-					<X className="size-3.5" aria-hidden />
-				</button>
-			)}
-		</div>
-	);
-}
+/** How many peeking card edges show behind the front alert when > 2 alerts collapse into a playing-card stack. */
+const MAX_STACK_PEEKS = 2;
+const STACK_PEEK_PX = 6;
+const STACK_INSET_PX = 8;
+
+const coarsePointer = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
 /**
- * A notice detached below the composer and out of its flow, so it comes and goes without moving
- * anything. It eases in, and fades out quicker on the last notice it showed.
+ * Smooth, dense alert stack mounted directly above a composer.
+ * - Uses CSS grid-row interpolation (`0fr` ↔ `1fr`) so entering/exiting alerts glide smoothly without jitter.
+ * - Shows 1–2 alerts cleanly stacked.
+ * - When more than 2 alerts are active, collapses into a subtle playing-card deck (peeking top edges behind
+ *   the newest alert) that fans out smoothly on click, hover, or keyboard focus.
  */
-export function NoticeSlot({ notice }: { readonly notice: Notice | undefined }) {
-	const shown = useLast(notice);
-	if (shown === undefined) return null;
+export function ComposerAlertStack({
+	items,
+	className,
+}: {
+	readonly items: ReadonlyArray<AlertItem>;
+	readonly className?: string;
+}) {
+	const [pinnedOpen, setPinnedOpen] = useState(false);
+	const [hovered, setHovered] = useState(false);
+	const [focused, setFocused] = useState(false);
+
+	const active = items.length > 0;
+	// Keep the last non-empty snapshot briefly while grid-rows collapses to 0fr so exit is smooth rather than abrupt.
+	const rendered = useLast(active ? items : undefined) ?? [];
+
+	const stacked = rendered.length > 2;
+	const spread = !stacked || pinnedOpen || hovered || focused || coarsePointer;
+
+	// Reset pin once the stack drops back to <= 2 alerts.
+	if (!stacked && pinnedOpen) setPinnedOpen(false);
+
+	const front = rendered.at(-1);
+	const behind = stacked ? rendered.slice(0, -1) : [];
+	const peekCards = behind.slice(-MAX_STACK_PEEKS);
+
 	return (
 		<div
-			data-shown={notice !== undefined}
-			inert={notice === undefined}
-			className="absolute inset-x-0 top-full z-10 pt-2 transition-[opacity,translate] duration-200 ease-out data-[shown=false]:-translate-y-1 data-[shown=false]:opacity-0 data-[shown=false]:duration-150 data-[shown=false]:ease-out motion-reduce:transition-none"
+			data-open={active}
+			aria-hidden={!active || undefined}
+			inert={!active || undefined}
+			className={cn(
+				"grid transition-[grid-template-rows,opacity,margin] duration-200 ease-out motion-reduce:transition-none",
+				active ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+				className,
+			)}
 		>
-			<NoticeCard {...shown} />
+			<div className="min-h-0 overflow-hidden">
+				{rendered.length > 0 && (
+					<div
+						className="pb-1.5"
+						onPointerEnter={() => {
+							if (stacked) setHovered(true);
+						}}
+						onPointerLeave={() => setHovered(false)}
+						onFocus={() => {
+							if (stacked) setFocused(true);
+						}}
+						onBlur={(event) => {
+							if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+						}}
+					>
+						{stacked && !spread && front !== undefined ? (
+							<div className="relative flex flex-col">
+								{/* Subtle playing-card peeks stacked behind the front alert */}
+								<div
+									aria-hidden
+									style={{ height: peekCards.length * STACK_PEEK_PX }}
+									className="relative w-full"
+								>
+									{peekCards.map((item, idx) => {
+										const depth = peekCards.length - idx;
+										const tone = tones[item.tone];
+										return (
+											<div
+												key={item.id}
+												style={{
+													insetInline: depth * STACK_INSET_PX,
+													top: idx * STACK_PEEK_PX,
+													height: STACK_PEEK_PX + 10,
+													zIndex: idx + 1,
+													backgroundColor: `color-mix(in oklab, ${tone.peekMix} ${4 + depth * 3}%, var(--cw-frame))`,
+												}}
+												className="absolute rounded-t-lg border border-b-0 border-edge/80 transition-[inset,opacity] duration-200 ease-out"
+											/>
+										);
+									})}
+								</div>
+								<div className="relative z-10">
+									<ComposerAlertCard
+										{...front}
+										stackBadge={
+											<button
+												type="button"
+												onClick={() => setPinnedOpen(true)}
+												aria-label={`Show ${behind.length} more alerts`}
+												className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1.5 text-2xs font-medium text-ink-muted tabular-nums transition-colors duration-150 hover:bg-ink/8 hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+											>
+												+{behind.length}
+											</button>
+										}
+									/>
+								</div>
+							</div>
+						) : (
+							<div className="flex flex-col gap-1.5">
+								{rendered.map((item, index) => {
+									const isFront = index === rendered.length - 1;
+									return (
+										<ComposerAlertCard
+											key={item.id}
+											{...item}
+											stackBadge={
+												stacked && isFront && pinnedOpen ? (
+													<button
+														type="button"
+														onClick={() => {
+															setPinnedOpen(false);
+															setHovered(false);
+															setFocused(false);
+														}}
+														aria-label="Collapse alerts"
+														title="Collapse alerts"
+														className="inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-2xs font-medium text-ink-muted transition-colors duration-150 hover:bg-ink/8 hover:text-ink focus-visible:outline-2 focus-visible:outline-ring"
+													>
+														<ChevronUp className="size-3" aria-hidden />
+													</button>
+												) : undefined
+											}
+										/>
+									);
+								})}
+							</div>
+						)}
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }

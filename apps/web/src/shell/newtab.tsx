@@ -5,7 +5,7 @@ import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
-import { NoticeSlot } from "@/components/banner";
+import { type AlertItem, cleanAlertMessage, ComposerAlertStack, isUnreachableMessage } from "@/components/banner";
 import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
@@ -123,6 +123,24 @@ export function NewTabView({
 
 	const canSend = place.kind !== "none" && !isDraftEmpty(query) && !pending && blocked === undefined;
 
+	const alerts: AlertItem[] = [];
+	if (notice !== undefined) {
+		alerts.push({ id: "models-settings", ...notice });
+	}
+	if (cloneNotice !== undefined) {
+		alerts.push({ id: "clone-status", ...cloneNotice });
+	}
+	if (error !== undefined) {
+		const unreachable = isUnreachableMessage(error);
+		alerts.push({
+			id: "create-error",
+			title: unreachable ? "Not Sent" : "Could Not Start Session",
+			description: unreachable ? error : cleanAlertMessage(error),
+			tone: unreachable ? "warning" : "error",
+			onDismiss: () => setError(undefined),
+		});
+	}
+
 	const send = async () => {
 		if (!canSend || place.kind !== "folder") return;
 		const extracted = extractPrompt(query);
@@ -239,12 +257,12 @@ export function NewTabView({
 								</button>
 							)}
 						</div>
-						{error !== undefined && <span className="ml-auto truncate text-2xs text-destructive">{error}</span>}
 					</div>
 				</div>
 
 				{/* Composer */}
 				<div className="relative w-full">
+					<ComposerAlertStack items={alerts} />
 					<Composer
 						autoFocus
 						value={query}
@@ -292,7 +310,6 @@ export function NewTabView({
 							)
 						}
 					/>
-					<NoticeSlot notice={cloneNotice ?? notice} />
 				</div>
 			</div>
 		</div>
