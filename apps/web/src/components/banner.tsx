@@ -35,6 +35,8 @@ export function useDismissibleNotice(id: string, notice: Notice | undefined): Al
 	return { id, ...notice, onDismiss: () => setDismissed(key) };
 }
 
+export const warningSurface = "border-warning/25 bg-[color-mix(in_oklab,var(--cw-warning)_7%,var(--cw-frame))]";
+
 const tones = {
 	error: {
 		icon: AlertCircle,
@@ -44,7 +46,7 @@ const tones = {
 	warning: {
 		icon: AlertTriangle,
 		ink: "text-warning-foreground",
-		surface: "border-warning/25 bg-[color-mix(in_oklab,var(--cw-warning)_7%,var(--cw-frame))]",
+		surface: warningSurface,
 	},
 	info: {
 		icon: Info,
@@ -86,12 +88,13 @@ function ComposerAlertCard({
 	stackBadge,
 }: AlertItem & { readonly stackBadge?: ReactNode }) {
 	const { icon: Icon, ink, surface } = tones[tone];
+	const hasActions = actions !== undefined && actions.length > 0;
 	return (
 		<div
 			role={tone === "info" ? "status" : "alert"}
-			className={cn("mb-1.5 rounded-lg border px-3 py-2 text-xs", surface)}
+			className={cn("@container mb-1.5 rounded-lg border px-3 py-2 text-xs", surface)}
 		>
-			<div className="flex items-start gap-2">
+			<div className="flex flex-wrap items-start gap-2">
 				<Icon className={cn("mt-px size-3.5 shrink-0", ink)} aria-hidden />
 				<div className="min-w-0 flex-1">
 					<p className={cn("truncate text-xs leading-4 font-medium", ink)} title={title}>
@@ -103,19 +106,31 @@ function ComposerAlertCard({
 						</p>
 					)}
 				</div>
-				<div className="-my-1 -mr-1.5 flex shrink-0 items-center gap-1">
-					{actions?.map((action) => (
-						<button
-							key={action.label}
-							type="button"
-							disabled={action.disabled}
-							onClick={action.onClick}
-							className={cn(control, "border border-edge/80 bg-frame/70 px-2 text-ink")}
-						>
-							{action.icon !== undefined && <action.icon className="size-3" aria-hidden />}
-							{action.label}
-						</button>
-					))}
+				{hasActions && (
+					<div className="flex flex-wrap items-center gap-1.5 self-center @max-[420px]:order-last @max-[420px]:w-full @max-[420px]:pl-5.5">
+						{actions.map((action) => (
+							<button
+								key={action.label}
+								type="button"
+								disabled={action.disabled}
+								onClick={action.onClick}
+								className={cn(
+									control,
+									"h-6.5 gap-1.5 border border-ink/15 bg-frame-top px-2 text-xs text-ink shadow-xs/5 hover:border-ink/25 hover:bg-frame",
+								)}
+							>
+								{action.icon !== undefined && <action.icon className="size-3.5 shrink-0" aria-hidden />}
+								{action.label}
+							</button>
+						))}
+					</div>
+				)}
+				<div
+					className={cn(
+						"-my-1 -mr-1.5 flex shrink-0 items-center gap-1",
+						hasActions && "@min-[420px]:self-center",
+					)}
+				>
 					{stackBadge}
 					<button
 						type="button"

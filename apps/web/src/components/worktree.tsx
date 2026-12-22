@@ -24,6 +24,21 @@ import { SegmentedRadioGroup } from "@/settings/controls";
 import { Server } from "../kernel/rpc";
 import { codeworkKey } from "../kernel/servers";
 
+const controlSize = "h-8 w-full min-w-0 shrink-0 rounded-md";
+const settingSize = "@min-[560px]:w-60";
+export const worktreeFieldClass = `${controlSize} px-2 font-mono text-xs placeholder:text-ink-muted/80 sm:text-xs`;
+export const worktreeInputClass = `${worktreeFieldClass} ${settingSize}`;
+const pickerClass = `${controlSize} ${settingSize} inline-flex items-stretch gap-0.5 border border-edge bg-selection p-0.5 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-1 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40`;
+
+const inheritOption = (label: string) => ({
+	value: "inherit" as const,
+	label: (
+		<span title={`Inherit (${label})`}>
+			Inherit<span className="sr-only"> ({label})</span>
+		</span>
+	),
+});
+
 export function WorktreeBasePicker({
 	value,
 	inherited,
@@ -39,13 +54,11 @@ export function WorktreeBasePicker({
 			value={value ?? "inherit"}
 			onChange={(next) => onChange(next === "inherit" ? undefined : next)}
 			options={[
-				...(inherited === undefined
-					? []
-					: [{ value: "inherit" as const, label: `Inherit (${inherited === "head" ? "Head" : "Fresh"})` }]),
+				...(inherited === undefined ? [] : [inheritOption(inherited === "head" ? "Head" : "Fresh")]),
 				{ value: "fresh", label: "Fresh" },
 				{ value: "head", label: "Head" },
 			]}
-			className="inline-flex h-8 w-full shrink-0 items-stretch gap-0.5 rounded-md border border-edge bg-selection p-0.5 @min-[560px]:w-60 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-2 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40"
+			className={pickerClass}
 		/>
 	);
 }
@@ -65,18 +78,11 @@ export function WorktreeDefaultModePicker({
 			value={value ?? "inherit"}
 			onChange={(next) => onChange(next === "inherit" ? undefined : next)}
 			options={[
-				...(inherited === undefined
-					? []
-					: [
-							{
-								value: "inherit" as const,
-								label: `Inherit (${inherited === "worktree" ? "Worktree" : "Checkout"})`,
-							},
-						]),
+				...(inherited === undefined ? [] : [inheritOption(inherited === "worktree" ? "Worktree" : "Checkout")]),
 				{ value: "local", label: inherited === undefined ? "Current Checkout" : "Checkout" },
 				{ value: "worktree", label: inherited === undefined ? "New Worktree" : "Worktree" },
 			]}
-			className="inline-flex h-8 w-full shrink-0 items-stretch gap-0.5 rounded-md border border-edge bg-selection p-0.5 @min-[560px]:w-auto @min-[560px]:min-w-60 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-2 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40"
+			className={pickerClass}
 		/>
 	);
 }
@@ -358,8 +364,8 @@ export function WorktreeSelector({
 	return (
 		<div
 			className={cn(
-				"flex min-w-0 items-center",
-				isTray ? "h-7 w-full justify-between gap-3" : "@container gap-1",
+				"@container flex min-w-0 items-center",
+				isTray ? "h-7 w-full justify-between gap-3" : "gap-1",
 				className,
 			)}
 		>
@@ -368,7 +374,7 @@ export function WorktreeSelector({
 					htmlFor={worktreeToggleId}
 					className={cn(
 						"inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs whitespace-nowrap text-ink-muted transition-colors duration-150 ease-out select-none hover:bg-selection hover:text-ink",
-						isTray ? "-ml-1.5 h-7" : "-ml-1.5 h-6.5",
+						isTray ? "-ml-1.5 h-7 gap-2 font-book" : "-ml-1.5 h-6.5",
 						isWorktree && "text-ink",
 					)}
 				>
@@ -379,7 +385,7 @@ export function WorktreeSelector({
 						onCheckedChange={toggleWorktreeMode}
 						className="[--thumb-size:--spacing(3.25)] focus-visible:ring-ink/35"
 					/>
-					<span className={isTray ? undefined : "@max-[230px]:sr-only"}>
+					<span className="@max-[230px]:sr-only">
 						{!isWorktree ? "Current Checkout" : isExistingWorktree ? "Existing Worktree" : "New Worktree"}
 					</span>
 				</label>
@@ -478,7 +484,7 @@ export function WorktreeSelector({
 
 						<CommandList
 							className={cn(
-								"my-1.5 overflow-x-hidden overflow-y-auto px-1.5 py-0 [scrollbar-gutter:stable] [scrollbar-width:thin]",
+								"my-1.5 overflow-x-hidden overflow-y-auto px-1.5 py-0 scrollbar-gutter-stable scrollbar-thin",
 								isWorktree ? "max-h-42" : "max-h-56",
 							)}
 						>
@@ -549,7 +555,7 @@ export function WorktreeSelector({
 											}
 											setOpen(false);
 										}}
-										className={cn(listRow, selected && "bg-ink/[0.06]")}
+										className={cn(listRow, selected && "bg-ink/6")}
 									>
 										<span className="min-w-0 flex-1" title={entry.name}>
 											<BranchText name={entry.name} />
@@ -576,7 +582,7 @@ export function WorktreeSelector({
 													onChange({ mode: "worktree", existingDirectory: wt.location });
 													setOpen(false);
 												}}
-												className={cn(listRow, selected && "bg-ink/[0.06]")}
+												className={cn(listRow, selected && "bg-ink/6")}
 											>
 												<span className="flex min-w-0 flex-1 items-center gap-1.5" title={name}>
 													<FolderGit2 className="size-3.5 shrink-0 text-ink-muted/75" aria-hidden />

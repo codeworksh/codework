@@ -28,7 +28,7 @@ export interface SettingsSection {
 	readonly label: string;
 	readonly icon: Icon;
 	/** Sidebar heading the section sits under. */
-	readonly group: "Personal" | "Workspace" | "Connectors" | "Application";
+	readonly group: "Personal" | "Workspace" | "Connectors" | "Code" | "Application";
 	/** Only shown for shared workspaces (hidden for the personal local workspace). */
 	readonly sharedOnly?: boolean;
 	/** Needs workspace to be resolved before showing. */
@@ -93,6 +93,14 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
 	},
 	{
+		id: "worktrees",
+		address: "codework://settings/worktrees",
+		label: "Worktrees",
+		icon: GitFork,
+		group: "Code",
+		keywords: ["code", "worktree", "worktrees", "git", "branch", "prefix", "directory", "setup", "archive", "hooks"],
+	},
+	{
 		id: "appearance",
 		address: "codework://settings/appearance",
 		label: "Appearance",
@@ -117,14 +125,6 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 			"catppuccin",
 			"tokyo night",
 		],
-	},
-	{
-		id: "worktrees",
-		address: "codework://settings/worktrees",
-		label: "Worktrees",
-		icon: GitFork,
-		group: "Application",
-		keywords: ["worktree", "worktrees", "git", "branch", "prefix", "directory", "setup", "archive", "hooks"],
 	},
 	{
 		id: "connect",

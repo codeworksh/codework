@@ -3,15 +3,18 @@ import { Input, MiddleTruncate, Switch } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { AlertTriangle, ChevronDown, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, BrushCleaning, ChevronDown, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useContext, useId, useState } from "react";
 import { toast } from "sonner";
 
+import { warningSurface } from "@/components/banner";
 import {
 	branchesOf,
 	CopyPathButton,
 	WorktreeBasePicker,
 	WorktreeDefaultModePicker,
+	worktreeFieldClass as field,
+	worktreeInputClass,
 	worktreeKeys,
 	worktreePreviewBranch,
 	worktreesOf,
@@ -25,10 +28,12 @@ const createWorktree = Server.mutation("worktree.create");
 const removeWorktree = Server.mutation("worktree.remove");
 
 const button =
-	"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none transition-[background-color,scale,opacity] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-1 focus-visible:ring-offset-frame motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50";
-const btnClass = `${button} border border-edge text-ink hover:bg-ink/6`;
+	"inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium whitespace-nowrap outline-none transition-[background-color,border-color,color,scale,opacity] duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ink/40 focus-visible:ring-offset-1 focus-visible:ring-offset-frame motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50";
+const btnClass = cn(
+	button,
+	"border-edge bg-frame-top/70 text-ink-secondary hover:border-ink/20 hover:bg-selection hover:text-ink",
+);
 const primaryBtnClass = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
-const field = "h-8 w-full min-w-0 rounded-md px-2 font-mono text-xs placeholder:text-ink-muted/80 sm:text-xs";
 
 /** Project-level worktrees management + `.codework/settings.jsonc` worktree overrides. */
 export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: string; readonly hostDir: string }) {
@@ -237,17 +242,22 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 					count={entries.length}
 					description="Isolated Git checkouts for parallel sessions"
 					action={
-						<div className="flex items-center gap-1.5 pr-2">
-							{cleanable.length > 0 && (
+						<div className="flex shrink-0 items-center gap-1.5 pr-2">
+							{(cleaning || cleanable.length > 0) && (
 								<button
 									type="button"
 									disabled={cleaning || refreshing}
 									onClick={() => void handleCleanUnused()}
 									title="Remove clean worktrees with no sessions and prune missing ones"
-									className={btnClass}
+									className={cn(btnClass, "@max-[480px]:w-7 @max-[480px]:px-0")}
 								>
-									<Trash2 className="size-3" aria-hidden />
-									<span>{cleaning ? "Cleaning…" : "Clean Unused"}</span>
+									<BrushCleaning className="size-3.5 text-ink-muted" aria-hidden />
+									<span className="grid @max-[480px]:sr-only">
+										<span className={cn("col-start-1 row-start-1", cleaning && "invisible")}>
+											Clean Unused
+										</span>
+										{cleaning && <span className="col-start-1 row-start-1">Cleaning…</span>}
+									</span>
 								</button>
 							)}
 							<button
@@ -256,19 +266,20 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 								onClick={() => void handleRefresh()}
 								aria-label="Refresh Worktrees"
 								title="Refresh Worktrees"
-								className={btnClass}
+								className={cn(btnClass, "@max-[600px]:w-7 @max-[600px]:px-0")}
 							>
-								<RefreshCw className="size-3" aria-hidden />
-								<span className="hidden @min-[480px]:inline">Refresh</span>
+								<RefreshCw className="size-3.5 text-ink-muted" aria-hidden />
+								<span className="hidden @min-[600px]:inline">Refresh</span>
 							</button>
 							<button
 								type="button"
 								aria-expanded={creating}
 								onClick={() => setCreating((prev) => !prev)}
-								className={creating ? btnClass : primaryBtnClass}
+								title="New Worktree"
+								className={cn(creating ? btnClass : primaryBtnClass, "@max-[380px]:w-7 @max-[380px]:px-0")}
 							>
 								<Plus className="size-3.5" aria-hidden />
-								New Worktree
+								<span className="@max-[380px]:sr-only">New Worktree</span>
 							</button>
 						</div>
 					}
@@ -359,7 +370,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 									<button type="button" onClick={() => setCreating(false)} className={btnClass}>
 										Cancel
 									</button>
-									<button type="submit" disabled={submittingCreate} className={primaryBtnClass}>
+									<button type="submit" disabled={submittingCreate} className={`${primaryBtnClass} min-w-30`}>
 										{submittingCreate ? "Creating…" : "Create Worktree"}
 									</button>
 								</div>
@@ -376,41 +387,48 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						entries.map((entry) => {
 							const confirming = confirmRemove?.location === entry.location ? confirmRemove : undefined;
 							const busy = removing === entry.location;
+							const sessions = entry.sessionCount;
+							const showSessions = sessions !== undefined && (entry.main ? sessions > 0 : !entry.prunable);
 							return (
 								<div key={entry.location} className="flex flex-col">
 									<Row
 										title={
 											<>
 												{entry.main ? (
-													<GitBranch className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+													<GitBranch
+														className="size-3.5 shrink-0 text-ink-muted @max-[380px]:mt-px @max-[380px]:self-start"
+														aria-hidden
+													/>
 												) : (
 													<GitFork className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 												)}
-												<span className="flex min-w-0 items-center font-mono text-xs">
+												<span
+													className={cn(
+														"flex min-w-0 items-center gap-x-2 gap-y-0.5",
+														entry.main && "@max-[380px]:flex-wrap",
+													)}
+												>
 													<MiddleTruncate
 														value={entry.branch ?? entry.head?.slice(0, 7) ?? "Detached HEAD"}
+														className={cn("font-mono text-xs", entry.main && "@max-[380px]:basis-full")}
 													/>
+													{entry.main && <Tag>Main Checkout</Tag>}
+													{!entry.main && entry.prunable && (
+														<span className="shrink-0 text-2xs font-medium text-warning-foreground">
+															Missing on Disk
+														</span>
+													)}
+													{showSessions && (
+														<span className="inline-flex shrink-0 items-center gap-2 text-2xs text-ink-muted tabular-nums">
+															<span aria-hidden className="size-0.5 rounded-full bg-ink-muted/60" />
+															{sessions === 0
+																? "Unused"
+																: sessions === 1
+																	? "1 session"
+																	: `${sessions} sessions`}
+														</span>
+													)}
 												</span>
-												{entry.main && <Tag>Main Checkout</Tag>}
-												{!entry.main && entry.prunable && (
-													<span className="shrink-0 text-2xs font-medium text-warning-foreground">
-														Missing on Disk
-													</span>
-												)}
-												{!entry.main && !entry.prunable && entry.sessionCount !== undefined && (
-													<span className="shrink-0 text-2xs text-ink-muted tabular-nums">
-														{entry.sessionCount === 0
-															? "Unused"
-															: entry.sessionCount === 1
-																? "1 session"
-																: `${entry.sessionCount} sessions`}
-													</span>
-												)}
-												{entry.main && entry.sessionCount !== undefined && entry.sessionCount > 0 && (
-													<span className="shrink-0 text-2xs text-ink-muted tabular-nums">
-														{entry.sessionCount === 1 ? "1 session" : `${entry.sessionCount} sessions`}
-													</span>
-												)}
 											</>
 										}
 										description={
@@ -443,15 +461,17 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 										</div>
 									</Row>
 									{confirming !== undefined && (
-										<div className="flex flex-col gap-2 border-t border-warning/30 bg-[color-mix(in_oklab,var(--cw-warning)_7%,var(--cw-frame))] px-4 py-2.5 text-xs">
-											<div className="flex items-start gap-2 text-ink">
-												<AlertTriangle
-													className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
-													aria-hidden
-												/>
-												<span className="min-w-0 flex-1 text-ink-muted">{confirming.reason}</span>
-											</div>
-											<div className="flex flex-wrap items-center justify-between gap-2 pl-5.5">
+										<div
+											className={cn(
+												"grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-2.5 border-t px-4 py-3 text-xs leading-4",
+												warningSurface,
+											)}
+										>
+											<AlertTriangle className="mt-px size-3.5 text-warning-foreground" aria-hidden />
+											<span className="text-pretty wrap-anywhere text-ink-secondary">
+												{confirming.reason}
+											</span>
+											<div className="col-start-2 flex flex-wrap items-center gap-2">
 												<label
 													htmlFor={deleteBranchId}
 													className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
@@ -467,7 +487,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 													/>
 													<span>Also Delete Local Branch</span>
 												</label>
-												<div className="flex items-center gap-1.5">
+												<div className="ml-auto flex flex-wrap justify-end gap-1.5">
 													<button
 														type="button"
 														onClick={() => setConfirmRemove(undefined)}
@@ -485,7 +505,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 																confirming.deleteBranch,
 															)
 														}
-														className={`${button} bg-destructive font-medium text-destructive-ink hover:bg-destructive/90`}
+														className={`${button} bg-destructive text-destructive-ink hover:bg-destructive/90`}
 													>
 														{confirming.mode === "force" ? "Force Remove" : "Remove Worktree"}
 													</button>
@@ -518,14 +538,26 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						onCommit={(next) => void updateWorktreeKey("branchPrefix", next === "" ? undefined : next)}
 					/>
 				</Row>
-				<Row wrap title="Default Mode" description="Start new sessions in the current checkout or a new worktree.">
+				<Row
+					wrap
+					title="Default Mode"
+					description={`Machine default for new sessions: ${inherited?.defaultMode === "worktree" ? "New Worktree" : "Current Checkout"}.`}
+				>
 					<WorktreeDefaultModePicker
 						value={defaultModeValue}
 						inherited={inherited?.defaultMode ?? "local"}
 						onChange={(next) => void updateWorktreeKey("defaultMode", next)}
 					/>
 				</Row>
-				<Row wrap title="Default Base" description="Fresh uses the default branch. Head uses the current commit.">
+				<Row
+					wrap
+					title="Default Base"
+					description={
+						inherited?.baseRef === "head"
+							? "Fresh: default branch. Head (machine default): current commit."
+							: "Fresh (machine default): default branch. Head: current commit."
+					}
+				>
 					<WorktreeBasePicker
 						value={baseRefValue}
 						inherited={inherited?.baseRef ?? "fresh"}
@@ -614,7 +646,7 @@ function TextSetting({
 					setDraft(value);
 				}
 			}}
-			className={`${field} @min-[560px]:w-60`}
+			className={worktreeInputClass}
 		/>
 	);
 }

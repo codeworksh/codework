@@ -1,7 +1,7 @@
 import type { WorktreeBaseRef, WorktreeDefaultMode } from "@codeworksh/contract";
 import { useId } from "react";
 
-import { WorktreeBasePicker, WorktreeDefaultModePicker } from "@/components/worktree";
+import { WorktreeBasePicker, WorktreeDefaultModePicker, worktreeInputClass as inputClass } from "@/components/worktree";
 import { asRecord, SettingsMachine, useSettingsFile, useSettingsSet, useTilde } from "../widgets/session/config";
 import { Group, Page, Row, SavingInput, Section } from "./blocks";
 
@@ -17,9 +17,6 @@ export function WorktreesSettings() {
 		</SettingsMachine.Provider>
 	);
 }
-
-const inputClass =
-	"h-8 w-full rounded-md px-2 font-mono text-xs placeholder:text-ink-muted/80 sm:text-xs @min-[560px]:w-60";
 
 function Content() {
 	const settings = useSettingsFile(undefined, "settings");
