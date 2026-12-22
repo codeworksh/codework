@@ -12,7 +12,41 @@ const Forked = Schema.Struct({ thread: ThreadInfo, text: Schema.optional(Schema.
 
 export default Runtime.handler(
 	Cmd.commands.thread.commands.fork,
-	Effect.fn("CLI.thread.fork")(function* ({ session, thread, at, before, json, server }) {
+	Effect.fn("CLI.thread.fork")(function* ({
+		session,
+		thread,
+		at,
+		before,
+		worktree,
+		worktreeName,
+		base,
+		branch,
+		startFromRemote,
+		attachExisting,
+		json,
+		server,
+	}) {
+		if (
+			!worktree &&
+			(Option.isSome(worktreeName) ||
+				Option.isSome(base) ||
+				Option.isSome(branch) ||
+				startFromRemote ||
+				attachExisting)
+		) {
+			return yield* new InvalidInputError({
+				message: "--worktree-name, --base, --branch, --start-from-remote, and --attach-existing require --worktree",
+			});
+		}
+		const worktreeSpec = worktree
+			? {
+					...(Option.isNone(base) ? {} : { baseRef: base.value }),
+					...(Option.isNone(branch) ? {} : { branch: branch.value }),
+					...(Option.isNone(worktreeName) ? {} : { name: worktreeName.value }),
+					...(startFromRemote ? { startFromRemote: true } : {}),
+					...(attachExisting ? { attachExisting: true } : {}),
+				}
+			: undefined;
 		const id = yield* sessionId(session);
 		const program = Effect.gen(function* () {
 			const point = Option.isSome(at)
@@ -29,6 +63,7 @@ export default Runtime.handler(
 				sessionId: id,
 				...(threadId === undefined ? {} : { threadId }),
 				...point,
+				...(worktreeSpec === undefined ? {} : { worktree: worktreeSpec }),
 			});
 			if (json) return yield* writeJson(Forked, forked);
 			yield* writeOut(`${forked.thread.id}\n`);

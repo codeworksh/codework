@@ -56,6 +56,10 @@ export interface Interface {
 	readonly call: (input: CallInput) => Effect.Effect<unknown, DaemonCallError>;
 	/** The last event of each of `types` every space daemon published, for a client that subscribes now. */
 	readonly last: (types: ReadonlySet<string>) => ReadonlyArray<EventSchema.Payload>;
+	/** Immediately stop any running daemon instance for `spaceId` (e.g. before removing a worktree). */
+	readonly stopSpace: (spaceId: string) => Effect.Effect<void>;
+	/** Mark every running daemon's background work for `spaceId` so status updates immediately (e.g. after branch checkout). */
+	readonly refreshSpace: (spaceId: string) => Effect.Effect<void>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@codeworksh/harness/daemon/host/Service") {}
@@ -594,6 +598,26 @@ export const layer = (options: Options) =>
 
 			const last: Interface["last"] = (types) => [...lastEvents.values()].filter((event) => types.has(event.type));
 
-			return Service.of({ call, last });
+			const stopSpace: Interface["stopSpace"] = Effect.fn("DaemonHost.stopSpace")(function* (spaceId: string) {
+				const instance = instances.get(spaceId);
+				if (instance === undefined) return;
+				if (instance.idle !== undefined) {
+					yield* Fiber.interrupt(instance.idle);
+					instance.idle = undefined;
+				}
+				yield* stop(instance);
+			});
+
+			const refreshSpace: Interface["refreshSpace"] = Effect.fn("DaemonHost.refreshSpace")(function* (
+				spaceId: string,
+			) {
+				const instance = instances.get(spaceId);
+				if (instance === undefined) return;
+				for (const running of instance.plugins.values()) {
+					for (const work of running.works) yield* work.mark;
+				}
+			});
+
+			return Service.of({ call, last, stopSpace, refreshSpace });
 		}),
 	);

@@ -8,6 +8,11 @@
 				"maxRetries": 3,
 				"baseDelayMs": 2000,
 				"maxDelayMs": 60000
+			},
+			"worktree": {
+				"directory": "<home>/worktrees",
+				"branchPrefix": "codework",
+				"baseRef": "fresh"
 			}
 		}
 	},
@@ -83,6 +88,11 @@
 				"maxRetries": 3,
 				"baseDelayMs": 2000,
 				"maxDelayMs": 60000
+			},
+			"worktree": {
+				"directory": "<home>/worktrees",
+				"branchPrefix": "codework",
+				"baseRef": "fresh"
 			}
 		}
 	},

@@ -316,9 +316,21 @@ export const load = Effect.fn("Settings.load")(function* (options: Options & { r
 		for (const path of group) {
 			const result = yield* Effect.result(attempt(path));
 			if (Result.isSuccess(result)) {
-				const { models: entries, server, ...patch } = anchor(result.success, path);
-				// A project must not say which proxy its machine believes: `server` is the user layer's alone.
-				settings = merge(settings, patch, layer === 0 ? { server } : undefined);
+				const { models: entries, server, worktree, ...patch } = anchor(result.success, path);
+				// A project must not say which proxy its machine believes (`server`) or where on the host
+				// worktrees are written (`worktree.directory`): both are the user layer's alone.
+				const scopedWorktree =
+					worktree === undefined
+						? undefined
+						: layer === 0
+							? worktree
+							: (({ directory: _ignored, ...rest }) => rest)(worktree);
+				settings = merge(
+					settings,
+					patch,
+					layer === 0 ? { server } : undefined,
+					scopedWorktree === undefined ? undefined : { worktree: scopedWorktree },
+				);
 				if (entries !== undefined) models = [...models, ...entries.map((entry) => ({ entry, file: path }))];
 				// Each entry keeps the file that declared it: it is what anchors a relative path,
 				// what `plugin list` names, and what the missing-plugin diagnostic points at.

@@ -1,11 +1,18 @@
 import type { Model } from "@codeworksh/aikit";
+import { WorktreeError, type WorktreeCreateSpec } from "@codeworksh/schema/worktree";
 import { DateTime, Effect, Option, Stream } from "effect";
+import { SqlClient } from "effect/sql";
 import * as Control from "../control.ts";
+import * as Store from "../db/store.ts";
 import * as Event from "../event/event.ts";
 import * as EventList from "../event/list.ts";
 import type { EventSchema } from "../event/schema.ts";
+import * as Global from "../global.ts";
+import type { Error as LocationError } from "../location/error.ts";
 import * as Location from "../location/location.ts";
+import * as Project from "../project/project.ts";
 import * as SandboxController from "../sandbox/control.ts";
+import type { SandboxMountError, SandboxReadError } from "../sandbox/errors.ts";
 import { SandboxInstance as SandboxInstanceSchema } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import type { ProjectSchema } from "../project/schema.ts";
@@ -14,6 +21,8 @@ import * as SessionMessageSchema from "../session/message/schema.ts";
 import type { Delivery } from "../session/prompt/schema.ts";
 import * as PromptSchema from "../session/prompt/schema.ts";
 import * as SessionRuntime from "../session/runtime.ts";
+import * as Settings from "../settings/settings.ts";
+import { SpaceSchema } from "../space/schema.ts";
 import type { ThreadRow } from "../db/schema.sql.ts";
 import * as Document from "../document/document.ts";
 import * as DocumentSchema from "../document/schema.ts";
@@ -24,6 +33,7 @@ import * as Thread from "../thread/thread.ts";
 import * as State from "../state/state.ts";
 import { rooted } from "../util/path.ts";
 import type { Info as SandboxInfo } from "./sandbox.ts";
+import * as Worktree from "./worktree.ts";
 
 export interface ModelConfig {
 	readonly provider: string;
@@ -67,6 +77,12 @@ export interface CreateInput extends RuntimeInput {
 	readonly hostDir?: string;
 	/** Names the session's project if this creates it; an existing project keeps its name. */
 	readonly project?: { readonly name: string };
+	/** Option 1 (Worktree OFF): switch the target checkout to this branch before creating the session. */
+	readonly branch?: string;
+	/** Optional base ref when creating a new local branch in Option 1 (ignored if branch already exists). */
+	readonly baseRef?: string;
+	/** Option 2 (Worktree ON): create a new worktree and start the session inside it. */
+	readonly worktree?: WorktreeCreateSpec;
 }
 
 export interface AttachInput extends RuntimeInput {
@@ -81,6 +97,8 @@ export interface RelinkInput {
 	readonly threadId?: ThreadSchema.ID;
 	readonly sandbox?: SandboxInfo;
 	readonly directory?: string;
+	/** Create a new worktree in the target environment and relink the session/thread to it. */
+	readonly worktree?: WorktreeCreateSpec;
 }
 
 interface PromptOptions {
@@ -189,7 +207,21 @@ export interface Usage {
 export interface ForkInput {
 	readonly entryId: string;
 	readonly mode?: "at" | "before";
+	/** Optional worktree to create and place the forked thread into (default: inherit parent placement). */
+	readonly worktree?: WorktreeCreateSpec;
 }
+
+export type ForkHandleError =
+	| Thread.ThreadNotFoundError
+	| Thread.ForkError
+	| SessionStore.SessionNotFoundError
+	| SessionStore.SessionLinkedSpaceNotFoundError
+	| SessionStore.RelinkError
+	| SandboxMountError
+	| SandboxReadError
+	| LocationError
+	| WorktreeError
+	| Settings.SettingsError;
 
 export interface ThreadHandle {
 	readonly id: ThreadSchema.ID;
@@ -207,10 +239,7 @@ export interface ThreadHandle {
 	/** A new thread cut at a committed entry of this one's line; `text` refills the editor for `before`. */
 	readonly fork: (
 		input: ForkInput,
-	) => Effect.Effect<
-		{ readonly thread: ThreadHandle; readonly text?: string },
-		Thread.ThreadNotFoundError | Thread.ForkError
-	>;
+	) => Effect.Effect<{ readonly thread: ThreadHandle; readonly text?: string }, ForkHandleError>;
 	/** Live notifications of this thread. Use Event.log for durable replay. */
 	readonly events: () => Stream.Stream<EventSchema.Payload, Event.SubscriptionOverflowError>;
 	/** The thread's line: inherited entries through the fork point, then its own. */
@@ -401,9 +430,90 @@ const makeThread = Effect.fn("Session.makeThread")(function* (sessionId: Session
 		| Event.Service
 		| SandboxController.Controller
 	>();
+	const settingsOpt = yield* Effect.serviceOption(Settings.Service);
+	const globalOpt = yield* Effect.serviceOption(Global.Service);
+	const sqlOpt = yield* Effect.serviceOption(SqlClient.SqlClient);
+	const storeOpt = yield* Effect.serviceOption(Store.Service);
+	const sessions = yield* SessionStore.Service;
 	const threads = yield* Thread.Service;
 	const control = yield* Control.Service;
 	const events = yield* Event.Service;
+	const sandboxes = yield* SandboxController.Controller;
+
+	const forkWithWorktree = (
+		input: ForkInput,
+	): Effect.Effect<{ readonly thread: ThreadHandle; readonly text?: string }, ForkHandleError> => {
+		if (Option.isNone(settingsOpt) || Option.isNone(globalOpt) || Option.isNone(sqlOpt) || Option.isNone(storeOpt)) {
+			return Effect.fail(
+				new WorktreeError({
+					operation: "create",
+					message: "Worktree fork requires full harness services (Settings, Global, SqlClient, Store).",
+				}),
+			);
+		}
+		return Effect.gen(function* () {
+			yield* threads.checkFork({
+				threadId: id,
+				entryId: input.entryId,
+				...(input.mode === undefined ? {} : { mode: input.mode }),
+			});
+			const sessionRow = yield* sessions.get(sessionId);
+			if (Option.isNone(sessionRow)) {
+				return yield* new SessionStore.SessionNotFoundError({ sessionId });
+			}
+			const placement = yield* sessions.placement(id);
+			if (Option.isNone(placement)) {
+				return yield* new SessionStore.SessionLinkedSpaceNotFoundError({ sessionId });
+			}
+			const parentEnv = placement.value.space.env;
+			const sandboxInfo =
+				parentEnv === SandboxInstanceSchema.ID.local
+					? undefined
+					: Option.getOrUndefined(yield* sandboxes.get(parentEnv));
+			const sourceDir =
+				(yield* Project.primaryCheckout(placement.value.space.projectId, parentEnv).pipe(
+					Effect.orElseSucceed(() => undefined),
+				)) ?? placement.value.space.location;
+			const hostDir = Option.getOrUndefined(sessionRow.value.hostDir);
+			const created = yield* Worktree.create({
+				directory: sourceDir,
+				...(hostDir === undefined ? {} : { hostDir }),
+				...(sandboxInfo === undefined ? {} : { sandbox: sandboxInfo }),
+				...input.worktree,
+			});
+			const forked = yield* Effect.gen(function* () {
+				const result = yield* threads.fork({
+					threadId: id,
+					entryId: input.entryId,
+					...(input.mode === undefined ? {} : { mode: input.mode }),
+				});
+				const forkedId = ThreadSchema.ID.make(result.thread.id);
+				yield* sessions.relink({
+					sessionId,
+					threadId: forkedId,
+					spaceId: SpaceSchema.ID.make(created.spaceId),
+					directory: created.directory,
+				});
+				return result;
+			}).pipe(
+				Effect.tapCause(() =>
+					Worktree.rollback({
+						...(sandboxInfo === undefined ? {} : { sandbox: sandboxInfo }),
+						created,
+					}),
+				),
+			);
+			const thread = yield* makeThread(sessionId, ThreadSchema.ID.make(forked.thread.id));
+			return { thread, ...(forked.text === undefined ? {} : { text: forked.text }) };
+		}).pipe(
+			Effect.provideService(Settings.Service, settingsOpt.value),
+			Effect.provideService(Global.Service, globalOpt.value),
+			Effect.provideService(SqlClient.SqlClient, sqlOpt.value),
+			Effect.provideService(Store.Service, storeOpt.value),
+			Effect.provideContext(context),
+		);
+	};
+
 	const handle: ThreadHandle = {
 		id,
 		sessionId,
@@ -420,14 +530,19 @@ const makeThread = Effect.fn("Session.makeThread")(function* (sessionId: Session
 		interrupt: () => control.interrupt(id, { awaitSettlement: true }),
 		configure: (input) => choose(sessionId, id, input).pipe(Effect.provideContext(context)),
 		fork: (input) =>
-			threads.fork({ threadId: id, ...input }).pipe(
-				Effect.flatMap((forked) =>
-					makeThread(sessionId, ThreadSchema.ID.make(forked.thread.id)).pipe(
-						Effect.provideContext(context),
-						Effect.map((thread) => ({ thread, ...(forked.text === undefined ? {} : { text: forked.text }) })),
+			input.worktree !== undefined
+				? forkWithWorktree(input)
+				: threads.fork({ threadId: id, ...input }).pipe(
+						Effect.flatMap((forked) =>
+							makeThread(sessionId, ThreadSchema.ID.make(forked.thread.id)).pipe(
+								Effect.provideContext(context),
+								Effect.map((thread) => ({
+									thread,
+									...(forked.text === undefined ? {} : { text: forked.text }),
+								})),
+							),
+						),
 					),
-				),
-			),
 		events: () =>
 			events
 				.subscribe()
@@ -473,11 +588,66 @@ const makeHandle = Effect.fn("Session.makeHandle")(function* (id: SessionSchema.
 });
 
 export const create = Effect.fn("Session.create")(function* (input: CreateInput = {}) {
+	if (input.branch !== undefined && input.worktree !== undefined) {
+		return yield* new WorktreeError({
+			operation: "create",
+			message: "Cannot combine top-level `branch` with `worktree`; set `worktree.branch` instead.",
+		});
+	}
+	if (input.baseRef !== undefined && input.branch === undefined && input.worktree === undefined) {
+		return yield* new WorktreeError({
+			operation: "create",
+			message: "`baseRef` requires either `branch` or `worktree`.",
+		});
+	}
+
 	const sessions = yield* SessionStore.Service;
 	const runtime = yield* SessionRuntime.Service;
 	const sandboxes = yield* SandboxController.Controller;
 	const id = SessionSchema.ID.create();
 	const sandboxId = input.sandbox?.id ?? SandboxInstanceSchema.ID.local;
+
+	if (input.worktree !== undefined) {
+		const sourceDir = input.directory ?? (yield* sandboxes.resolveCwd(sandboxId));
+		const created = yield* Worktree.create({
+			directory: sourceDir,
+			...(input.hostDir === undefined ? {} : { hostDir: input.hostDir }),
+			...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+			...(input.project === undefined ? {} : { project: input.project }),
+			...input.worktree,
+		});
+		return yield* Effect.gen(function* () {
+			yield* sessions.create({
+				id,
+				spaceId: SpaceSchema.ID.make(created.spaceId),
+				directory: created.directory,
+				...(input.title === undefined ? {} : { title: input.title }),
+				// Keep hostDir anchored to the primary checkout, never rewritten to the worktree path.
+				...(input.hostDir === undefined ? {} : { hostDir: declaredHostDir(input.hostDir) }),
+				agent: DocumentSchema.applyAgentChange({}, chosen(input)),
+			});
+			yield* runtime.set(id, runtimeBindings(input));
+			return yield* makeHandle(id).pipe(Effect.orDie);
+		}).pipe(
+			Effect.tapCause(() =>
+				Worktree.rollback({
+					...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+					created,
+				}),
+			),
+		);
+	}
+
+	if (input.branch !== undefined) {
+		const targetDir = input.directory ?? (yield* sandboxes.resolveCwd(sandboxId));
+		yield* Worktree.checkout({
+			directory: targetDir,
+			branch: input.branch,
+			...(input.baseRef === undefined ? {} : { startPoint: input.baseRef }),
+			...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+		});
+	}
+
 	// Mount, then resolve the cwd into its space. The mount is
 	// what makes the directory mean anything, so resolution happens inside it.
 	const location = yield* sandboxes.withMount(
@@ -550,6 +720,67 @@ export const relink = Effect.fn("Session.relink")(function* (input: RelinkInput)
 	const sessions = yield* SessionStore.Service;
 	const sandboxes = yield* SandboxController.Controller;
 	const sandboxId = input.sandbox?.id ?? SandboxInstanceSchema.ID.local;
+
+	if (input.worktree !== undefined) {
+		const sessionRow = yield* sessions.get(input.sessionId);
+		if (Option.isNone(sessionRow)) {
+			return yield* new SessionStore.SessionNotFoundError({ sessionId: input.sessionId });
+		}
+		const project = yield* sessions.project(input.sessionId);
+		if (Option.isNone(project)) {
+			return yield* new SessionStore.SessionLinkedSpaceNotFoundError({ sessionId: input.sessionId });
+		}
+		const sourceDir =
+			input.directory ??
+			(yield* Project.primaryCheckout(project.value.id, sandboxId).pipe(Effect.orElseSucceed(() => undefined)));
+		if (sourceDir === undefined) {
+			return yield* new WorktreeError({
+				operation: "create",
+				message:
+					"No active primary checkout found for this project in the target environment to create a worktree from.",
+			});
+		}
+		const hostDir = Option.getOrUndefined(sessionRow.value.hostDir);
+		const created = yield* Worktree.create({
+			directory: sourceDir,
+			...(hostDir === undefined ? {} : { hostDir }),
+			...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+			...input.worktree,
+		});
+		return yield* sandboxes
+			.withMount(
+				sandboxId,
+				Effect.gen(function* () {
+					const rebased = yield* sessions.rebase({
+						sessionId: input.sessionId,
+						...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+						to: created.directory,
+					});
+					const fs = yield* SandboxIO.FileSystem;
+					const directory =
+						Option.isSome(rebased) && (yield* fs.exists(rebased.value).pipe(Effect.orElseSucceed(() => false)))
+							? rebased.value
+							: created.directory;
+					yield* sessions.relink({
+						sessionId: input.sessionId,
+						...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+						spaceId: SpaceSchema.ID.make(created.spaceId),
+						directory,
+					});
+					return yield* makeHandle(input.sessionId);
+				}),
+				{ cwd: created.directory },
+			)
+			.pipe(
+				Effect.tapCause(() =>
+					Worktree.rollback({
+						...(input.sandbox === undefined ? {} : { sandbox: input.sandbox }),
+						created,
+					}),
+				),
+			);
+	}
+
 	return yield* sandboxes.withMount(
 		sandboxId,
 		Effect.gen(function* () {

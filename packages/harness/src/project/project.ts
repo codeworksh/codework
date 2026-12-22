@@ -275,6 +275,30 @@ export const mainCheckout = Effect.fn("Project.mainCheckout")(function* (project
 	return rows[0]?.location;
 });
 
+/**
+ * A project's active primary (or copy/plain) checkout in a specific `env` (host or remote sandbox).
+ * Used when creating a worktree for a relink or fork in either local or remote environments.
+ */
+export const primaryCheckout = Effect.fn("Project.primaryCheckout")(function* (
+	projectId: string,
+	env: SandboxInstance.ID,
+) {
+	const sql = yield* SqlClient.SqlClient;
+	const found = yield* sql<{ id: string }>`SELECT id FROM project WHERE id = ${projectId}`.pipe(Effect.orDie);
+	if (found.length === 0) return yield* new ProjectNotFoundError({ projectId });
+	const column = SandboxInstance.toColumn(env);
+	const rows = yield* sql<{ location: string }>`
+		SELECT location FROM space
+		WHERE project_id = ${projectId}
+			AND env IS ${column}
+			AND kind IN ('primary', 'copy', 'plain')
+			AND status = 'active'
+		ORDER BY CASE kind WHEN 'primary' THEN 0 WHEN 'copy' THEN 1 ELSE 2 END, created_at ASC
+		LIMIT 1
+	`.pipe(Effect.orDie);
+	return rows[0]?.location;
+});
+
 /** An active space by its id: its folder and the sandbox it is in (`null` for the host). */
 export const space = Effect.fn("Project.space")(function* (spaceId: string) {
 	const sql = yield* SqlClient.SqlClient;

@@ -1,0 +1,10 @@
+{
+	"initialBranch": "main",
+	"switchedBranch": "feature/one",
+	"wt1Branch": "cw/add-search",
+	"wt2Branch": "feat/custom-slash",
+	"hostDirAnchored": true,
+	"relinkedHistoryCount": 1,
+	"finalWorktreeCount": 1,
+	"finalMainOnly": true
+}

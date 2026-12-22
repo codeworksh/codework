@@ -5,9 +5,10 @@ import * as IpNetwork from "effect/net/IpNetwork";
 import type { ServerConfig } from "./plugin/mcp.ts";
 import { NonNegativeInt } from "@codeworksh/schema/common";
 import { ThinkingLevel } from "@codeworksh/schema/model";
+import { WorktreeBaseRef } from "@codeworksh/schema/worktree";
 import { isAikitModelInfo, validateAikitModelInfo } from "./schema.ts";
 
-export { ThinkingLevel };
+export { ThinkingLevel, WorktreeBaseRef };
 export const ToolExecution = Schema.Literals(["sequential", "parallel"]);
 export type ToolExecution = typeof ToolExecution.Type;
 const Budgets = Schema.Record(
@@ -182,6 +183,26 @@ export const Server = Schema.Struct({
 	allowInsecureHttp: Schema.optional(Schema.Boolean),
 });
 
+/**
+ * Git worktree defaults and lifecycle hooks.
+ * `directory` is read from the user settings file alone so a repository cannot direct
+ * worktree writes to arbitrary host paths; all other fields merge user -> project.
+ */
+export const Worktree = Schema.Struct({
+	/** Root directory for newly created worktrees (user-layer only; defaults to `<home>/worktrees`). */
+	directory: Schema.optional(Schema.String),
+	/** Branch prefix applied to generated worktree branches (`""` disables prefix; default `"codework"`). */
+	branchPrefix: Schema.optional(Schema.String),
+	/** Default base ref when creating a worktree without an explicit base (`"fresh"` or `"head"`). */
+	baseRef: Schema.optional(WorktreeBaseRef),
+	/** Fallback gitignored file patterns copied into new worktrees when `.worktreeinclude` is absent. */
+	include: Schema.optional(Schema.Array(Schema.String)),
+	/** Optional shell script executed inside a newly created worktree with `CODEWORK_WORKTREE_*` env vars. */
+	setup: Schema.optional(Schema.String),
+	/** Optional shell script executed inside a worktree right before removal/archiving. */
+	archive: Schema.optional(Schema.String),
+});
+
 export const Patch = Schema.Struct({
 	$schema: Schema.optional(Schema.String),
 	plugins: Schema.optional(Schema.Array(PluginEntry)),
@@ -189,6 +210,7 @@ export const Patch = Schema.Struct({
 	models: Schema.optional(Schema.Array(ModelEntry)),
 	retry: Schema.optional(Retry),
 	server: Schema.optional(Server),
+	worktree: Schema.optional(Worktree),
 });
 export type Patch = typeof Patch.Type;
 
@@ -277,6 +299,15 @@ export interface Info {
 		readonly trustedProxy: ReadonlyArray<string>;
 		readonly allowInsecureHttp: boolean;
 	};
+	readonly worktree: {
+		/** Absent = `<home>/worktrees` on the host (or sandbox-local dir in remote sandboxes). */
+		readonly directory?: string;
+		readonly branchPrefix: string;
+		readonly baseRef: WorktreeBaseRef;
+		readonly include: ReadonlyArray<string>;
+		readonly setup: string;
+		readonly archive: string;
+	};
 }
 
 /** Let aikit supply model-aware generation defaults. */
@@ -292,4 +323,11 @@ export const defaults: Info = {
 	retry: { maxRetries: 3, baseDelayMs: 2_000, maxDelayMs: 60_000 },
 	mcp: { servers: [], errors: [] },
 	server: { trustedProxy: [], allowInsecureHttp: false },
+	worktree: {
+		branchPrefix: "codework",
+		baseRef: "fresh",
+		include: [],
+		setup: "",
+		archive: "",
+	},
 };

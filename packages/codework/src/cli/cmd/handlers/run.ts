@@ -103,21 +103,61 @@ export default Runtime.handler(
 		model,
 		thinking,
 		skill,
+		branch,
+		base,
+		worktree,
+		worktreeName,
+		startFromRemote,
+		attachExisting,
 		server,
 	}) {
 		const shared = yield* Cmd.spec;
+		const hasWorktreeFlags =
+			worktree ||
+			Option.isSome(branch) ||
+			Option.isSome(base) ||
+			Option.isSome(worktreeName) ||
+			startFromRemote ||
+			attachExisting;
 		if (
 			Option.isSome(session) &&
 			(Option.isSome(cwd) ||
 				Option.isSome(sandboxDriver) ||
 				Option.isSome(sandboxProviderId) ||
-				Option.isSome(sandboxId))
+				Option.isSome(sandboxId) ||
+				hasWorktreeFlags)
 		) {
 			return yield* new InvalidInputError({
 				message:
-					"--cwd, --sandbox-driver, --sandbox-id, and --sandbox-provider-id can only be used when creating a new session",
+					"--cwd, --branch, --base, --worktree, --sandbox-driver, --sandbox-id, and --sandbox-provider-id can only be used when creating a new session",
 			});
 		}
+		if (!worktree && (Option.isSome(worktreeName) || startFromRemote || attachExisting)) {
+			return yield* new InvalidInputError({
+				message: "--worktree-name, --start-from-remote, and --attach-existing require --worktree",
+			});
+		}
+		if (Option.isSome(base) && !worktree && Option.isNone(branch)) {
+			return yield* new InvalidInputError({
+				message: "--base requires either --branch or --worktree",
+			});
+		}
+		const worktreeSpec = worktree
+			? {
+					...(Option.isNone(base) ? {} : { baseRef: base.value }),
+					...(Option.isNone(branch) ? {} : { branch: branch.value }),
+					...(Option.isNone(worktreeName) ? {} : { name: worktreeName.value }),
+					...(startFromRemote ? { startFromRemote: true } : {}),
+					...(attachExisting ? { attachExisting: true } : {}),
+				}
+			: undefined;
+		const branchOptions =
+			!worktree && Option.isSome(branch)
+				? {
+						branch: branch.value,
+						...(Option.isNone(base) ? {} : { baseRef: base.value }),
+					}
+				: {};
 		if (Option.isSome(thread) && Option.isNone(session)) {
 			return yield* new InvalidInputError({ message: "--thread continues a thread of --session" });
 		}
@@ -176,6 +216,8 @@ export default Runtime.handler(
 							...(Option.isNone(cwd) ? {} : { directory: cwd.value }),
 							hostDir,
 							sandbox: selection,
+							...branchOptions,
+							...(worktreeSpec === undefined ? {} : { worktree: worktreeSpec }),
 						});
 			const state = yield* Ref.make(initialRenderState);
 			const columns = terminalColumns();
@@ -222,6 +264,8 @@ export default Runtime.handler(
 					...(selected === undefined ? {} : { sandbox: selected }),
 					...(Option.isNone(cwd) ? {} : { directory: cwd.value }),
 					hostDir,
+					...branchOptions,
+					...(worktreeSpec === undefined ? {} : { worktree: worktreeSpec }),
 				});
 				handle = created.main;
 			}

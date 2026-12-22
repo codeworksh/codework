@@ -215,6 +215,12 @@
 			"import": "./dist/pack/usage.mjs",
 			"default": "./dist/pack/usage.mjs"
 		},
+		"./worktree": {
+			"development": "./src/worktree.ts",
+			"types": "./dist/pack/worktree.d.mts",
+			"import": "./dist/pack/worktree.mjs",
+			"default": "./dist/pack/worktree.mjs"
+		},
 		"./package.json": "./package.json"
 	},
 	"publishConfig": {
