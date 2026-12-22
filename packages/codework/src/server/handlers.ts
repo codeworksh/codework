@@ -569,6 +569,7 @@ export const layer = Contract.Api.toLayer(
 										directory: below.value.worktree.directory ?? global.worktrees,
 										branchPrefix: below.value.worktree.branchPrefix,
 										baseRef: below.value.worktree.baseRef,
+										defaultMode: below.value.worktree.defaultMode,
 									},
 								},
 							}

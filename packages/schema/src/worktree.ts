@@ -4,6 +4,9 @@ import { AbsolutePath, optional } from "./common.ts";
 export const WorktreeBaseRef = Schema.Literals(["fresh", "head"]);
 export type WorktreeBaseRef = typeof WorktreeBaseRef.Type;
 
+export const WorktreeDefaultMode = Schema.Literals(["local", "worktree"]);
+export type WorktreeDefaultMode = typeof WorktreeDefaultMode.Type;
+
 export const WorktreeOperation = Schema.Literals([
 	"list",
 	"add",
@@ -88,6 +91,8 @@ export const WorktreeEntry = Schema.Struct({
 	head: optional(Schema.String),
 	locked: Schema.Boolean,
 	prunable: Schema.Boolean,
+	/** Number of active sessions (including forked threads) pointing at this worktree space. */
+	sessionCount: optional(Schema.Int),
 });
 export type WorktreeEntry = typeof WorktreeEntry.Type;
 

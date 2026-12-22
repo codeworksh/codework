@@ -12,6 +12,7 @@ import {
 	WorktreeBaseRef,
 	WorktreeCreated,
 	WorktreeCreateSpec,
+	WorktreeDefaultMode,
 	WorktreeEntry,
 } from "../worktree.ts";
 import { Part, ToolCall } from "./part.ts";
@@ -488,6 +489,7 @@ export {
 	WorktreeBaseRef,
 	WorktreeCreated,
 	WorktreeCreateSpec,
+	WorktreeDefaultMode,
 	WorktreeEntry,
 };
 

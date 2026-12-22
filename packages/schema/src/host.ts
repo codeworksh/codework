@@ -45,6 +45,7 @@ import {
 	WorktreeBaseRef,
 	WorktreeCreated,
 	WorktreeCreateSpec,
+	WorktreeDefaultMode,
 	WorktreeEntry,
 } from "./host/records.ts";
 import { MessageID, SessionID, ThreadID } from "./ids.ts";
@@ -159,6 +160,7 @@ const Inherited = Schema.Struct({
 			directory: Schema.String,
 			branchPrefix: Schema.String,
 			baseRef: WorktreeBaseRef,
+			defaultMode: WorktreeDefaultMode,
 		}),
 	),
 });

@@ -1,5 +1,5 @@
 import { WorktreeError, type WorktreeBaseRef } from "@codeworksh/schema/worktree";
-import { Context, Effect, Layer, Result } from "effect";
+import { Context, Effect, Layer, Option, Result } from "effect";
 import * as Git from "../git/git.ts";
 import { RepoSchema } from "../repo/schema.ts";
 import * as SandboxFs from "../sandbox/fs/util.ts";
@@ -177,6 +177,39 @@ export const layer = Layer.effect(
 				.exec(repoDir, ["fetch", "--no-tags", "origin", branchName])
 				.pipe(Effect.timeoutOption("5 seconds"), Effect.ignore);
 
+		const strictFetch = Effect.fnUntraced(function* (repoDir: string, branchName: string) {
+			const fetched = yield* git.exec(repoDir, ["fetch", "--no-tags", "origin", branchName]).pipe(
+				Effect.timeoutOption("15 seconds"),
+				Effect.mapError(
+					(cause) =>
+						new WorktreeError({
+							operation: "create",
+							directory: AbsolutePath.make(repoDir),
+							message: `Could not fetch '${branchName}' from origin: ${cause.message}`,
+							cause,
+						}),
+				),
+			);
+			if (Option.isNone(fetched)) {
+				return yield* new WorktreeError({
+					operation: "create",
+					directory: AbsolutePath.make(repoDir),
+					message: `Timed out fetching '${branchName}' from origin. Turn off "Start from Remote" to branch locally.`,
+				});
+			}
+			if (fetched.value.exitCode !== 0) {
+				const detail =
+					fetched.value.stderr.trim() ||
+					fetched.value.text.trim() ||
+					`git fetch exited with code ${fetched.value.exitCode}`;
+				return yield* new WorktreeError({
+					operation: "create",
+					directory: AbsolutePath.make(repoDir),
+					message: `Could not fetch '${branchName}' from origin: ${detail}`,
+				});
+			}
+		});
+
 		const refExists = (repoDir: string, ref: string) =>
 			git.exec(repoDir, ["show-ref", "--verify", "--quiet", ref], { env: { GIT_OPTIONAL_LOCKS: "0" } }).pipe(
 				Effect.map((res) => res.exitCode === 0),
@@ -205,9 +238,16 @@ export const layer = Layer.effect(
 				}
 				if (input.startFromRemote) {
 					const remoteBranch = requested.startsWith("origin/") ? requested.slice("origin/".length) : requested;
-					yield* bestEffortFetch(repoDir, remoteBranch);
+					yield* strictFetch(repoDir, remoteBranch);
 					const remoteCandidate = requested.startsWith("origin/") ? requested : `origin/${requested}`;
-					if (yield* commitExists(repoDir, remoteCandidate)) return remoteCandidate;
+					if (!(yield* commitExists(repoDir, remoteCandidate))) {
+						return yield* new WorktreeError({
+							operation: "create",
+							directory: repoDir,
+							message: `Remote ref '${remoteCandidate}' was not found after fetching origin.`,
+						});
+					}
+					return remoteCandidate;
 				}
 				if (!(yield* commitExists(repoDir, requested))) {
 					return yield* new WorktreeError({
@@ -216,6 +256,34 @@ export const layer = Layer.effect(
 					});
 				}
 				return requested;
+			}
+
+			if (input.startFromRemote) {
+				const originHead = yield* git.remoteHead(repoDir);
+				const branchPart =
+					originHead !== undefined
+						? originHead.startsWith("origin/")
+							? originHead.slice("origin/".length)
+							: originHead
+						: yield* git.branch(repoDir);
+				if (branchPart === undefined) {
+					return yield* new WorktreeError({
+						operation: "create",
+						directory: repoDir,
+						message:
+							'No remote default branch or current branch found. Pick a base branch or turn off "Start from Remote".',
+					});
+				}
+				yield* strictFetch(repoDir, branchPart);
+				const remoteCandidate = `origin/${branchPart}`;
+				if (!(yield* commitExists(repoDir, remoteCandidate))) {
+					return yield* new WorktreeError({
+						operation: "create",
+						directory: repoDir,
+						message: `Remote ref '${remoteCandidate}' was not found after fetching origin.`,
+					});
+				}
+				return remoteCandidate;
 			}
 
 			const mode = input.defaultBaseRef ?? "fresh";

@@ -12,7 +12,8 @@
 			"worktree": {
 				"directory": "<home>/worktrees",
 				"branchPrefix": "codework",
-				"baseRef": "fresh"
+				"baseRef": "fresh",
+				"defaultMode": "local"
 			}
 		}
 	},
@@ -92,7 +93,8 @@
 			"worktree": {
 				"directory": "<home>/worktrees",
 				"branchPrefix": "codework",
-				"baseRef": "fresh"
+				"baseRef": "fresh",
+				"defaultMode": "local"
 			}
 		}
 	},

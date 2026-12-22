@@ -223,6 +223,29 @@ export const list = Effect.fn("Worktree.list")(function* (input: ListInput) {
 	`.pipe(Effect.orDie);
 	const spaceByLocation = new Map(spaceRows.map((row) => [row.location, row.id]));
 
+	const linkedSessions = yield* sql<{ space: string; session: string }>`
+		SELECT s.space_id AS space, s.id AS session
+		FROM session s
+		JOIN space sp ON sp.id = s.space_id
+		WHERE sp.env IS ${envColumn} AND sp.status = 'active'
+		UNION
+		SELECT json_extract(r.value, '$.placement.spaceId') AS space, d.session_id AS session
+		FROM document d
+		JOIN session s ON s.id = d.session_id
+		JOIN revision r ON r.document_id = d.id
+		JOIN space sp ON sp.id = json_extract(r.value, '$.placement.spaceId')
+		WHERE d.kind = 'agent'
+			AND d.retired_seq IS NULL
+			AND r.seq = (SELECT MAX(r2.seq) FROM revision r2 WHERE r2.document_id = d.id)
+			AND json_extract(r.value, '$.placement.spaceId') IS NOT NULL
+			AND sp.env IS ${envColumn}
+			AND sp.status = 'active'
+	`.pipe(Effect.orDie);
+	const sessionCountBySpace = new Map<string, number>();
+	for (const row of linkedSessions) {
+		sessionCountBySpace.set(row.space, (sessionCountBySpace.get(row.space) ?? 0) + 1);
+	}
+
 	return entries.map((entry): WorktreeEntry => {
 		const spaceId = spaceByLocation.get(entry.location);
 		return {
@@ -233,6 +256,7 @@ export const list = Effect.fn("Worktree.list")(function* (input: ListInput) {
 			...(entry.head === undefined ? {} : { head: entry.head }),
 			locked: entry.locked,
 			prunable: entry.prunable,
+			sessionCount: spaceId === undefined ? 0 : (sessionCountBySpace.get(spaceId) ?? 0),
 		};
 	});
 });

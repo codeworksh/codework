@@ -1,6 +1,6 @@
 import { useBus, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { ChevronDown, Folder, Plus, X } from "lucide-react";
+import { ChevronDown, Folder, GitFork, Plus, X } from "lucide-react";
 import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
@@ -16,7 +16,7 @@ import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
 import { extractPrompt, isDraftEmpty, useSpaceSkills } from "@/components/skill";
-import { WorktreeSelector, type WorktreeSelection } from "@/components/worktree";
+import { useWorktreeDefaultMode, WorktreeSelector, type WorktreeSelection } from "@/components/worktree";
 import { cn } from "@/lib/utils";
 import { machineAtom, type Place, placeAtom, placeLabel } from "../landing/place";
 import { sessionAddress } from "../widgets/session/address";
@@ -30,6 +30,9 @@ import { type ShellController } from "./store";
 
 const encodeCreate = Schema.encodeSync(Json.Create);
 const decodeCreated = Schema.decodeUnknownOption(Json.Created);
+
+const isDirtyCheckoutConflict = (message: string) =>
+	/would be overwritten by checkout|local changes to the following files|commit your changes or stash/i.test(message);
 
 function parseQuery(address: string): URLSearchParams {
 	const idx = address.indexOf("?");
@@ -59,7 +62,7 @@ export function NewTabView({
 	const { machines, machine, machineId } = useStartMachine();
 	const [localPlace, setLocalPlace] = useState<Place>({ kind: "none" });
 	const [choice, setChoice] = useChoice();
-	const [worktree, setWorktree] = useState<WorktreeSelection>({ mode: "local" });
+	const [worktreeOverride, setWorktreeOverride] = useState<WorktreeSelection>();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
 	const addProject = useAddProject((next) => {
@@ -114,14 +117,16 @@ export function NewTabView({
 
 	const { thinkingLevel: thinking } = choice;
 	const hostDir = place.kind === "folder" ? place.path : undefined;
-	useEffect(() => {
-		setWorktree({ mode: "local" });
-		setError(undefined);
-	}, [hostDir, machineId]);
 	const projectId = useMemo(() => {
 		if (place.kind !== "folder" || !AsyncResult.isSuccess(projectsResult)) return undefined;
 		return projectsResult.value.find((p) => p.path === place.path && p.machine.id === place.machineId)?.id;
 	}, [place, projectsResult]);
+	const defaultWorktreeMode = useWorktreeDefaultMode(machineId, projectId);
+	const worktree: WorktreeSelection = worktreeOverride ?? { mode: defaultWorktreeMode ?? "local" };
+	useEffect(() => {
+		setWorktreeOverride(undefined);
+		setError(undefined);
+	}, [hostDir, machineId]);
 	const skills = useSpaceSkills(place.kind === "folder" ? place.machineId : undefined, projectId);
 	const model = useAvailableModel(hostDir, choice.model, machineId);
 	const notice = useDismissibleNotice(`models:${machineId}:${hostDir}`, useModelsNotice(hostDir, machineId));
@@ -130,37 +135,24 @@ export function NewTabView({
 
 	const canSend = place.kind !== "none" && !isDraftEmpty(query) && !pending && blocked === undefined;
 
-	const alerts: AlertItem[] = [];
-	if (notice !== undefined) alerts.push(notice);
-	if (cloneNotice !== undefined) alerts.push(cloneNotice);
-	if (error !== undefined) {
-		const unreachable = isUnreachableMessage(error);
-		alerts.push({
-			id: "create-error",
-			title: unreachable ? "Not Sent" : "Could Not Start Session",
-			description: unreachable ? error : cleanAlertMessage(error),
-			tone: unreachable ? "warning" : "error",
-			onDismiss: () => setError(undefined),
-		});
-	}
-
-	const send = async () => {
+	const send = async (override?: WorktreeSelection) => {
 		if (!canSend || place.kind !== "folder") return;
 		const extracted = extractPrompt(query);
 		if (extracted.text === "") return;
-		const useExisting = worktree.mode === "worktree" && worktree.existingDirectory !== undefined;
+		const selection = override ?? worktree;
+		const useExisting = selection.mode === "worktree" && selection.existingDirectory !== undefined;
 		const where: Where = {
 			_tag: "Folder",
-			path: useExisting ? worktree.existingDirectory! : place.path,
+			path: useExisting ? selection.existingDirectory! : place.path,
 		};
 		const createWorktree =
-			worktree.mode === "worktree" && !useExisting
+			selection.mode === "worktree" && !useExisting
 				? {
-						...(worktree.baseRef === undefined ? {} : { baseRef: worktree.baseRef }),
-						...(worktree.branch === undefined || worktree.branch.trim() === ""
+						...(selection.baseRef === undefined ? {} : { baseRef: selection.baseRef }),
+						...(selection.branch === undefined || selection.branch.trim() === ""
 							? {}
-							: { branch: worktree.branch.trim() }),
-						...(worktree.startFromRemote === true ? { startFromRemote: true } : {}),
+							: { branch: selection.branch.trim() }),
+						...(selection.startFromRemote === true ? { startFromRemote: true } : {}),
 					}
 				: undefined;
 		setPending(true);
@@ -176,8 +168,8 @@ export function NewTabView({
 				payload: encodeCreate({
 					place: where,
 					...(useExisting ? { hostDir: place.path } : {}),
-					...(worktree.mode === "local" && worktree.branch !== undefined ? { branch: worktree.branch } : {}),
-					...(worktree.mode === "local" && worktree.baseRef !== undefined ? { baseRef: worktree.baseRef } : {}),
+					...(selection.mode === "local" && selection.branch !== undefined ? { branch: selection.branch } : {}),
+					...(selection.mode === "local" && selection.baseRef !== undefined ? { baseRef: selection.baseRef } : {}),
 					...(createWorktree === undefined ? {} : { worktree: createWorktree }),
 					...(machineId === undefined ? {} : { machineId }),
 					messageId: prompt.id,
@@ -200,6 +192,39 @@ export function NewTabView({
 		const title = `${placeLabel(place)} / ${prompt.text.slice(0, 48)}`;
 		controller.replacePaneById(paneId, nextAddr, { title });
 	};
+
+	const alerts: AlertItem[] = [];
+	if (notice !== undefined) alerts.push(notice);
+	if (cloneNotice !== undefined) alerts.push(cloneNotice);
+	if (error !== undefined) {
+		const unreachable = isUnreachableMessage(error);
+		const targetBranch = worktree.mode === "local" ? worktree.branch : undefined;
+		const offerWorktree = !unreachable && targetBranch !== undefined && isDirtyCheckoutConflict(error);
+		alerts.push({
+			id: "create-error",
+			title: unreachable ? "Not Sent" : "Could Not Start Session",
+			description: unreachable ? error : cleanAlertMessage(error),
+			tone: unreachable ? "warning" : "error",
+			...(offerWorktree
+				? {
+						actions: [
+							{
+								label: "Create Worktree",
+								icon: GitFork,
+								disabled: pending,
+								onClick: () => {
+									const next: WorktreeSelection = { mode: "worktree", baseRef: targetBranch };
+									setWorktreeOverride(next);
+									setError(undefined);
+									void send(next);
+								},
+							},
+						],
+					}
+				: {}),
+			onDismiss: () => setError(undefined),
+		});
+	}
 
 	return (
 		<div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-none px-[var(--cw-space-4)] py-[var(--cw-space-6)] select-none">
@@ -304,7 +329,7 @@ export function NewTabView({
 									projectId={projectId}
 									value={worktree}
 									onChange={(next) => {
-										setWorktree(next);
+										setWorktreeOverride(next);
 										setError(undefined);
 									}}
 									variant="tray"

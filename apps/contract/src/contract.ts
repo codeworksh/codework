@@ -45,6 +45,7 @@ import {
 	WorktreeBaseRef,
 	WorktreeCreated,
 	WorktreeCreateSpec,
+	WorktreeDefaultMode,
 	WorktreeEntry,
 } from "@codeworksh/widget/codework";
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
@@ -310,6 +311,7 @@ export {
 	WorktreeBaseRef,
 	WorktreeCreated,
 	WorktreeCreateSpec,
+	WorktreeDefaultMode,
 	WorktreeEntry,
 };
 
@@ -373,6 +375,7 @@ export const SettingsFile = Schema.Struct({
 					directory: Schema.String,
 					branchPrefix: Schema.String,
 					baseRef: WorktreeBaseRef,
+					defaultMode: WorktreeDefaultMode,
 				}),
 			),
 		}),

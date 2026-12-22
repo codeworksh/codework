@@ -1,7 +1,7 @@
-import type { WorktreeBaseRef } from "@codeworksh/contract";
+import type { WorktreeBaseRef, WorktreeDefaultMode } from "@codeworksh/contract";
 import { useId } from "react";
 
-import { WorktreeBasePicker } from "@/components/worktree";
+import { WorktreeBasePicker, WorktreeDefaultModePicker } from "@/components/worktree";
 import { asRecord, SettingsMachine, useSettingsFile, useSettingsSet, useTilde } from "../widgets/session/config";
 import { Group, Page, Row, SavingInput, Section } from "./blocks";
 
@@ -39,6 +39,10 @@ function Content() {
 	const branchPrefix = typeof cfg.branchPrefix === "string" ? cfg.branchPrefix : "";
 	const baseRef: WorktreeBaseRef =
 		cfg.baseRef === "head" || cfg.baseRef === "fresh" ? cfg.baseRef : (inherited?.baseRef ?? "fresh");
+	const defaultMode: WorktreeDefaultMode =
+		cfg.defaultMode === "worktree" || cfg.defaultMode === "local"
+			? cfg.defaultMode
+			: (inherited?.defaultMode ?? "local");
 	const includeValue = Array.isArray(cfg.include)
 		? cfg.include.filter((item): item is string => typeof item === "string").join(", ")
 		: "";
@@ -93,6 +97,12 @@ function Content() {
 							placeholder={inherited?.branchPrefix ?? "codework"}
 							className={inputClass}
 							onCommit={(next) => void updateKey("branchPrefix", next === "" ? undefined : next)}
+						/>
+					</Row>
+					<Row title="Default Mode" description="Start new sessions in the current checkout or a new worktree.">
+						<WorktreeDefaultModePicker
+							value={defaultMode}
+							onChange={(next) => void updateKey("defaultMode", next)}
 						/>
 					</Row>
 					<Row title="Default Base" description="Fresh uses the default branch. Head uses the current commit.">

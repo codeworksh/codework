@@ -1,6 +1,5 @@
 {
-	"explicitBase": "main",
-	"explicitBranch": "codework/broken-remote-explicit",
+	"explicitRejected": true,
 	"freshBase": "origin/main",
 	"freshBranch": "codework/broken-remote-fresh",
 	"missingRejected": true,

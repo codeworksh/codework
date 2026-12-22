@@ -11,6 +11,7 @@ import {
 	branchesOf,
 	CopyPathButton,
 	WorktreeBasePicker,
+	WorktreeDefaultModePicker,
 	worktreeKeys,
 	worktreePreviewBranch,
 	worktreesOf,
@@ -55,9 +56,11 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 	const [confirmRemove, setConfirmRemove] = useState<{
 		readonly location: string;
 		readonly reason: string;
+		readonly mode: "confirm" | "force";
 		readonly deleteBranch: boolean;
 	}>();
 	const [removing, setRemoving] = useState<string>();
+	const [cleaning, setCleaning] = useState(false);
 
 	const entries = AsyncResult.isSuccess(worktreesResult) ? worktreesResult.value : [];
 	const branchesInfo = AsyncResult.isSuccess(branchesResult) ? branchesResult.value : undefined;
@@ -144,11 +147,68 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		}
 		const err = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
 		if (err?._tag === "Server.WorktreeError" && err.forceRequired === true && !force) {
-			setConfirmRemove({ location: entry.location, reason: err.message, deleteBranch });
+			setConfirmRemove({ location: entry.location, reason: err.message, mode: "force", deleteBranch });
 			return;
 		}
 		const description = err !== undefined && "message" in err ? String(err.message) : undefined;
 		toast.error("Could Not Remove Worktree", description === undefined ? {} : { description });
+	};
+
+	const requestRemove = (entry: WorktreeEntry) => {
+		const linked = entry.sessionCount ?? 0;
+		if (linked > 0) {
+			setConfirmRemove({
+				location: entry.location,
+				mode: "confirm",
+				reason: `${linked === 1 ? "1 session uses" : `${linked} sessions use`} this worktree. Removing it will prompt recovery there.`,
+				deleteBranch: false,
+			});
+			return;
+		}
+		void handleRemove(entry, false, false);
+	};
+
+	const cleanable = entries.filter((entry) => !entry.main && (entry.prunable || (entry.sessionCount ?? 0) === 0));
+
+	const handleCleanUnused = async () => {
+		if (cleanable.length === 0) return;
+		setCleaning(true);
+		if (cleanable.some((entry) => entry.spaceId === undefined)) {
+			await runRefresh({
+				payload: { ...(machineId === undefined ? {} : { machineId }), projectId, directory: hostDir },
+				reactivityKeys: worktreeKeys,
+			}).catch(() => undefined);
+		}
+		let removed = 0;
+		let skipped = 0;
+		for (const entry of cleanable) {
+			const exit = await runRemove({
+				payload: {
+					...(machineId === undefined ? {} : { machineId }),
+					...(entry.spaceId === undefined ? { directory: entry.location } : { spaceId: entry.spaceId }),
+					force: false,
+					deleteBranch: false,
+				},
+				reactivityKeys: worktreeKeys,
+			});
+			if (exit._tag === "Success") removed += 1;
+			else skipped += 1;
+		}
+		setCleaning(false);
+		reloadList();
+		if (removed > 0 && skipped === 0) {
+			toast.success("Cleaned Unused Worktrees", {
+				description: `${removed} ${removed === 1 ? "worktree" : "worktrees"} removed`,
+			});
+		} else if (removed > 0) {
+			toast.success("Cleaned Unused Worktrees", {
+				description: `${removed} removed, ${skipped} skipped with uncommitted changes`,
+			});
+		} else if (skipped > 0) {
+			toast.info("No Worktrees Removed", {
+				description: `${skipped} unused ${skipped === 1 ? "worktree has" : "worktrees have"} uncommitted changes`,
+			});
+		}
 	};
 
 	const includeValue = Array.isArray(worktreeCfg.include)
@@ -156,6 +216,10 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		: "";
 	const baseRefValue =
 		worktreeCfg.baseRef === "fresh" || worktreeCfg.baseRef === "head" ? worktreeCfg.baseRef : undefined;
+	const defaultModeValue =
+		worktreeCfg.defaultMode === "local" || worktreeCfg.defaultMode === "worktree"
+			? worktreeCfg.defaultMode
+			: undefined;
 
 	const updateWorktreeKey = (key: string, value: unknown) => {
 		if (value === undefined) {
@@ -174,9 +238,21 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 					description="Isolated Git checkouts for parallel sessions"
 					action={
 						<div className="flex items-center gap-1.5 pr-2">
+							{cleanable.length > 0 && (
+								<button
+									type="button"
+									disabled={cleaning || refreshing}
+									onClick={() => void handleCleanUnused()}
+									title="Remove clean worktrees with no sessions and prune missing ones"
+									className={btnClass}
+								>
+									<Trash2 className="size-3" aria-hidden />
+									<span>{cleaning ? "Cleaning…" : "Clean Unused"}</span>
+								</button>
+							)}
 							<button
 								type="button"
-								disabled={refreshing}
+								disabled={refreshing || cleaning}
 								onClick={() => void handleRefresh()}
 								aria-label="Refresh Worktrees"
 								title="Refresh Worktrees"
@@ -316,9 +392,23 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 													/>
 												</span>
 												{entry.main && <Tag>Main Checkout</Tag>}
-												{entry.prunable && (
+												{!entry.main && entry.prunable && (
 													<span className="shrink-0 text-2xs font-medium text-warning-foreground">
 														Missing on Disk
+													</span>
+												)}
+												{!entry.main && !entry.prunable && entry.sessionCount !== undefined && (
+													<span className="shrink-0 text-2xs text-ink-muted tabular-nums">
+														{entry.sessionCount === 0
+															? "Unused"
+															: entry.sessionCount === 1
+																? "1 session"
+																: `${entry.sessionCount} sessions`}
+													</span>
+												)}
+												{entry.main && entry.sessionCount !== undefined && entry.sessionCount > 0 && (
+													<span className="shrink-0 text-2xs text-ink-muted tabular-nums">
+														{entry.sessionCount === 1 ? "1 session" : `${entry.sessionCount} sessions`}
 													</span>
 												)}
 											</>
@@ -344,7 +434,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 													disabled={busy}
 													aria-label="Remove Worktree"
 													title="Remove Worktree"
-													onClick={() => void handleRemove(entry, false, false)}
+													onClick={() => requestRemove(entry)}
 													className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
 												>
 													<Trash2 className="size-3.5" aria-hidden />
@@ -388,10 +478,16 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 													<button
 														type="button"
 														disabled={busy}
-														onClick={() => void handleRemove(entry, true, confirming.deleteBranch)}
+														onClick={() =>
+															void handleRemove(
+																entry,
+																confirming.mode === "force",
+																confirming.deleteBranch,
+															)
+														}
 														className={`${button} bg-destructive font-medium text-destructive-ink hover:bg-destructive/90`}
 													>
-														Force Remove
+														{confirming.mode === "force" ? "Force Remove" : "Remove Worktree"}
 													</button>
 												</div>
 											</div>
@@ -420,6 +516,13 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						value={typeof worktreeCfg.branchPrefix === "string" ? worktreeCfg.branchPrefix : ""}
 						placeholder={inherited?.branchPrefix ?? "codework"}
 						onCommit={(next) => void updateWorktreeKey("branchPrefix", next === "" ? undefined : next)}
+					/>
+				</Row>
+				<Row wrap title="Default Mode" description="Start new sessions in the current checkout or a new worktree.">
+					<WorktreeDefaultModePicker
+						value={defaultModeValue}
+						inherited={inherited?.defaultMode ?? "local"}
+						onChange={(next) => void updateWorktreeKey("defaultMode", next)}
 					/>
 				</Row>
 				<Row wrap title="Default Base" description="Fresh uses the default branch. Head uses the current commit.">

@@ -5,10 +5,10 @@ import * as IpNetwork from "effect/net/IpNetwork";
 import type { ServerConfig } from "./plugin/mcp.ts";
 import { NonNegativeInt } from "@codeworksh/schema/common";
 import { ThinkingLevel } from "@codeworksh/schema/model";
-import { WorktreeBaseRef } from "@codeworksh/schema/worktree";
+import { WorktreeBaseRef, WorktreeDefaultMode } from "@codeworksh/schema/worktree";
 import { isAikitModelInfo, validateAikitModelInfo } from "./schema.ts";
 
-export { ThinkingLevel, WorktreeBaseRef };
+export { ThinkingLevel, WorktreeBaseRef, WorktreeDefaultMode };
 export const ToolExecution = Schema.Literals(["sequential", "parallel"]);
 export type ToolExecution = typeof ToolExecution.Type;
 const Budgets = Schema.Record(
@@ -195,6 +195,8 @@ export const Worktree = Schema.Struct({
 	branchPrefix: Schema.optional(Schema.String),
 	/** Default base ref when creating a worktree without an explicit base (`"fresh"` or `"head"`). */
 	baseRef: Schema.optional(WorktreeBaseRef),
+	/** Default checkout mode for new sessions (`"local"` or `"worktree"`). */
+	defaultMode: Schema.optional(WorktreeDefaultMode),
 	/** Fallback gitignored file patterns copied into new worktrees when `.worktreeinclude` is absent. */
 	include: Schema.optional(Schema.Array(Schema.String)),
 	/** Optional shell script executed inside a newly created worktree with `CODEWORK_WORKTREE_*` env vars. */
@@ -304,6 +306,7 @@ export interface Info {
 		readonly directory?: string;
 		readonly branchPrefix: string;
 		readonly baseRef: WorktreeBaseRef;
+		readonly defaultMode: WorktreeDefaultMode;
 		readonly include: ReadonlyArray<string>;
 		readonly setup: string;
 		readonly archive: string;
@@ -326,6 +329,7 @@ export const defaults: Info = {
 	worktree: {
 		branchPrefix: "codework",
 		baseRef: "fresh",
+		defaultMode: "local",
 		include: [],
 		setup: "",
 		archive: "",

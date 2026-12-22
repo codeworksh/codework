@@ -1,4 +1,4 @@
-import type { WorktreeBaseRef } from "@codeworksh/contract";
+import type { WorktreeBaseRef, WorktreeDefaultMode } from "@codeworksh/contract";
 import {
 	Command,
 	CommandEmpty,
@@ -46,6 +46,37 @@ export function WorktreeBasePicker({
 				{ value: "head", label: "Head" },
 			]}
 			className="inline-flex h-8 w-full shrink-0 items-stretch gap-0.5 rounded-md border border-edge bg-selection p-0.5 @min-[560px]:w-60 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-2 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40"
+		/>
+	);
+}
+
+export function WorktreeDefaultModePicker({
+	value,
+	inherited,
+	onChange,
+}: {
+	readonly value: WorktreeDefaultMode | undefined;
+	readonly inherited?: WorktreeDefaultMode;
+	readonly onChange: (next: WorktreeDefaultMode | undefined) => void;
+}) {
+	return (
+		<SegmentedRadioGroup<WorktreeDefaultMode | "inherit">
+			ariaLabel="Default Mode"
+			value={value ?? "inherit"}
+			onChange={(next) => onChange(next === "inherit" ? undefined : next)}
+			options={[
+				...(inherited === undefined
+					? []
+					: [
+							{
+								value: "inherit" as const,
+								label: `Inherit (${inherited === "worktree" ? "Worktree" : "Checkout"})`,
+							},
+						]),
+				{ value: "local", label: inherited === undefined ? "Current Checkout" : "Checkout" },
+				{ value: "worktree", label: inherited === undefined ? "New Worktree" : "Worktree" },
+			]}
+			className="inline-flex h-8 w-full shrink-0 items-stretch gap-0.5 rounded-md border border-edge bg-selection p-0.5 @min-[560px]:w-auto @min-[560px]:min-w-60 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-2 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40"
 		/>
 	);
 }
@@ -112,6 +143,23 @@ export const branchesOf = (directory: string, machineId?: string) =>
 
 export const worktreesOf = (input: { readonly projectId?: string; readonly directory?: string }, machineId?: string) =>
 	worktreesAtom(JSON.stringify([machineId ?? null, input.projectId ?? null, input.directory ?? null]));
+
+/** Effective `worktree.defaultMode` (`"local"` or `"worktree"`) for a machine + optional project; `undefined` while loading. */
+export function useWorktreeDefaultMode(machineId?: string, projectId?: string): WorktreeDefaultMode | undefined {
+	const settingsResult = useAtomValue(worktreeSettingsAtom(JSON.stringify([machineId ?? null, projectId ?? null])));
+	if (!AsyncResult.isSuccess(settingsResult)) return undefined;
+	const file = settingsResult.value;
+	const root =
+		Predicate.isObject(file.value) && !Array.isArray(file.value)
+			? (file.value as Record<string, unknown>)
+			: undefined;
+	const wt =
+		root !== undefined && Predicate.isObject(root.worktree) && !Array.isArray(root.worktree)
+			? (root.worktree as Record<string, unknown>)
+			: undefined;
+	if (wt?.defaultMode === "worktree" || wt?.defaultMode === "local") return wt.defaultMode;
+	return file.inherited?.worktree?.defaultMode ?? "local";
+}
 
 const slugify = (input: string) =>
 	input
@@ -277,6 +325,13 @@ export function WorktreeSelector({
 		value.mode === "worktree" && value.existingDirectory !== undefined
 			? linkedWorktrees.find((wt) => wt.location === value.existingDirectory)
 			: undefined;
+	const activeExistingBranch =
+		activeExisting?.branch ??
+		(value.mode === "worktree" && value.existingDirectory !== undefined
+			? (info.branches.find((b) => b.worktreePath === value.existingDirectory)?.name ??
+				value.existingDirectory.split("/").at(-1))
+			: undefined);
+	const isExistingWorktree = value.mode === "worktree" && value.existingDirectory !== undefined;
 	const worktreeBase = value.mode === "worktree" ? (value.baseRef ?? defaultBase) : defaultBase;
 	const customBranchPreview =
 		value.mode === "worktree" && value.existingDirectory === undefined && (value.branch?.trim() ?? "") !== ""
@@ -325,7 +380,7 @@ export function WorktreeSelector({
 						className="[--thumb-size:--spacing(3.25)] focus-visible:ring-ink/35"
 					/>
 					<span className={isTray ? undefined : "@max-[230px]:sr-only"}>
-						{!isWorktree ? "Current Checkout" : activeExisting ? "Existing Worktree" : "New Worktree"}
+						{!isWorktree ? "Current Checkout" : isExistingWorktree ? "Existing Worktree" : "New Worktree"}
 					</span>
 				</label>
 			)}
@@ -345,8 +400,8 @@ export function WorktreeSelector({
 					aria-label={isWorktree ? "Select worktree ref" : "Select branch"}
 					title={
 						isWorktree
-							? activeExisting !== undefined
-								? (activeExisting.branch ?? activeExisting.location)
+							? isExistingWorktree
+								? (activeExistingBranch ?? value.existingDirectory)
 								: customBranchPreview !== undefined
 									? `${worktreeBase} → ${customBranchPreview}`
 									: worktreeBase
@@ -366,12 +421,10 @@ export function WorktreeSelector({
 								/>
 							)}
 						</>
-					) : activeExisting !== undefined ? (
+					) : isExistingWorktree ? (
 						<>
-							<GitFork className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
-							<BranchText
-								name={activeExisting.branch ?? activeExisting.location.split("/").at(-1) ?? "worktree"}
-							/>
+							<FolderGit2 className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+							<BranchText name={activeExistingBranch ?? "worktree"} />
 						</>
 					) : (
 						<>
@@ -475,11 +528,15 @@ export function WorktreeSelector({
 										value={`${entry.kind}:${entry.name}`}
 										onSelect={() => {
 											if (!isWorktree) {
-												onChange(
-													entry.name === info.current
-														? { mode: "local" }
-														: { mode: "local", branch: entry.name },
-												);
+												if (checkedOutElsewhere && entry.worktreePath !== undefined) {
+													onChange({ mode: "worktree", existingDirectory: entry.worktreePath });
+												} else {
+													onChange(
+														entry.name === info.current
+															? { mode: "local" }
+															: { mode: "local", branch: entry.name },
+													);
+												}
 											} else {
 												onChange({
 													mode: "worktree",

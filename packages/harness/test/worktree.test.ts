@@ -160,6 +160,12 @@ describe("Worktree E2E (local git)", () => {
 				expect(forkedInfo.placement?.directory).not.toBe(sessionInfo.directory);
 				expect(forkedInfo.session.hostDir).toBe(repo);
 
+				// Verify sessionCount in Worktree.list reflects both session.spaceId and forked thread placement
+				const listedWithCounts = yield* Worktree.list({ directory: repo });
+				expect(listedWithCounts.find((e) => e.spaceId === wt1.spaceId)?.sessionCount).toBe(0);
+				expect(listedWithCounts.find((e) => e.spaceId === sessionInfo.spaceId)?.sessionCount).toBe(1);
+				expect(listedWithCounts.find((e) => e.spaceId === forkedInfo.placement!.spaceId)?.sessionCount).toBe(1);
+
 				// 5. External deletion + refresh + 1-click relink recovery with new worktree
 				fs.rmSync(sessionInfo.directory, { recursive: true, force: true });
 				const refreshed = yield* Worktree.refresh({ directory: repo });
@@ -229,24 +235,26 @@ describe("Worktree E2E (local git)", () => {
 		await expect(`${JSON.stringify(summary, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/worktree.e2e.json");
 	}, 60_000);
 
-	it("falls back to local refs when the remote fetch fails, and rejects remote-only base refs", async () => {
+	it("fails clearly on explicit Start from Remote when origin fetch fails, while default fresh mode keeps offline fallback", async () => {
 		const { root, home, repo } = makeRepo("codework-wt-broken-remote-");
 		git(repo, ["remote", "add", "origin", path.join(root, "missing-origin.git")]);
 
 		const summary = await Effect.runPromise(
 			Effect.gen(function* () {
-				// 1. Explicit local base with Start from Remote: failed best-effort fetch falls back to local main.
+				// 1. Explicit Start from Remote must fail clearly when origin cannot be fetched (no silent local fallback).
 				const explicit = yield* Worktree.create({
 					directory: repo,
 					hostDir: repo,
 					name: "broken-remote-explicit",
 					baseRef: "main",
 					startFromRemote: true,
-				});
-				expect(explicit.baseRef).toBe("main");
-				expect(explicit.branch).toBe("codework/broken-remote-explicit");
+				}).pipe(Effect.result);
+				expect(Result.isFailure(explicit)).toBe(true);
+				if (Result.isFailure(explicit) && explicit.failure._tag === "Worktree.WorktreeError") {
+					expect(explicit.failure.message).toContain("Could not fetch 'main' from origin");
+				}
 
-				// 2. Default fresh mode with a stale origin/HEAD uses the local remote-tracking ref.
+				// 2. Default fresh mode (without explicit startFromRemote) still falls back to local remote-tracking ref.
 				const head = git(repo, ["rev-parse", "main"]);
 				git(repo, ["update-ref", "refs/remotes/origin/main", head]);
 				git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
@@ -258,7 +266,7 @@ describe("Worktree E2E (local git)", () => {
 				expect(fresh.baseRef).toBe("origin/main");
 				expect(fresh.branch).toBe("codework/broken-remote-fresh");
 
-				// 3. A base ref that exists only on the unreachable remote still fails clearly.
+				// 3. A remote-only base ref with Start from Remote also fails clearly on fetch.
 				const missing = yield* Worktree.create({
 					directory: repo,
 					hostDir: repo,
@@ -268,15 +276,13 @@ describe("Worktree E2E (local git)", () => {
 				}).pipe(Effect.result);
 				expect(Result.isFailure(missing)).toBe(true);
 				if (Result.isFailure(missing) && missing.failure._tag === "Worktree.WorktreeError") {
-					expect(missing.failure.message).toContain("does not resolve to a commit");
+					expect(missing.failure.message).toContain("Could not fetch 'remote-only' from origin");
 				}
 
-				yield* Worktree.remove({ spaceId: explicit.spaceId, force: true, deleteBranch: true });
 				yield* Worktree.remove({ spaceId: fresh.spaceId, force: true, deleteBranch: true });
 
 				return {
-					explicitBase: explicit.baseRef,
-					explicitBranch: explicit.branch,
+					explicitRejected: Result.isFailure(explicit),
 					freshBase: fresh.baseRef,
 					freshBranch: fresh.branch,
 					missingRejected: Result.isFailure(missing),
