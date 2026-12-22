@@ -31,6 +31,7 @@ import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { Message } from "./message";
 import { Queue, trayCard } from "./queue";
+import { needsWorktreeRecovery, WorktreeRecoveryBanner } from "./recovery";
 import { type Handoff, handoffs } from "./handoff";
 
 const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ default: m.ProjectSettings })));
@@ -476,7 +477,13 @@ function conversationStore(initial: State) {
 }
 
 /** Forks the conversation at an entry; undefined for view-only member sessions. */
-const ForkContext = createContext<((entry: HistoryEntry) => void) | undefined>(undefined);
+const ForkContext = createContext<
+	| {
+			readonly fork: (entry: HistoryEntry) => void;
+			readonly forkWorktree?: ((entry: HistoryEntry) => void) | undefined;
+	  }
+	| undefined
+>(undefined);
 
 /** An entry a fork can start at: committed, so its place in the line is final. */
 const forkable = (entry: HistoryEntry | undefined): entry is HistoryEntry => entry?.state === "committed";
@@ -776,12 +783,15 @@ function Conversation({
 		shell.open("codework://skill", { where: "right", focus: true });
 	});
 	const [forkError, setForkError] = useState<string>();
-	const forkAt = useStableCallback((entry: HistoryEntry) => {
+	const forkAt = useStableCallback((entry: HistoryEntry, inWorktree = false) => {
 		// A prompt this window sent and app.db holds only as a stand-in has no place to fork at yet.
 		if (sent.some((message) => message.id === entry.id)) return;
 		setForkError(undefined);
 		void bus
-			.request({ topic: topics.fork, payload: encodeFork({ ...thread, entryId: entry.id }) })
+			.request({
+				topic: topics.fork,
+				payload: encodeFork({ ...thread, entryId: entry.id, ...(inWorktree ? { worktree: {} } : {}) }),
+			})
 			.then((reply) => Option.getOrUndefined(decodeForked(reply.payload)))
 			.catch(() => undefined)
 			.then((forked) => {
@@ -920,7 +930,18 @@ function Conversation({
 			<SkillsContext value={skillMap}>
 				<InspectSkillContext value={inspectSkill}>
 					<StreamedContext value={message}>
-						<ForkContext value={readOnly ? undefined : forkAt}>
+						<ForkContext
+							value={
+								readOnly
+									? undefined
+									: {
+											fork: (entry) => forkAt(entry, false),
+											...(view.info.hostDir === undefined
+												? {}
+												: { forkWorktree: (entry) => forkAt(entry, true) }),
+										}
+							}
+						>
 							<Transcript
 								key={stand === undefined ? "own" : "stand"}
 								state={view}
@@ -962,6 +983,10 @@ function Conversation({
 								onError={setSendError}
 								onRestore={restore}
 							/>
+						)}
+						{/* Explicit 1-click recovery when this thread's linked worktree is archived or missing on disk. */}
+						{needsWorktreeRecovery(view.info) && (
+							<WorktreeRecoveryBanner thread={thread} info={view.info} onError={setSendError} />
 						)}
 						{/* The front card of the stack, queued prompts behind it: what went wrong sits nearest what you type next. */}
 						{latest !== undefined && (
@@ -1250,7 +1275,7 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 	);
 	const working = active && (last?.state !== "draft" || !answer || toolRunning);
 	const started = turn.user?.createdAt ?? turn.replies[0]?.createdAt;
-	const forkAt = use(ForkContext);
+	const forkActions = use(ForkContext);
 	const user = turn.user;
 	const ended = active ? undefined : endOf(turn.replies);
 
@@ -1263,7 +1288,12 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 					at={turn.replies[0]?.createdAt}
 					ended={ended}
 					copyText={last === undefined ? "" : textOf(last)}
-					onFork={forkAt !== undefined && forkable(last) ? () => forkAt(last) : undefined}
+					onFork={forkActions !== undefined && forkable(last) ? () => forkActions.fork(last) : undefined}
+					onForkWorktree={
+						forkActions?.forkWorktree !== undefined && forkable(last)
+							? () => forkActions.forkWorktree!(last)
+							: undefined
+					}
 				>
 					<WorkLog
 						steps={work}

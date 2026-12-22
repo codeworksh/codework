@@ -1,4 +1,13 @@
-import { Delivery, HistoryEntry, LiveDelta, QueuedPrompt, RunState, ThinkingLevel } from "@codeworksh/widget/codework";
+import {
+	Delivery,
+	HistoryEntry,
+	LiveDelta,
+	QueuedPrompt,
+	RunState,
+	SpaceInfo,
+	ThinkingLevel,
+	WorktreeCreateSpec,
+} from "@codeworksh/widget/codework";
 import { Schema } from "effect";
 
 /*
@@ -32,6 +41,8 @@ export const topics = {
 	change: "codework/session.change",
 	/** Requests: fork a thread at a committed message; answered with the new thread once app.db holds it. */
 	fork: "codework/session.fork",
+	/** Requests: relink a session or thread to a new directory or newly created worktree. */
+	relink: "codework/session.relink",
 	/** Requests: a window of a followed thread's conversation, newest first back from `before`. */
 	page: "codework/session.page",
 	/** Requests: the materialized instructions snapshot of a skill attached to a user entry. */
@@ -65,6 +76,14 @@ export type Place = typeof Place.Type;
 
 export const Create = Schema.Struct({
 	place: Place,
+	/** The host folder to anchor project settings to when `place` is an existing linked worktree. */
+	hostDir: Schema.optionalKey(Schema.String),
+	/** Option 1 (Worktree OFF): switch the target checkout to this branch before creating the session. */
+	branch: Schema.optionalKey(Schema.String),
+	/** Optional base ref when creating a new local branch in Option 1. */
+	baseRef: Schema.optionalKey(Schema.String),
+	/** Option 2 (Worktree ON): create a new worktree from a base branch and start the session inside it. */
+	worktree: Schema.optionalKey(WorktreeCreateSpec),
 	/** The machine to create it on, by its row id; the default machine when omitted. */
 	machineId: Schema.optionalKey(Schema.String),
 	/** Chosen by the view: the id of the first user message. */
@@ -114,7 +133,19 @@ export const Configure = Schema.Struct({
 });
 export type Configure = typeof Configure.Type;
 
-export const Fork = Schema.Struct({ ...ThreadRef.fields, entryId: Schema.String });
+export const Fork = Schema.Struct({
+	...ThreadRef.fields,
+	entryId: Schema.String,
+	worktree: Schema.optionalKey(WorktreeCreateSpec),
+});
+
+export const Relink = Schema.Struct({
+	...ThreadRef.fields,
+	directory: Schema.optionalKey(Schema.String),
+	worktree: Schema.optionalKey(WorktreeCreateSpec),
+	resumeParked: Schema.optionalKey(Schema.Boolean),
+});
+export type Relink = typeof Relink.Type;
 
 /** The answer to a fork: the new thread of the same session, or why there is none. */
 export const Forked = Schema.Union([
@@ -153,8 +184,12 @@ export type Reply = typeof Reply.Type;
 export const Info = Schema.Struct({
 	title: Schema.String,
 	machineId: Schema.String,
-	/** The space the session is placed in. */
+	/** The space the session or thread is placed in. */
 	spaceId: Schema.String,
+	spaceKind: Schema.optionalKey(SpaceInfo.fields.kind),
+	spaceStatus: Schema.optionalKey(SpaceInfo.fields.status),
+	/** Working directory of the thread or session. */
+	directory: Schema.optionalKey(Schema.String),
 	/** The host folder the session is anchored to, whose project settings it reads. */
 	hostDir: Schema.optionalKey(Schema.String),
 	project: Schema.optionalKey(Schema.Struct({ id: Schema.String, name: Schema.String })),
@@ -224,6 +259,7 @@ export const Json = {
 	Configure: Schema.toCodecJson(Configure),
 	Fork: Schema.toCodecJson(Fork),
 	Forked: Schema.toCodecJson(Forked),
+	Relink: Schema.toCodecJson(Relink),
 	SkillRequest: Schema.toCodecJson(SkillRequest),
 	SkillSnapshot: Schema.toCodecJson(SkillSnapshot),
 	Window: Schema.toCodecJson(Window),

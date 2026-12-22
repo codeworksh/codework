@@ -39,27 +39,36 @@ const fileAtom = Atom.family((key: string) => {
 const setAtom = Server.mutation("settings.set");
 const writeAtom = Server.mutation("settings.write");
 
-const useFile = (projectId: string | undefined, file: File) => {
+export const useSettingsFile = (projectId: string | undefined, file: File) => {
 	const result = useAtomValue(fileAtom(fileKey(useContext(SettingsMachine), projectId, file)));
 	return AsyncResult.isSuccess(result) ? result.value : undefined;
 };
+const useFile = useSettingsFile;
 
-/** Sets one value in a project file; a refusal is a toast, and the page keeps showing the file. */
-const useSet = (projectId: string, file: File) => {
+/** Sets one value in a user or project file; a refusal is a toast, and the page keeps showing the file. */
+export const useSettingsSet = (projectId: string | undefined, file: File) => {
 	const set = useAtomSet(setAtom, { mode: "promise" });
 	const machineId = useContext(SettingsMachine);
 	return (at: readonly [string | number, ...Array<string | number>], value?: unknown) =>
 		set({
-			payload: { ...on(machineId), projectId, file, at, ...(value === undefined ? {} : { value }) },
+			payload: {
+				...on(machineId),
+				...(projectId === undefined ? {} : { projectId }),
+				file,
+				at,
+				...(value === undefined ? {} : { value }),
+			},
 			reactivityKeys: keys,
 		}).catch((error: unknown) => {
 			failed(error);
 			throw error;
 		});
 };
+const useSet = (projectId: string, file: File) => useSettingsSet(projectId, file);
 
-const record = (value: unknown): Readonly<Record<string, unknown>> =>
+export const asRecord = (value: unknown): Readonly<Record<string, unknown>> =>
 	Predicate.isObject(value) && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const record = asRecord;
 
 /** A section heading as Linear sets one, a step quieter: medium weight, in line with its rows' text. */
 export function Section(props: {

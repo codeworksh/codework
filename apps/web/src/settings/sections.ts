@@ -1,4 +1,15 @@
-import { Cpu, Server, type LucideIcon as Icon, Palette, PlugZap, Cable, Puzzle, User, Users } from "lucide-react";
+import {
+	Cpu,
+	GitFork,
+	Server,
+	type LucideIcon as Icon,
+	Palette,
+	PlugZap,
+	Cable,
+	Puzzle,
+	User,
+	Users,
+} from "lucide-react";
 
 export type SettingsSectionId =
 	| "profile"
@@ -7,6 +18,7 @@ export type SettingsSectionId =
 	| "mcp"
 	| "integrations"
 	| "appearance"
+	| "worktrees"
 	| "machines"
 	| "connect";
 
@@ -105,6 +117,14 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 			"catppuccin",
 			"tokyo night",
 		],
+	},
+	{
+		id: "worktrees",
+		address: "codework://settings/worktrees",
+		label: "Worktrees",
+		icon: GitFork,
+		group: "Application",
+		keywords: ["worktree", "worktrees", "git", "branch", "prefix", "directory", "setup", "archive", "hooks"],
 	},
 	{
 		id: "connect",

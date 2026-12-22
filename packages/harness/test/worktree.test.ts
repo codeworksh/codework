@@ -229,6 +229,67 @@ describe("Worktree E2E (local git)", () => {
 		await expect(`${JSON.stringify(summary, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/worktree.e2e.json");
 	}, 60_000);
 
+	it("falls back to local refs when the remote fetch fails, and rejects remote-only base refs", async () => {
+		const { root, home, repo } = makeRepo("codework-wt-broken-remote-");
+		git(repo, ["remote", "add", "origin", path.join(root, "missing-origin.git")]);
+
+		const summary = await Effect.runPromise(
+			Effect.gen(function* () {
+				// 1. Explicit local base with Start from Remote: failed best-effort fetch falls back to local main.
+				const explicit = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "broken-remote-explicit",
+					baseRef: "main",
+					startFromRemote: true,
+				});
+				expect(explicit.baseRef).toBe("main");
+				expect(explicit.branch).toBe("codework/broken-remote-explicit");
+
+				// 2. Default fresh mode with a stale origin/HEAD uses the local remote-tracking ref.
+				const head = git(repo, ["rev-parse", "main"]);
+				git(repo, ["update-ref", "refs/remotes/origin/main", head]);
+				git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+				const fresh = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "broken-remote-fresh",
+				});
+				expect(fresh.baseRef).toBe("origin/main");
+				expect(fresh.branch).toBe("codework/broken-remote-fresh");
+
+				// 3. A base ref that exists only on the unreachable remote still fails clearly.
+				const missing = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "broken-remote-missing",
+					baseRef: "remote-only",
+					startFromRemote: true,
+				}).pipe(Effect.result);
+				expect(Result.isFailure(missing)).toBe(true);
+				if (Result.isFailure(missing) && missing.failure._tag === "Worktree.WorktreeError") {
+					expect(missing.failure.message).toContain("does not resolve to a commit");
+				}
+
+				yield* Worktree.remove({ spaceId: explicit.spaceId, force: true, deleteBranch: true });
+				yield* Worktree.remove({ spaceId: fresh.spaceId, force: true, deleteBranch: true });
+
+				return {
+					explicitBase: explicit.baseRef,
+					explicitBranch: explicit.branch,
+					freshBase: fresh.baseRef,
+					freshBranch: fresh.branch,
+					missingRejected: Result.isFailure(missing),
+					remainingWorktrees: (yield* Worktree.list({ directory: repo })).length,
+				};
+			}).pipe(Effect.scoped, Effect.provide(Harness.layer({ home, hostCwd: repo, plugins: [] }))),
+		);
+
+		await expect(`${JSON.stringify(summary, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/worktree.broken-remote.json",
+		);
+	}, 60_000);
+
 	it("rolls back worktree and newly created branch when setup script fails, and respects user worktree.directory + .git/info/exclude", async () => {
 		const { home, repo } = makeRepo("codework-wt-rollback-");
 

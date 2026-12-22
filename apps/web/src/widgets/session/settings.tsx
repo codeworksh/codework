@@ -11,6 +11,7 @@ import { Files, General, Row, Section, SettingsMachine, Tag, useTilde } from "./
 import { ProjectMcp, SessionMcp } from "./mcp";
 import { projectsAtom, spacesAtom } from "./projects";
 import { Skills } from "./skills";
+import { ProjectWorktrees } from "./worktrees";
 
 const renameProject = Server.mutation("projects.rename");
 const remoteOf = (machineId: string, projectId: string) => Server.query("projects.remote", { machineId, projectId });
@@ -91,6 +92,11 @@ function Page({ project, sessionId }: { readonly project: SidebarProject; readon
 						<General projectId={view.project.id} hostDir={view.main.location} />
 					) : (
 						<NoFolder title="General" />
+					)}
+					{view.main.env === null ? (
+						<ProjectWorktrees projectId={view.project.id} hostDir={view.main.location} />
+					) : (
+						<NoFolder title="Worktrees" />
 					)}
 					{view.main.env === null ? (
 						<ProjectMcp projectId={view.project.id} />

@@ -3,12 +3,19 @@
 		"models.list",
 		"session.configure",
 		"session.create",
+		"session.relink",
 		"session.prompt",
 		"session.read",
 		"session.wait",
 		"session.draft",
 		"session.stop",
-		"thread.fork"
+		"thread.fork",
+		"git.branches",
+		"git.checkout",
+		"worktree.list",
+		"worktree.create",
+		"worktree.remove",
+		"worktree.refresh"
 	],
 	"selfA0": {
 		"sessionId": "<ses 1>",
@@ -22,6 +29,8 @@
 			"name": "Alpha"
 		},
 		"spaceId": "<id 3>",
+		"spaceKind": "plain",
+		"spaceStatus": "active",
 		"directory": "<home>",
 		"hostDir": null,
 		"model": null,
@@ -46,6 +55,8 @@
 			"name": "Alpha"
 		},
 		"spaceId": "<id 3>",
+		"spaceKind": "plain",
+		"spaceStatus": "active",
 		"directory": "<home>",
 		"hostDir": "<home>",
 		"model": null,
@@ -89,6 +100,8 @@
 			"name": "Alpha"
 		},
 		"spaceId": "<id 3>",
+		"spaceKind": "plain",
+		"spaceStatus": "active",
 		"directory": "<home>",
 		"hostDir": "<home>",
 		"model": null,
@@ -112,6 +125,8 @@
 			"name": "Alpha"
 		},
 		"spaceId": "<id 3>",
+		"spaceKind": "plain",
+		"spaceStatus": "active",
 		"directory": "<home>",
 		"hostDir": "<home>",
 		"model": null,

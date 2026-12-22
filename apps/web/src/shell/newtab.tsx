@@ -10,6 +10,7 @@ import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
 import { extractPrompt, isDraftEmpty, useSpaceSkills } from "@/components/skill";
+import { WorktreeSelector, type WorktreeSelection } from "@/components/worktree";
 import { cn } from "@/lib/utils";
 import { machineAtom, type Place, placeAtom, placeLabel } from "../landing/place";
 import { sessionAddress } from "../widgets/session/address";
@@ -52,6 +53,7 @@ export function NewTabView({
 	const { machines, machine, machineId } = useStartMachine();
 	const [localPlace, setLocalPlace] = useState<Place>({ kind: "none" });
 	const [choice, setChoice] = useChoice();
+	const [worktree, setWorktree] = useState<WorktreeSelection>({ mode: "local" });
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
 	const addProject = useAddProject((next) => {
@@ -106,6 +108,9 @@ export function NewTabView({
 
 	const { thinkingLevel: thinking } = choice;
 	const hostDir = place.kind === "folder" ? place.path : undefined;
+	useEffect(() => {
+		setWorktree({ mode: "local" });
+	}, [hostDir, machineId]);
 	const projectId = useMemo(() => {
 		if (place.kind !== "folder" || !AsyncResult.isSuccess(projectsResult)) return undefined;
 		return projectsResult.value.find((p) => p.path === place.path && p.machine.id === place.machineId)?.id;
@@ -122,7 +127,21 @@ export function NewTabView({
 		if (!canSend || place.kind !== "folder") return;
 		const extracted = extractPrompt(query);
 		if (extracted.text === "") return;
-		const where: Where = { _tag: "Folder", path: place.path };
+		const useExisting = worktree.mode === "worktree" && worktree.existingDirectory !== undefined;
+		const where: Where = {
+			_tag: "Folder",
+			path: useExisting ? worktree.existingDirectory! : place.path,
+		};
+		const createWorktree =
+			worktree.mode === "worktree" && !useExisting
+				? {
+						...(worktree.baseRef === undefined ? {} : { baseRef: worktree.baseRef }),
+						...(worktree.branch === undefined || worktree.branch.trim() === ""
+							? {}
+							: { branch: worktree.branch.trim() }),
+						...(worktree.startFromRemote === true ? { startFromRemote: true } : {}),
+					}
+				: undefined;
 		setPending(true);
 		setError(undefined);
 		const prompt = {
@@ -136,6 +155,10 @@ export function NewTabView({
 				topic: topics.create,
 				payload: encodeCreate({
 					place: where,
+					...(useExisting ? { hostDir: place.path } : {}),
+					...(worktree.mode === "local" && worktree.branch !== undefined ? { branch: worktree.branch } : {}),
+					...(worktree.mode === "local" && worktree.baseRef !== undefined ? { baseRef: worktree.baseRef } : {}),
+					...(createWorktree === undefined ? {} : { worktree: createWorktree }),
 					...(machineId === undefined ? {} : { machineId }),
 					messageId: prompt.id,
 					text: prompt.text,
@@ -189,7 +212,7 @@ export function NewTabView({
 								aria-haspopup="dialog"
 								title={place.kind === "folder" ? place.path : undefined}
 								onClick={addProject}
-								className={cn(headerTrigger, "h-8 shrink text-ink")}
+								className={cn(headerTrigger, "h-8 max-w-80 shrink text-ink")}
 							>
 								{place.kind === "none" ? (
 									<Plus className="size-3.5 shrink-0" aria-hidden />
@@ -210,7 +233,7 @@ export function NewTabView({
 										setLocalPlace({ kind: "none" });
 										setGlobalPlace({ kind: "none" });
 									}}
-									className="inline-flex size-6 shrink-0 items-center justify-center text-ink-muted hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+									className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:scale-[0.96]"
 								>
 									<X size={12} aria-hidden />
 								</button>
@@ -252,6 +275,21 @@ export function NewTabView({
 								disabled={!canSend}
 								{...(blocked === undefined ? {} : { title: blocked })}
 							/>
+						}
+						tray={
+							place.kind === "folder" ? (
+								<WorktreeSelector
+									directory={place.path}
+									machineId={machineId}
+									projectId={projectId}
+									value={worktree}
+									onChange={setWorktree}
+									variant="tray"
+									side="bottom"
+								/>
+							) : (
+								<div className="h-7 w-full" aria-hidden />
+							)
 						}
 					/>
 					<NoticeSlot notice={cloneNotice ?? notice} />

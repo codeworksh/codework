@@ -57,7 +57,11 @@
 					"text": "Hello world!"
 				}
 			],
-			"size": 37
+			"size": 37,
+			"model": {
+				"provider": "openai",
+				"id": "<id 1>"
+			}
 		},
 		"missingThread": {
 			"_tag": "Failed",

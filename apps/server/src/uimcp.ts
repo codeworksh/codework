@@ -14,6 +14,7 @@ import { type HistoryEntry, ThinkingLevel } from "@codeworksh/schema/host/record
 import { AbsolutePath } from "@codeworksh/schema/common";
 import { Door } from "@codeworksh/schema/door";
 import { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
+import type { WorktreeCreateSpec } from "@codeworksh/schema/worktree";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import {
 	Cause,
@@ -152,6 +153,77 @@ const asBoolean = (value: unknown): boolean | undefined => (typeof value === "bo
 const asNumber = (value: unknown): number | undefined =>
 	typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
+const parseWorktreeSpec = (
+	raw: unknown,
+	fallback?: {
+		readonly baseRef?: string | undefined;
+		readonly branch?: string | undefined;
+		readonly name?: string | undefined;
+		readonly startFromRemote?: boolean | undefined;
+		readonly attachExisting?: boolean | undefined;
+	},
+):
+	| { readonly ok: true; readonly value: WorktreeCreateSpec | undefined }
+	| { readonly ok: false; readonly error: string } => {
+	if (raw === undefined || raw === false) return { ok: true, value: undefined };
+	if (raw === true) {
+		return {
+			ok: true,
+			value: {
+				...(fallback?.baseRef === undefined ? {} : { baseRef: fallback.baseRef }),
+				...(fallback?.branch === undefined ? {} : { branch: fallback.branch }),
+				...(fallback?.name === undefined ? {} : { name: fallback.name }),
+				...(fallback?.startFromRemote === undefined ? {} : { startFromRemote: fallback.startFromRemote }),
+				...(fallback?.attachExisting === undefined ? {} : { attachExisting: fallback.attachExisting }),
+			},
+		};
+	}
+	if (!isRecord(raw)) {
+		return {
+			ok: false,
+			error: "worktree must be a boolean or an object { baseRef?, branch?, name?, startFromRemote?, attachExisting? }.",
+		};
+	}
+	const baseRef = asString(raw.baseRef) ?? fallback?.baseRef;
+	const branch = asString(raw.branch) ?? fallback?.branch;
+	const name = asString(raw.name) ?? fallback?.name;
+	const startFromRemote = asBoolean(raw.startFromRemote) ?? fallback?.startFromRemote;
+	const attachExisting = asBoolean(raw.attachExisting) ?? fallback?.attachExisting;
+	return {
+		ok: true,
+		value: {
+			...(baseRef === undefined || baseRef.trim() === "" ? {} : { baseRef: baseRef.trim() }),
+			...(branch === undefined || branch.trim() === "" ? {} : { branch: branch.trim() }),
+			...(name === undefined || name.trim() === "" ? {} : { name: name.trim() }),
+			...(startFromRemote === undefined ? {} : { startFromRemote }),
+			...(attachExisting === undefined ? {} : { attachExisting }),
+		},
+	};
+};
+
+interface HostCallFailure {
+	readonly detail: string;
+	readonly forceRequired?: boolean | undefined;
+	readonly inUse?: boolean | undefined;
+}
+
+const toHostFailure = (error: unknown): HostCallFailure => {
+	const detail =
+		isRecord(error) && typeof error.message === "string"
+			? error.message
+			: error instanceof Error
+				? error.message
+				: String(error);
+	if (isRecord(error) && error._tag === "Worktree.WorktreeError") {
+		return {
+			detail,
+			...(error.forceRequired === true ? { forceRequired: true } : {}),
+			...(error.inUse === true ? { inUse: true } : {}),
+		};
+	}
+	return { detail };
+};
+
 const clampTimeoutSec = (raw: unknown): number => {
 	const value = asNumber(raw) ?? DEFAULT_PROMPT_TIMEOUT_SEC;
 	return Math.max(1, Math.min(MAX_PROMPT_TIMEOUT_SEC, Math.floor(value)));
@@ -279,6 +351,13 @@ const HOST_COMMANDS = [
 			memory:
 				"boolean (optional, default false; creates an isolated in-memory session — only set true when the user explicitly asks for one)",
 			machineId: "string (optional machine id; defaults to the caller session's machine)",
+			branch:
+				"string (optional; when worktree is omitted/false, switch the checkout to this local branch before creating the session)",
+			baseRef:
+				"string (optional base branch/ref such as 'canary' or 'origin/main'; used when creating a worktree or a new local branch)",
+			startFromRemote: "boolean (optional; shorthand for worktree.startFromRemote when worktree is true)",
+			worktree:
+				"boolean | { baseRef?: string, branch?: string, name?: string, startFromRemote?: boolean, attachExisting?: boolean } (optional; create an isolated git worktree forked from baseRef and start the session inside it)",
 			model: "{ provider: string, id: string } (optional; defaults to the caller thread's model when omitted)",
 			thinkingLevel: "string (optional; defaults to the caller thread's thinkingLevel when omitted)",
 			prompt: "string (optional initial prompt)",
@@ -288,6 +367,23 @@ const HOST_COMMANDS = [
 			focus: "boolean (default false)",
 			wait: "boolean (optional; when prompt is set, wait for the turn to settle and return the reply)",
 			timeout: "number (optional wait timeout in seconds, default 120, max 600)",
+		},
+	},
+	{
+		id: "session.relink",
+		title: "Relink Session to Another Space or Worktree",
+		group: "Sessions",
+		risk: "host",
+		args: {
+			sessionId: "string (required)",
+			threadId: "string (optional)",
+			directory: "string (optional absolute path of an existing checkout or worktree)",
+			useMainCheckout: "boolean (optional; relink the session/thread back to its project's main checkout hostDir)",
+			baseRef: "string (optional shorthand base ref when worktree is true)",
+			branch: "string (optional shorthand branch name when worktree is true)",
+			startFromRemote: "boolean (optional shorthand when worktree is true)",
+			worktree:
+				"boolean | { baseRef?: string, branch?: string, name?: string, startFromRemote?: boolean, attachExisting?: boolean } (optional; create a new worktree and relink the session/thread to it)",
 		},
 	},
 	{
@@ -358,8 +454,86 @@ const HOST_COMMANDS = [
 			sessionId: "string (required)",
 			threadId: "string (optional)",
 			entryId: "string (optional; defaults to latest committed entry)",
+			worktree:
+				"boolean | { baseRef?: string, branch?: string, name?: string, startFromRemote?: boolean, attachExisting?: boolean } (optional; create a new git worktree and place the forked thread inside it)",
 			where: '"background" | "tab" | "split-right" | "split-down" (default "background")',
 			focus: "boolean (default false)",
+		},
+	},
+	{
+		id: "git.branches",
+		title: "List Git Branches and Dirty Status",
+		group: "Worktrees",
+		risk: "read",
+		args: {
+			directory: "string (optional absolute host path; defaults to the caller session's repo)",
+			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
+		},
+	},
+	{
+		id: "git.checkout",
+		title: "Switch Git Branch in Checkout",
+		group: "Worktrees",
+		risk: "host",
+		args: {
+			branch: "string (required branch name)",
+			directory: "string (optional absolute host path; defaults to the caller session's repo)",
+			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
+			create: "boolean (optional; create branch if it does not exist)",
+			startPoint: "string (optional base ref when creating a branch)",
+		},
+	},
+	{
+		id: "worktree.list",
+		title: "List Git Worktrees",
+		group: "Worktrees",
+		risk: "read",
+		args: {
+			directory: "string (optional absolute host path; defaults to the caller session's repo)",
+			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
+		},
+	},
+	{
+		id: "worktree.create",
+		title: "Create Git Worktree",
+		group: "Worktrees",
+		risk: "host",
+		args: {
+			directory: "string (optional absolute host path; defaults to the caller session's repo)",
+			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
+			baseRef: "string (optional base branch/ref such as 'canary' or 'origin/main')",
+			branch: "string (optional explicit branch name for the new worktree)",
+			name: "string (optional worktree folder slug)",
+			startFromRemote: "boolean (optional; fetch and branch from the tracked remote branch)",
+			attachExisting: "boolean (optional; attach an existing unchecked-out local branch)",
+		},
+	},
+	{
+		id: "worktree.remove",
+		title: "Remove Git Worktree",
+		group: "Worktrees",
+		risk: "host",
+		args: {
+			spaceId: "string (optional space id of the worktree)",
+			directory: "string (optional absolute path of the worktree)",
+			machineId: "string (optional machine id)",
+			force: "boolean (optional, default false; override dirty/unpushed guard after user confirmation)",
+			deleteBranch: "boolean (optional, default false; also delete the worktree's local git branch)",
+		},
+	},
+	{
+		id: "worktree.refresh",
+		title: "Refresh Git Worktrees",
+		group: "Worktrees",
+		risk: "host",
+		args: {
+			directory: "string (optional absolute host path; defaults to the caller session's repo)",
+			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
 		},
 	},
 ] as const;
@@ -369,7 +543,7 @@ const MCP_RESOURCES = [
 		uri: "desktop://self",
 		name: "Caller Self Identity",
 		description:
-			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly, project, spaceId, directory, hostDir, model, thinkingLevel, handoff } even when running in a background tab; handoff holds { sessionId, threadId, title, hop } when another session started or prompted this one.",
+			"Caller's own { sessionId, threadId, paneId, tabId, machineId, readOnly, project, spaceId, spaceKind, spaceStatus, directory, hostDir, model, thinkingLevel, handoff } even when running in a background tab; handoff holds { sessionId, threadId, title, hop } when another session started or prompted this one.",
 		mimeType: "application/json",
 	},
 	{
@@ -897,6 +1071,8 @@ export const layer = Layer.effect(
 				readonly machineId: string;
 				readonly spaceId: string;
 				readonly spaceEnv: string | null;
+				readonly spaceKind: string | null;
+				readonly spaceStatus: string | null;
 				readonly projectId: string | null;
 				readonly projectName: string | null;
 				readonly dir: string;
@@ -911,6 +1087,8 @@ export const layer = Layer.effect(
 					session.machine_id,
 					session.space_id,
 					space.env AS space_env,
+					space.kind AS space_kind,
+					space.status AS space_status,
 					project.id AS project_id,
 					project.name AS project_name,
 					session.dir,
@@ -924,6 +1102,42 @@ export const layer = Layer.effect(
 				LEFT JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
 				LEFT JOIN project ON project.machine_id = space.machine_id AND project.id = space.project_id
 				WHERE session.id = ${sessionId} AND session.deleted_at IS NULL
+				LIMIT 1
+			`.pipe(
+				Effect.map((rows) => rows[0]),
+				Effect.orDie,
+			);
+
+		const threadPlacement = (threadId: string) =>
+			sql<{
+				readonly spaceId: string;
+				readonly dir: string;
+				readonly spaceKind: string | null;
+				readonly spaceStatus: string | null;
+			}>`
+				SELECT
+					thread.placement_space_id AS space_id,
+					thread.placement_dir AS dir,
+					space.kind AS space_kind,
+					space.status AS space_status
+				FROM thread
+				JOIN session ON session.id = thread.session_id
+				LEFT JOIN space ON space.machine_id = session.machine_id AND space.id = thread.placement_space_id
+				WHERE thread.id = ${threadId} AND thread.deleted_at IS NULL AND thread.placement_space_id IS NOT NULL AND thread.placement_dir IS NOT NULL
+				LIMIT 1
+			`.pipe(
+				Effect.map((rows) => rows[0]),
+				Effect.orDie,
+			);
+
+		const spaceMeta = (machineId: string, spaceId: string) =>
+			sql<{
+				readonly kind: string | null;
+				readonly status: string | null;
+			}>`
+				SELECT kind, status
+				FROM space
+				WHERE machine_id = ${machineId} AND id = ${spaceId}
 				LIMIT 1
 			`.pipe(
 				Effect.map((rows) => rows[0]),
@@ -1242,6 +1456,7 @@ export const layer = Layer.effect(
 								? undefined
 								: yield* resolveActiveHandoff(sessionId, threadId, caller.machineId);
 						const runtime = threadId === null ? undefined : yield* threadRuntime(threadId);
+						const placed = threadId === null ? undefined : yield* threadPlacement(threadId);
 						return {
 							sessionId,
 							threadId,
@@ -1253,8 +1468,10 @@ export const layer = Layer.effect(
 								meta !== undefined && meta.projectId !== null && meta.projectName !== null
 									? { id: meta.projectId, name: meta.projectName }
 									: null,
-							spaceId: meta?.spaceId ?? null,
-							directory: meta?.dir ?? null,
+							spaceId: placed?.spaceId ?? meta?.spaceId ?? null,
+							spaceKind: placed?.spaceKind ?? meta?.spaceKind ?? null,
+							spaceStatus: placed?.spaceStatus ?? meta?.spaceStatus ?? null,
+							directory: placed?.dir ?? meta?.dir ?? null,
 							hostDir: meta?.hostdir ?? null,
 							model: runtime?.model ?? null,
 							thinkingLevel: runtime?.thinkingLevel ?? null,
@@ -1328,6 +1545,131 @@ export const layer = Layer.effect(
 					default:
 						return { error: `Unknown resource URI: ${uri}` };
 				}
+			});
+
+		const resolveRepoTarget = (
+			args: Record<string, unknown>,
+			caller: CallerIdentity,
+			action: string,
+		): Effect.Effect<
+			| {
+					readonly ok: true;
+					readonly machineId: string | undefined;
+					readonly projectId: string | undefined;
+					readonly directory: AbsolutePath;
+			  }
+			| BridgeError
+		> =>
+			Effect.gen(function* () {
+				const requestedMachine = asString(args.machineId);
+				const pinError = checkMachinePin(caller.machineId, requestedMachine, action);
+				if (pinError !== null) return pinError;
+				const callerMeta = caller.sessionId === undefined ? undefined : yield* sessionMeta(caller.sessionId);
+				let machineId = requestedMachine ?? caller.machineId ?? callerMeta?.machineId;
+				const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
+				const projectIdArg = asString(args.projectId);
+
+				if (directoryArg !== undefined) {
+					const decoded = yield* decodePath(directoryArg).pipe(Effect.option);
+					if (Option.isNone(decoded)) {
+						return {
+							ok: false,
+							why: "failed",
+							detail: `${action} requires an absolute directory path.`,
+						} satisfies BridgeError;
+					}
+					return { ok: true, machineId, projectId: projectIdArg, directory: decoded.value };
+				}
+
+				if (projectIdArg !== undefined) {
+					const projRows =
+						machineId !== undefined
+							? yield* sql<{ readonly machineId: string }>`
+									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} LIMIT 1
+								`.pipe(Effect.orDie)
+							: yield* sql<{ readonly machineId: string }>`
+									SELECT machine_id FROM project
+									WHERE id = ${projectIdArg}
+									ORDER BY machine_id = ${LOCAL_SERVER} DESC
+									LIMIT 1
+								`.pipe(Effect.orDie);
+					if (projRows.length === 0) {
+						if (machineId !== undefined && caller.machineId !== undefined) {
+							const other = yield* sql<{ readonly machineId: string }>`
+								SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
+							`.pipe(Effect.orDie);
+							const projPin = checkMachinePin(caller.machineId, other[0]?.machineId, action);
+							if (projPin !== null) return projPin;
+						}
+						return {
+							ok: false,
+							why: "unsupported",
+							detail: `Project '${projectIdArg}' was not found.`,
+						} satisfies BridgeError;
+					}
+					const projectMachineId = projRows[0]!.machineId;
+					machineId = projectMachineId;
+					const rows = yield* sql<{ readonly location: string }>`
+						SELECT location FROM space
+						WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL
+						ORDER BY kind = 'primary' DESC, created_at ASC
+						LIMIT 1
+					`.pipe(Effect.orDie);
+					const location = rows[0]?.location;
+					if (location === undefined) {
+						return {
+							ok: false,
+							why: "unsupported",
+							detail: `Project '${projectIdArg}' has no local host directory.`,
+						} satisfies BridgeError;
+					}
+					const decoded = yield* decodePath(location).pipe(Effect.option);
+					if (Option.isNone(decoded)) {
+						return {
+							ok: false,
+							why: "failed",
+							detail: `Invalid project directory '${location}'.`,
+						} satisfies BridgeError;
+					}
+					return { ok: true, machineId, projectId: projectIdArg, directory: decoded.value };
+				}
+
+				if (callerMeta === undefined) {
+					return {
+						ok: false,
+						why: "failed",
+						detail: `${action} requires directory or projectId.`,
+					} satisfies BridgeError;
+				}
+				if (requestedMachine !== undefined && requestedMachine !== callerMeta.machineId) {
+					return {
+						ok: false,
+						why: "failed",
+						detail: `${action} targeting machine '${requestedMachine}' cannot inherit the caller's directory from '${callerMeta.machineId}'. Pass directory or projectId.`,
+					} satisfies BridgeError;
+				}
+				const inheritedDir = callerMeta.hostdir ?? (callerMeta.spaceEnv === null ? callerMeta.dir : null);
+				if (inheritedDir === null) {
+					return {
+						ok: false,
+						why: "failed",
+						detail: `Caller session has no host directory for ${action}. Pass directory or projectId.`,
+					} satisfies BridgeError;
+				}
+				const decoded = yield* decodePath(inheritedDir).pipe(Effect.option);
+				if (Option.isNone(decoded)) {
+					return {
+						ok: false,
+						why: "failed",
+						detail: `Invalid directory '${inheritedDir}'.`,
+					} satisfies BridgeError;
+				}
+				return {
+					ok: true,
+					machineId,
+					projectId: callerMeta.projectId ?? undefined,
+					directory: decoded.value,
+				};
 			});
 
 		const runHostCommand = (
@@ -1435,6 +1777,18 @@ export const layer = Layer.effect(
 						const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
 						const projectIdArg = asString(args.projectId);
 						const wantMemory = asBoolean(args.memory) === true;
+						const branchArg = asString(args.branch)?.trim() || undefined;
+						const baseRefArg = asString(args.baseRef)?.trim() || undefined;
+						const startFromRemoteArg = asBoolean(args.startFromRemote);
+						const parsedWorktree = parseWorktreeSpec(args.worktree, {
+							baseRef: baseRefArg,
+							branch: branchArg,
+							startFromRemote: startFromRemoteArg,
+						});
+						if (!parsedWorktree.ok) {
+							return { ok: false, why: "failed", detail: parsedWorktree.error };
+						}
+						const worktreeSpec = parsedWorktree.value;
 						const thinkingLevelArg = asString(args.thinkingLevel);
 						if (thinkingLevelArg !== undefined && !isThinkingLevel(thinkingLevelArg)) {
 							return {
@@ -1458,6 +1812,16 @@ export const layer = Layer.effect(
 								ok: false,
 								why: "failed",
 								detail: "session.create cannot combine memory: true with directory or projectId.",
+							};
+						}
+						if (
+							wantMemory &&
+							(worktreeSpec !== undefined || branchArg !== undefined || baseRefArg !== undefined)
+						) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: "session.create cannot combine memory: true with worktree, branch, or baseRef.",
 							};
 						}
 
@@ -1544,7 +1908,12 @@ export const layer = Layer.effect(
 								detail: `session.create targeting machine '${requestedMachine}' cannot inherit the caller's directory from '${callerMeta.machineId}'. Pass directory or projectId, or memory: true if the user explicitly asked for an in-memory session.`,
 							};
 						} else {
-							const inheritedDir = callerMeta.spaceEnv === null ? callerMeta.dir : callerMeta.hostdir;
+							const inheritedDir =
+								worktreeSpec !== undefined
+									? (callerMeta.hostdir ?? (callerMeta.spaceEnv === null ? callerMeta.dir : null))
+									: callerMeta.spaceEnv === null
+										? callerMeta.dir
+										: callerMeta.hostdir;
 							if (inheritedDir === null) {
 								return {
 									ok: false,
@@ -1569,13 +1938,17 @@ export const layer = Layer.effect(
 						const created = yield* client("session.create", {
 							...place,
 							...(title === undefined ? {} : { title }),
+							...(worktreeSpec !== undefined
+								? { worktree: worktreeSpec }
+								: {
+										...(branchArg === undefined ? {} : { branch: branchArg }),
+										...(baseRefArg === undefined ? {} : { baseRef: baseRefArg }),
+									}),
 							runtime: {
 								...(model === undefined ? {} : { model }),
 								...(thinkingLevel === undefined ? {} : { thinkingLevel }),
 							},
-						}).pipe(
-							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
-						);
+						}).pipe(Effect.mapError(toHostFailure));
 
 						const sessionId = created.session.id;
 						const threadId = created.id;
@@ -1583,6 +1956,8 @@ export const layer = Layer.effect(
 						const waitTimeoutSec = clampWaitTimeout(args.timeout);
 						yield* sync.claim(sessionId, machineId);
 						yield* sync.settle(sessionId);
+						const resolvedMachineId = machineId ?? LOCAL_SERVER;
+						const createdSpace = yield* spaceMeta(resolvedMachineId, created.session.spaceId);
 
 						let provenance: HandoffRecord | undefined;
 						if (caller.sessionId !== undefined) {
@@ -1633,9 +2008,11 @@ export const layer = Layer.effect(
 							threadId,
 							address: `codework://session/${sessionId}`,
 							where,
-							machineId: machineId ?? LOCAL_SERVER,
+							machineId: resolvedMachineId,
 							project: created.session.project ?? null,
 							spaceId: created.session.spaceId,
+							spaceKind: createdSpace?.kind ?? (worktreeSpec !== undefined ? "linked" : "primary"),
+							spaceStatus: createdSpace?.status ?? "active",
 							directory: created.session.directory,
 							hostDir: created.session.hostDir ?? null,
 							sandbox: created.session.sandbox?.driver ?? "local",
@@ -1841,6 +2218,70 @@ export const layer = Layer.effect(
 						return { ok: true, sessionId, ...(threadId === undefined ? {} : { threadId }) };
 					}
 
+					case "session.relink": {
+						const sessionId = asString(args.sessionId);
+						const threadId = asString(args.threadId);
+						if (sessionId === undefined) {
+							return { ok: false, why: "failed", detail: "session.relink requires sessionId." };
+						}
+						const denied = yield* checkMutationAllowed(caller, sessionId, "session.relink");
+						if (denied !== null) return denied;
+						const useMainCheckout = asBoolean(args.useMainCheckout) === true;
+						const directoryArg = asString(args.directory) ?? asString(args.cwd) ?? asString(args.path);
+						const parsedWorktree = parseWorktreeSpec(args.worktree, {
+							baseRef: asString(args.baseRef)?.trim() || undefined,
+							branch: asString(args.branch)?.trim() || undefined,
+							startFromRemote: asBoolean(args.startFromRemote),
+						});
+						if (!parsedWorktree.ok) {
+							return { ok: false, why: "failed", detail: parsedWorktree.error };
+						}
+						const worktreeSpec = parsedWorktree.value;
+						if (worktreeSpec !== undefined && (useMainCheckout || directoryArg !== undefined)) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: "session.relink cannot combine worktree with directory or useMainCheckout.",
+							};
+						}
+						let directory = directoryArg;
+						if (useMainCheckout) {
+							const meta = yield* sessionMeta(sessionId);
+							if (meta?.hostdir == null) {
+								return {
+									ok: false,
+									why: "failed",
+									detail: `Session '${sessionId}' has no main checkout hostDir to relink to.`,
+								};
+							}
+							directory = meta.hostdir;
+						}
+						if (directory === undefined && worktreeSpec === undefined) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: "session.relink requires directory, useMainCheckout: true, or worktree.",
+							};
+						}
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
+						const relinked = yield* client("session.relink", {
+							sessionId: SessionID.make(sessionId),
+							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
+							...(directory === undefined ? {} : { directory }),
+							...(worktreeSpec === undefined ? {} : { worktree: worktreeSpec }),
+						}).pipe(Effect.mapError(toHostFailure));
+						yield* sync.settle(sessionId);
+						const nextSpaceId = relinked.placement?.spaceId ?? relinked.session.spaceId;
+						const nextDirectory = relinked.placement?.directory ?? relinked.session.directory;
+						return {
+							ok: true,
+							sessionId,
+							threadId: relinked.id,
+							spaceId: nextSpaceId,
+							directory: nextDirectory,
+						};
+					}
+
 					case "thread.fork": {
 						const sessionId = asString(args.sessionId);
 						const threadId = asString(args.threadId);
@@ -1851,6 +2292,17 @@ export const layer = Layer.effect(
 						}
 						const denied = yield* checkMutationAllowed(caller, sessionId, "thread.fork");
 						if (denied !== null) return denied;
+						const parsedWorktree = parseWorktreeSpec(args.worktree, {
+							baseRef: asString(args.baseRef)?.trim() || undefined,
+							branch: asString(args.branch)?.trim() || undefined,
+							startFromRemote: asBoolean(args.startFromRemote),
+						});
+						if (!parsedWorktree.ok) {
+							return { ok: false, why: "failed", detail: parsedWorktree.error };
+						}
+						const worktreeSpec = parsedWorktree.value;
+
+						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 
 						let entryId = asString(args.entryId);
 						if (entryId === undefined) {
@@ -1862,32 +2314,166 @@ export const layer = Layer.effect(
 								`.pipe(Effect.orDie);
 								entryId = rows[0]?.id;
 							}
+							if (entryId === undefined) {
+								const history = yield* client("thread.history", {
+									sessionId: SessionID.make(sessionId),
+									...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
+								}).pipe(Effect.mapError(toHostFailure));
+								entryId = history.entries.at(-1)?.id;
+							}
 						}
 						if (entryId === undefined) {
 							return { ok: false, why: "failed", detail: "No committed history entry found to fork from." };
 						}
 
-						const client = yield* clientForSession(sessionId, caller).pipe(Effect.mapError((e) => e.message));
 						const forked = yield* client("thread.fork", {
 							sessionId: SessionID.make(sessionId),
 							...(threadId === undefined ? {} : { threadId: ThreadID.make(threadId) }),
 							entryId,
-						}).pipe(
-							Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : String(e))),
-						);
+							...(worktreeSpec === undefined ? {} : { worktree: worktreeSpec }),
+						}).pipe(Effect.mapError(toHostFailure));
 						yield* sync.settle(sessionId);
 
 						const address = `codework://session/${sessionId}/${forked.thread.id}`;
 						if (where !== "background" && clientCount > 0) {
 							yield* callBridge("open", { address, where, focus });
 						}
-						return { ok: true, sessionId, threadId: forked.thread.id, address, where };
+						return {
+							ok: true,
+							sessionId,
+							threadId: forked.thread.id,
+							spaceId: forked.thread.placement?.spaceId ?? forked.thread.session.spaceId,
+							directory: forked.thread.placement?.directory ?? forked.thread.session.directory,
+							address,
+							where,
+						};
+					}
+
+					case "git.branches": {
+						const target = yield* resolveRepoTarget(args, caller, "git.branches");
+						if (!target.ok) return target;
+						const client = yield* clientForMachine(target.machineId).pipe(Effect.mapError((e) => e.message));
+						const info = yield* client("git.branches", { directory: target.directory }).pipe(
+							Effect.mapError(toHostFailure),
+						);
+						return { ok: true, directory: target.directory, ...info };
+					}
+
+					case "git.checkout": {
+						const branch = asString(args.branch)?.trim();
+						if (branch === undefined || branch === "") {
+							return { ok: false, why: "failed", detail: "git.checkout requires a non-empty branch." };
+						}
+						const denied = yield* checkMutationAllowed(caller, undefined, "git.checkout");
+						if (denied !== null) return denied;
+						const target = yield* resolveRepoTarget(args, caller, "git.checkout");
+						if (!target.ok) return target;
+						const create = asBoolean(args.create);
+						const startPoint = asString(args.startPoint)?.trim() || undefined;
+						const client = yield* clientForMachine(target.machineId).pipe(Effect.mapError((e) => e.message));
+						const switched = yield* client("git.checkout", {
+							directory: target.directory,
+							branch,
+							...(create === undefined ? {} : { create }),
+							...(startPoint === undefined ? {} : { startPoint }),
+						}).pipe(Effect.mapError(toHostFailure));
+						return { ok: true, directory: target.directory, branch: switched.branch };
+					}
+
+					case "worktree.list": {
+						const target = yield* resolveRepoTarget(args, caller, "worktree.list");
+						if (!target.ok) return target;
+						const client = yield* clientForMachine(target.machineId).pipe(Effect.mapError((e) => e.message));
+						const worktrees = yield* client("worktree.list", {
+							...(target.projectId === undefined ? {} : { projectId: target.projectId }),
+							directory: target.directory,
+						}).pipe(Effect.mapError(toHostFailure));
+						return { ok: true, directory: target.directory, worktrees };
+					}
+
+					case "worktree.create": {
+						const denied = yield* checkMutationAllowed(caller, undefined, "worktree.create");
+						if (denied !== null) return denied;
+						const target = yield* resolveRepoTarget(args, caller, "worktree.create");
+						if (!target.ok) return target;
+						const baseRef = asString(args.baseRef)?.trim() || undefined;
+						const branch = asString(args.branch)?.trim() || undefined;
+						const name = asString(args.name)?.trim() || undefined;
+						const startFromRemote = asBoolean(args.startFromRemote);
+						const attachExisting = asBoolean(args.attachExisting);
+						const client = yield* clientForMachine(target.machineId).pipe(Effect.mapError((e) => e.message));
+						const created = yield* client("worktree.create", {
+							directory: target.directory,
+							hostDir: target.directory,
+							...(baseRef === undefined ? {} : { baseRef }),
+							...(branch === undefined ? {} : { branch }),
+							...(name === undefined ? {} : { name }),
+							...(startFromRemote === undefined ? {} : { startFromRemote }),
+							...(attachExisting === undefined ? {} : { attachExisting }),
+						}).pipe(Effect.mapError(toHostFailure));
+						return { ok: true, ...created };
+					}
+
+					case "worktree.remove": {
+						const denied = yield* checkMutationAllowed(caller, undefined, "worktree.remove");
+						if (denied !== null) return denied;
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "worktree.remove");
+						if (pinError !== null) return pinError;
+						const spaceId = asString(args.spaceId)?.trim() || undefined;
+						const directoryArg = asString(args.directory) ?? asString(args.path);
+						if (spaceId === undefined && directoryArg === undefined) {
+							return { ok: false, why: "failed", detail: "worktree.remove requires spaceId or directory." };
+						}
+						const decodedDir =
+							directoryArg === undefined
+								? undefined
+								: yield* decodePath(directoryArg).pipe(Effect.mapError((e) => String(e)));
+						const callerMeta = caller.sessionId === undefined ? undefined : yield* sessionMeta(caller.sessionId);
+						const machineId = requestedMachine ?? caller.machineId ?? callerMeta?.machineId;
+						const force = asBoolean(args.force);
+						const deleteBranch = asBoolean(args.deleteBranch);
+						const client = yield* clientForMachine(machineId).pipe(Effect.mapError((e) => e.message));
+						const removed = yield* client("worktree.remove", {
+							...(spaceId === undefined ? {} : { spaceId }),
+							...(decodedDir === undefined ? {} : { directory: decodedDir }),
+							...(force === undefined ? {} : { force }),
+							...(deleteBranch === undefined ? {} : { deleteBranch }),
+						}).pipe(Effect.mapError(toHostFailure));
+						return { ok: true, removed: removed.removed };
+					}
+
+					case "worktree.refresh": {
+						const denied = yield* checkMutationAllowed(caller, undefined, "worktree.refresh");
+						if (denied !== null) return denied;
+						const target = yield* resolveRepoTarget(args, caller, "worktree.refresh");
+						if (!target.ok) return target;
+						const client = yield* clientForMachine(target.machineId).pipe(Effect.mapError((e) => e.message));
+						const refreshed = yield* client("worktree.refresh", {
+							...(target.projectId === undefined ? {} : { projectId: target.projectId }),
+							directory: target.directory,
+						}).pipe(Effect.mapError(toHostFailure));
+						return { ok: true, directory: target.directory, spaces: refreshed.spaces };
 					}
 
 					default:
 						return undefined;
 				}
-			}).pipe(Effect.catch((error) => Effect.succeed({ ok: false, why: "failed", detail: String(error) })));
+			}).pipe(
+				Effect.catch((error) => {
+					const failure =
+						isRecord(error) && typeof error.detail === "string"
+							? (error as unknown as HostCallFailure)
+							: toHostFailure(error);
+					return Effect.succeed({
+						ok: false,
+						why: "failed",
+						detail: failure.detail,
+						...(failure.forceRequired === true ? { forceRequired: true } : {}),
+						...(failure.inUse === true ? { inUse: true } : {}),
+					});
+				}),
+			);
 
 		const callTool = (
 			name: string,

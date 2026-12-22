@@ -1,4 +1,5 @@
-import { Check, Copy, GitFork } from "lucide-react";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
+import { Check, Copy, FolderGit2, GitFork } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -50,17 +51,46 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
 	);
 }
 
-function ForkButton({ onFork }: { readonly onFork: () => void }) {
+function ForkButton({
+	onFork,
+	onForkWorktree,
+}: {
+	readonly onFork: () => void;
+	readonly onForkWorktree?: (() => void) | undefined;
+}) {
+	if (onForkWorktree === undefined) {
+		return (
+			<button
+				type="button"
+				title="Fork from here"
+				aria-label="Fork from here"
+				onClick={onFork}
+				className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
+			>
+				<GitFork className="size-3.5" aria-hidden />
+			</button>
+		);
+	}
 	return (
-		<button
-			type="button"
-			title="Fork from here"
-			aria-label="Fork from here"
-			onClick={onFork}
-			className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
-		>
-			<GitFork className="size-3.5" aria-hidden />
-		</button>
+		<Menu>
+			<MenuTrigger
+				title="Fork from here"
+				aria-label="Fork from here"
+				className="grid size-7 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-open:bg-ink/8 data-open:text-ink motion-safe:enabled:active:scale-[0.96]"
+			>
+				<GitFork className="size-3.5" aria-hidden />
+			</MenuTrigger>
+			<MenuContent align="start" side="top" sideOffset={4} className="w-52">
+				<MenuItem onSelect={onFork} className="flex items-center gap-2 text-xs">
+					<GitFork className="size-3.5 text-ink-muted" aria-hidden />
+					<span>Fork in current space</span>
+				</MenuItem>
+				<MenuItem onSelect={onForkWorktree} className="flex items-center gap-2 text-xs">
+					<FolderGit2 className="size-3.5 text-ink-muted" aria-hidden />
+					<span>Fork in new worktree</span>
+				</MenuItem>
+			</MenuContent>
+		</Menu>
 	);
 }
 
@@ -75,6 +105,7 @@ export function Message({
 	ended,
 	copyText,
 	onFork,
+	onForkWorktree,
 	children,
 }: {
 	readonly role: "user" | "assistant";
@@ -84,6 +115,8 @@ export function Message({
 	readonly copyText?: string | undefined;
 	/** Forks the conversation at this message; absent where it cannot be forked. */
 	readonly onFork?: (() => void) | undefined;
+	/** Forks the conversation into an isolated git worktree. */
+	readonly onForkWorktree?: (() => void) | undefined;
 	readonly children: ReactNode;
 }) {
 	if (role === "user") {
@@ -134,7 +167,7 @@ export function Message({
 					{hasActions && (
 						<span className="-ml-1.5 flex shrink-0 items-center gap-0.5">
 							{hasCopy && <CopyButton text={copyText} label="Copy response" />}
-							{onFork !== undefined && <ForkButton onFork={onFork} />}
+							{onFork !== undefined && <ForkButton onFork={onFork} onForkWorktree={onForkWorktree} />}
 						</span>
 					)}
 					{ended > 0 && (

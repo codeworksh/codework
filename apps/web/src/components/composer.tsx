@@ -276,7 +276,7 @@ export function Composer({
 				</div>
 			</form>
 			{tray !== undefined && (
-				<div className="flex min-w-0 items-center gap-2.5 overflow-hidden px-3 pt-1.5 text-ui text-ink-muted">
+				<div className="flex min-w-0 items-center gap-2.5 overflow-hidden px-3 py-1.5 text-ui text-ink-muted">
 					{tray}
 				</div>
 			)}
