@@ -190,6 +190,9 @@ export const startRelay = async (run: string, env: Record<string, string> = {}) 
 export interface TokenOptions {
 	readonly origin?: string | null;
 	readonly issuer?: string;
+	readonly iatOffset?: number;
+	readonly nbfOffset?: number;
+	readonly expOffset?: number;
 }
 
 /**
@@ -216,9 +219,9 @@ export const clerkUser = async (run: string, defaultOrigin = "codeworkdev://app"
 				sid: sessionId,
 				iss: resolved.issuer ?? clerk.issuer,
 				...(origin === null ? {} : { azp: origin }),
-				iat: now,
-				nbf: now - 5,
-				exp: now + 60,
+				iat: now + (resolved.iatOffset ?? 0),
+				nbf: now + (resolved.nbfOffset ?? -5),
+				exp: now + (resolved.expOffset ?? 60),
 				v: 2,
 			});
 		},

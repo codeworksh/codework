@@ -1,5 +1,5 @@
 import { Relay } from "@codeworksh/schema/relay";
-import { Cause, Context, Effect, Layer, Schema } from "effect";
+import { Cause, Context, Duration, Effect, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -74,6 +74,8 @@ const currentToken = (skipCache = false) =>
 		Effect.flatMap((token) => (token ? Effect.succeed(token) : Effect.fail(pending()))),
 	);
 
+const RETRY_UNAUTHORIZED_DELAY = Duration.millis(750);
+
 const authenticated = (client: HttpClient.HttpClient) =>
 	HttpClient.makeWith(
 		(input: Effect.Effect<HttpClientRequest.HttpClientRequest>) =>
@@ -82,13 +84,16 @@ const authenticated = (client: HttpClient.HttpClient) =>
 				const key = accountKey;
 				if (!key) return yield* pending();
 				const tokenForSession = (skipCache: boolean) =>
-					currentToken(skipCache).pipe(
-						Effect.tapError(() =>
-							Effect.sync(() => {
-								if (key === accountKey) report(navigator.onLine === false ? "unreachable" : "unavailable");
-							}),
-						),
-					);
+					Effect.gen(function* () {
+						if (key !== accountKey) return yield* pending();
+						return yield* currentToken(skipCache).pipe(
+							Effect.tapError(() =>
+								Effect.sync(() => {
+									if (key === accountKey) report(navigator.onLine === false ? "unreachable" : "unavailable");
+								}),
+							),
+						);
+					});
 				const send = (token: string) =>
 					Effect.gen(function* () {
 						if (key !== accountKey) return yield* pending();
@@ -111,6 +116,10 @@ const authenticated = (client: HttpClient.HttpClient) =>
 					if (bind && fresh === token) return response;
 					response = yield* send(fresh);
 					if (bind && response.status === 401) return response;
+					if (response.status === 401) {
+						yield* Effect.sleep(RETRY_UNAUTHORIZED_DELAY);
+						response = yield* send(yield* tokenForSession(true));
+					}
 				}
 				report(response.status === 401 ? "signedOut" : response.status === 503 ? "unavailable" : "ok");
 				return response;
