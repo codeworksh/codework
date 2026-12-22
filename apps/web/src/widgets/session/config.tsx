@@ -121,20 +121,24 @@ export function Row(props: {
 	readonly description?: ReactNode;
 	/** The description is a path, cut from its start: the last parts tell folders apart. */
 	readonly path?: boolean;
+	/** Let descriptions wrap and stack the field below them in a narrow pane. */
+	readonly wrap?: boolean;
 	/** The id of the field this row sets: its name becomes that field's label. */
 	readonly htmlFor?: string;
 	readonly children?: ReactNode;
 }) {
 	const Title = props.htmlFor === undefined ? "span" : "label";
 	return (
-		<div className="flex min-h-15 items-center gap-4 px-4 py-3">
+		<div
+			className={`flex min-h-15 px-4 py-3 ${props.wrap ? "flex-col gap-2 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4" : "items-center gap-4"}`}
+		>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<Title htmlFor={props.htmlFor} className="flex min-w-0 items-center gap-2 truncate">
 					{props.title}
 				</Title>
 				{props.description !== undefined && (
 					<span
-						className={`min-w-0 truncate text-xs text-ink-muted ${props.path === true ? "text-left [direction:rtl]" : ""}`}
+						className={`min-w-0 text-xs text-ink-muted ${props.wrap ? "text-pretty wrap-anywhere" : "truncate"} ${props.path === true ? "text-left [direction:rtl]" : ""}`}
 					>
 						{props.description}
 					</span>

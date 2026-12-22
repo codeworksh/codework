@@ -26,6 +26,7 @@ import {
 	ComposerAlertStack,
 	isUnreachableMessage,
 	type Notice,
+	useDismissibleNotice,
 } from "@/components/banner";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
@@ -177,9 +178,6 @@ export function prefetchSession(registry: AtomRegistry.AtomRegistry, thread: Thr
 /** How long a load runs before it says so, so a quick one never flashes a status line. */
 const LOADING_AFTER_MS = 300;
 
-/** Server messages start lowercase, as a CLI prints them; a notice reads them as sentences. */
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
 /** What a failed run reads as: in the reader's words, never CodeWork's internal ids. */
 const noticeOf = (kind: string, message: string): Notice => {
 	switch (kind) {
@@ -193,7 +191,7 @@ const noticeOf = (kind: string, message: string): Notice => {
 		case "no-model-error":
 			return { title: "No Model", description: "Configure a provider, or set a model in settings.", tone: "error" };
 		default:
-			return { title: "Something Went Wrong", description: sentence(message), tone: "error" };
+			return { title: "Something Went Wrong", description: cleanAlertMessage(message), tone: "error" };
 	}
 };
 
@@ -828,11 +826,12 @@ function Conversation({
 		icon: Folder,
 	});
 
-	// Models that can't be listed first: a state that clears itself, so it can't be dismissed. Then a
-	// refused send, else why the last run failed; dismissing hides that one notice only.
-	const models = useModelsNotice(
-		state.status === "ready" ? state.info.hostDir : undefined,
-		state.status === "ready" ? state.info.machineId : undefined,
+	const models = useDismissibleNotice(
+		`models:${thread.sessionId}`,
+		useModelsNotice(
+			state.status === "ready" ? state.info.hostDir : undefined,
+			state.status === "ready" ? state.info.machineId : undefined,
+		),
 	);
 	const [sendError, setSendError] = useState<string>();
 	const [relinkError, setRelinkError] = useState<string>();
@@ -886,20 +885,20 @@ function Conversation({
 	if (view.status === "failed") return <p className="p-3 text-ink-muted">{view.message}</p>;
 	const running = isRunning(view);
 
-	const recoveryAlert =
-		dismissedRecoverySpace === view.info.spaceId
-			? undefined
-			: buildWorktreeRecoveryAlert({
-					thread,
-					info: view.info,
-					onError: setRelinkError,
-					onDismiss: () => setDismissedRecoverySpace(view.info.spaceId),
-				});
+	const recoveryAlert = buildWorktreeRecoveryAlert({
+		thread,
+		info: view.info,
+		onError: setRelinkError,
+		onDismiss: () => {
+			setDismissedRecoverySpace(view.info.spaceId);
+			setRelinkError(undefined);
+		},
+	});
 
 	// Build unified composer alert stack: persistent states behind, newest action failure at front.
 	const alerts: AlertItem[] = [];
 	if (models !== undefined) {
-		alerts.push({ id: "models-settings", ...models });
+		alerts.push(models);
 	}
 	// Skip duplicate "Sandbox directory not found" run failure when Worktree Recovery already explains it.
 	const redundantMissingWorktreeFailure =
@@ -915,7 +914,7 @@ function Conversation({
 			onDismiss: () => setDismissedRunFailure(runFailureKey),
 		});
 	}
-	if (recoveryAlert !== undefined) alerts.push(recoveryAlert);
+	if (recoveryAlert !== undefined && dismissedRecoverySpace !== view.info.spaceId) alerts.push(recoveryAlert);
 	if (forkError !== undefined) {
 		const unreachable = isUnreachableMessage(forkError);
 		alerts.push({
@@ -1035,7 +1034,7 @@ function Conversation({
 							/>
 						)}
 						{/* Unified subtle alert stack (stacks like playing cards when > 2 alerts are active). */}
-						<ComposerAlertStack items={alerts} className="relative z-10 mx-2" />
+						<ComposerAlertStack items={alerts} className="mx-2" />
 						<SessionComposer
 							thread={thread}
 							paneId={paneId}

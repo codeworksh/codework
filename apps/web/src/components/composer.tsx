@@ -285,7 +285,7 @@ export function Composer({
 }
 
 const actionClass =
-	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.96] disabled:bg-selection-strong disabled:text-ink-muted";
+	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.97] disabled:bg-selection-strong disabled:text-ink-muted";
 
 export function ComposerSubmit({
 	label,

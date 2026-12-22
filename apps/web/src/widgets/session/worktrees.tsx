@@ -1,13 +1,20 @@
-import type { WorktreeBaseRef, WorktreeEntry } from "@codeworksh/contract";
+import type { WorktreeEntry } from "@codeworksh/contract";
 import { Input, MiddleTruncate, Switch } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { AlertTriangle, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, ChevronDown, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useContext, useId, useState } from "react";
 import { toast } from "sonner";
 
-import { branchesOf, CopyPathButton, worktreeKeys, worktreePreviewBranch, worktreesOf } from "@/components/worktree";
+import {
+	branchesOf,
+	CopyPathButton,
+	WorktreeBasePicker,
+	worktreeKeys,
+	worktreePreviewBranch,
+	worktreesOf,
+} from "@/components/worktree";
 import { cn } from "@/lib/utils";
 import { Server } from "../../kernel/rpc";
 import { asRecord, Row, Section, SettingsMachine, Tag, useSettingsFile, useSettingsSet, useTilde } from "./config";
@@ -16,11 +23,11 @@ const refreshWorktrees = Server.mutation("worktree.refresh");
 const createWorktree = Server.mutation("worktree.create");
 const removeWorktree = Server.mutation("worktree.remove");
 
-const btnClass =
-	"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-edge/60 px-2.5 text-xs text-ink outline-none transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50";
-
-const primaryBtnClass =
-	"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs text-primary-foreground outline-none transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50";
+const button =
+	"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs outline-none transition-[background-color,scale,opacity] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-1 focus-visible:ring-offset-frame motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50";
+const btnClass = `${button} border border-edge text-ink hover:bg-ink/6`;
+const primaryBtnClass = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
+const field = "h-8 w-full min-w-0 rounded-md px-2 font-mono text-xs placeholder:text-ink-muted/80 sm:text-xs";
 
 /** Project-level worktrees management + `.codework/settings.jsonc` worktree overrides. */
 export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: string; readonly hostDir: string }) {
@@ -106,6 +113,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		if (exit._tag === "Success") {
 			toast.success("Worktree Created", { description: exit.value.branch ?? exit.value.name });
 			setCreating(false);
+			setNewBaseRef("");
 			setNewBranch("");
 			setStartFromRemote(false);
 			reloadList();
@@ -147,9 +155,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		? worktreeCfg.include.filter((item): item is string => typeof item === "string").join(", ")
 		: "";
 	const baseRefValue =
-		worktreeCfg.baseRef === "fresh" || worktreeCfg.baseRef === "head"
-			? (worktreeCfg.baseRef as WorktreeBaseRef)
-			: undefined;
+		worktreeCfg.baseRef === "fresh" || worktreeCfg.baseRef === "head" ? worktreeCfg.baseRef : undefined;
 
 	const updateWorktreeKey = (key: string, value: unknown) => {
 		if (value === undefined) {
@@ -160,25 +166,31 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 	};
 
 	return (
-		<>
+		<div className="@container flex flex-col gap-10">
 			{isRepo && (
 				<Section
 					title="Worktrees"
 					count={entries.length}
-					description="Isolated git worktrees for parallel sessions in this repository"
+					description="Isolated Git checkouts for parallel sessions"
 					action={
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1.5 pr-2">
 							<button
 								type="button"
 								disabled={refreshing}
 								onClick={() => void handleRefresh()}
-								title="Reconcile worktrees with disk"
+								aria-label="Refresh Worktrees"
+								title="Refresh Worktrees"
 								className={btnClass}
 							>
 								<RefreshCw className="size-3" aria-hidden />
-								Refresh
+								<span className="hidden @min-[480px]:inline">Refresh</span>
 							</button>
-							<button type="button" onClick={() => setCreating((prev) => !prev)} className={primaryBtnClass}>
+							<button
+								type="button"
+								aria-expanded={creating}
+								onClick={() => setCreating((prev) => !prev)}
+								className={creating ? btnClass : primaryBtnClass}
+							>
 								<Plus className="size-3.5" aria-hidden />
 								New Worktree
 							</button>
@@ -191,47 +203,64 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 								event.preventDefault();
 								void handleCreate();
 							}}
+							onKeyDown={(event) => {
+								if (event.key === "Escape") {
+									event.stopPropagation();
+									setCreating(false);
+								}
+							}}
 							className="flex flex-col gap-2.5 bg-frame-top/60 px-4 py-3"
 						>
-							<div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-								<div className="flex flex-col gap-1">
-									<label htmlFor={newBaseId} className="text-2xs font-medium text-ink-muted select-none">
+							<div className="grid grid-cols-1 gap-3 @min-[480px]:grid-cols-2">
+								<div className="relative flex min-w-0 flex-col gap-1">
+									<label htmlFor={newBaseId} className="text-xs font-medium text-ink-secondary select-none">
 										Base Branch
 									</label>
 									<select
 										id={newBaseId}
 										value={newBaseRef || branchesInfo?.defaultBranch || branchesInfo?.current || ""}
 										onChange={(event) => setNewBaseRef(event.target.value)}
-										className="h-7 rounded-md border border-input bg-background px-2 font-mono text-xs text-ink outline-none transition-[border-color,box-shadow] duration-150 ease-out focus-visible:border-foreground/30 focus-visible:ring-2 focus-visible:ring-foreground/10 dark:bg-input/32"
+										className={cn(
+											field,
+											"cursor-pointer appearance-none truncate border border-input bg-background pr-7 text-ink shadow-xs/5 outline-none transition-[border-color,box-shadow] duration-150 ease-out focus-visible:border-foreground/30 focus-visible:ring-2 focus-visible:ring-foreground/10 dark:bg-input/32",
+										)}
 									>
 										{(branchesInfo?.branches ?? []).map((b) => (
 											<option key={`${b.kind}:${b.name}`} value={b.name}>
 												{b.name}
-												{b.isDefault ? " (default)" : b.current ? " (current)" : ""}
+												{b.isDefault ? " (Default)" : b.current ? " (Current)" : ""}
 											</option>
 										))}
 									</select>
+									<ChevronDown
+										className="pointer-events-none absolute right-2 bottom-2.5 size-3 text-ink-muted"
+										aria-hidden
+									/>
 								</div>
-								<div className="flex flex-col gap-1">
-									<div className="flex items-baseline justify-between gap-2">
-										<label htmlFor={newBranchId} className="text-2xs font-medium text-ink-muted select-none">
+								<div className="flex min-w-0 flex-col gap-1">
+									<div className="flex items-center justify-between gap-2">
+										<label
+											htmlFor={newBranchId}
+											className="shrink-0 text-xs font-medium text-ink-secondary select-none"
+										>
 											Branch Name
 										</label>
-										<span className="truncate font-mono text-2xs text-ink-muted">
-											{worktreePreviewBranch(prefix, newBranch)}
-										</span>
+										<MiddleTruncate
+											value={worktreePreviewBranch(prefix, newBranch)}
+											className="font-mono text-2xs text-ink-muted"
+										/>
 									</div>
 									<Input
 										id={newBranchId}
 										type="text"
-										placeholder="Optional, e.g. add-search"
+										placeholder="Auto-generated if blank"
 										spellCheck={false}
 										autoComplete="off"
 										data-1p-ignore
 										data-lpignore="true"
 										value={newBranch}
 										onChange={(event) => setNewBranch(event.target.value)}
-										className="h-7 rounded-md px-2 font-mono text-xs sm:h-7 sm:text-xs"
+										className={field}
 									/>
 								</div>
 							</div>
@@ -246,7 +275,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 										aria-label="Start from Remote"
 										checked={startFromRemote}
 										onCheckedChange={setStartFromRemote}
-										className="[--thumb-size:--spacing(3.5)]"
+										className="[--thumb-size:--spacing(3.5)] focus-visible:ring-ink/35"
 									/>
 									<span>Start from Remote</span>
 								</label>
@@ -281,12 +310,12 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 												) : (
 													<GitFork className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 												)}
-												<span className="min-w-0 flex-1 font-mono text-xs">
+												<span className="flex min-w-0 items-center font-mono text-xs">
 													<MiddleTruncate
 														value={entry.branch ?? entry.head?.slice(0, 7) ?? "Detached HEAD"}
 													/>
 												</span>
-												{entry.main && <Tag>main</Tag>}
+												{entry.main && <Tag>Main Checkout</Tag>}
 												{entry.prunable && (
 													<span className="shrink-0 text-2xs font-medium text-warning-foreground">
 														Missing on Disk
@@ -295,29 +324,28 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 											</>
 										}
 										description={
-											<span className="inline-flex max-w-full items-center gap-1 font-mono text-2xs text-ink-muted">
-												<MiddleTruncate
-													value={shorten(entry.location)}
-													showTitle={false}
-													className="max-w-72"
-												/>
-											</span>
+											<MiddleTruncate
+												value={shorten(entry.location)}
+												tail={Math.min(22, entry.location.length - entry.location.lastIndexOf("/"))}
+												title={entry.location}
+												className="flex max-w-[min(100%,28rem)] font-mono text-2xs"
+											/>
 										}
 									>
-										<div className="flex shrink-0 items-center gap-1">
+										<div className="flex w-15 shrink-0 items-center gap-1">
 											<CopyPathButton
 												path={entry.location}
-												label="Copy worktree path"
+												label="Copy Worktree Path"
 												className="size-7 rounded-md"
 											/>
 											{!entry.main && (
 												<button
 													type="button"
 													disabled={busy}
-													aria-label="Remove worktree"
-													title="Remove worktree"
+													aria-label="Remove Worktree"
+													title="Remove Worktree"
 													onClick={() => void handleRemove(entry, false, false)}
-													className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 active:scale-[0.95] disabled:pointer-events-none disabled:opacity-50"
+													className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
 												>
 													<Trash2 className="size-3.5" aria-hidden />
 												</button>
@@ -340,12 +368,12 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 												>
 													<Switch
 														id={deleteBranchId}
-														aria-label="Also delete local branch"
+														aria-label="Also Delete Local Branch"
 														checked={confirming.deleteBranch}
 														onCheckedChange={(checked) =>
 															setConfirmRemove({ ...confirming, deleteBranch: checked })
 														}
-														className="[--thumb-size:--spacing(3.5)]"
+														className="[--thumb-size:--spacing(3.5)] focus-visible:ring-ink/35"
 													/>
 													<span>Also Delete Local Branch</span>
 												</label>
@@ -361,7 +389,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 														type="button"
 														disabled={busy}
 														onClick={() => void handleRemove(entry, true, confirming.deleteBranch)}
-														className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive px-2.5 text-xs font-medium text-white outline-none transition-[background-color,scale,opacity] duration-150 ease-out hover:bg-destructive/90 focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:opacity-50"
+														className={`${button} bg-destructive font-medium text-destructive-ink hover:bg-destructive/90`}
 													>
 														Force Remove
 													</button>
@@ -378,11 +406,12 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 
 			<Section
 				title="Worktree Settings"
-				description="Saved in .codework/settings.jsonc; blank fields inherit your machine defaults"
+				description="Blank fields inherit machine defaults. Overrides are saved in .codework/settings.jsonc."
 			>
 				<Row
+					wrap
 					title="Branch Prefix"
-					description="Prefix added to new worktree branches unless the name includes a /"
+					description="Added to branch names unless they contain a slash."
 					htmlFor={prefixId}
 				>
 					<TextSetting
@@ -390,49 +419,27 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						id={prefixId}
 						value={typeof worktreeCfg.branchPrefix === "string" ? worktreeCfg.branchPrefix : ""}
 						placeholder={inherited?.branchPrefix ?? "codework"}
-						className="w-40 font-mono"
 						onCommit={(next) => void updateWorktreeKey("branchPrefix", next === "" ? undefined : next)}
 					/>
 				</Row>
-				<Row
-					title="Default Base"
-					description="Use the repository default branch (fresh) or the current checkout (head)"
-				>
-					<div className="inline-flex items-center rounded-md border border-edge/60 bg-frame p-0.5 text-xs">
-						{(
-							[
-								{ value: undefined, label: `Inherit (${inherited?.baseRef ?? "fresh"})` },
-								{ value: "fresh", label: "fresh" },
-								{ value: "head", label: "head" },
-							] as const
-						).map((option) => (
-							<button
-								key={option.label}
-								type="button"
-								onClick={() => void updateWorktreeKey("baseRef", option.value)}
-								className={cn(
-									"h-6 rounded-sm px-2 text-2xs font-medium transition-colors",
-									baseRefValue === option.value
-										? "bg-selection-strong text-ink"
-										: "text-ink-muted hover:text-ink",
-								)}
-							>
-								{option.label}
-							</button>
-						))}
-					</div>
+				<Row wrap title="Default Base" description="Fresh uses the default branch. Head uses the current commit.">
+					<WorktreeBasePicker
+						value={baseRefValue}
+						inherited={inherited?.baseRef ?? "fresh"}
+						onChange={(next) => void updateWorktreeKey("baseRef", next)}
+					/>
 				</Row>
 				<Row
+					wrap
 					title="Include Patterns"
-					description="Comma-separated gitignored files copied from main checkout (merged with .worktreeinclude)"
+					description="Copy ignored files matching these comma-separated patterns and the project’s .worktreeinclude."
 					htmlFor={includeId}
 				>
 					<TextSetting
 						key={`include:${includeValue}`}
 						id={includeId}
 						value={includeValue}
-						placeholder=".env.local, .env.*"
-						className="w-60 font-mono"
+						placeholder=".env.local, config/*.json"
 						onCommit={(next) => {
 							const list = next
 								.split(",")
@@ -442,36 +449,26 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						}}
 					/>
 				</Row>
-				<Row
-					title="Setup Script"
-					description="Shell command run inside new worktrees ($CODEWORK_WORKTREE_PATH, $CODEWORK_WORKTREE_ROOT)"
-					htmlFor={setupId}
-				>
+				<Row wrap title="Setup Script" description="Runs inside each new worktree." htmlFor={setupId}>
 					<TextSetting
 						key={`setup:${String(worktreeCfg.setup)}`}
 						id={setupId}
 						value={typeof worktreeCfg.setup === "string" ? worktreeCfg.setup : ""}
 						placeholder="pnpm install"
-						className="w-60 font-mono"
 						onCommit={(next) => void updateWorktreeKey("setup", next === "" ? undefined : next)}
 					/>
 				</Row>
-				<Row
-					title="Archive Script"
-					description="Shell command run before a worktree is removed"
-					htmlFor={archiveId}
-				>
+				<Row wrap title="Archive Script" description="Runs before a worktree is removed." htmlFor={archiveId}>
 					<TextSetting
 						key={`archive:${String(worktreeCfg.archive)}`}
 						id={archiveId}
 						value={typeof worktreeCfg.archive === "string" ? worktreeCfg.archive : ""}
-						placeholder="Optional cleanup command"
-						className="w-60 font-mono"
+						placeholder="pnpm run cleanup"
 						onCommit={(next) => void updateWorktreeKey("archive", next === "" ? undefined : next)}
 					/>
 				</Row>
 			</Section>
-		</>
+		</div>
 	);
 }
 
@@ -479,13 +476,11 @@ function TextSetting({
 	id,
 	value,
 	placeholder,
-	className,
 	onCommit,
 }: {
 	readonly id: string;
 	readonly value: string;
 	readonly placeholder?: string;
-	readonly className?: string;
 	readonly onCommit: (next: string) => void;
 }) {
 	const [draft, setDraft] = useState(value);
@@ -516,7 +511,7 @@ function TextSetting({
 					setDraft(value);
 				}
 			}}
-			className={cn("h-7 rounded-md px-2 text-xs sm:h-7 sm:text-xs", className)}
+			className={`${field} @min-[560px]:w-60`}
 		/>
 	);
 }

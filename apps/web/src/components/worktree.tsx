@@ -1,3 +1,4 @@
+import type { WorktreeBaseRef } from "@codeworksh/contract";
 import {
 	Command,
 	CommandEmpty,
@@ -19,8 +20,35 @@ import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { SegmentedRadioGroup } from "@/settings/controls";
 import { Server } from "../kernel/rpc";
 import { codeworkKey } from "../kernel/servers";
+
+export function WorktreeBasePicker({
+	value,
+	inherited,
+	onChange,
+}: {
+	readonly value: WorktreeBaseRef | undefined;
+	readonly inherited?: WorktreeBaseRef;
+	readonly onChange: (next: WorktreeBaseRef | undefined) => void;
+}) {
+	return (
+		<SegmentedRadioGroup<WorktreeBaseRef | "inherit">
+			ariaLabel="Default Base"
+			value={value ?? "inherit"}
+			onChange={(next) => onChange(next === "inherit" ? undefined : next)}
+			options={[
+				...(inherited === undefined
+					? []
+					: [{ value: "inherit" as const, label: `Inherit (${inherited === "head" ? "Head" : "Fresh"})` }]),
+				{ value: "fresh", label: "Fresh" },
+				{ value: "head", label: "Head" },
+			]}
+			className="inline-flex h-8 w-full shrink-0 items-stretch gap-0.5 rounded-md border border-edge bg-selection p-0.5 @min-[560px]:w-60 [&>button]:h-auto [&>button]:flex-1 [&>button]:rounded-sm [&>button]:px-2 [&>button]:whitespace-nowrap [&>button:focus-visible]:ring-1 [&>button:focus-visible]:ring-inset [&>button:focus-visible]:ring-ink/40"
+		/>
+	);
+}
 
 export type WorktreeSelection =
 	| {
@@ -114,10 +142,10 @@ const listRow =
 
 /** Quiet tray trigger with neutral inset focus ring (never clips inside tray, never flashes accent color on popover close). */
 const trayTrigger =
-	"group flex h-7 min-w-0 max-w-72 shrink items-center gap-1.5 rounded-md px-2 text-xs text-ink outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 active:scale-[0.96] data-open:bg-selection";
+	"group flex h-7 min-w-0 max-w-72 shrink items-center gap-1.5 rounded-md px-2 text-xs text-ink outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97] data-open:bg-selection";
 
 const compactTrigger =
-	"group inline-flex h-6.5 min-w-0 max-w-52 items-center gap-1 rounded-md bg-selection-subtle px-1.5 text-xs text-ink outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 enabled:active:scale-[0.96] data-open:bg-selection-hover";
+	"group inline-flex h-6.5 min-w-0 max-w-52 items-center gap-1 rounded-md bg-selection-subtle px-1.5 text-xs text-ink outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection-hover focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:enabled:active:scale-[0.97] data-open:bg-selection-hover";
 
 interface WorktreeSelectorProps {
 	readonly directory: string;
@@ -171,12 +199,12 @@ export function CopyPathButton({
 			title={copied ? "Copied" : label}
 			onClick={copy}
 			className={cn(
-				"grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/25 active:scale-[0.95]",
+				"grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-selection hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97]",
 				copied && "text-ink",
 				className,
 			)}
 		>
-			{copied ? <Check className="size-3" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+			{copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
 		</button>
 	);
 }
@@ -237,6 +265,7 @@ export function WorktreeSelector({
 
 	const linkedWorktrees = worktrees.filter((wt) => !wt.main && !wt.prunable);
 	const needle = query.trim().toLowerCase();
+	const matches = linkedWorktrees.filter((wt) => (wt.branch ?? wt.location).toLowerCase().includes(needle));
 	const filteredBranches = info.branches.filter((entry) => entry.name.toLowerCase().includes(needle));
 	const exactMatch = info.branches.some((entry) => entry.name.toLowerCase() === needle);
 	const canCreateLocal = value.mode === "local" && query.trim() !== "" && !exactMatch;
@@ -273,32 +302,30 @@ export function WorktreeSelector({
 
 	return (
 		<div
-			className={cn("flex min-w-0 items-center", isTray ? "h-7 w-full justify-between gap-3" : "gap-1", className)}
+			className={cn(
+				"flex min-w-0 items-center",
+				isTray ? "h-7 w-full justify-between gap-3" : "@container gap-1",
+				className,
+			)}
 		>
 			{allowLocal && (
 				<label
 					htmlFor={worktreeToggleId}
 					className={cn(
 						"inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs whitespace-nowrap text-ink-muted transition-colors duration-150 ease-out select-none hover:bg-selection hover:text-ink",
-						isTray ? "-ml-1.5 h-7" : "h-6.5",
+						isTray ? "-ml-1.5 h-7" : "-ml-1.5 h-6.5",
 						isWorktree && "text-ink",
 					)}
 				>
 					<Switch
 						id={worktreeToggleId}
-						aria-label={isWorktree ? "New Worktree" : "Current Checkout"}
+						aria-label="Use Worktree"
 						checked={isWorktree}
 						onCheckedChange={toggleWorktreeMode}
-						className="[--thumb-size:--spacing(3.25)]"
+						className="[--thumb-size:--spacing(3.25)] focus-visible:ring-ink/35"
 					/>
-					{/* Stack both labels in one grid cell so toggling never shifts horizontal layout. */}
-					<span className="grid">
-						<span aria-hidden={isWorktree} className={cn("col-start-1 row-start-1", isWorktree && "invisible")}>
-							Current Checkout
-						</span>
-						<span aria-hidden={!isWorktree} className={cn("col-start-1 row-start-1", !isWorktree && "invisible")}>
-							New Worktree
-						</span>
+					<span className={isTray ? undefined : "@max-[230px]:sr-only"}>
+						{!isWorktree ? "Current Checkout" : activeExisting ? "Existing Worktree" : "New Worktree"}
 					</span>
 				</label>
 			)}
@@ -308,10 +335,9 @@ export function WorktreeSelector({
 				onOpenChange={(next) => {
 					setOpen(next);
 					if (next) {
+						setQuery("");
 						refreshBranches();
 						refreshWorktrees();
-					} else {
-						setQuery("");
 					}
 				}}
 			>
@@ -365,17 +391,22 @@ export function WorktreeSelector({
 					sideOffset={6}
 					collisionPadding={8}
 					initialFocus={() => searchRef.current}
-					className="cw-picker w-80 max-w-[calc(100vw-1rem)] overflow-hidden p-0 shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]"
+					className="cw-picker flex max-h-(--available-height) w-80 max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-0"
 				>
-					<Command filter={false} query={query} onQueryChange={setQuery} className="flex flex-col border-0">
+					<Command
+						filter={false}
+						query={query}
+						onQueryChange={setQuery}
+						className="flex min-h-0 flex-col border-0"
+					>
 						{/* Inset underlined search input modeled on t3code's ComboboxSearchInput */}
 						<label
 							onClick={() => searchRef.current?.focus()}
 							className="block min-w-0 shrink-0 cursor-text px-3 pt-2.5"
 						>
-							<div className="relative border-b border-edge/70 pb-1.5 transition-colors duration-150 focus-within:border-ring">
+							<div className="relative border-b border-edge pb-1.5 transition-colors duration-150 focus-within:border-ink/35">
 								<Search
-									className="pointer-events-none absolute top-1.5 left-0 size-3.5 shrink-0 text-ink-muted/60"
+									className="pointer-events-none absolute top-1.5 left-0 size-3.5 shrink-0 text-ink-muted"
 									aria-hidden
 								/>
 								<CommandInput
@@ -387,12 +418,17 @@ export function WorktreeSelector({
 									data-lpignore="true"
 									aria-label="Search Refs"
 									placeholder="Search Refs…"
-									className="h-6.5 w-full border-none bg-transparent pl-5.5 font-sans text-ui leading-6.5 text-ink outline-none placeholder:text-ink-muted/60"
+									className="h-6.5 w-full border-none bg-transparent pl-5.5 font-sans text-ui leading-6.5 text-ink outline-none placeholder:text-ink-muted/85"
 								/>
 							</div>
 						</label>
 
-						<CommandList className="max-h-56 overflow-x-hidden overflow-y-auto px-1.5 py-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+						<CommandList
+							className={cn(
+								"my-1.5 overflow-x-hidden overflow-y-auto px-1.5 py-0 [scrollbar-gutter:stable] [scrollbar-width:thin]",
+								isWorktree ? "max-h-42" : "max-h-56",
+							)}
+						>
 							<CommandEmpty className="px-2 py-2 text-center text-xs text-ink-muted">No refs found</CommandEmpty>
 
 							{canCreateLocal && (
@@ -413,7 +449,7 @@ export function WorktreeSelector({
 										<span className="min-w-0 truncate">Create {query.trim()}</span>
 									</span>
 									{info.current !== undefined && (
-										<span className="shrink-0 text-2xs text-ink-muted/55">{info.current}</span>
+										<span className="max-w-[40%] truncate text-2xs text-ink-muted">{info.current}</span>
 									)}
 								</CommandItem>
 							)}
@@ -461,19 +497,18 @@ export function WorktreeSelector({
 										<span className="min-w-0 flex-1" title={entry.name}>
 											<BranchText name={entry.name} />
 										</span>
-										{meta !== undefined && (
-											<span className="shrink-0 text-2xs text-ink-muted/55">{meta}</span>
-										)}
+										{meta !== undefined && <span className="shrink-0 text-2xs text-ink-muted">{meta}</span>}
+										{selected && <Check className="size-3.5 shrink-0" aria-hidden />}
 									</CommandItem>
 								);
 							})}
 
-							{isWorktree && linkedWorktrees.length > 0 && needle === "" && (
+							{isWorktree && matches.length > 0 && (
 								<>
-									<div className="mt-1.5 px-2 pt-1.5 pb-1 text-2xs font-medium text-ink-muted/70">
-										Existing worktrees
+									<div className="mt-1.5 border-t border-edge px-2 pt-1.5 pb-1 text-2xs font-medium text-ink-muted">
+										Existing Worktrees
 									</div>
-									{linkedWorktrees.map((wt) => {
+									{matches.map((wt) => {
 										const selected = value.existingDirectory === wt.location;
 										const name = wt.branch ?? wt.location.split("/").at(-1) ?? wt.location;
 										return (
@@ -490,7 +525,7 @@ export function WorktreeSelector({
 													<FolderGit2 className="size-3.5 shrink-0 text-ink-muted/75" aria-hidden />
 													<BranchText name={name} />
 												</span>
-												<span className="shrink-0 text-2xs text-ink-muted/55">worktree</span>
+												{selected && <Check className="size-3.5 shrink-0" aria-hidden />}
 											</CommandItem>
 										);
 									})}
@@ -500,7 +535,7 @@ export function WorktreeSelector({
 					</Command>
 
 					{isWorktree && (
-						<div className="flex flex-col border-t border-edge/60">
+						<div className="flex shrink-0 flex-col border-t border-edge">
 							<form
 								onSubmit={(event) => {
 									event.preventDefault();
@@ -509,13 +544,18 @@ export function WorktreeSelector({
 								onClick={() => branchInputRef.current?.focus()}
 								className="cursor-text px-3 pt-2"
 							>
-								<div className="relative flex items-center border-b border-edge/70 pb-1.5 transition-colors duration-150 focus-within:border-ring">
+								<div className="relative flex items-center border-b border-edge pb-1.5 transition-colors duration-150 focus-within:border-ink/35">
 									<GitBranch
-										className="pointer-events-none mr-2 size-3.5 shrink-0 text-ink-muted/60"
+										className="pointer-events-none mr-2 size-3.5 shrink-0 text-ink-muted"
 										aria-hidden
 									/>
 									{showInlinePrefix && (
-										<span className="shrink-0 text-xs text-ink-muted/65 select-none">{cleanPrefix}/</span>
+										<span
+											className="max-w-1/2 truncate text-xs text-ink-muted select-none"
+											title={cleanPrefix}
+										>
+											{cleanPrefix}/
+										</span>
 									)}
 									<Input
 										ref={branchInputRef}
@@ -538,7 +578,7 @@ export function WorktreeSelector({
 												...(nextBranch === "" ? {} : { branch: nextBranch }),
 											});
 										}}
-										className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 font-sans text-xs text-ink shadow-none inset-shadow-none outline-none placeholder:text-ink-muted/50 focus-visible:border-0 focus-visible:ring-0 sm:h-6 sm:text-xs dark:bg-transparent"
+										className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 font-sans text-xs text-ink shadow-none inset-shadow-none outline-none placeholder:text-ink-muted/80 not-disabled:not-focus-visible:not-aria-invalid:inset-shadow-none focus-visible:border-0 focus-visible:ring-0 sm:h-6 sm:text-xs dark:bg-transparent"
 									/>
 								</div>
 							</form>
@@ -563,7 +603,7 @@ export function WorktreeSelector({
 											...(checked ? { startFromRemote: true } : {}),
 										})
 									}
-									className="[--thumb-size:--spacing(3.25)]"
+									className="[--thumb-size:--spacing(3.25)] focus-visible:ring-ink/35"
 								/>
 							</label>
 						</div>

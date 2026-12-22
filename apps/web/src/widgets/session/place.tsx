@@ -59,10 +59,10 @@ export function SessionPlace({ thread, info }: { readonly thread: ThreadRef; rea
 			{archived ? (
 				<span
 					title={info.directory ? `Missing worktree: ${info.directory}` : "Worktree directory was removed"}
-					className="flex min-w-0 items-center gap-1.5 text-warning"
+					className="flex min-w-0 items-center gap-1.5 text-warning-foreground"
 				>
 					<AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-					<span className="truncate font-medium">Worktree removed</span>
+					<span className="truncate font-medium">Worktree Removed</span>
 				</span>
 			) : (
 				branch !== undefined && (

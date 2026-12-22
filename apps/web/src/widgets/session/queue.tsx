@@ -15,7 +15,7 @@ const trayCard = "border border-b-0 bg-frame px-3 text-ui text-ink";
 
 /** A card's height, how much of each card behind the front one shows, and how many show at most. */
 const ROW = 32;
-const PEEK = 7;
+const PEEK = 6;
 const PEEKS = 3;
 /** How much narrower each card further back is, per side. */
 const INSET = 8;
@@ -127,7 +127,7 @@ export const Queue = memo(function Queue({
 	const peeks = Math.min(queued.length - 1 + lift, PEEKS);
 	return (
 		<div
-			className="relative z-0 mx-2"
+			className={`relative z-0 mx-2 ${spread ? "" : "has-[+[data-collapsed]]:mx-6"}`}
 			style={{ height: (behind ? 0 : ROW) + peeks * PEEK }}
 			onPointerEnter={() => setHovered(true)}
 			onPointerLeave={() => setHovered(false)}
@@ -139,8 +139,8 @@ export const Queue = memo(function Queue({
 			<ol
 				aria-label="Queued messages"
 				// Behind a notice, the last card's hidden lower part runs under it; open, the list lifts clear.
-				style={{ bottom: !behind ? 0 : spread ? 6 : PEEK - ROW }}
-				className="absolute inset-x-0 isolate flex flex-col transition-[bottom] duration-200 ease-out motion-reduce:transition-none"
+				style={{ paddingBottom: behind ? PEEK : 0, translate: behind && !spread ? `0 ${ROW}px` : undefined }}
+				className="absolute inset-x-0 bottom-0 isolate flex flex-col transition-[translate] duration-200 ease-out motion-reduce:transition-none"
 			>
 				{queued.map((prompt, index) => {
 					// 0 is the front card, against the composer; higher sits further back.
@@ -287,7 +287,7 @@ function Action({
 			title={label}
 			disabled={disabled}
 			onClick={onClick}
-			className={`grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[transform,background-color,color] duration-150 ease-out outline-none hover:bg-ink/8 focus-visible:ring-2 focus-visible:ring-ring enabled:active:scale-95 disabled:pointer-events-none ${danger ? "hover:text-destructive" : "hover:text-ink"}`}
+			className={`grid size-6 shrink-0 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out outline-none hover:bg-ink/8 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:enabled:active:scale-[0.97] disabled:pointer-events-none ${danger ? "hover:text-destructive" : "hover:text-ink"}`}
 		>
 			<Icon className="size-3.5" aria-hidden />
 		</button>

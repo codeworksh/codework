@@ -14,7 +14,7 @@ const decodeReply = Schema.decodeUnknownOption(Json.Reply);
 const checkoutBranch = Server.mutation("git.checkout");
 
 /** True when a session/thread's worktree was deleted or archived and needs an explicit relink. */
-export function needsWorktreeRecovery(info: Info): boolean {
+function needsWorktreeRecovery(info: Info): boolean {
 	if (info.hostDir === undefined) return false;
 	if (info.spaceStatus === "archived") return true;
 	const failure = info.failure;
@@ -121,21 +121,27 @@ function WorktreeRecoveryControls({
 	const primaryLabel =
 		selection.mode === "worktree" && selection.existingDirectory === undefined ? "Create & Relink" : "Relink";
 
+	const action =
+		"h-6.5 rounded-md border-edge bg-frame/80 px-2 text-xs shadow-none hover:bg-selection focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/40 focus-visible:ring-offset-0 sm:h-6.5";
+
 	return (
-		<div className="flex min-w-0 items-center justify-between gap-2 pt-0.5">
+		<div className="flex min-w-0 items-center justify-between gap-2">
 			<WorktreeSelector
 				directory={hostDir}
 				machineId={info.machineId}
 				projectId={info.project?.id}
 				value={selection}
-				onChange={setSelection}
+				onChange={(next) => {
+					setSelection(next);
+					onError(undefined);
+				}}
 				variant="compact"
 				side="top"
 				className="min-w-0 flex-1"
 			/>
 			<div className="flex shrink-0 items-center gap-1">
 				{info.directory !== undefined && (
-					<CopyPathButton path={info.directory} label="Copy unavailable worktree path" className="size-6.5" />
+					<CopyPathButton path={info.directory} label="Copy Unavailable Worktree Path" className="size-6.5" />
 				)}
 				{selection.mode === "worktree" && (
 					<Button
@@ -145,9 +151,9 @@ function WorktreeRecoveryControls({
 						disabled={busy !== undefined}
 						title="Relink to main checkout"
 						onClick={() => void relinkToMain()}
-						className="h-6.5 rounded-md border border-edge/70 bg-frame/70 px-2 text-2xs font-medium text-ink-muted shadow-none hover:bg-selection hover:text-ink sm:h-6.5"
+						className={`${action} text-ink-muted hover:text-ink`}
 					>
-						{busy === "main" ? "Relinking…" : "Main"}
+						{busy === "main" ? "Relinking…" : "Use Main"}
 					</Button>
 				)}
 				<Button
@@ -156,9 +162,9 @@ function WorktreeRecoveryControls({
 					size="xs"
 					disabled={busy !== undefined}
 					onClick={() => void relinkSelected()}
-					className="h-6.5 rounded-md border-warning/35 bg-warning/12 px-2 text-2xs font-medium text-warning-foreground shadow-none hover:bg-warning/20 sm:h-6.5"
+					className={`${action} text-ink`}
 				>
-					{busy === "primary" ? "Relinking…" : primaryLabel}
+					{busy === "primary" || (busy === "main" && selection.mode === "local") ? "Relinking…" : primaryLabel}
 				</Button>
 			</div>
 		</div>
@@ -181,7 +187,7 @@ export function buildWorktreeRecoveryAlert({
 	return {
 		id: `worktree-recovery:${info.spaceId}`,
 		title: "Worktree Directory Unavailable",
-		description: "Pick a branch or worktree below to continue without losing history.",
+		description: "Choose a branch or worktree to continue this session.",
 		tone: "warning",
 		onDismiss,
 		body: <WorktreeRecoveryControls thread={thread} info={info} onError={onError} />,

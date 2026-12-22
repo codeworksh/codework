@@ -5,7 +5,13 @@ import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
-import { type AlertItem, cleanAlertMessage, ComposerAlertStack, isUnreachableMessage } from "@/components/banner";
+import {
+	type AlertItem,
+	cleanAlertMessage,
+	ComposerAlertStack,
+	isUnreachableMessage,
+	useDismissibleNotice,
+} from "@/components/banner";
 import { Composer, ComposerSubmit } from "@/components/composer";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
@@ -110,6 +116,7 @@ export function NewTabView({
 	const hostDir = place.kind === "folder" ? place.path : undefined;
 	useEffect(() => {
 		setWorktree({ mode: "local" });
+		setError(undefined);
 	}, [hostDir, machineId]);
 	const projectId = useMemo(() => {
 		if (place.kind !== "folder" || !AsyncResult.isSuccess(projectsResult)) return undefined;
@@ -117,19 +124,15 @@ export function NewTabView({
 	}, [place, projectsResult]);
 	const skills = useSpaceSkills(place.kind === "folder" ? place.machineId : undefined, projectId);
 	const model = useAvailableModel(hostDir, choice.model, machineId);
-	const notice = useModelsNotice(hostDir, machineId);
-	const cloneNotice = useCloneNotice(hostDir, machineId);
+	const notice = useDismissibleNotice(`models:${machineId}:${hostDir}`, useModelsNotice(hostDir, machineId));
+	const cloneNotice = useDismissibleNotice(`clone:${machineId}:${hostDir}`, useCloneNotice(hostDir, machineId));
 	const blocked = cloneBlock(useClone(hostDir, machineId));
 
 	const canSend = place.kind !== "none" && !isDraftEmpty(query) && !pending && blocked === undefined;
 
 	const alerts: AlertItem[] = [];
-	if (notice !== undefined) {
-		alerts.push({ id: "models-settings", ...notice });
-	}
-	if (cloneNotice !== undefined) {
-		alerts.push({ id: "clone-status", ...cloneNotice });
-	}
+	if (notice !== undefined) alerts.push(notice);
+	if (cloneNotice !== undefined) alerts.push(cloneNotice);
 	if (error !== undefined) {
 		const unreachable = isUnreachableMessage(error);
 		alerts.push({
@@ -161,7 +164,6 @@ export function NewTabView({
 					}
 				: undefined;
 		setPending(true);
-		setError(undefined);
 		const prompt = {
 			id: crypto.randomUUID(),
 			text: extracted.text,
@@ -208,7 +210,7 @@ export function NewTabView({
 					</h1>
 
 					{/* Machine & Project selector row (bleeds -ml-2 so icon aligns flush with heading & composer left edge) */}
-					<div className="-ml-2 flex min-h-8 min-w-0 items-center gap-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&>button]:text-ink">
+					<div className="-ml-2 flex min-h-8 min-w-0 items-center gap-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&_button:focus-visible]:ring-1 [&_button:focus-visible]:ring-inset [&_button:focus-visible]:ring-ink/35 [&>button]:text-ink">
 						{machine === undefined ? (
 							<div className="h-8 w-32" aria-hidden />
 						) : (
@@ -251,7 +253,7 @@ export function NewTabView({
 										setLocalPlace({ kind: "none" });
 										setGlobalPlace({ kind: "none" });
 									}}
-									className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:scale-[0.96]"
+									className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-selection hover:text-ink outline-none motion-safe:active:scale-[0.97]"
 								>
 									<X size={12} aria-hidden />
 								</button>
@@ -301,7 +303,10 @@ export function NewTabView({
 									machineId={machineId}
 									projectId={projectId}
 									value={worktree}
-									onChange={setWorktree}
+									onChange={(next) => {
+										setWorktree(next);
+										setError(undefined);
+									}}
 									variant="tray"
 									side="bottom"
 								/>

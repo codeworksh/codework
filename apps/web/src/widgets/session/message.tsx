@@ -2,6 +2,9 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
 import { Check, Copy, FolderGit2, GitFork } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+const messageAction =
+	"grid size-7 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 data-open:bg-ink/8 data-open:text-ink motion-safe:enabled:active:scale-[0.97]";
+
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -33,7 +36,7 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
 			title={copied ? "Copied" : label}
 			aria-label={copied ? "Copied" : label}
 			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-			className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
+			className={messageAction}
 		>
 			<Copy
 				className={`col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out ${
@@ -65,7 +68,7 @@ function ForkButton({
 				title="Fork from here"
 				aria-label="Fork from here"
 				onClick={onFork}
-				className="grid size-7 place-items-center rounded-md text-ink-muted transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink motion-safe:enabled:active:scale-[0.96]"
+				className={messageAction}
 			>
 				<GitFork className="size-3.5" aria-hidden />
 			</button>
@@ -73,21 +76,17 @@ function ForkButton({
 	}
 	return (
 		<Menu>
-			<MenuTrigger
-				title="Fork from here"
-				aria-label="Fork from here"
-				className="grid size-7 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring data-open:bg-ink/8 data-open:text-ink motion-safe:enabled:active:scale-[0.96]"
-			>
+			<MenuTrigger title="Fork from here" aria-label="Fork from here" className={messageAction}>
 				<GitFork className="size-3.5" aria-hidden />
 			</MenuTrigger>
 			<MenuContent align="start" side="top" sideOffset={4} className="w-52">
 				<MenuItem onSelect={onFork} className="flex items-center gap-2 text-xs">
 					<GitFork className="size-3.5 text-ink-muted" aria-hidden />
-					<span>Fork in current space</span>
+					<span>Fork in Current Space</span>
 				</MenuItem>
 				<MenuItem onSelect={onForkWorktree} className="flex items-center gap-2 text-xs">
 					<FolderGit2 className="size-3.5 text-ink-muted" aria-hidden />
-					<span>Fork in new worktree</span>
+					<span>Fork in New Worktree</span>
 				</MenuItem>
 			</MenuContent>
 		</Menu>

@@ -94,7 +94,7 @@ function Page({ project, sessionId }: { readonly project: SidebarProject; readon
 						<NoFolder title="General" />
 					)}
 					{view.main.env === null ? (
-						<ProjectWorktrees projectId={view.project.id} hostDir={view.main.location} />
+						<ProjectWorktrees key={view.project.id} projectId={view.project.id} hostDir={view.main.location} />
 					) : (
 						<NoFolder title="Worktrees" />
 					)}
