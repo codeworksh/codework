@@ -6,6 +6,21 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [Unreleased]
+
+### Added
+
+- End-to-end Git worktree support across `@codeworksh/schema`, `@codeworksh/plugin`, `@codeworksh/harness`, `@codeworksh/cli`, and `@codeworksh/desktop` — run parallel sessions and forked threads in isolated checkouts on local hosts and remote sandboxes (Daytona and Vercel) without switching branches in your primary checkout.
+- Configurable `worktree` settings in `settings.jsonc` (`directory`, `branchPrefix`, `defaultMode`: `"local" | "worktree"`, `baseRef`: `"default" | "current"`, `include`, `setup`, and `archive`) with `.worktreeinclude` gitignored-file copying, `CODEWORK_WORKTREE_*` hook env vars, rollback on failed setup hooks, strict remote fetch when `startFromRemote` is explicitly enabled, and safe removal guards (active-run refusal, dirty/unpushed detection, and optional branch deletion).
+- New `codework worktree` CLI commands (`list`, `create`, `refresh`, `remove`) and `--worktree` / `--branch` / `--base` / `--from-remote` flags on `codework run`, `thread fork`, and `session relink` (in-process and `--server`), plus `git.branches`, `git.checkout`, and `worktree.*` Host RPC endpoints with live `sessionCount` tracking.
+- Desktop New Session `WorktreeSelector` tray (`Current Checkout` / `New Worktree` / `Existing Worktree` toggle, searchable ref picker with middle truncation, custom branch input, `Start from Remote`, automatic targeting when picking a branch checked out in another worktree, and a 1-click `Create Worktree` escape hatch on dirty checkout conflicts).
+- **Settings → Code → Worktrees** (machine defaults) and **Project Settings → Worktrees** (live worktree list with `sessionCount`, custom searchable Base Branch picker, inline confirmations for individual removal and `Clean Unused` bulk cleanup, copy path, and `.codework/settings.jsonc` overrides).
+- Deleted-worktree 1-click recovery banner in session view, unified stacking `ComposerAlertStack` above the composer, and Desktop Connect UI MCP worktree APIs (`git.*`, `worktree.*`, and `worktree` / `branch` options on `session.create`, `thread.fork`, and `session.relink`).
+
+### Fixed
+
+- Kept desktop sessions signed in through temporary Relay failures instead of logging users out on transient network errors.
+
 ## [@codeworksh/desktop@0.9.2] - 2026-12-21
 
 ### Added
