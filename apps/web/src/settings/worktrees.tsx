@@ -69,7 +69,11 @@ function Content() {
 		>
 			<Section title="Storage & Naming" description="Choose where to store worktrees and how to name new branches.">
 				<Group>
-					<Row title="Worktrees Root Directory" description="Shared by all projects on this machine.">
+					<Row
+						htmlFor={dirId}
+						title="Worktrees Root Directory"
+						description="Shared by all projects on this machine."
+					>
 						<SavingInput
 							key={`dir:${directory}`}
 							id={dirId}
@@ -85,7 +89,11 @@ function Content() {
 							onCommit={(next) => void updateKey("directory", next === "" ? undefined : next)}
 						/>
 					</Row>
-					<Row title="Branch Prefix" description="Added to branch names unless they contain a slash.">
+					<Row
+						htmlFor={prefixId}
+						title="Branch Prefix"
+						description="Added to branch names unless they contain a slash."
+					>
 						<SavingInput
 							key={`prefix:${branchPrefix}`}
 							id={prefixId}
@@ -117,6 +125,7 @@ function Content() {
 			>
 				<Group>
 					<Row
+						htmlFor={includeId}
 						title="Include Patterns"
 						description="Copy ignored files matching these comma-separated patterns and the project’s .worktreeinclude."
 					>
@@ -136,7 +145,7 @@ function Content() {
 							}}
 						/>
 					</Row>
-					<Row title="Setup Script" description="Runs inside each new worktree.">
+					<Row htmlFor={setupId} title="Setup Script" description="Runs inside each new worktree.">
 						<SavingInput
 							key={`setup:${setup}`}
 							id={setupId}
@@ -147,7 +156,7 @@ function Content() {
 							onCommit={(next) => void updateKey("setup", next === "" ? undefined : next)}
 						/>
 					</Row>
-					<Row title="Archive Script" description="Runs before a worktree is removed.">
+					<Row htmlFor={archiveId} title="Archive Script" description="Runs before a worktree is removed.">
 						<SavingInput
 							key={`archive:${archive}`}
 							id={archiveId}

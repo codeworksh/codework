@@ -97,16 +97,24 @@ export function Group({ children }: { children: ReactNode }) {
 export function Row({
 	title,
 	description,
+	htmlFor,
 	children,
 }: {
 	title: ReactNode;
+	htmlFor?: string;
 	description?: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
 		<div className="flex min-h-16 flex-col items-start gap-3 px-4 py-3 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4">
 			<div className="flex w-full min-w-0 flex-1 flex-col gap-1 @min-[560px]:w-auto">
-				<span className="font-medium">{title}</span>
+				{htmlFor ? (
+					<label htmlFor={htmlFor} className="font-medium">
+						{title}
+					</label>
+				) : (
+					<span className="font-medium">{title}</span>
+				)}
 				{description !== undefined && (
 					<span className="text-xs leading-relaxed text-pretty wrap-anywhere text-ink-muted">{description}</span>
 				)}

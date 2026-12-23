@@ -3,13 +3,14 @@ import { Input, MiddleTruncate, Switch } from "@codeworksh/ui";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Cause, Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { AlertTriangle, BrushCleaning, ChevronDown, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useContext, useId, useState } from "react";
+import { AlertTriangle, BrushCleaning, GitBranch, GitFork, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { type ReactNode, useContext, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { warningSurface } from "@/components/banner";
 import {
 	branchesOf,
+	BaseBranchPicker,
 	CopyPathButton,
 	WorktreeBasePicker,
 	WorktreeDefaultModePicker,
@@ -28,12 +29,67 @@ const createWorktree = Server.mutation("worktree.create");
 const removeWorktree = Server.mutation("worktree.remove");
 
 const button =
-	"inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium whitespace-nowrap outline-none transition-[background-color,border-color,color,scale,opacity] duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ink/40 focus-visible:ring-offset-1 focus-visible:ring-offset-frame motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50";
+	"inline-flex h-7 touch-manipulation pointer-coarse:min-h-11 pointer-coarse:min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-2.5 text-xs font-medium whitespace-nowrap outline-none transition-[background-color,border-color,color,scale,opacity] duration-150 ease-out focus-visible:ring-1 focus-visible:ring-ink/40 focus-visible:ring-offset-1 focus-visible:ring-offset-frame motion-safe:enabled:active:scale-[0.97] motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50";
 const btnClass = cn(
 	button,
 	"border-edge bg-frame-top/70 text-ink-secondary hover:border-ink/20 hover:bg-selection hover:text-ink",
 );
 const primaryBtnClass = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
+
+function RemovalConfirmation({
+	reason,
+	action,
+	busy,
+	onCancel,
+	onConfirm,
+	children,
+}: {
+	readonly reason: string;
+	readonly action: string;
+	readonly busy: boolean;
+	readonly onCancel: () => void;
+	readonly onConfirm: () => void;
+	readonly children?: ReactNode;
+}) {
+	const reasonId = useId();
+	return (
+		<div
+			role="group"
+			data-escape-scope=""
+			aria-labelledby={reasonId}
+			onKeyDown={(event) => {
+				if (event.key !== "Escape") return;
+				event.stopPropagation();
+				if (!busy) onCancel();
+			}}
+			className={cn(
+				"flex flex-wrap items-center gap-x-2 gap-y-2.5 border-t px-4 py-3 text-xs leading-4",
+				warningSurface,
+			)}
+		>
+			<div className={cn("flex min-w-0 flex-1 items-start gap-2", children ? "basis-full" : "basis-52")}>
+				<AlertTriangle className="mt-px size-3.5 shrink-0 text-warning-foreground" aria-hidden />
+				<span id={reasonId} className="text-pretty text-ink-secondary tabular-nums wrap-anywhere">
+					{reason}
+				</span>
+			</div>
+			{children}
+			<div className="ml-auto flex flex-wrap justify-end gap-1.5">
+				<button type="button" autoFocus disabled={busy} onClick={onCancel} className={btnClass}>
+					Cancel
+				</button>
+				<button
+					type="button"
+					disabled={busy}
+					onClick={onConfirm}
+					className={`${button} bg-destructive text-destructive-ink hover:bg-destructive/90`}
+				>
+					{busy ? "Removing…" : action}
+				</button>
+			</div>
+		</div>
+	);
+}
 
 /** Project-level worktrees management + `.codework/settings.jsonc` worktree overrides. */
 export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: string; readonly hostDir: string }) {
@@ -41,6 +97,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 	const shorten = useTilde();
 	const worktreesResult = useAtomValue(worktreesOf({ projectId, directory: hostDir }, machineId));
 	const branchesResult = useAtomValue(branchesOf(hostDir, machineId));
+	const refreshBranches = useAtomRefresh(branchesOf(hostDir, machineId));
 	const reloadList = useAtomRefresh(worktreesOf({ projectId, directory: hostDir }, machineId));
 
 	const settings = useSettingsFile(projectId, "settings");
@@ -58,13 +115,18 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 	const [newBaseRef, setNewBaseRef] = useState<string>("");
 	const [newBranch, setNewBranch] = useState("");
 	const [startFromRemote, setStartFromRemote] = useState(false);
-	const [confirmRemove, setConfirmRemove] = useState<{
-		readonly location: string;
-		readonly reason: string;
-		readonly mode: "confirm" | "force";
-		readonly deleteBranch: boolean;
-	}>();
-	const [removing, setRemoving] = useState<string>();
+	const createTrigger = useRef<HTMLButtonElement>(null);
+	const removalTrigger = useRef<HTMLButtonElement>(null);
+	const [confirmRemove, setConfirmRemove] = useState<
+		| "clean"
+		| {
+				readonly location: string;
+				readonly reason: string;
+				readonly mode: "confirm" | "force";
+				readonly deleteBranch: boolean;
+		  }
+	>();
+	const [removing, setRemoving] = useState(false);
 	const [cleaning, setCleaning] = useState(false);
 
 	const entries = AsyncResult.isSuccess(worktreesResult) ? worktreesResult.value : [];
@@ -103,6 +165,19 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		}
 	};
 
+	const closeCreate = () => {
+		setCreating(false);
+		setNewBaseRef("");
+		setNewBranch("");
+		setStartFromRemote(false);
+		createTrigger.current?.focus();
+	};
+
+	const cancelRemoval = () => {
+		setConfirmRemove(undefined);
+		removalTrigger.current?.focus();
+	};
+
 	const handleCreate = async () => {
 		setSubmittingCreate(true);
 		const base = newBaseRef.trim() || branchesInfo?.defaultBranch || branchesInfo?.current;
@@ -120,10 +195,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		setSubmittingCreate(false);
 		if (exit._tag === "Success") {
 			toast.success("Worktree Created", { description: exit.value.branch ?? exit.value.name });
-			setCreating(false);
-			setNewBaseRef("");
-			setNewBranch("");
-			setStartFromRemote(false);
+			closeCreate();
 			reloadList();
 			return;
 		}
@@ -133,7 +205,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 	};
 
 	const handleRemove = async (entry: WorktreeEntry, force: boolean, deleteBranch: boolean) => {
-		setRemoving(entry.location);
+		setRemoving(true);
 		const exit = await runRemove({
 			payload: {
 				...(machineId === undefined ? {} : { machineId }),
@@ -143,7 +215,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 			},
 			reactivityKeys: worktreeKeys,
 		});
-		setRemoving(undefined);
+		setRemoving(false);
 		if (exit._tag === "Success") {
 			setConfirmRemove(undefined);
 			toast.success("Worktree Removed", { description: entry.branch ?? entry.location.split("/").at(-1) });
@@ -159,24 +231,25 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		toast.error("Could Not Remove Worktree", description === undefined ? {} : { description });
 	};
 
-	const requestRemove = (entry: WorktreeEntry) => {
+	const requestRemove = (entry: WorktreeEntry, trigger: HTMLButtonElement) => {
+		removalTrigger.current = trigger;
 		const linked = entry.sessionCount ?? 0;
-		if (linked > 0) {
-			setConfirmRemove({
-				location: entry.location,
-				mode: "confirm",
-				reason: `${linked === 1 ? "1 session uses" : `${linked} sessions use`} this worktree. Removing it will prompt recovery there.`,
-				deleteBranch: false,
-			});
-			return;
-		}
-		void handleRemove(entry, false, false);
+		setConfirmRemove({
+			location: entry.location,
+			mode: "confirm",
+			reason:
+				linked > 0
+					? `${linked === 1 ? "1 session uses" : `${linked} sessions use`} this worktree. Removing it will prompt recovery there.`
+					: "Remove this worktree from disk?",
+			deleteBranch: false,
+		});
 	};
 
 	const cleanable = entries.filter((entry) => !entry.main && (entry.prunable || (entry.sessionCount ?? 0) === 0));
 
 	const handleCleanUnused = async () => {
 		if (cleanable.length === 0) return;
+		setConfirmRemove(undefined);
 		setCleaning(true);
 		if (cleanable.some((entry) => entry.spaceId === undefined)) {
 			await runRefresh({
@@ -246,8 +319,12 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 							{(cleaning || cleanable.length > 0) && (
 								<button
 									type="button"
-									disabled={cleaning || refreshing}
-									onClick={() => void handleCleanUnused()}
+									disabled={cleaning || refreshing || removing}
+									aria-expanded={confirmRemove === "clean"}
+									onClick={(event) => {
+										removalTrigger.current = event.currentTarget;
+										setConfirmRemove(confirmRemove === "clean" ? undefined : "clean");
+									}}
 									title="Remove clean worktrees with no sessions and prune missing ones"
 									className={cn(btnClass, "@max-[480px]:w-7 @max-[480px]:px-0")}
 								>
@@ -262,8 +339,11 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 							)}
 							<button
 								type="button"
-								disabled={refreshing || cleaning}
-								onClick={() => void handleRefresh()}
+								disabled={refreshing || cleaning || removing}
+								onClick={() => {
+									setConfirmRemove(undefined);
+									void handleRefresh();
+								}}
 								aria-label="Refresh Worktrees"
 								title="Refresh Worktrees"
 								className={cn(btnClass, "@max-[600px]:w-7 @max-[600px]:px-0")}
@@ -273,8 +353,9 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 							</button>
 							<button
 								type="button"
+								ref={createTrigger}
 								aria-expanded={creating}
-								onClick={() => setCreating((prev) => !prev)}
+								onClick={() => (creating ? closeCreate() : setCreating(true))}
 								title="New Worktree"
 								className={cn(creating ? btnClass : primaryBtnClass, "@max-[380px]:w-7 @max-[380px]:px-0")}
 							>
@@ -284,44 +365,44 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						</div>
 					}
 				>
+					{confirmRemove === "clean" && cleanable.length > 0 && (
+						<RemovalConfirmation
+							reason={`Clean ${cleanable.length} unused ${cleanable.length === 1 ? "worktree" : "worktrees"}? Uncommitted changes will be skipped.`}
+							action="Clean Unused"
+							busy={cleaning}
+							onCancel={cancelRemoval}
+							onConfirm={() => void handleCleanUnused()}
+						/>
+					)}
 					{creating && (
 						<form
+							data-escape-scope=""
 							onSubmit={(event) => {
 								event.preventDefault();
 								void handleCreate();
 							}}
 							onKeyDown={(event) => {
-								if (event.key === "Escape") {
+								if (event.key === "Escape" && !event.nativeEvent.isComposing) {
 									event.stopPropagation();
-									setCreating(false);
+									closeCreate();
 								}
 							}}
 							className="flex flex-col gap-2.5 bg-frame-top/60 px-4 py-3"
 						>
 							<div className="grid grid-cols-1 gap-3 @min-[480px]:grid-cols-2">
-								<div className="relative flex min-w-0 flex-col gap-1">
-									<label htmlFor={newBaseId} className="text-xs font-medium text-ink-secondary select-none">
+								<div className="flex min-w-0 flex-col gap-1">
+									<label
+										htmlFor={newBaseId}
+										className="cursor-pointer text-xs font-medium text-ink-secondary select-none"
+									>
 										Base Branch
 									</label>
-									<select
+									<BaseBranchPicker
 										id={newBaseId}
-										value={newBaseRef || branchesInfo?.defaultBranch || branchesInfo?.current || ""}
-										onChange={(event) => setNewBaseRef(event.target.value)}
-										className={cn(
-											field,
-											"cursor-pointer appearance-none truncate border border-input bg-background pr-7 text-ink shadow-xs/5 outline-none transition-[border-color,box-shadow] duration-150 ease-out focus-visible:border-foreground/30 focus-visible:ring-2 focus-visible:ring-foreground/10 dark:bg-input/32",
-										)}
-									>
-										{(branchesInfo?.branches ?? []).map((b) => (
-											<option key={`${b.kind}:${b.name}`} value={b.name}>
-												{b.name}
-												{b.isDefault ? " (Default)" : b.current ? " (Current)" : ""}
-											</option>
-										))}
-									</select>
-									<ChevronDown
-										className="pointer-events-none absolute right-2 bottom-2.5 size-3 text-ink-muted"
-										aria-hidden
+										branches={branchesInfo?.branches ?? []}
+										value={newBaseRef || branchesInfo?.defaultBranch || branchesInfo?.current || "HEAD"}
+										onChange={setNewBaseRef}
+										onOpen={refreshBranches}
 									/>
 								</div>
 								<div className="flex min-w-0 flex-col gap-1">
@@ -354,7 +435,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<label
 									htmlFor={newRemoteId}
-									className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
+									className="flex touch-manipulation pointer-coarse:min-h-11 cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
 								>
 									<Switch
 										id={newRemoteId}
@@ -367,7 +448,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 									<span>Start from Remote</span>
 								</label>
 								<div className="flex items-center gap-1.5">
-									<button type="button" onClick={() => setCreating(false)} className={btnClass}>
+									<button type="button" onClick={closeCreate} className={btnClass}>
 										Cancel
 									</button>
 									<button type="submit" disabled={submittingCreate} className={`${primaryBtnClass} min-w-30`}>
@@ -385,8 +466,10 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 						/>
 					) : (
 						entries.map((entry) => {
-							const confirming = confirmRemove?.location === entry.location ? confirmRemove : undefined;
-							const busy = removing === entry.location;
+							const confirming =
+								confirmRemove !== "clean" && confirmRemove?.location === entry.location
+									? confirmRemove
+									: undefined;
 							const sessions = entry.sessionCount;
 							const showSessions = sessions !== undefined && (entry.main ? sessions > 0 : !entry.prunable);
 							return (
@@ -440,20 +523,21 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 											/>
 										}
 									>
-										<div className="flex w-15 shrink-0 items-center gap-1">
+										<div className="flex w-15 pointer-coarse:w-23 shrink-0 items-center gap-1">
 											<CopyPathButton
 												path={entry.location}
 												label="Copy Worktree Path"
-												className="size-7 rounded-md"
+												className="size-7 touch-manipulation rounded-md pointer-coarse:size-11"
 											/>
 											{!entry.main && (
 												<button
 													type="button"
-													disabled={busy}
+													disabled={removing || cleaning || refreshing}
 													aria-label="Remove Worktree"
 													title="Remove Worktree"
-													onClick={() => requestRemove(entry)}
-													className="grid size-7 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
+													aria-expanded={confirming !== undefined}
+													onClick={(event) => requestRemove(entry, event.currentTarget)}
+													className="grid size-7 touch-manipulation pointer-coarse:size-11 shrink-0 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-destructive/10 hover:text-destructive focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 motion-safe:active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50"
 												>
 													<Trash2 className="size-3.5" aria-hidden />
 												</button>
@@ -461,57 +545,33 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 										</div>
 									</Row>
 									{confirming !== undefined && (
-										<div
-											className={cn(
-												"grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-2.5 border-t px-4 py-3 text-xs leading-4",
-												warningSurface,
-											)}
+										<RemovalConfirmation
+											key={confirming.mode}
+											reason={confirming.reason}
+											action={confirming.mode === "force" ? "Force Remove" : "Remove Worktree"}
+											busy={removing}
+											onCancel={cancelRemoval}
+											onConfirm={() =>
+												void handleRemove(entry, confirming.mode === "force", confirming.deleteBranch)
+											}
 										>
-											<AlertTriangle className="mt-px size-3.5 text-warning-foreground" aria-hidden />
-											<span className="text-pretty wrap-anywhere text-ink-secondary">
-												{confirming.reason}
-											</span>
-											<div className="col-start-2 flex flex-wrap items-center gap-2">
-												<label
-													htmlFor={deleteBranchId}
-													className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
-												>
-													<Switch
-														id={deleteBranchId}
-														aria-label="Also Delete Local Branch"
-														checked={confirming.deleteBranch}
-														onCheckedChange={(checked) =>
-															setConfirmRemove({ ...confirming, deleteBranch: checked })
-														}
-														className="[--thumb-size:--spacing(3.5)] focus-visible:ring-ink/35"
-													/>
-													<span>Also Delete Local Branch</span>
-												</label>
-												<div className="ml-auto flex flex-wrap justify-end gap-1.5">
-													<button
-														type="button"
-														onClick={() => setConfirmRemove(undefined)}
-														className={btnClass}
-													>
-														Cancel
-													</button>
-													<button
-														type="button"
-														disabled={busy}
-														onClick={() =>
-															void handleRemove(
-																entry,
-																confirming.mode === "force",
-																confirming.deleteBranch,
-															)
-														}
-														className={`${button} bg-destructive text-destructive-ink hover:bg-destructive/90`}
-													>
-														{confirming.mode === "force" ? "Force Remove" : "Remove Worktree"}
-													</button>
-												</div>
-											</div>
-										</div>
+											<label
+												htmlFor={deleteBranchId}
+												className="flex touch-manipulation pointer-coarse:min-h-11 cursor-pointer items-center gap-2 text-xs text-ink-secondary select-none"
+											>
+												<Switch
+													id={deleteBranchId}
+													aria-label="Also Delete Local Branch"
+													disabled={removing}
+													checked={confirming.deleteBranch}
+													onCheckedChange={(checked) =>
+														setConfirmRemove({ ...confirming, deleteBranch: checked })
+													}
+													className="[--thumb-size:--spacing(3.5)] focus-visible:ring-ink/35"
+												/>
+												<span>Also Delete Local Branch</span>
+											</label>
+										</RemovalConfirmation>
 									)}
 								</div>
 							);
@@ -552,11 +612,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 				<Row
 					wrap
 					title="Default Base"
-					description={
-						inherited?.baseRef === "current"
-							? "Default: repository default branch. Current (machine default): active checkout."
-							: "Default (machine default): repository default branch. Current: active checkout."
-					}
+					description={`Machine default for new worktrees: ${inherited?.baseRef === "current" ? "Current Branch" : "Default Branch"}.`}
 				>
 					<WorktreeBasePicker
 						value={baseRefValue}
