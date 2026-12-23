@@ -193,7 +193,7 @@ export const Worktree = Schema.Struct({
 	directory: Schema.optional(Schema.String),
 	/** Branch prefix applied to generated worktree branches (`""` disables prefix; default `"codework"`). */
 	branchPrefix: Schema.optional(Schema.String),
-	/** Default base ref when creating a worktree without an explicit base (`"fresh"` or `"head"`). */
+	/** Default base ref when creating a worktree without an explicit base (`"default"` or `"current"`). */
 	baseRef: Schema.optional(WorktreeBaseRef),
 	/** Default checkout mode for new sessions (`"local"` or `"worktree"`). */
 	defaultMode: Schema.optional(WorktreeDefaultMode),
@@ -328,7 +328,7 @@ export const defaults: Info = {
 	server: { trustedProxy: [], allowInsecureHttp: false },
 	worktree: {
 		branchPrefix: "codework",
-		baseRef: "fresh",
+		baseRef: "default",
 		defaultMode: "local",
 		include: [],
 		setup: "",

@@ -56,7 +56,7 @@ describe("CLI & RPC server worktrees E2E", () => {
 
 				const settingsRead = yield* rpc["settings.read"]({ file: "settings" });
 				expect(settingsRead.inherited?.worktree?.branchPrefix).toBe("codework");
-				expect(settingsRead.inherited?.worktree?.baseRef).toBe("fresh");
+				expect(settingsRead.inherited?.worktree?.baseRef).toBe("default");
 				expect(settingsRead.inherited?.worktree?.directory).toContain(path.join(home, "worktrees"));
 
 				const branches = yield* rpc["git.branches"]({ directory: repo });

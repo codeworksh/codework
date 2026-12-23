@@ -54,9 +54,9 @@ export function WorktreeBasePicker({
 			value={value ?? "inherit"}
 			onChange={(next) => onChange(next === "inherit" ? undefined : next)}
 			options={[
-				...(inherited === undefined ? [] : [inheritOption(inherited === "head" ? "Head" : "Fresh")]),
-				{ value: "fresh", label: "Fresh" },
-				{ value: "head", label: "Head" },
+				...(inherited === undefined ? [] : [inheritOption(inherited === "current" ? "Current" : "Default")]),
+				{ value: "default", label: inherited === undefined ? "Default Branch" : "Default" },
+				{ value: "current", label: inherited === undefined ? "Current Branch" : "Current" },
 			]}
 			className={pickerClass}
 		/>

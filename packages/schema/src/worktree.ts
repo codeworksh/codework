@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AbsolutePath, optional } from "./common.ts";
 
-export const WorktreeBaseRef = Schema.Literals(["fresh", "head"]);
+export const WorktreeBaseRef = Schema.Literals(["default", "current"]);
 export type WorktreeBaseRef = typeof WorktreeBaseRef.Type;
 
 export const WorktreeDefaultMode = Schema.Literals(["local", "worktree"]);

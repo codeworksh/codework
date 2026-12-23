@@ -286,8 +286,8 @@ export const layer = Layer.effect(
 				return remoteCandidate;
 			}
 
-			const mode = input.defaultBaseRef ?? "fresh";
-			if (mode === "fresh") {
+			const mode = input.defaultBaseRef ?? "default";
+			if (mode === "default") {
 				const originHead = yield* git.remoteHead(repoDir);
 				if (originHead !== undefined) {
 					const branchPart = originHead.startsWith("origin/") ? originHead.slice("origin/".length) : originHead;

@@ -35,7 +35,7 @@ function Content() {
 	const defaultDirectory = inherited?.directory ? shorten(inherited.directory) : "~/.codework/worktrees";
 	const branchPrefix = typeof cfg.branchPrefix === "string" ? cfg.branchPrefix : "";
 	const baseRef: WorktreeBaseRef =
-		cfg.baseRef === "head" || cfg.baseRef === "fresh" ? cfg.baseRef : (inherited?.baseRef ?? "fresh");
+		cfg.baseRef === "current" || cfg.baseRef === "default" ? cfg.baseRef : (inherited?.baseRef ?? "default");
 	const defaultMode: WorktreeDefaultMode =
 		cfg.defaultMode === "worktree" || cfg.defaultMode === "local"
 			? cfg.defaultMode
@@ -102,7 +102,10 @@ function Content() {
 							onChange={(next) => void updateKey("defaultMode", next)}
 						/>
 					</Row>
-					<Row title="Default Base" description="Fresh uses the default branch. Head uses the current commit.">
+					<Row
+						title="Default Base"
+						description="Default Branch uses the repository default. Current Branch uses your active checkout."
+					>
 						<WorktreeBasePicker value={baseRef} onChange={(next) => void updateKey("baseRef", next)} />
 					</Row>
 				</Group>

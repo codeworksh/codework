@@ -220,7 +220,7 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 		? worktreeCfg.include.filter((item): item is string => typeof item === "string").join(", ")
 		: "";
 	const baseRefValue =
-		worktreeCfg.baseRef === "fresh" || worktreeCfg.baseRef === "head" ? worktreeCfg.baseRef : undefined;
+		worktreeCfg.baseRef === "default" || worktreeCfg.baseRef === "current" ? worktreeCfg.baseRef : undefined;
 	const defaultModeValue =
 		worktreeCfg.defaultMode === "local" || worktreeCfg.defaultMode === "worktree"
 			? worktreeCfg.defaultMode
@@ -553,14 +553,14 @@ export function ProjectWorktrees({ projectId, hostDir }: { readonly projectId: s
 					wrap
 					title="Default Base"
 					description={
-						inherited?.baseRef === "head"
-							? "Fresh: default branch. Head (machine default): current commit."
-							: "Fresh (machine default): default branch. Head: current commit."
+						inherited?.baseRef === "current"
+							? "Default: repository default branch. Current (machine default): active checkout."
+							: "Default (machine default): repository default branch. Current: active checkout."
 					}
 				>
 					<WorktreeBasePicker
 						value={baseRefValue}
-						inherited={inherited?.baseRef ?? "fresh"}
+						inherited={inherited?.baseRef ?? "default"}
 						onChange={(next) => void updateWorktreeKey("baseRef", next)}
 					/>
 				</Row>
