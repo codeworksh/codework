@@ -6,6 +6,15 @@ import { SandboxInstance } from "../sandbox/instance.ts";
 import { Delivery } from "../session.ts";
 import { RunError, RunOutcome, RunState } from "../thread.ts";
 import { edges, tallyKinds } from "../usage.ts";
+import {
+	BranchEntry,
+	BranchesInfo,
+	WorktreeBaseRef,
+	WorktreeCreated,
+	WorktreeCreateSpec,
+	WorktreeDefaultMode,
+	WorktreeEntry,
+} from "../worktree.ts";
 import { Part, ToolCall } from "./part.ts";
 
 /*
@@ -467,6 +476,21 @@ export const Clone = Schema.Struct({
 });
 export type Clone = typeof Clone.Type;
 
-export { Delivery, Part, RunError, RunOutcome, RunState, ThinkingLevel, ToolCall };
+export {
+	BranchEntry,
+	BranchesInfo,
+	Delivery,
+	Part,
+	RunError,
+	RunOutcome,
+	RunState,
+	ThinkingLevel,
+	ToolCall,
+	WorktreeBaseRef,
+	WorktreeCreated,
+	WorktreeCreateSpec,
+	WorktreeDefaultMode,
+	WorktreeEntry,
+};
 
 export * as HostRecords from "./records.ts";

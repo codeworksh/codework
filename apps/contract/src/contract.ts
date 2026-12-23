@@ -29,6 +29,8 @@ import {
 	ThreadLine,
 } from "@codeworksh/widget/backend";
 import {
+	BranchEntry,
+	BranchesInfo,
 	Clone,
 	ClonePhase,
 	CloneStage,
@@ -40,6 +42,11 @@ import {
 	RunState,
 	SpaceInfo,
 	UsageItem,
+	WorktreeBaseRef,
+	WorktreeCreated,
+	WorktreeCreateSpec,
+	WorktreeDefaultMode,
+	WorktreeEntry,
 } from "@codeworksh/widget/codework";
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
 
@@ -293,7 +300,29 @@ export class ProjectError extends Schema.TaggedError<ProjectError>()("Server.Pro
 	message: Schema.String,
 }) {}
 
-export { Clone, ClonePhase, CloneStage, Folder, Repository };
+export {
+	BranchEntry,
+	BranchesInfo,
+	Clone,
+	ClonePhase,
+	CloneStage,
+	Folder,
+	Repository,
+	WorktreeBaseRef,
+	WorktreeCreated,
+	WorktreeCreateSpec,
+	WorktreeDefaultMode,
+	WorktreeEntry,
+};
+
+/** A git branch or worktree operation refused or failed on the host. */
+export class WorktreeError extends Schema.TaggedError<WorktreeError>()("Server.WorktreeError", {
+	operation: Schema.String,
+	message: Schema.String,
+	directory: optional(Schema.String),
+	forceRequired: optional(Schema.Boolean),
+	inUse: optional(Schema.Boolean),
+}) {}
 
 /** The models could not be listed: a settings file or the model catalog, at `path`, is broken. */
 export class ModelsError extends Schema.TaggedError<ModelsError>()("Server.ModelsError", {
@@ -341,6 +370,14 @@ export const SettingsFile = Schema.Struct({
 	inherited: optional(
 		Schema.Struct({
 			retry: Schema.Struct({ maxRetries: Schema.Int, baseDelayMs: Schema.Int, maxDelayMs: Schema.Int }),
+			worktree: optional(
+				Schema.Struct({
+					directory: Schema.String,
+					branchPrefix: Schema.String,
+					baseRef: WorktreeBaseRef,
+					defaultMode: WorktreeDefaultMode,
+				}),
+			),
 		}),
 	),
 	/** For `mcp.json`: the servers as sessions use them, user and project merged. */
@@ -1268,6 +1305,71 @@ export const Api = RpcGroup.make(
 		payload: { ...OnMachine, path: Schema.String },
 		success: Schema.Void,
 		error: CodeworkUnavailable,
+	}),
+	/** Branches and dirty status of a git checkout on the target machine. */
+	Rpc.make("git.branches", {
+		payload: { ...OnMachine, directory: Schema.String },
+		success: BranchesInfo,
+		error: Schema.Union([CodeworkUnavailable, HostError, WorktreeError]),
+	}),
+	/** Switch a git checkout to `branch` (never force-overwrites dirty files). */
+	Rpc.make("git.checkout", {
+		payload: {
+			...OnMachine,
+			directory: Schema.String,
+			branch: Schema.String,
+			create: optional(Schema.Boolean),
+			startPoint: optional(Schema.String),
+		},
+		success: Schema.Struct({ branch: Schema.String }),
+		error: Schema.Union([CodeworkUnavailable, HostError, WorktreeError]),
+	}),
+	/** List git worktrees for a project or checkout directory. */
+	Rpc.make("worktree.list", {
+		payload: {
+			...OnMachine,
+			projectId: optional(Schema.String),
+			directory: optional(Schema.String),
+		},
+		success: Schema.Array(WorktreeEntry),
+		error: Schema.Union([CodeworkUnavailable, HostError, ProjectError, WorktreeError]),
+	}),
+	/** Reconcile saved spaces with live worktrees on disk. */
+	Rpc.make("worktree.refresh", {
+		payload: {
+			...OnMachine,
+			projectId: optional(Schema.String),
+			directory: optional(Schema.String),
+		},
+		success: Schema.Struct({ spaces: Schema.Array(SpaceInfo) }),
+		error: Schema.Union([CodeworkUnavailable, HostError, ProjectError, WorktreeError]),
+	}),
+	/** Create a new worktree off `directory`, copy `.worktreeinclude` files, register its space, and run `worktree.setup`. */
+	Rpc.make("worktree.create", {
+		payload: {
+			...OnMachine,
+			directory: Schema.String,
+			hostDir: optional(Schema.String),
+			baseRef: optional(Schema.String),
+			branch: optional(Schema.String),
+			name: optional(Schema.String),
+			startFromRemote: optional(Schema.Boolean),
+			attachExisting: optional(Schema.Boolean),
+		},
+		success: WorktreeCreated,
+		error: Schema.Union([CodeworkUnavailable, HostError, SettingsError, WorktreeError]),
+	}),
+	/** Safely remove a linked worktree (`force: false` refuses dirty/unpushed/missing-parent with `forceRequired: true`). */
+	Rpc.make("worktree.remove", {
+		payload: {
+			...OnMachine,
+			spaceId: optional(Schema.String),
+			directory: optional(Schema.String),
+			force: optional(Schema.Boolean),
+			deleteBranch: optional(Schema.Boolean),
+		},
+		success: Schema.Struct({ removed: Schema.Boolean }),
+		error: Schema.Union([CodeworkUnavailable, HostError, SettingsError, WorktreeError]),
 	}),
 	/** Whether `gh` is installed and signed in; `hint` says what to do when it is not. */
 	Rpc.make("github.status", {

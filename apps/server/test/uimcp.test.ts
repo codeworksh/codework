@@ -1,5 +1,6 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the E2E suite runs real CodeWork and app servers in temp dirs. */
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { afterEach, expect, it } from "vite-plus/test";
@@ -66,6 +67,8 @@ const readSelf = async (url: string, token: string, sessionId?: string, threadId
 		readonly readOnly: boolean;
 		readonly project: { readonly id: string; readonly name: string } | null;
 		readonly spaceId: string | null;
+		readonly spaceKind: string | null;
+		readonly spaceStatus: string | null;
 		readonly directory: string | null;
 		readonly hostDir: string | null;
 		readonly model: { readonly provider: string; readonly id: string } | null;
@@ -122,12 +125,19 @@ it("app-layer UI MCP handoff, wait, read, restart durability, human hop reset, c
 		"models.list",
 		"session.configure",
 		"session.create",
+		"session.relink",
 		"session.prompt",
 		"session.read",
 		"session.wait",
 		"session.draft",
 		"session.stop",
 		"thread.fork",
+		"git.branches",
+		"git.checkout",
+		"worktree.list",
+		"worktree.create",
+		"worktree.remove",
+		"worktree.refresh",
 	]) {
 		expect(hostCommands).toContain(expected);
 		expect(commandTool.description).toContain(expected);
@@ -558,3 +568,267 @@ it("UI MCP session.create inherits caller context and refuses silent Memory fall
 		}),
 	);
 }, 45_000);
+
+it("UI MCP exposes git & worktree APIs for creating, forking, relinking, and managing worktrees", async () => {
+	const cwHome = tempDir("uimcp-wt-cw");
+	const appHome = tempDir("uimcp-wt-app");
+	const repoDir = join(cwHome, "repo");
+	mkdirSync(repoDir, { recursive: true });
+
+	const git = (args: ReadonlyArray<string>, cwd = repoDir) =>
+		execFileSync("git", [...args], { cwd, encoding: "utf8" }).trim();
+	git(["init", "-b", "main"]);
+	git(["config", "user.email", "test@codework.sh"]);
+	git(["config", "user.name", "CodeWork Test"]);
+	writeFileSync(join(repoDir, "README.md"), "main\n");
+	git(["add", "README.md"]);
+	git(["commit", "-m", "main commit"]);
+	const mainSha = git(["rev-parse", "HEAD"]);
+
+	git(["checkout", "-b", "canary"]);
+	writeFileSync(join(repoDir, "canary.txt"), "from canary\n");
+	git(["add", "canary.txt"]);
+	git(["commit", "-m", "canary commit"]);
+	const canarySha = git(["rev-parse", "HEAD"]);
+	git(["checkout", "main"]);
+	expect(canarySha).not.toBe(mainSha);
+
+	const server = await codework(cwHome, await freePort());
+	const desk = await app(appHome, { CODEWORK_HOME_DIR: cwHome });
+	await desk.run((rpc) => rpc["uiMcp.setEnabled"]({ enabled: true }));
+	const status = await desk.run((rpc) => rpc["uiMcp.setHttpEnabled"]({ enabled: true }));
+	const url = status.url!;
+	const token = status.token!;
+
+	// 1. Refuse combining memory: true with worktree.
+	const memWorktree = await runCommand(url, token, "session.create", {
+		memory: true,
+		worktree: { baseRef: "canary" },
+	});
+	expect(memWorktree).toMatchObject({ ok: false, why: "failed" });
+
+	// 2. Seed a primary session on repoDir to act as the caller agent.
+	const primary = await server.run((rpc) =>
+		Effect.gen(function* () {
+			const created = yield* rpc["session.create"]({
+				directory: repoDir,
+				hostDir: AbsolutePath.make(repoDir),
+				project: { name: "Repo" },
+				title: "Main Repo Session",
+			});
+			yield* rpc["thread.prompt"]({ sessionId: created.session.id, text: "seed" });
+			yield* rpc["thread.wait"]({ sessionId: created.session.id });
+			return created;
+		}),
+	);
+	await synced(appHome, LOCAL_SERVER, server);
+	const caller = { sessionId: primary.session.id, threadId: primary.id };
+
+	// 3. git.branches inherits caller's repo and lists both main & canary.
+	const branches = await runCommand(url, token, "git.branches", {}, caller);
+	expect(branches).toMatchObject({ ok: true, isRepo: true, current: "main" });
+	const branchNames = (branches.branches as ReadonlyArray<{ readonly name: string }>).map((b) => b.name);
+	expect(branchNames).toEqual(expect.arrayContaining(["main", "canary"]));
+
+	// 4. session.create with worktree forked from canary (object form).
+	const createdWt = await runCommand(
+		url,
+		token,
+		"session.create",
+		{
+			title: "Canary Feature",
+			worktree: { baseRef: "canary", branch: "canary-feature" },
+			prompt: "confirm worktree",
+			wait: true,
+			timeout: 15,
+		},
+		caller,
+	);
+	expect(createdWt).toMatchObject({
+		ok: true,
+		spaceKind: "linked",
+		spaceStatus: "active",
+		hostDir: repoDir,
+		runState: "idle",
+		outcome: "succeeded",
+	});
+	const wtDir = createdWt.directory as string;
+	expect(wtDir).not.toBe(repoDir);
+	expect(git(["rev-parse", "--abbrev-ref", "HEAD"], wtDir)).toBe("codework/canary-feature");
+	expect(git(["rev-parse", "HEAD"], wtDir)).toBe(canarySha);
+
+	// 5. desktop://self inside the worktree session reports spaceKind: "linked" and hostDir: repoDir.
+	const wtSessionId = createdWt.sessionId as string;
+	const wtThreadId = createdWt.threadId as string;
+	const selfWt = await readSelf(url, token, wtSessionId, wtThreadId);
+	expect(selfWt).toMatchObject({
+		sessionId: wtSessionId,
+		threadId: wtThreadId,
+		spaceKind: "linked",
+		spaceStatus: "active",
+		directory: wtDir,
+		hostDir: repoDir,
+	});
+
+	// 6. Shorthand `{ worktree: true, baseRef: "canary" }` called FROM inside wtSession anchors cleanly to hostDir.
+	const createdShorthand = await runCommand(
+		url,
+		token,
+		"session.create",
+		{
+			title: "Shorthand Canary",
+			worktree: true,
+			baseRef: "canary",
+			branch: "shorthand-canary",
+		},
+		{ sessionId: wtSessionId, threadId: wtThreadId },
+	);
+	expect(createdShorthand).toMatchObject({
+		ok: true,
+		spaceKind: "linked",
+		hostDir: repoDir,
+	});
+	const shortDir = createdShorthand.directory as string;
+	expect(git(["rev-parse", "--abbrev-ref", "HEAD"], shortDir)).toBe("codework/shorthand-canary");
+	expect(git(["rev-parse", "HEAD"], shortDir)).toBe(canarySha);
+
+	// 7. thread.fork into a fresh worktree off canary updates thread placement and desktop://self.
+	const forked = await runCommand(
+		url,
+		token,
+		"thread.fork",
+		{
+			sessionId: primary.session.id,
+			worktree: { baseRef: "canary", branch: "forked-canary" },
+		},
+		caller,
+	);
+	expect(forked.ok).toBe(true);
+	const forkedDir = forked.directory as string;
+	expect(forkedDir).not.toBe(repoDir);
+	expect(git(["rev-parse", "--abbrev-ref", "HEAD"], forkedDir)).toBe("codework/forked-canary");
+	expect(git(["rev-parse", "HEAD"], forkedDir)).toBe(canarySha);
+	const selfForked = await readSelf(url, token, primary.session.id, forked.threadId as string);
+	expect(selfForked).toMatchObject({
+		spaceKind: "linked",
+		directory: forkedDir,
+		hostDir: repoDir,
+	});
+
+	// 8. worktree.create, worktree.list, worktree.refresh, and worktree.remove (dirty guard + force).
+	const standalone = await runCommand(
+		url,
+		token,
+		"worktree.create",
+		{ baseRef: "canary", branch: "standalone-wt" },
+		caller,
+	);
+	expect(standalone).toMatchObject({ ok: true, branch: "codework/standalone-wt" });
+	const standaloneDir = standalone.directory as string;
+	const standaloneSpaceId = standalone.spaceId as string;
+
+	const listed = await runCommand(url, token, "worktree.list", {}, caller);
+	expect(listed.ok).toBe(true);
+	const listedBranches = (listed.worktrees as ReadonlyArray<{ readonly branch?: string }>).map((w) => w.branch);
+	expect(listedBranches).toEqual(
+		expect.arrayContaining([
+			"main",
+			"codework/canary-feature",
+			"codework/shorthand-canary",
+			"codework/forked-canary",
+			"codework/standalone-wt",
+		]),
+	);
+
+	// Dirty worktree refuses non-forced remove with forceRequired: true, then removes on force: true.
+	writeFileSync(join(standaloneDir, "untracked.txt"), "dirty\n");
+	const refusedRemove = await runCommand(url, token, "worktree.remove", { spaceId: standaloneSpaceId }, caller);
+	expect(refusedRemove).toMatchObject({ ok: false, why: "failed", forceRequired: true });
+	const forcedRemove = await runCommand(
+		url,
+		token,
+		"worktree.remove",
+		{ spaceId: standaloneSpaceId, force: true, deleteBranch: true },
+		caller,
+	);
+	expect(forcedRemove).toMatchObject({ ok: true, removed: true });
+
+	const refreshed = await runCommand(url, token, "worktree.refresh", {}, caller);
+	expect(refreshed.ok).toBe(true);
+
+	// 9. session.relink: back to main checkout, then to a new worktree off canary.
+	const relinkMain = await runCommand(
+		url,
+		token,
+		"session.relink",
+		{ sessionId: wtSessionId, useMainCheckout: true },
+		caller,
+	);
+	expect(relinkMain).toMatchObject({ ok: true, sessionId: wtSessionId, directory: repoDir });
+
+	const relinkWt = await runCommand(
+		url,
+		token,
+		"session.relink",
+		{ sessionId: wtSessionId, worktree: { baseRef: "canary", branch: "relinked-canary" } },
+		caller,
+	);
+	expect(relinkWt.ok).toBe(true);
+	const relinkedDir = relinkWt.directory as string;
+	expect(git(["rev-parse", "--abbrev-ref", "HEAD"], relinkedDir)).toBe("codework/relinked-canary");
+	expect(git(["rev-parse", "HEAD"], relinkedDir)).toBe(canarySha);
+
+	// 10. git.checkout switches the main checkout branch cleanly.
+	const checkedOut = await runCommand(url, token, "git.checkout", { branch: "canary" }, caller);
+	expect(checkedOut).toMatchObject({ ok: true, branch: "canary" });
+	const branchesAfter = await runCommand(url, token, "git.branches", {}, caller);
+	expect(branchesAfter).toMatchObject({ ok: true, current: "canary" });
+
+	const normalize = normalizer([cwHome, appHome]);
+	await snapshot(
+		"uimcp.worktrees",
+		normalize({
+			branchNames: [...branchNames].sort(),
+			memWorktree,
+			createdWt: {
+				ok: createdWt.ok,
+				spaceKind: createdWt.spaceKind,
+				spaceStatus: createdWt.spaceStatus,
+				hostDir: createdWt.hostDir,
+				branch: git(["rev-parse", "--abbrev-ref", "HEAD"], wtDir),
+				matchesCanary: git(["rev-parse", "HEAD"], wtDir) === canarySha,
+			},
+			selfWt: {
+				spaceKind: selfWt.spaceKind,
+				spaceStatus: selfWt.spaceStatus,
+				directoryIsWorktree: selfWt.directory !== repoDir,
+				hostDir: selfWt.hostDir,
+			},
+			createdShorthand: {
+				ok: createdShorthand.ok,
+				spaceKind: createdShorthand.spaceKind,
+				branch: git(["rev-parse", "--abbrev-ref", "HEAD"], shortDir),
+				matchesCanary: git(["rev-parse", "HEAD"], shortDir) === canarySha,
+			},
+			forked: {
+				ok: forked.ok,
+				spaceKind: selfForked.spaceKind,
+				branch: git(["rev-parse", "--abbrev-ref", "HEAD"], forkedDir),
+				matchesCanary: git(["rev-parse", "HEAD"], forkedDir) === canarySha,
+			},
+			refusedRemove: {
+				ok: refusedRemove.ok,
+				why: refusedRemove.why,
+				forceRequired: refusedRemove.forceRequired,
+			},
+			forcedRemove,
+			relinkMain: { ok: relinkMain.ok, directory: relinkMain.directory },
+			relinkWt: {
+				ok: relinkWt.ok,
+				branch: git(["rev-parse", "--abbrev-ref", "HEAD"], relinkedDir),
+				matchesCanary: git(["rev-parse", "HEAD"], relinkedDir) === canarySha,
+			},
+			checkedOut: { ok: checkedOut.ok, branch: checkedOut.branch, currentAfter: branchesAfter.current },
+		}),
+	);
+}, 60_000);

@@ -15,6 +15,7 @@ import {
 	Diff,
 	Expand,
 	ExternalLink,
+	GitFork,
 	History,
 	Maximize2,
 	PanelBottom,
@@ -430,6 +431,14 @@ export function Shell() {
 						const side = args?.side === "bottom" ? "bottom" : "right";
 						ctrl.openExtraInPane(tab.id, tab.focused, "changes:main", side);
 					},
+				},
+				{
+					id: "settings.worktrees",
+					title: "Open Worktree Settings",
+					group: "Settings",
+					icon: GitFork,
+					risk: "ui",
+					run: () => ctrl.openAddress("codework://settings/worktrees", { smart: true, focus: true }),
 				},
 			],
 		});

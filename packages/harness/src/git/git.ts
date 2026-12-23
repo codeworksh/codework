@@ -1,8 +1,10 @@
 import { Context, Effect, Layer, Schema } from "effect";
+import type { BranchEntry, BranchesInfo } from "@codeworksh/schema/worktree";
 import { posix as path } from "../util/posix.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import * as Sandbox from "../sandbox/sandbox.ts";
 import { AbsolutePath } from "../schema.ts";
+import { parsePorcelainWorktrees } from "../worktree/naming.ts";
 
 /** Git could not be run at all: the process failed to spawn. */
 export class CommandError extends Schema.TaggedError<CommandError>()("Git.CommandError", {
@@ -32,11 +34,31 @@ export interface CloneInput {
 	readonly env?: Record<string, string>;
 }
 
+export interface ExecOptions {
+	readonly env?: Record<string, string>;
+}
+
+export interface SwitchBranchInput {
+	readonly branch: string;
+	readonly create?: boolean;
+	readonly startPoint?: string;
+}
+
+export interface WorktreeStatus {
+	readonly dirtyFiles: number;
+	readonly untrackedFiles: number;
+	readonly unpushedCommits: number;
+}
+
 export type RevParse = "--show-toplevel" | "--git-dir" | "--git-common-dir";
 
 export interface Interface {
 	/** Run `git <args>` in `directory`; fails only when the process cannot be spawned. */
-	readonly exec: (directory: string, args: ReadonlyArray<string>) => Effect.Effect<Result, CommandError>;
+	readonly exec: (
+		directory: string,
+		args: ReadonlyArray<string>,
+		options?: ExecOptions,
+	) => Effect.Effect<Result, CommandError>;
 	readonly revParse: (directory: string, arg: RevParse) => Effect.Effect<string | undefined>;
 	readonly remote: (directory: string, name?: string) => Effect.Effect<string | undefined>;
 	readonly roots: (directory: string) => Effect.Effect<string[]>;
@@ -45,6 +67,14 @@ export interface Interface {
 	readonly dir: (directory: string) => Effect.Effect<string | undefined>;
 	readonly branch: (directory: string) => Effect.Effect<string | undefined>;
 	readonly remoteHead: (directory: string) => Effect.Effect<string | undefined>;
+	/** Validate a branch name with `git check-ref-format --branch` (rejecting empty or leading `-`). */
+	readonly validateBranchName: (directory: string, branch: string) => Effect.Effect<void, OperationError>;
+	/** Repository branch listing, current branch, default branch, dirty flag, and worktree occupancy. */
+	readonly branches: (directory: string) => Effect.Effect<BranchesInfo>;
+	/** Safely switch (or create and switch) branches using `git switch` (never force-overwrites dirty files). */
+	readonly switchBranch: (directory: string, input: SwitchBranchInput) => Effect.Effect<string, OperationError>;
+	/** Count dirty tracked files, untracked files, and unpushed/unmerged commits for removal safety checks. */
+	readonly worktreeStatus: (directory: string, baseRef?: string) => Effect.Effect<WorktreeStatus>;
 	/** A new repository in `directory`, which must exist; `branch` names its first branch. */
 	readonly init: (directory: string, options?: { readonly branch?: string }) => Effect.Effect<void, OperationError>;
 	/** A full clone unless `depth` asks for a shallow one; `target` must not exist yet. */
@@ -68,31 +98,39 @@ export const layer = Layer.effect(
 	Effect.gen(function* () {
 		const shell = yield* SandboxIO.Shell;
 
+		// Non-interactive and replace-proof by default so background git commands never hang on
+		// credential prompts or get fooled by `refs/replace/*`.
+		const SAFE_ENV: Record<string, string> = {
+			GIT_TERMINAL_PROMPT: "0",
+			GIT_NO_REPLACE_OBJECTS: "1",
+		};
+
 		// Arguments go through `execArgv`, never a command string: branch names and
 		// paths are caller-supplied, and a space or `$(…)` in one must stay data.
-		const execute =
-			(cwd: string) => (args: ReadonlyArray<string>, options?: { readonly env?: Record<string, string> }) =>
-				shell
-					.execArgv(["git", ...args], {
-						cwd,
-						...(options?.env === undefined ? {} : { env: options.env }),
-					})
-					.pipe(
-						Effect.map(
-							(result) =>
-								({
-									exitCode: result.exitCode,
-									text: result.stdout,
-									stderr: result.stderr,
-								}) satisfies Result,
-						),
-						Effect.mapError((cause) => new CommandError({ args: [...args], cause })),
-					);
+		const execute = (cwd: string) => (args: ReadonlyArray<string>, options?: ExecOptions) =>
+			shell
+				.execArgv(["git", ...args], {
+					cwd,
+					env: options?.env === undefined ? SAFE_ENV : { ...SAFE_ENV, ...options.env },
+				})
+				.pipe(
+					Effect.map(
+						(result) =>
+							({
+								exitCode: result.exitCode,
+								text: result.stdout,
+								stderr: result.stderr,
+							}) satisfies Result,
+					),
+					Effect.mapError((cause) => new CommandError({ args: [...args], cause })),
+				);
 
-		const run = (cwd: string) => (args: ReadonlyArray<string>) =>
-			execute(cwd)(args).pipe(Effect.orElseSucceed(() => ({ exitCode: 1, text: "", stderr: "" })));
+		const run = (cwd: string) => (args: ReadonlyArray<string>, options?: ExecOptions) =>
+			execute(cwd)(args, options).pipe(Effect.orElseSucceed(() => ({ exitCode: 1, text: "", stderr: "" })));
 
-		const exec = Effect.fn("Git.exec")((directory: string, args: ReadonlyArray<string>) => execute(directory)(args));
+		const exec = Effect.fn("Git.exec")((directory: string, args: ReadonlyArray<string>, options?: ExecOptions) =>
+			execute(directory)(args, options),
+		);
 
 		const revParse = Effect.fn("Git.revParse")(function* (directory: string, arg: RevParse) {
 			const result = yield* run(directory)(["rev-parse", arg]);
@@ -170,6 +208,232 @@ export const layer = Layer.effect(
 				),
 			);
 
+		const validateBranchName = Effect.fn("Git.validateBranchName")(function* (directory: string, name: string) {
+			const trimmed = name.trim();
+			if (trimmed === "" || trimmed !== name || trimmed.startsWith("-")) {
+				return yield* new OperationError({
+					operation: "checkout",
+					directory,
+					message: `Invalid git branch name: '${name}'`,
+				});
+			}
+			const checked = yield* execute(directory)(["check-ref-format", "--branch", trimmed], {
+				env: { GIT_OPTIONAL_LOCKS: "0" },
+			}).pipe(
+				Effect.mapError(
+					(cause) =>
+						new OperationError({
+							operation: "checkout",
+							directory,
+							message: `Could not validate branch name ${trimmed}`,
+							cause,
+						}),
+				),
+			);
+			if (checked.exitCode !== 0) {
+				return yield* new OperationError({
+					operation: "checkout",
+					directory,
+					message: checked.stderr.trim() || `Invalid git branch name: ${trimmed}`,
+				});
+			}
+		});
+
+		const branches = Effect.fn("Git.branches")(function* (directory: string) {
+			const readEnv = { env: { GIT_OPTIONAL_LOCKS: "0" } };
+			const top = yield* revParse(directory, "--show-toplevel");
+			if (top === undefined) {
+				return { isRepo: false, dirty: false, branches: [] };
+			}
+			const [current, currentHead, originHead, statusRes, wtRes, refsRes] = yield* Effect.all([
+				branch(top),
+				head(top),
+				remoteHead(top),
+				run(top)(["status", "--porcelain"], readEnv),
+				run(top)(["worktree", "list", "--porcelain"], readEnv),
+				run(top)(
+					[
+						"for-each-ref",
+						"--sort=-committerdate",
+						"--format=%(refname)\t%(refname:short)\t%(objectname:short)\t%(HEAD)",
+						"refs/heads",
+						"refs/remotes",
+					],
+					readEnv,
+				),
+			]);
+			const dirty = statusRes.exitCode === 0 && statusRes.text.trim().length > 0;
+			const wtByBranch = new Map<string, AbsolutePath>();
+			if (wtRes.exitCode === 0) {
+				for (const wt of parsePorcelainWorktrees(top, wtRes.text)) {
+					if (wt.branch !== undefined) wtByBranch.set(wt.branch, wt.location);
+				}
+			}
+
+			const rawEntries: Array<{
+				readonly name: string;
+				readonly kind: "local" | "remote";
+				readonly head: string;
+				readonly current: boolean;
+				readonly worktreePath?: AbsolutePath;
+			}> = [];
+			if (refsRes.exitCode === 0) {
+				for (const line of refsRes.text.split("\n")) {
+					if (!line.trim()) continue;
+					const [refname, shortName, oid, headMark] = line.split("\t");
+					if (!refname || !shortName || !oid) continue;
+					if (refname.startsWith("refs/remotes/") && refname.endsWith("/HEAD")) continue;
+					const kind: "local" | "remote" = refname.startsWith("refs/heads/") ? "local" : "remote";
+					const wtPath = kind === "local" ? wtByBranch.get(shortName) : undefined;
+					rawEntries.push({
+						name: shortName,
+						kind,
+						head: oid,
+						current: headMark === "*",
+						...(wtPath === undefined ? {} : { worktreePath: wtPath }),
+					});
+				}
+			}
+
+			const localNames = new Set(rawEntries.filter((entry) => entry.kind === "local").map((entry) => entry.name));
+			const defaultFromOrigin =
+				originHead !== undefined && originHead.startsWith("origin/")
+					? originHead.slice("origin/".length)
+					: undefined;
+			const defaultBranch =
+				defaultFromOrigin ??
+				(localNames.has("main")
+					? "main"
+					: localNames.has("master")
+						? "master"
+						: (current ?? rawEntries.find((entry) => entry.kind === "local")?.name));
+
+			const entries: Array<BranchEntry> = rawEntries.map((entry) => ({
+				...entry,
+				isDefault:
+					defaultBranch !== undefined &&
+					(entry.name === defaultBranch ||
+						(entry.kind === "remote" && originHead !== undefined && entry.name === originHead)),
+			}));
+
+			return {
+				isRepo: true,
+				...(current === undefined ? {} : { current }),
+				...(currentHead === undefined ? {} : { head: currentHead }),
+				...(defaultBranch === undefined ? {} : { defaultBranch }),
+				dirty,
+				branches: entries,
+			} satisfies BranchesInfo;
+		});
+
+		const switchBranch = Effect.fn("Git.switchBranch")(function* (directory: string, input: SwitchBranchInput) {
+			yield* validateBranchName(directory, input.branch);
+			if (input.startPoint !== undefined && input.startPoint.startsWith("-")) {
+				return yield* new OperationError({
+					operation: "checkout",
+					directory,
+					message: `Invalid start point: '${input.startPoint}'`,
+				});
+			}
+			const current = yield* branch(directory);
+			if (current === input.branch && !input.create) return input.branch;
+
+			const localRef = yield* run(directory)(["show-ref", "--verify", "--quiet", `refs/heads/${input.branch}`], {
+				env: { GIT_OPTIONAL_LOCKS: "0" },
+			});
+			if (localRef.exitCode === 0) {
+				if (input.create) {
+					return yield* new OperationError({
+						operation: "checkout",
+						directory,
+						message: `Branch '${input.branch}' already exists`,
+					});
+				}
+				yield* operation("checkout", directory, ["switch", input.branch]);
+				return input.branch;
+			}
+
+			if (input.create) {
+				yield* operation("checkout", directory, [
+					"switch",
+					"-c",
+					input.branch,
+					...(input.startPoint === undefined ? [] : [input.startPoint]),
+				]);
+				return input.branch;
+			}
+
+			const remoteRef = yield* run(directory)(
+				["show-ref", "--verify", "--quiet", `refs/remotes/origin/${input.branch}`],
+				{ env: { GIT_OPTIONAL_LOCKS: "0" } },
+			);
+			if (remoteRef.exitCode === 0) {
+				yield* operation("checkout", directory, ["switch", "--track", `origin/${input.branch}`]);
+				return input.branch;
+			}
+
+			if (input.startPoint !== undefined) {
+				yield* operation("checkout", directory, ["switch", "-c", input.branch, input.startPoint]);
+				return input.branch;
+			}
+
+			yield* operation("checkout", directory, ["switch", input.branch]);
+			return input.branch;
+		});
+
+		const worktreeStatus = Effect.fn("Git.worktreeStatus")(function* (directory: string, baseRef?: string) {
+			const readEnv = { env: { GIT_OPTIONAL_LOCKS: "0" } };
+			const statusRes = yield* run(directory)(["status", "--porcelain"], readEnv);
+			let dirtyFiles = 0;
+			let untrackedFiles = 0;
+			if (statusRes.exitCode === 0) {
+				for (const line of statusRes.text.split("\n")) {
+					if (line.length < 2) continue;
+					if (line.startsWith("??")) untrackedFiles += 1;
+					else dirtyFiles += 1;
+				}
+			}
+
+			let unpushedCommits = 0;
+			const upstream = yield* run(directory)(["rev-list", "--count", "@{upstream}..HEAD"], readEnv);
+			if (upstream.exitCode === 0) {
+				unpushedCommits = Number.parseInt(upstream.text.trim(), 10) || 0;
+			} else {
+				const current = yield* branch(directory);
+				let compareRef = baseRef;
+				if (compareRef === undefined && current !== undefined) {
+					const stored = yield* run(directory)(
+						["config", "--local", "--get", `branch.${current}.codework-base`],
+						readEnv,
+					);
+					if (stored.exitCode === 0 && stored.text.trim() !== "") compareRef = stored.text.trim();
+				}
+				if (compareRef === undefined) {
+					compareRef = yield* remoteHead(directory);
+				}
+				if (compareRef === undefined) {
+					for (const candidate of ["main", "master"]) {
+						const ok = yield* run(directory)(
+							["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`],
+							readEnv,
+						);
+						if (ok.exitCode === 0) {
+							compareRef = candidate;
+							break;
+						}
+					}
+				}
+				if (compareRef !== undefined) {
+					const ahead = yield* run(directory)(["rev-list", "--count", `${compareRef}..HEAD`], readEnv);
+					if (ahead.exitCode === 0) {
+						unpushedCommits = Number.parseInt(ahead.text.trim(), 10) || 0;
+					}
+				}
+			}
+
+			return { dirtyFiles, untrackedFiles, unpushedCommits } satisfies WorktreeStatus;
+		});
+
 		const init = Effect.fn("Git.init")((directory: string, options?: { readonly branch?: string }) =>
 			operation("init", directory, ["init", ...(options?.branch ? [`--initial-branch=${options.branch}`] : [])]),
 		);
@@ -231,6 +495,10 @@ export const layer = Layer.effect(
 			dir,
 			branch,
 			remoteHead,
+			validateBranchName,
+			branches,
+			switchBranch,
+			worktreeStatus,
 			init,
 			clone,
 			fetch,

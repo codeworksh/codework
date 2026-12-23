@@ -1,6 +1,6 @@
 import { Context, type Duration, Effect, type Option, Schema, type Scope, Stream } from "effect";
 import type { RpcClient, RpcClientError, RpcGroup } from "effect/rpc";
-import { type Api, HistoryEntry, QueuedPrompt, RunState, ThinkingLevel, ThreadRun } from "./codework.ts";
+import { type Api, HistoryEntry, QueuedPrompt, RunState, SpaceInfo, ThinkingLevel, ThreadRun } from "./codework.ts";
 import type { Event, EventTimeout, Publish, Request, Synced } from "./event.ts";
 
 /** The event log as a backend sees it: `source` is its package, and it publishes only under it. */
@@ -75,8 +75,10 @@ export const LineThread = Schema.Struct({
 	id: Schema.String,
 	sessionId: Schema.String,
 	machineId: Schema.String,
-	/** The space its session is placed in. */
+	/** The space its session is placed in, or the thread's own placement space. */
 	spaceId: Schema.String,
+	spaceKind: Schema.optionalKey(SpaceInfo.fields.kind),
+	spaceStatus: Schema.optionalKey(SpaceInfo.fields.status),
 	/** Its own, else its nearest titled ancestor's by the line's walk; absent while none has one. */
 	title: Schema.optionalKey(Schema.String),
 	model: Schema.optionalKey(Schema.Struct({ provider: Schema.String, id: Schema.String })),

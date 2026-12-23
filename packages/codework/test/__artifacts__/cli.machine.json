@@ -68,6 +68,7 @@
 			"service",
 			"session",
 			"thread",
+			"worktree",
 			"plugin",
 			"models",
 			"cleanup",

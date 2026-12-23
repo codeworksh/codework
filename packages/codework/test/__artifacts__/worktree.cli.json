@@ -1,0 +1,12 @@
+{
+	"rpcResults": {
+		"branchPrefix": "codework",
+		"switched": "rpc-branch",
+		"createdBranch": "codework/rpc-wt",
+		"listedCount": 2,
+		"removed": true
+	},
+	"cliCreatedBranch": "codework/cli-wt",
+	"relinkedAnchored": true,
+	"inProcBranchSwitched": true
+}

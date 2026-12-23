@@ -21,6 +21,7 @@ import { MembersSettings } from "./members";
 import { SettingsNavContext, type SettingsNavigation } from "./nav";
 import { ProfileSettings } from "./profile";
 import { search } from "./sections";
+import { WorktreesSettings } from "./worktrees";
 
 const isMacElectron = typeof window !== "undefined" && window.desktopBridge?.platform === "darwin";
 
@@ -231,6 +232,8 @@ export function SettingsScreen({
 				emptyDescription="Apps and command-line tools will appear here as they become available"
 			/>
 		);
+	} else if (section === "worktrees") {
+		content = <WorktreesSettings />;
 	} else if (section === "connect") {
 		content = <DesktopConnectSettings />;
 	} else if (section === "machines") {

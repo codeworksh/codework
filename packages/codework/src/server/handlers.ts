@@ -25,6 +25,7 @@ import {
 	Sync,
 	ThreadSchema,
 	ThreadStore,
+	Worktree,
 } from "@codeworksh/harness/effect";
 import { Machine } from "@codeworksh/schema/machine";
 import { McpSchema } from "@codeworksh/schema/mcp";
@@ -451,9 +452,20 @@ export const layer = Contract.Api.toLayer(
 			"auth.status": ({ provider }) => oauth.status(provider),
 			"auth.refresh": ({ provider }) => oauth.refresh(provider),
 			"auth.logout": ({ provider }) => oauth.logout(provider),
-			"session.create": Effect.fnUntraced(function* ({ title, directory, hostDir, sandbox, runtime, project }) {
+			"session.create": Effect.fnUntraced(function* ({
+				title,
+				directory,
+				hostDir,
+				sandbox,
+				runtime,
+				project,
+				branch,
+				baseRef,
+				worktree,
+			}) {
 				// Refused before anything is resolved, so no session starts on a half-cloned tree.
 				if (hostDir !== undefined) yield* clones.guard(hostDir);
+				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
 				const selection =
 					sandbox === undefined ? undefined : yield* exported("Server.session.create", Sandbox.resolve(sandbox));
 				const selected = selection?.info;
@@ -465,6 +477,9 @@ export const layer = Contract.Api.toLayer(
 					...(hostDir === undefined ? {} : { hostDir }),
 					...(selected === undefined ? {} : { sandbox: selected }),
 					...(project === undefined ? {} : { project }),
+					...(branch === undefined ? {} : { branch }),
+					...(baseRef === undefined ? {} : { baseRef }),
+					...(worktree === undefined ? {} : { worktree }),
 					...runtimeInput(runtime),
 				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
 				return toThreadInfo(yield* handle.main.info);
@@ -546,7 +561,19 @@ export const layer = Contract.Api.toLayer(
 					version: current.version,
 					...("value" in parsed ? { value: parsed.value } : {}),
 					...(Option.isSome(problem) ? { error: problem.value.detail } : {}),
-					...(Option.isSome(below) ? { inherited: { retry: below.value.retry } } : {}),
+					...(Option.isSome(below)
+						? {
+								inherited: {
+									retry: below.value.retry,
+									worktree: {
+										directory: below.value.worktree.directory ?? global.worktrees,
+										branchPrefix: below.value.worktree.branchPrefix,
+										baseRef: below.value.worktree.baseRef,
+										defaultMode: below.value.worktree.defaultMode,
+									},
+								},
+							}
+						: {}),
 					...(merged === undefined
 						? {}
 						: {
@@ -602,7 +629,8 @@ export const layer = Contract.Api.toLayer(
 				const handle = yield* Session.link({ sessionId, hostDir: hostDir ?? null });
 				return toSessionInfo(yield* handle.info);
 			}),
-			"session.relink": Effect.fnUntraced(function* ({ sessionId, threadId, sandbox, directory }) {
+			"session.relink": Effect.fnUntraced(function* ({ sessionId, threadId, sandbox, directory, worktree }) {
+				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
 				const selection =
 					sandbox === undefined ? undefined : yield* exported("Server.session.relink", Sandbox.resolve(sandbox));
 				const selected = selection?.info;
@@ -611,6 +639,7 @@ export const layer = Contract.Api.toLayer(
 					...(threadId === undefined ? {} : { threadId }),
 					...(selected === undefined ? {} : { sandbox: selected }),
 					...(directory === undefined ? {} : { directory }),
+					...(worktree === undefined ? {} : { worktree }),
 				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
 				const thread = yield* handle.thread(threadId ?? ThreadSchema.MAIN);
 				return toThreadInfo(yield* thread.info);
@@ -668,7 +697,23 @@ export const layer = Contract.Api.toLayer(
 				}
 				return yield* threadInfo(threadId);
 			}),
-			"thread.fork": Effect.fnUntraced(function* ({ entryId, mode, ...ref }) {
+			"thread.fork": Effect.fnUntraced(function* ({ entryId, mode, worktree, ...ref }) {
+				if (worktree !== undefined) {
+					const found = yield* Session.get(ref.sessionId);
+					if (Option.isNone(found)) {
+						return yield* new SessionStore.SessionNotFoundError({ sessionId: ref.sessionId });
+					}
+					const target = yield* found.value.thread(ref.threadId ?? ThreadSchema.MAIN);
+					const forked = yield* target.fork({
+						entryId,
+						...(mode === undefined ? {} : { mode }),
+						worktree,
+					});
+					return {
+						thread: toThreadInfo(yield* forked.thread.info),
+						...(forked.text === undefined ? {} : { text: forked.text }),
+					};
+				}
 				const forked = yield* threads.fork({
 					threadId: yield* resolve(ref),
 					entryId,
@@ -892,6 +937,97 @@ export const layer = Contract.Api.toLayer(
 			"host.cancel": ({ path }) => clones.cancel(path).pipe(Effect.map((applied) => ({ applied }))),
 			"host.retry": ({ path }) => clones.retry(path).pipe(Effect.map((applied) => ({ applied }))),
 			"host.discard": ({ path }) => clones.discard(path),
+			"git.branches": Effect.fnUntraced(function* ({ directory, sandbox }) {
+				if (sandbox === undefined) yield* clones.guard(directory);
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.git.branches", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				return yield* Worktree.branches({
+					directory,
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+			}),
+			"git.checkout": Effect.fnUntraced(function* ({ directory, branch, create, startPoint, sandbox }) {
+				if (sandbox === undefined) yield* clones.guard(directory);
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.git.checkout", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				return yield* Worktree.checkout({
+					directory,
+					branch,
+					...(create === undefined ? {} : { create }),
+					...(startPoint === undefined ? {} : { startPoint }),
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+			}),
+			"worktree.list": Effect.fnUntraced(function* ({ projectId, directory, sandbox }) {
+				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.worktree.list", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				return yield* Worktree.list({
+					...(projectId === undefined ? {} : { projectId }),
+					...(directory === undefined ? {} : { directory }),
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+			}),
+			"worktree.refresh": Effect.fnUntraced(function* ({ projectId, directory, sandbox }) {
+				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.worktree.refresh", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				return yield* Worktree.refresh({
+					...(projectId === undefined ? {} : { projectId }),
+					...(directory === undefined ? {} : { directory }),
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+			}),
+			"worktree.create": Effect.fnUntraced(function* ({
+				directory,
+				hostDir,
+				baseRef,
+				branch,
+				name,
+				startFromRemote,
+				attachExisting,
+				sandbox,
+			}) {
+				if (sandbox === undefined) yield* clones.guard(directory);
+				if (hostDir !== undefined) yield* clones.guard(hostDir);
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.worktree.create", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				const created = yield* Worktree.create({
+					directory,
+					...(hostDir === undefined ? {} : { hostDir }),
+					...(baseRef === undefined ? {} : { baseRef }),
+					...(branch === undefined ? {} : { branch }),
+					...(name === undefined ? {} : { name }),
+					...(startFromRemote === undefined ? {} : { startFromRemote }),
+					...(attachExisting === undefined ? {} : { attachExisting }),
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+				return {
+					spaceId: created.spaceId,
+					projectId: created.projectId,
+					directory: created.directory,
+					name: created.name,
+					...(created.branch === undefined ? {} : { branch: created.branch }),
+					...(created.baseRef === undefined ? {} : { baseRef: created.baseRef }),
+				};
+			}),
+			"worktree.remove": Effect.fnUntraced(function* ({ spaceId, directory, force, deleteBranch, sandbox }) {
+				const selection =
+					sandbox === undefined ? undefined : yield* exported("Server.worktree.remove", Sandbox.resolve(sandbox));
+				const selected = selection?.info;
+				return yield* Worktree.remove({
+					...(spaceId === undefined ? {} : { spaceId }),
+					...(directory === undefined ? {} : { directory }),
+					...(force === undefined ? {} : { force }),
+					...(deleteBranch === undefined ? {} : { deleteBranch }),
+					...(selected === undefined ? {} : { sandbox: selected }),
+				}).pipe(Effect.onError(() => releaseOnFailure(selection)));
+			}),
 			"github.status": () => host.status(),
 			"github.lookup": ({ repository }) => host.lookup(repository),
 			"sandbox.drivers": Effect.fnUntraced(function* () {

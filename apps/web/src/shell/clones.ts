@@ -134,7 +134,7 @@ export function useCloneNotice(path: string | undefined, machineId?: string): No
 	const failed = clone.phase === "failed";
 	return {
 		tone: failed ? "error" : "warning",
-		title: failed ? `Failed to clone ${name}` : `Cancelled cloning ${name}`,
+		title: failed ? `Failed to Clone ${name}` : `Cancelled Cloning ${name}`,
 		...(failed
 			? clone.error === null
 				? {}
@@ -142,7 +142,7 @@ export function useCloneNotice(path: string | undefined, machineId?: string): No
 			: { description: "Retry to bring in the repository." }),
 		actions: [
 			{
-				label: "Remove project",
+				label: "Remove Project",
 				onClick: () => void actions.remove(clone.path).catch(failedAction("Failed to remove project")),
 			},
 			{

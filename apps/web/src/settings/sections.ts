@@ -1,4 +1,15 @@
-import { Cpu, Server, type LucideIcon as Icon, Palette, PlugZap, Cable, Puzzle, User, Users } from "lucide-react";
+import {
+	Cpu,
+	GitFork,
+	Server,
+	type LucideIcon as Icon,
+	Palette,
+	PlugZap,
+	Cable,
+	Puzzle,
+	User,
+	Users,
+} from "lucide-react";
 
 export type SettingsSectionId =
 	| "profile"
@@ -7,6 +18,7 @@ export type SettingsSectionId =
 	| "mcp"
 	| "integrations"
 	| "appearance"
+	| "worktrees"
 	| "machines"
 	| "connect";
 
@@ -16,7 +28,7 @@ export interface SettingsSection {
 	readonly label: string;
 	readonly icon: Icon;
 	/** Sidebar heading the section sits under. */
-	readonly group: "Personal" | "Workspace" | "Connectors" | "Application";
+	readonly group: "Personal" | "Workspace" | "Connectors" | "Code" | "Application";
 	/** Only shown for shared workspaces (hidden for the personal local workspace). */
 	readonly sharedOnly?: boolean;
 	/** Needs workspace to be resolved before showing. */
@@ -79,6 +91,14 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 		icon: Puzzle,
 		group: "Connectors",
 		keywords: ["integrations", "apps", "cli", "gmail", "github", "slack", "connectors"],
+	},
+	{
+		id: "worktrees",
+		address: "codework://settings/worktrees",
+		label: "Worktrees",
+		icon: GitFork,
+		group: "Code",
+		keywords: ["code", "worktree", "worktrees", "git", "branch", "prefix", "directory", "setup", "archive", "hooks"],
 	},
 	{
 		id: "appearance",

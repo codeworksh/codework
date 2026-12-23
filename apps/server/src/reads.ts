@@ -359,6 +359,8 @@ const head = (sql: SqlClient.SqlClient, { sessionId, threadId }: LineRequest) =>
 		sessionId: string;
 		machineId: string;
 		spaceId: string;
+		spaceKind: string;
+		spaceStatus: string;
 		title: string | null;
 		modelProvider: string | null;
 		modelId: string | null;
@@ -377,14 +379,18 @@ const head = (sql: SqlClient.SqlClient, { sessionId, threadId }: LineRequest) =>
 		projectName: string;
 		removed: number;
 	}>`
-		SELECT thread.id, thread.session_id, session.machine_id, session.space_id, thread.title, thread.model_provider, thread.model_id,
+		SELECT thread.id, thread.session_id, session.machine_id,
+			COALESCE(thread.placement_space_id, session.space_id) AS space_id,
+			space.kind AS space_kind, space.status AS space_status,
+			thread.title, thread.model_provider, thread.model_id,
 			thread.thinking_level, thread.run_state, thread.run_started_at, thread.run_ended_at, thread.run_outcome,
-			thread.run_error, thread.parked, thread.updated_at, thread.floor, session.dir, session.hostdir,
+			thread.run_error, thread.parked, thread.updated_at, thread.floor,
+			COALESCE(thread.placement_dir, session.dir) AS dir, session.hostdir,
 			project.id AS project_id, project.name AS project_name,
 			thread.deleted_at IS NOT NULL OR session.deleted_at IS NOT NULL AS removed
 		FROM thread
 		JOIN session ON session.id = thread.session_id
-		JOIN space ON space.machine_id = session.machine_id AND space.id = session.space_id
+		JOIN space ON space.machine_id = session.machine_id AND space.id = COALESCE(thread.placement_space_id, session.space_id)
 		JOIN project ON project.machine_id = space.machine_id AND project.id = space.project_id
 		WHERE thread.session_id = ${sessionId}
 			AND ${threadId === undefined ? sql`thread.origin_kind = 'main'` : sql`thread.id = ${threadId}`}
@@ -462,6 +468,8 @@ export const line = Effect.fn("Reads.line")(function* (request: LineRequest) {
 			sessionId: row.sessionId,
 			machineId: row.machineId,
 			spaceId: row.spaceId,
+			spaceKind: row.spaceKind,
+			spaceStatus: row.spaceStatus,
 			...(titled === undefined ? {} : { title: titled.title }),
 			...model(row.modelProvider, row.modelId),
 			...(row.thinkingLevel === null ? {} : { thinkingLevel: row.thinkingLevel }),

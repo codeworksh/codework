@@ -20,7 +20,14 @@ import {
 } from "react";
 
 import { Logo } from "@/components/logo";
-import { NoticeLine, noticeSurface, type Notice } from "@/components/banner";
+import {
+	type AlertItem,
+	cleanAlertMessage,
+	ComposerAlertStack,
+	isUnreachableMessage,
+	type Notice,
+	useDismissibleNotice,
+} from "@/components/banner";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
 import { sessionAddress, threadAddress, threadRef } from "./address";
@@ -30,7 +37,8 @@ import { Markdown } from "./markdown";
 import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { Message } from "./message";
-import { Queue, trayCard } from "./queue";
+import { Queue } from "./queue";
+import { buildWorktreeRecoveryAlert } from "./recovery";
 import { type Handoff, handoffs } from "./handoff";
 
 const LazyProjectSettings = lazy(() => import("./settings").then((m) => ({ default: m.ProjectSettings })));
@@ -167,14 +175,8 @@ export function prefetchSession(registry: AtomRegistry.AtomRegistry, thread: Thr
 		});
 }
 
-/** A notice as the conversation shows it, dismissible when it reports an event rather than a state. */
-type Shown = Notice & { readonly onDismiss?: () => void };
-
 /** How long a load runs before it says so, so a quick one never flashes a status line. */
 const LOADING_AFTER_MS = 300;
-
-/** Server messages start lowercase, as a CLI prints them; a notice reads them as sentences. */
-const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What a failed run reads as: in the reader's words, never CodeWork's internal ids. */
 const noticeOf = (kind: string, message: string): Notice => {
@@ -189,7 +191,7 @@ const noticeOf = (kind: string, message: string): Notice => {
 		case "no-model-error":
 			return { title: "No Model", description: "Configure a provider, or set a model in settings.", tone: "error" };
 		default:
-			return { title: "Something Went Wrong", description: sentence(message), tone: "error" };
+			return { title: "Something Went Wrong", description: cleanAlertMessage(message), tone: "error" };
 	}
 };
 
@@ -476,7 +478,13 @@ function conversationStore(initial: State) {
 }
 
 /** Forks the conversation at an entry; undefined for view-only member sessions. */
-const ForkContext = createContext<((entry: HistoryEntry) => void) | undefined>(undefined);
+const ForkContext = createContext<
+	| {
+			readonly fork: (entry: HistoryEntry) => void;
+			readonly forkWorktree?: ((entry: HistoryEntry) => void) | undefined;
+	  }
+	| undefined
+>(undefined);
 
 /** An entry a fork can start at: committed, so its place in the line is final. */
 const forkable = (entry: HistoryEntry | undefined): entry is HistoryEntry => entry?.state === "committed";
@@ -776,12 +784,15 @@ function Conversation({
 		shell.open("codework://skill", { where: "right", focus: true });
 	});
 	const [forkError, setForkError] = useState<string>();
-	const forkAt = useStableCallback((entry: HistoryEntry) => {
+	const forkAt = useStableCallback((entry: HistoryEntry, inWorktree = false) => {
 		// A prompt this window sent and app.db holds only as a stand-in has no place to fork at yet.
 		if (sent.some((message) => message.id === entry.id)) return;
 		setForkError(undefined);
 		void bus
-			.request({ topic: topics.fork, payload: encodeFork({ ...thread, entryId: entry.id }) })
+			.request({
+				topic: topics.fork,
+				payload: encodeFork({ ...thread, entryId: entry.id, ...(inWorktree ? { worktree: {} } : {}) }),
+			})
 			.then((reply) => Option.getOrUndefined(decodeForked(reply.payload)))
 			.catch(() => undefined)
 			.then((forked) => {
@@ -815,13 +826,16 @@ function Conversation({
 		icon: Folder,
 	});
 
-	// Models that can't be listed first: a state that clears itself, so it can't be dismissed. Then a
-	// refused send, else why the last run failed; dismissing hides that one notice only.
-	const models = useModelsNotice(
-		state.status === "ready" ? state.info.hostDir : undefined,
-		state.status === "ready" ? state.info.machineId : undefined,
+	const models = useDismissibleNotice(
+		`models:${thread.sessionId}`,
+		useModelsNotice(
+			state.status === "ready" ? state.info.hostDir : undefined,
+			state.status === "ready" ? state.info.machineId : undefined,
+		),
 	);
 	const [sendError, setSendError] = useState<string>();
+	const [relinkError, setRelinkError] = useState<string>();
+	const [dismissedRecoverySpace, setDismissedRecoverySpace] = useState<string>();
 	// A queued prompt taken back to edit; the composer puts its text above the draft.
 	const [restored, setRestored] = useState<{
 		readonly text: string;
@@ -830,33 +844,16 @@ function Conversation({
 	}>();
 	const restore = (prompt: { readonly text: string; readonly skills?: ReadonlyArray<string> }) =>
 		setRestored((current) => ({ ...prompt, key: (current?.key ?? 0) + 1 }));
-	const [dismissed, setDismissed] = useState<Notice>();
-	const notice: Notice | undefined =
-		sendError !== undefined
-			? { title: "Not Sent", description: sendError, tone: "error" }
-			: forkError !== undefined
-				? { title: "Not Forked", description: forkError, tone: "error" }
-				: // A failed reply already says why where it failed; the notice is for a run that failed before replying.
-					state.status === "ready" &&
-					  state.info.failure !== undefined &&
-					  state.messages.at(-1)?.error !== state.info.failure.message
-					? noticeOf(state.info.failure.kind, state.info.failure.message)
-					: undefined;
-	const shown =
-		notice !== undefined && (dismissed?.title !== notice.title || dismissed.description !== notice.description);
-	// Above the composer, under any queued prompts.
-	const latest: Shown | undefined =
-		models ??
-		(shown
-			? {
-					...notice,
-					onDismiss: () => {
-						setDismissed(notice);
-						setSendError(undefined);
-						setForkError(undefined);
-					},
-				}
-			: undefined);
+	const [dismissedRunFailure, setDismissedRunFailure] = useState<string>();
+	const runFailureNotice: Notice | undefined =
+		// A failed reply already says why where it failed; the notice is for a run that failed before replying.
+		state.status === "ready" &&
+		state.info.failure !== undefined &&
+		state.messages.at(-1)?.error !== state.info.failure.message
+			? noticeOf(state.info.failure.kind, state.info.failure.message)
+			: undefined;
+	const runFailureKey =
+		runFailureNotice === undefined ? undefined : `${runFailureNotice.title}|${runFailureNotice.description ?? ""}`;
 
 	const composer = useRef<HTMLDivElement>(null);
 	// The last composer's height, so a conversation opens at its end with the composer already
@@ -887,6 +884,68 @@ function Conversation({
 	if (view.status === "loading") return <Loading prompt={sent[0]} />;
 	if (view.status === "failed") return <p className="p-3 text-ink-muted">{view.message}</p>;
 	const running = isRunning(view);
+
+	const recoveryAlert = buildWorktreeRecoveryAlert({
+		thread,
+		info: view.info,
+		onError: setRelinkError,
+		onDismiss: () => {
+			setDismissedRecoverySpace(view.info.spaceId);
+			setRelinkError(undefined);
+		},
+	});
+
+	// Build unified composer alert stack: persistent states behind, newest action failure at front.
+	const alerts: AlertItem[] = [];
+	if (models !== undefined) {
+		alerts.push(models);
+	}
+	// Skip duplicate "Sandbox directory not found" run failure when Worktree Recovery already explains it.
+	const redundantMissingWorktreeFailure =
+		recoveryAlert !== undefined &&
+		view.info.failure !== undefined &&
+		/enoent|no longer exists|not found|missing|worktree directory/i.test(
+			`${view.info.failure.kind} ${view.info.failure.message}`,
+		);
+	if (runFailureNotice !== undefined && runFailureKey !== dismissedRunFailure && !redundantMissingWorktreeFailure) {
+		alerts.push({
+			id: `run-failure:${runFailureKey}`,
+			...runFailureNotice,
+			onDismiss: () => setDismissedRunFailure(runFailureKey),
+		});
+	}
+	if (recoveryAlert !== undefined && dismissedRecoverySpace !== view.info.spaceId) alerts.push(recoveryAlert);
+	if (forkError !== undefined) {
+		const unreachable = isUnreachableMessage(forkError);
+		alerts.push({
+			id: "fork-error",
+			title: "Not Forked",
+			description: unreachable ? forkError : cleanAlertMessage(forkError),
+			tone: unreachable ? "warning" : "error",
+			onDismiss: () => setForkError(undefined),
+		});
+	}
+	if (relinkError !== undefined) {
+		const unreachable = isUnreachableMessage(relinkError);
+		alerts.push({
+			id: "relink-error",
+			title: "Relink Failed",
+			description: unreachable ? relinkError : cleanAlertMessage(relinkError),
+			tone: unreachable ? "warning" : "error",
+			onDismiss: () => setRelinkError(undefined),
+		});
+	}
+	if (sendError !== undefined) {
+		const unreachable = isUnreachableMessage(sendError);
+		alerts.push({
+			id: "send-error",
+			title: "Not Sent",
+			description: unreachable ? sendError : cleanAlertMessage(sendError),
+			tone: unreachable ? "warning" : "error",
+			onDismiss: () => setSendError(undefined),
+		});
+	}
+
 	return (
 		<div inert={stand !== undefined} className="relative flex h-full flex-col">
 			{!compact && (
@@ -920,7 +979,18 @@ function Conversation({
 			<SkillsContext value={skillMap}>
 				<InspectSkillContext value={inspectSkill}>
 					<StreamedContext value={message}>
-						<ForkContext value={readOnly ? undefined : forkAt}>
+						<ForkContext
+							value={
+								readOnly
+									? undefined
+									: {
+											fork: (entry) => forkAt(entry, false),
+											...(view.info.hostDir === undefined
+												? {}
+												: { forkWorktree: (entry) => forkAt(entry, true) }),
+										}
+							}
+						>
 							<Transcript
 								key={stand === undefined ? "own" : "stand"}
 								state={view}
@@ -958,19 +1028,13 @@ function Conversation({
 								queued={view.queued}
 								running={running}
 								parked={view.info.parked}
-								behind={latest !== undefined}
+								behind={alerts.length > 0}
 								onError={setSendError}
 								onRestore={restore}
 							/>
 						)}
-						{/* The front card of the stack, queued prompts behind it: what went wrong sits nearest what you type next. */}
-						{latest !== undefined && (
-							<div
-								className={`${trayCard} ${noticeSurface(latest.tone)} relative mx-2 flex min-h-8 items-center rounded-t-lg py-1.5`}
-							>
-								<NoticeLine {...latest} />
-							</div>
-						)}
+						{/* Unified subtle alert stack (stacks like playing cards when > 2 alerts are active). */}
+						<ComposerAlertStack items={alerts} className="mx-2" />
 						<SessionComposer
 							thread={thread}
 							paneId={paneId}
@@ -1250,7 +1314,7 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 	);
 	const working = active && (last?.state !== "draft" || !answer || toolRunning);
 	const started = turn.user?.createdAt ?? turn.replies[0]?.createdAt;
-	const forkAt = use(ForkContext);
+	const forkActions = use(ForkContext);
 	const user = turn.user;
 	const ended = active ? undefined : endOf(turn.replies);
 
@@ -1263,7 +1327,12 @@ const TurnView = memo(function TurnView({ turn, phase, pending, modelName }: Tur
 					at={turn.replies[0]?.createdAt}
 					ended={ended}
 					copyText={last === undefined ? "" : textOf(last)}
-					onFork={forkAt !== undefined && forkable(last) ? () => forkAt(last) : undefined}
+					onFork={forkActions !== undefined && forkable(last) ? () => forkActions.fork(last) : undefined}
+					onForkWorktree={
+						forkActions?.forkWorktree !== undefined && forkable(last)
+							? () => forkActions.forkWorktree!(last)
+							: undefined
+					}
 				>
 					<WorkLog
 						steps={work}

@@ -22,6 +22,7 @@ import {
 	Json,
 	Page,
 	Prompt,
+	Relink,
 	type Reply,
 	SkillRequest,
 	type SkillSnapshot,
@@ -48,6 +49,9 @@ const toInfo = (thread: LineThread): Info => {
 		title: thread.title ?? UNTITLED,
 		machineId: thread.machineId,
 		spaceId: thread.spaceId,
+		directory: thread.directory,
+		...(thread.spaceKind === undefined ? {} : { spaceKind: thread.spaceKind }),
+		...(thread.spaceStatus === undefined ? {} : { spaceStatus: thread.spaceStatus }),
 		updated: thread.updatedAt,
 		runState: thread.runState,
 		stopping: stopping(thread),
@@ -67,7 +71,16 @@ const decodeChanged = Schema.decodeUnknownOption(SyncChanged);
 const decodeDelta = Schema.decodeUnknownOption(LiveDelta);
 
 const describe = (error: { readonly _tag: string }) => {
-	if (error._tag === "Server.HostError" && "message" in error) return String(error.message);
+	if (
+		(error._tag === "Server.HostError" ||
+			error._tag === "HostError" ||
+			error._tag === "Worktree.WorktreeError" ||
+			error._tag === "RelinkError") &&
+		"message" in error
+	) {
+		return String(error.message);
+	}
+	if (error._tag === "SettingsError" && "detail" in error) return String(error.detail);
 	switch (error._tag) {
 		case "SessionNotFoundError":
 			return "This session no longer exists.";
@@ -210,6 +223,7 @@ export const session = defineBackend({
 				notice.full ||
 				notice.thread.includes(followed.threadId) ||
 				notice.session.includes(followed.sessionId) ||
+				notice.space.includes(followed.info.spaceId) ||
 				notice.removed.includes(followed.sessionId);
 			if (affectsFollowed) yield* refresh(key);
 		});
@@ -361,35 +375,44 @@ export const session = defineBackend({
 		// A folder anchors the session on the host and is where its tools run. A memory sandbox has
 		// no folder to name its project after, so it is named here. A session opens on the machine
 		// asked for, else the default one, and is claimed there so its first prompt follows it.
-		yield* handle(topics.create, Create, ({ place, machineId, messageId, text, skills, model, thinkingLevel }) =>
-			Effect.all([
-				machineId === undefined ? Effect.succeed(codework) : sync.client(machineId),
-				place._tag === "Folder"
-					? Effect.map(decodePath(place.path), (path) => ({ directory: path, hostDir: path }))
-					: Effect.succeed({ sandbox: { driver: "memory" }, project: { name: "Memory" } }),
-			]).pipe(
-				Effect.flatMap(([client, where]) =>
-					client("session.create", {
-						...where,
-						runtime: {
-							...(model === undefined ? {} : { model }),
-							...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-						},
-					}),
+		yield* handle(
+			topics.create,
+			Create,
+			({ place, hostDir, branch, baseRef, worktree, machineId, messageId, text, skills, model, thinkingLevel }) =>
+				Effect.all([
+					machineId === undefined ? Effect.succeed(codework) : sync.client(machineId),
+					place._tag === "Folder"
+						? Effect.all({
+								directory: decodePath(place.path),
+								hostDir: decodePath(hostDir ?? place.path),
+							})
+						: Effect.succeed({ sandbox: { driver: "memory" }, project: { name: "Memory" } }),
+				]).pipe(
+					Effect.flatMap(([client, where]) =>
+						client("session.create", {
+							...where,
+							...(branch === undefined ? {} : { branch }),
+							...(baseRef === undefined ? {} : { baseRef }),
+							...(worktree === undefined ? {} : { worktree }),
+							runtime: {
+								...(model === undefined ? {} : { model }),
+								...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+							},
+						}),
+					),
+					Effect.tap((info) => sync.claim(info.session.id, machineId)),
+					Effect.flatMap((info) =>
+						prompt({
+							sessionId: info.session.id,
+							messageId,
+							text,
+							...(skills === undefined || skills.length === 0 ? {} : { skills }),
+						}).pipe(Effect.as(info.session.id)),
+					),
+					Effect.map((sessionId): Created => ({ _tag: "Created", sessionId })),
+					Effect.catch((error) => Effect.succeed<Created>({ _tag: "Failed", message: describe(error) })),
+					Effect.flatMap((created) => encodeCreated(created).pipe(Effect.orDie)),
 				),
-				Effect.tap((info) => sync.claim(info.session.id, machineId)),
-				Effect.flatMap((info) =>
-					prompt({
-						sessionId: info.session.id,
-						messageId,
-						text,
-						...(skills === undefined || skills.length === 0 ? {} : { skills }),
-					}).pipe(Effect.as(info.session.id)),
-				),
-				Effect.map((sessionId): Created => ({ _tag: "Created", sessionId })),
-				Effect.catch((error) => Effect.succeed<Created>({ _tag: "Failed", message: describe(error) })),
-				Effect.flatMap((created) => encodeCreated(created).pipe(Effect.orDie)),
-			),
 		);
 
 		// The thread's row moves with the change, so the notice that follows publishes the new info.
@@ -436,12 +459,48 @@ export const session = defineBackend({
 		);
 
 		// Answered once the fork's row is in app.db, so the view it opens finds the thread.
-		yield* handle(topics.fork, Fork, ({ entryId, ...ref }) =>
-			on(ref, (client, target) => client("thread.fork", { ...target, entryId })).pipe(
+		yield* handle(topics.fork, Fork, ({ entryId, worktree, ...ref }) =>
+			on(ref, (client, target) =>
+				client("thread.fork", {
+					...target,
+					entryId,
+					...(worktree === undefined ? {} : { worktree }),
+				}),
+			).pipe(
 				Effect.tap(() => sync.settle(ref.sessionId)),
 				Effect.map(({ thread }): Forked => ({ _tag: "Forked", threadId: thread.id })),
 				Effect.catch((error) => Effect.succeed<Forked>({ _tag: "Failed", message: describe(error) })),
 				Effect.flatMap((reply) => encodeForked(reply).pipe(Effect.orDie)),
+			),
+		);
+
+		yield* handle(topics.relink, Relink, ({ directory, worktree, resumeParked, ...ref }) =>
+			answer(
+				on(ref, (client, target) =>
+					client("session.relink", {
+						...target,
+						...(directory === undefined ? {} : { directory }),
+						...(worktree === undefined ? {} : { worktree }),
+					}).pipe(
+						Effect.tap(() => sync.settle(ref.sessionId)),
+						Effect.tap(() =>
+							resumeParked !== true
+								? Effect.void
+								: client("thread.queue", target).pipe(
+										Effect.flatMap(({ entries }) =>
+											entries[0] === undefined
+												? Effect.void
+												: client("thread.update", {
+														...target,
+														messageId: MessageID.make(entries[0].id),
+														delivery: "steer",
+													}),
+										),
+										Effect.ignore,
+									),
+						),
+					),
+				),
 			),
 		);
 

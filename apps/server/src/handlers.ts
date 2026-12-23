@@ -12,6 +12,7 @@ import {
 	CodeworkUnavailable,
 	Contract,
 	DesktopConnectorError,
+	HostError,
 	LOCAL_SERVER,
 	McpRefused,
 	ModelsError,
@@ -23,6 +24,7 @@ import {
 	SettingsError,
 	type ServerUpdate,
 	syncTopics,
+	WorktreeError,
 } from "@codeworksh/contract";
 import { Dock } from "./dock.ts";
 import { Event } from "./event.ts";
@@ -187,6 +189,62 @@ export const layer = Contract.Api.toLayer(
 							? new ProjectError({ message: "This session is no longer on its server." })
 							: error,
 				),
+			);
+		const decodeAbs = (path: string) =>
+			Schema.decodeEffect(AbsolutePath)(path).pipe(
+				Effect.mapError(() => new HostError({ message: "Path must be an absolute POSIX path." })),
+			);
+		const mapWorktreeFailure = (
+			error: unknown,
+		): HostError | ProjectError | SettingsError | WorktreeError | undefined => {
+			if (!Predicate.hasProperty(error, "_tag") || typeof error._tag !== "string") return undefined;
+			switch (error._tag) {
+				case "Worktree.WorktreeError": {
+					const e = error as Mirror.WorktreeError;
+					return new WorktreeError({
+						operation: e.operation,
+						message: e.message,
+						...(e.directory === undefined ? {} : { directory: e.directory }),
+						...(e.forceRequired === undefined ? {} : { forceRequired: e.forceRequired }),
+						...(e.inUse === undefined ? {} : { inUse: e.inUse }),
+					});
+				}
+				case "HostError": {
+					const e = error as Mirror.HostError;
+					return new HostError(
+						e.reason === undefined ? { message: e.message } : { message: e.message, reason: e.reason },
+					);
+				}
+				case "Location.DirectoryNotFoundError":
+					return new HostError({ message: "That folder no longer exists.", reason: "missing" });
+				case "Location.NotDirectoryError":
+					return new HostError({ message: "That path is not a folder.", reason: "file" });
+				case "ProjectNotFoundError":
+					return new ProjectError({ message: "This project is no longer on its server." });
+				case "SettingsError": {
+					const e = error as Mirror.SettingsError;
+					return new SettingsError({ path: e.path, message: e.detail });
+				}
+				default:
+					return undefined;
+			}
+		};
+		const worktreeCall = <A, E>(
+			use: Parameters<typeof Codework.call<A, E>>[0],
+			options: Codework.CallOptions = { timeout: "180 seconds" },
+		) =>
+			call(
+				(client) =>
+					use(client).pipe(
+						Effect.map((value) => ({ value })),
+						Effect.catch((error) => {
+							const mapped = mapWorktreeFailure(error);
+							return mapped !== undefined ? Effect.succeed({ failed: mapped }) : Effect.fail(error);
+						}),
+					),
+				options,
+			).pipe(
+				Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))),
 			);
 		const connectorErrorTags: ReadonlyArray<string> = [
 			"Connector.NotFoundError",
@@ -411,6 +469,124 @@ export const layer = Contract.Api.toLayer(
 			}),
 			"host.discard": Effect.fn("host.discard")(function* ({ machineId, path }) {
 				return yield* onMachine(machineId)(call((client) => client("host.discard", { path })));
+			}),
+			"git.branches": Effect.fn("git.branches")(function* ({ machineId, directory }) {
+				const dir = yield* decodeAbs(directory);
+				return yield* onMachine(machineId)(
+					worktreeCall((client) => client("git.branches", { directory: dir }), { timeout: "30 seconds" }),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.ProjectError" || error._tag === "Server.SettingsError"
+							? new HostError({ message: error.message })
+							: error,
+					),
+				);
+			}),
+			"git.checkout": Effect.fn("git.checkout")(function* ({ machineId, directory, branch, create, startPoint }) {
+				const dir = yield* decodeAbs(directory);
+				return yield* onMachine(machineId)(
+					worktreeCall((client) =>
+						client("git.checkout", {
+							directory: dir,
+							branch,
+							...(create === undefined ? {} : { create }),
+							...(startPoint === undefined ? {} : { startPoint }),
+						}),
+					),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.ProjectError" || error._tag === "Server.SettingsError"
+							? new HostError({ message: error.message })
+							: error,
+					),
+				);
+			}),
+			"worktree.list": Effect.fn("worktree.list")(function* ({ machineId, projectId, directory }) {
+				const dir = directory === undefined ? undefined : yield* decodeAbs(directory);
+				return yield* onMachine(machineId)(
+					worktreeCall(
+						(client) =>
+							client("worktree.list", {
+								...(projectId === undefined ? {} : { projectId }),
+								...(dir === undefined ? {} : { directory: dir }),
+							}),
+						{ timeout: "30 seconds" },
+					),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.SettingsError" ? new HostError({ message: error.message }) : error,
+					),
+				);
+			}),
+			"worktree.refresh": Effect.fn("worktree.refresh")(function* ({ machineId, projectId, directory }) {
+				const dir = directory === undefined ? undefined : yield* decodeAbs(directory);
+				return yield* onMachine(machineId)(
+					worktreeCall(
+						(client) =>
+							client("worktree.refresh", {
+								...(projectId === undefined ? {} : { projectId }),
+								...(dir === undefined ? {} : { directory: dir }),
+							}),
+						{ timeout: "30 seconds" },
+					),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.SettingsError" ? new HostError({ message: error.message }) : error,
+					),
+				);
+			}),
+			"worktree.create": Effect.fn("worktree.create")(function* ({
+				machineId,
+				directory,
+				hostDir,
+				baseRef,
+				branch,
+				name,
+				startFromRemote,
+				attachExisting,
+			}) {
+				const dir = yield* decodeAbs(directory);
+				const anchor = hostDir === undefined ? undefined : yield* decodeAbs(hostDir);
+				return yield* onMachine(machineId)(
+					worktreeCall((client) =>
+						client("worktree.create", {
+							directory: dir,
+							...(anchor === undefined ? {} : { hostDir: anchor }),
+							...(baseRef === undefined ? {} : { baseRef }),
+							...(branch === undefined ? {} : { branch }),
+							...(name === undefined ? {} : { name }),
+							...(startFromRemote === undefined ? {} : { startFromRemote }),
+							...(attachExisting === undefined ? {} : { attachExisting }),
+						}),
+					),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.ProjectError" ? new HostError({ message: error.message }) : error,
+					),
+				);
+			}),
+			"worktree.remove": Effect.fn("worktree.remove")(function* ({
+				machineId,
+				spaceId,
+				directory,
+				force,
+				deleteBranch,
+			}) {
+				const dir = directory === undefined ? undefined : yield* decodeAbs(directory);
+				return yield* onMachine(machineId)(
+					worktreeCall((client) =>
+						client("worktree.remove", {
+							...(spaceId === undefined ? {} : { spaceId }),
+							...(dir === undefined ? {} : { directory: dir }),
+							...(force === undefined ? {} : { force }),
+							...(deleteBranch === undefined ? {} : { deleteBranch }),
+						}),
+					),
+				).pipe(
+					Effect.mapError((error) =>
+						error._tag === "Server.ProjectError" ? new HostError({ message: error.message }) : error,
+					),
+				);
 			}),
 			// gh checks its token, and looks repositories up, over the network.
 			"github.status": Effect.fn("github.status")(function* ({ machineId }) {
@@ -675,7 +851,15 @@ export const layer = Contract.Api.toLayer(
 			"kv.set": ({ package: pkg, key, value }) => kv.set(pkg, key, value),
 
 			"event.publish": (input) => events.publish(input),
-			"event.request": (input) => events.request(input),
+			"event.request": (input) =>
+				events.request(
+					input,
+					input.topic === "codework/session.create" ||
+						input.topic === "codework/session.relink" ||
+						input.topic === "codework/session.fork"
+						? "180 seconds"
+						: undefined,
+				),
 			"event.subscribe": (input) => events.subscribe(input),
 		});
 	}),

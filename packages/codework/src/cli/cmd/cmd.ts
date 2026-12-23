@@ -432,9 +432,42 @@ export const Cmd = Spec.make("codework", {
 					Flag.withDescription("Attach a skill by name to the prompt (repeatable)"),
 					Flag.atLeast(0),
 				),
+				branch: Flag.String("branch").pipe(
+					Flag.withDescription("Git branch to check out (or create for --worktree)"),
+					Flag.optional,
+				),
+				base: Flag.String("base").pipe(
+					Flag.withDescription("Base git branch or ref to branch from (with --branch or --worktree)"),
+					Flag.optional,
+				),
+				worktree: Flag.Boolean("worktree").pipe(
+					Flag.withAlias("w"),
+					Flag.withDescription("Create an isolated git worktree for this session"),
+					Flag.withDefault(false),
+				),
+				worktreeName: Flag.String("worktree-name").pipe(
+					Flag.withDescription("Explicit folder slug for the new worktree (requires --worktree)"),
+					Flag.optional,
+				),
+				startFromRemote: Flag.Boolean("start-from-remote").pipe(
+					Flag.withDescription("Fetch and branch from the tracked remote branch when creating a worktree"),
+					Flag.withDefault(false),
+				),
+				attachExisting: Flag.Boolean("attach-existing").pipe(
+					Flag.withDescription("Attach the new worktree to an existing local branch instead of creating one"),
+					Flag.withDefault(false),
+				),
 			},
 			examples: [
 				{ command: 'codework run "Inspect the failing tests"', description: "Create a session" },
+				{
+					command: 'codework run --branch feat/auth "Review the auth changes"',
+					description: "Switch to a branch in the current checkout and start a session",
+				},
+				{
+					command: 'codework run -w --base main --branch add-search "Implement search"',
+					description: "Create an isolated git worktree off main and start a session inside it",
+				},
 				{
 					command: 'codework run --provider openai --model gpt-5.5 --thinking high "Inspect the failing tests"',
 					description: "Create a session with an explicit model",
@@ -914,6 +947,31 @@ export const Cmd = Spec.make("codework", {
 							Flag.withDescription("Sandbox instance to move to (default: local)"),
 							Flag.optional,
 						),
+						worktree: Flag.Boolean("worktree").pipe(
+							Flag.withAlias("w"),
+							Flag.withDescription("Create a new git worktree for this project and relink into it"),
+							Flag.withDefault(false),
+						),
+						worktreeName: Flag.String("worktree-name").pipe(
+							Flag.withDescription("Explicit folder slug for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						base: Flag.String("base").pipe(
+							Flag.withDescription("Base git branch or ref for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						branch: Flag.String("branch").pipe(
+							Flag.withDescription("Branch name for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						startFromRemote: Flag.Boolean("start-from-remote").pipe(
+							Flag.withDescription("Fetch and branch from the tracked remote branch (requires --worktree)"),
+							Flag.withDefault(false),
+						),
+						attachExisting: Flag.Boolean("attach-existing").pipe(
+							Flag.withDescription("Attach the new worktree to an existing local branch (requires --worktree)"),
+							Flag.withDefault(false),
+						),
 						json: JsonFlag,
 						server: RunningServer,
 					},
@@ -921,6 +979,10 @@ export const Cmd = Spec.make("codework", {
 						{
 							command: "codework session relink ses_01h9 -C ~/work/api",
 							description: "Move the session to a local checkout",
+						},
+						{
+							command: "codework session relink ses_01h9 --worktree --base main",
+							description: "Create a fresh worktree off main and relink the session into it",
 						},
 						{
 							command: "codework session relink ses_01h9 --thread thr_01ja --sandbox-id sbx_01k2",
@@ -955,6 +1017,31 @@ export const Cmd = Spec.make("codework", {
 							Flag.withDescription("Keep history up to this user entry, and print its text to edit"),
 							Flag.optional,
 						),
+						worktree: Flag.Boolean("worktree").pipe(
+							Flag.withAlias("w"),
+							Flag.withDescription("Create a new git worktree and place the forked thread into it"),
+							Flag.withDefault(false),
+						),
+						worktreeName: Flag.String("worktree-name").pipe(
+							Flag.withDescription("Explicit folder slug for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						base: Flag.String("base").pipe(
+							Flag.withDescription("Base git branch or ref for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						branch: Flag.String("branch").pipe(
+							Flag.withDescription("Branch name for the new worktree (requires --worktree)"),
+							Flag.optional,
+						),
+						startFromRemote: Flag.Boolean("start-from-remote").pipe(
+							Flag.withDescription("Fetch and branch from the tracked remote branch (requires --worktree)"),
+							Flag.withDefault(false),
+						),
+						attachExisting: Flag.Boolean("attach-existing").pipe(
+							Flag.withDescription("Attach the new worktree to an existing local branch (requires --worktree)"),
+							Flag.withDefault(false),
+						),
 						json: JsonFlag,
 						server: RunningServer,
 					},
@@ -964,8 +1051,140 @@ export const Cmd = Spec.make("codework", {
 							description: "Continue the main thread's history through an entry in a new thread",
 						},
 						{
+							command: "codework thread fork ses_01h9 --at 01jb --worktree --base main",
+							description: "Fork into a dedicated git worktree",
+						},
+						{
 							command: "codework thread fork ses_01h9 --thread thr_01ja --before 01jc",
 							description: "Branch just before a prompt, to send it again differently",
+						},
+					],
+				}),
+			],
+		}),
+		Spec.make("worktree", {
+			description: "Manage git worktrees",
+			commands: [
+				Spec.make("list", {
+					description: "List git worktrees for a project or checkout directory",
+					params: {
+						project: Flag.String("project").pipe(
+							Flag.withDescription("Project ID (defaults to this directory's repository)"),
+							Flag.optional,
+						),
+						cwd: Flag.String("cwd").pipe(
+							Flag.withAlias("C"),
+							Flag.withDescription("Checkout directory (defaults to current working directory)"),
+							Flag.optional,
+						),
+						sandboxId: Flag.String("sandbox-id").pipe(
+							Flag.withDescription("Sandbox instance to inspect (default: local)"),
+							Flag.optional,
+						),
+						json: JsonFlag,
+						server: RunningServer,
+					},
+					examples: [
+						{ command: "codework worktree list", description: "List worktrees for the current repository" },
+						{ command: "codework worktree list --project <id> --json", description: "List as JSON" },
+					],
+				}),
+				Spec.make("refresh", {
+					description: "Reconcile saved spaces with live git worktrees on disk",
+					params: {
+						project: Flag.String("project").pipe(
+							Flag.withDescription("Project ID (defaults to this directory's repository)"),
+							Flag.optional,
+						),
+						cwd: Flag.String("cwd").pipe(
+							Flag.withAlias("C"),
+							Flag.withDescription("Checkout directory (defaults to current working directory)"),
+							Flag.optional,
+						),
+						sandboxId: Flag.String("sandbox-id").pipe(
+							Flag.withDescription("Sandbox instance to refresh (default: local)"),
+							Flag.optional,
+						),
+						json: JsonFlag,
+						server: RunningServer,
+					},
+					examples: [
+						{
+							command: "codework worktree refresh",
+							description: "Discover manually added worktrees and archive deleted ones",
+						},
+					],
+				}),
+				Spec.make("create", {
+					description: "Create a new git worktree and register its space",
+					params: {
+						name: Flag.String("name").pipe(
+							Flag.withDescription("Explicit folder slug for the new worktree"),
+							Flag.optional,
+						),
+						base: Flag.String("base").pipe(
+							Flag.withDescription("Base git branch or ref to branch from"),
+							Flag.optional,
+						),
+						branch: Flag.String("branch").pipe(
+							Flag.withDescription("Explicit branch name for the new worktree"),
+							Flag.optional,
+						),
+						cwd: Flag.String("cwd").pipe(
+							Flag.withAlias("C"),
+							Flag.withDescription("Source repository directory (defaults to current working directory)"),
+							Flag.optional,
+						),
+						startFromRemote: Flag.Boolean("start-from-remote").pipe(
+							Flag.withDescription("Fetch and branch from the tracked remote branch when available"),
+							Flag.withDefault(false),
+						),
+						attachExisting: Flag.Boolean("attach-existing").pipe(
+							Flag.withDescription("Attach the worktree to an existing local branch"),
+							Flag.withDefault(false),
+						),
+						sandboxId: Flag.String("sandbox-id").pipe(
+							Flag.withDescription("Sandbox instance to create the worktree in (default: local)"),
+							Flag.optional,
+						),
+						json: JsonFlag,
+						server: RunningServer,
+					},
+					examples: [
+						{ command: "codework worktree create --base main", description: "Create a worktree off main" },
+						{
+							command: "codework worktree create --name search --branch feat/search --base main",
+							description: "Create a named worktree on feat/search",
+						},
+					],
+				}),
+				Spec.make("remove", {
+					description: "Safely remove a linked git worktree",
+					params: {
+						target: Argument.String("target").pipe(
+							Argument.withDescription("Worktree directory path or space ID to remove"),
+						),
+						force: Flag.Boolean("force").pipe(
+							Flag.withAlias("f"),
+							Flag.withDescription("Override dirty/unpushed/missing-parent/archive checks"),
+							Flag.withDefault(false),
+						),
+						deleteBranch: Flag.Boolean("delete-branch").pipe(
+							Flag.withDescription("Also delete the worktree's local git branch"),
+							Flag.withDefault(false),
+						),
+						sandboxId: Flag.String("sandbox-id").pipe(
+							Flag.withDescription("Sandbox instance the worktree lives in (default: local)"),
+							Flag.optional,
+						),
+						json: JsonFlag,
+						server: RunningServer,
+					},
+					examples: [
+						{ command: "codework worktree remove /path/to/worktree", description: "Remove a clean worktree" },
+						{
+							command: "codework worktree remove <space-id> --force --delete-branch",
+							description: "Force-remove a worktree and delete its branch",
 						},
 					],
 				}),

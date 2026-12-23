@@ -200,6 +200,8 @@ export interface Interface {
 	readonly abort: (input: ReplaceAssistant & EndAssistant) => Effect.Effect<void>;
 	/** Cut a new thread off `threadId`'s line at a committed entry. */
 	readonly fork: (input: ForkInput) => Effect.Effect<Forked, ThreadNotFoundError | ForkError>;
+	/** Validate that `input` can fork without creating a thread (used before creating a worktree). */
+	readonly checkFork: (input: ForkInput) => Effect.Effect<void, ThreadNotFoundError | ForkError>;
 	/** Projector of `session.thread.forked`: the thread and its copied documents, at the event's seq. */
 	readonly projectForked: (input: EventList.ThreadForked["data"], seq: number) => Effect.Effect<void>;
 	/** Names an untitled thread. Returns whether the title changed. */
@@ -856,6 +858,12 @@ export const layer = Layer.effect(
 			return { point: before, text };
 		});
 
+		const checkFork = Effect.fn("Thread.checkFork")(function* (input: ForkInput) {
+			const source = yield* findThread(input.threadId).pipe(Effect.orDie);
+			if (Option.isNone(source)) return yield* new ThreadNotFoundError({ threadId: input.threadId });
+			yield* forkPoint(input);
+		});
+
 		const fork = Effect.fn("Thread.fork")(function* (input: ForkInput) {
 			const source = yield* findThread(input.threadId).pipe(Effect.orDie);
 			if (Option.isNone(source)) return yield* new ThreadNotFoundError({ threadId: input.threadId });
@@ -1149,6 +1157,7 @@ export const layer = Layer.effect(
 			commit,
 			abort,
 			fork,
+			checkFork,
 			projectForked,
 			retitle,
 			claimRestart,

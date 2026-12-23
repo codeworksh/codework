@@ -1,0 +1,60 @@
+{
+	"branchNames": [
+		"canary",
+		"main"
+	],
+	"memWorktree": {
+		"ok": false,
+		"why": "failed",
+		"detail": "session.create cannot combine memory: true with worktree, branch, or baseRef."
+	},
+	"createdWt": {
+		"ok": true,
+		"spaceKind": "linked",
+		"spaceStatus": "active",
+		"hostDir": "<home>/repo",
+		"branch": "codework/canary-feature",
+		"matchesCanary": true
+	},
+	"selfWt": {
+		"spaceKind": "linked",
+		"spaceStatus": "active",
+		"directoryIsWorktree": true,
+		"hostDir": "<home>/repo"
+	},
+	"createdShorthand": {
+		"ok": true,
+		"spaceKind": "linked",
+		"branch": "codework/shorthand-canary",
+		"matchesCanary": true
+	},
+	"forked": {
+		"ok": true,
+		"spaceKind": "linked",
+		"branch": "codework/forked-canary",
+		"matchesCanary": true
+	},
+	"refusedRemove": {
+		"ok": false,
+		"why": "failed",
+		"forceRequired": true
+	},
+	"forcedRemove": {
+		"ok": true,
+		"removed": true
+	},
+	"relinkMain": {
+		"ok": true,
+		"directory": "<home>/repo"
+	},
+	"relinkWt": {
+		"ok": true,
+		"branch": "codework/relinked-canary",
+		"matchesCanary": true
+	},
+	"checkedOut": {
+		"ok": true,
+		"branch": "canary",
+		"currentAfter": "canary"
+	}
+}

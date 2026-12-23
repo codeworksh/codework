@@ -11,6 +11,8 @@
 			"name": "Main"
 		},
 		"spaceId": "<id 3>",
+		"spaceKind": "plain",
+		"spaceStatus": "active",
 		"directory": "<home>/main/sub",
 		"hostDir": "<home>/main",
 		"model": {

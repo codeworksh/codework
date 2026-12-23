@@ -1,11 +1,14 @@
 import {
 	Database,
+	Git,
+	Location,
 	ModelCatalog,
 	Plugin,
 	Runner,
 	SandboxError,
 	SessionStore,
 	Settings,
+	Worktree,
 } from "@codeworksh/harness/effect";
 import { SandboxProvider } from "@codeworksh/harness/sandbox";
 import { Duration, Effect, Schema } from "effect";
@@ -48,6 +51,9 @@ const isSandboxDriverNotRegisteredError = Schema.is(SandboxError.SandboxDriverNo
 const isSandboxDriverRegistrationError = Schema.is(SandboxError.SandboxDriverRegistrationError);
 const isExecutionError = Schema.is(Client.ExecutionError);
 const isDatabaseBootError = Schema.is(Database.BootError);
+const isWorktreeError = Schema.is(Worktree.WorktreeError);
+const isGitOperationError = Schema.is(Git.OperationError);
+const isDirectoryNotFoundError = Schema.is(Location.DirectoryNotFoundError);
 
 const credentialHint = (provider: string): string => {
 	switch (provider) {
@@ -233,6 +239,36 @@ export const renderError = (error: unknown): string => {
 				`database: ${error.dbPath}`,
 				...(error.backupPath === undefined ? [] : [`backup: ${error.backupPath}`]),
 				databaseBootHint(error),
+			].join("\n") + "\n"
+		);
+	}
+	if (isWorktreeError(error)) {
+		const hint = error.forceRequired
+			? "hint: pass `--force` to override this check and remove the worktree anyway"
+			: error.inUse
+				? "hint: interrupt or wait for the running thread before retrying"
+				: undefined;
+		return (
+			[
+				`error[worktree-${error.operation}]: ${error.message}`,
+				...(error.directory === undefined ? [] : [`directory: ${error.directory}`]),
+				...(hint === undefined ? [] : [hint]),
+			].join("\n") + "\n"
+		);
+	}
+	if (isGitOperationError(error)) {
+		return (
+			[
+				`error[git-${error.operation}]: ${error.message}`,
+				...(error.directory === undefined ? [] : [`directory: ${error.directory}`]),
+			].join("\n") + "\n"
+		);
+	}
+	if (isDirectoryNotFoundError(error)) {
+		return (
+			[
+				`error[directory-not-found]: directory does not exist: ${error.directory}`,
+				"hint: if this session's worktree was deleted, run `codework session relink <session-id> --worktree --base <ref>` or `-C <path>`",
 			].join("\n") + "\n"
 		);
 	}

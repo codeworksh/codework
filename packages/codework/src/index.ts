@@ -69,6 +69,12 @@ const Handlers = Runtime.handlers(Cmd, {
 		list: () => import("./cli/cmd/handlers/thread/list.ts"),
 		fork: () => import("./cli/cmd/handlers/thread/fork.ts"),
 	},
+	worktree: {
+		list: () => import("./cli/cmd/handlers/worktree/list.ts"),
+		refresh: () => import("./cli/cmd/handlers/worktree/refresh.ts"),
+		create: () => import("./cli/cmd/handlers/worktree/create.ts"),
+		remove: () => import("./cli/cmd/handlers/worktree/remove.ts"),
+	},
 	cleanup: {
 		store: () => import("./cli/cmd/handlers/cleanup/store.ts"),
 	},

@@ -24,6 +24,7 @@ export interface Interface {
 	readonly data: string;
 	readonly log: string;
 	readonly bin: string;
+	readonly worktrees: string;
 }
 
 export function make(input: Partial<Interface> = {}): Interface {
@@ -34,6 +35,7 @@ export function make(input: Partial<Interface> = {}): Interface {
 		data: input.data ?? posix.join(home, "data"),
 		log: input.log ?? posix.join(home, "log"),
 		bin: input.bin ?? posix.join(home, "bin"),
+		worktrees: input.worktrees ?? posix.join(home, "worktrees"),
 	};
 }
 

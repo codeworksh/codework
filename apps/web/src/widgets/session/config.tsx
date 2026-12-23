@@ -39,27 +39,36 @@ const fileAtom = Atom.family((key: string) => {
 const setAtom = Server.mutation("settings.set");
 const writeAtom = Server.mutation("settings.write");
 
-const useFile = (projectId: string | undefined, file: File) => {
+export const useSettingsFile = (projectId: string | undefined, file: File) => {
 	const result = useAtomValue(fileAtom(fileKey(useContext(SettingsMachine), projectId, file)));
 	return AsyncResult.isSuccess(result) ? result.value : undefined;
 };
+const useFile = useSettingsFile;
 
-/** Sets one value in a project file; a refusal is a toast, and the page keeps showing the file. */
-const useSet = (projectId: string, file: File) => {
+/** Sets one value in a user or project file; a refusal is a toast, and the page keeps showing the file. */
+export const useSettingsSet = (projectId: string | undefined, file: File) => {
 	const set = useAtomSet(setAtom, { mode: "promise" });
 	const machineId = useContext(SettingsMachine);
 	return (at: readonly [string | number, ...Array<string | number>], value?: unknown) =>
 		set({
-			payload: { ...on(machineId), projectId, file, at, ...(value === undefined ? {} : { value }) },
+			payload: {
+				...on(machineId),
+				...(projectId === undefined ? {} : { projectId }),
+				file,
+				at,
+				...(value === undefined ? {} : { value }),
+			},
 			reactivityKeys: keys,
 		}).catch((error: unknown) => {
 			failed(error);
 			throw error;
 		});
 };
+const useSet = (projectId: string, file: File) => useSettingsSet(projectId, file);
 
-const record = (value: unknown): Readonly<Record<string, unknown>> =>
+export const asRecord = (value: unknown): Readonly<Record<string, unknown>> =>
 	Predicate.isObject(value) && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const record = asRecord;
 
 /** A section heading as Linear sets one, a step quieter: medium weight, in line with its rows' text. */
 export function Section(props: {
@@ -112,20 +121,24 @@ export function Row(props: {
 	readonly description?: ReactNode;
 	/** The description is a path, cut from its start: the last parts tell folders apart. */
 	readonly path?: boolean;
+	/** Let descriptions wrap and stack the field below them in a narrow pane. */
+	readonly wrap?: boolean;
 	/** The id of the field this row sets: its name becomes that field's label. */
 	readonly htmlFor?: string;
 	readonly children?: ReactNode;
 }) {
 	const Title = props.htmlFor === undefined ? "span" : "label";
 	return (
-		<div className="flex min-h-15 items-center gap-4 px-4 py-3">
+		<div
+			className={`flex min-h-15 px-4 py-3 ${props.wrap ? "flex-col gap-2 @min-[560px]:flex-row @min-[560px]:items-center @min-[560px]:gap-4" : "items-center gap-4"}`}
+		>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<Title htmlFor={props.htmlFor} className="flex min-w-0 items-center gap-2 truncate">
 					{props.title}
 				</Title>
 				{props.description !== undefined && (
 					<span
-						className={`min-w-0 truncate text-xs text-ink-muted ${props.path === true ? "text-left [direction:rtl]" : ""}`}
+						className={`min-w-0 text-xs text-ink-muted ${props.wrap ? "text-pretty wrap-anywhere" : "truncate"} ${props.path === true ? "text-left [direction:rtl]" : ""}`}
 					>
 						{props.description}
 					</span>

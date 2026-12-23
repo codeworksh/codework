@@ -36,6 +36,7 @@ export default defineConfig({
 			"src/space.ts",
 			"src/thread.ts",
 			"src/usage.ts",
+			"src/worktree.ts",
 		],
 		format: ["esm"],
 		outDir: "dist/pack",

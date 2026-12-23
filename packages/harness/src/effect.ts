@@ -4,6 +4,7 @@ export * as Harness from "./effect/harness.ts";
 export * as Sandbox from "./effect/sandbox.ts";
 export * as Session from "./effect/session.ts";
 export * as Sync from "./effect/sync.ts";
+export * as Worktree from "./effect/worktree.ts";
 export * as Control from "./control.ts";
 export * as Database from "./db/db.ts";
 export * as Store from "./db/store.ts";

@@ -20,6 +20,7 @@ import { SubscriptionOverflowError } from "./event.ts";
 import { EncodingError, EventEnvelope } from "./host/envelope.ts";
 import { Door, Forbidden } from "./host/principal.ts";
 import {
+	BranchesInfo,
 	Clone,
 	DeviceInfo,
 	Folder,
@@ -37,9 +38,15 @@ import {
 	RuntimeConfig,
 	SandboxInfo,
 	SessionInfo,
+	SpaceInfo,
 	ThreadInfo,
 	ThreadItem,
 	UsageItem,
+	WorktreeBaseRef,
+	WorktreeCreated,
+	WorktreeCreateSpec,
+	WorktreeDefaultMode,
+	WorktreeEntry,
 } from "./host/records.ts";
 import { MessageID, SessionID, ThreadID } from "./ids.ts";
 import { DirectoryNotFoundError, NotDirectoryError } from "./location.ts";
@@ -78,6 +85,7 @@ import {
 } from "./session.ts";
 import { SettingsConflictError, SettingsError } from "./settings.ts";
 import { ForkError, ThreadNotFoundError } from "./thread.ts";
+import { WorktreeError } from "./worktree.ts";
 
 /*
  * The contract of a CodeWork RPC server (`codework serve`): what the CLI, the desktop app's server
@@ -147,6 +155,14 @@ const SettingsFileRef = { projectId: optional(Schema.String), file: Schema.Liter
 /** The settings a project's `settings.jsonc` falls back to, as the page shows them. */
 const Inherited = Schema.Struct({
 	retry: Schema.Struct({ maxRetries: Schema.Int, baseDelayMs: Schema.Int, maxDelayMs: Schema.Int }),
+	worktree: optional(
+		Schema.Struct({
+			directory: Schema.String,
+			branchPrefix: Schema.String,
+			baseRef: WorktreeBaseRef,
+			defaultMode: WorktreeDefaultMode,
+		}),
+	),
 });
 const SettingsFileErrors = Schema.Union([SettingsError, ProjectNotFoundError, ProjectCheckoutError]);
 
@@ -244,10 +260,16 @@ export const Api = RpcGroup.make(
 			 * folder's name. A project that already exists keeps its name; `project.rename` changes it.
 			 */
 			project: optional(Schema.Struct({ name: ProjectName })),
+			/** Option 1 (Worktree OFF): switch the target checkout to this branch before creating the session. */
+			branch: optional(Schema.String),
+			/** Optional base ref when creating a new local branch in Option 1 (ignored if branch already exists). */
+			baseRef: optional(Schema.String),
+			/** Option 2 (Worktree ON): create a new worktree from a base branch and start the session inside it. */
+			worktree: optional(WorktreeCreateSpec),
 		},
 		success: ThreadInfo,
 		/** `HostError` when `hostDir` is a clone still running, failed or cancelled. */
-		error: Schema.Union([SessionErrors, SandboxErrors, LocationErrors, HostError]),
+		error: Schema.Union([SessionErrors, SandboxErrors, LocationErrors, WorktreeError, SettingsError, HostError]),
 	}),
 	/** The `origin` URL of a project's main checkout on the host, credentials taken out; null when there is none. */
 	Rpc.make("project.remote", {
@@ -355,9 +377,11 @@ export const Api = RpcGroup.make(
 			threadId: optional(ThreadID),
 			sandbox: optional(SandboxRef),
 			directory: optional(Schema.String),
+			/** Create a new worktree for this project and relink the session/thread to it. */
+			worktree: optional(WorktreeCreateSpec),
 		},
 		success: ThreadInfo,
-		error: Schema.Union([SessionErrors, SandboxErrors, LocationErrors]),
+		error: Schema.Union([SessionErrors, SandboxErrors, LocationErrors, WorktreeError, SettingsError, HostError]),
 	}),
 	/** Stops every thread, then removes the session with its log. `deleted` is false when it did not exist. */
 	Rpc.make("session.delete", {
@@ -463,9 +487,25 @@ export const Api = RpcGroup.make(
 	 * committed. `before` stops at the entry's predecessor and returns its text to edit again.
 	 */
 	Rpc.make("thread.fork", {
-		payload: { ...ThreadRef, entryId: Schema.String, mode: optional(Schema.Literals(["at", "before"])) },
+		payload: {
+			...ThreadRef,
+			entryId: Schema.String,
+			mode: optional(Schema.Literals(["at", "before"])),
+			/** Optional: create a new worktree and place the forked thread inside it (omitted inherits parent placement). */
+			worktree: optional(WorktreeCreateSpec),
+		},
 		success: Schema.Struct({ thread: ThreadInfo, text: optional(Schema.String) }),
-		error: Schema.Union([ThreadErrors, ForkError]),
+		error: Schema.Union([
+			ThreadErrors,
+			ForkError,
+			SessionLinkedSpaceNotFoundError,
+			RelinkError,
+			SandboxErrors,
+			LocationErrors,
+			WorktreeError,
+			SettingsError,
+			HostError,
+		]),
 	}),
 	Rpc.make("thread.prompt", {
 		payload: {
@@ -750,6 +790,74 @@ export const Api = RpcGroup.make(
 		payload: { path: Schema.String },
 		success: Schema.Void,
 	}),
+	/** Branches and dirty status of a git checkout at `directory`. */
+	Rpc.make("git.branches", {
+		payload: {
+			directory: AbsolutePath,
+			sandbox: optional(SandboxRef),
+		},
+		success: BranchesInfo,
+		error: Schema.Union([LocationErrors, SandboxErrors, HostError]),
+	}),
+	/** Switch a git checkout to `branch` (never force-overwrites dirty files). */
+	Rpc.make("git.checkout", {
+		payload: {
+			directory: AbsolutePath,
+			branch: Schema.String,
+			create: optional(Schema.Boolean),
+			startPoint: optional(Schema.String),
+			sandbox: optional(SandboxRef),
+		},
+		success: Schema.Struct({ branch: Schema.String }),
+		error: Schema.Union([LocationErrors, SandboxErrors, WorktreeError, HostError]),
+	}),
+	/** List worktrees of a project or checkout directory. */
+	Rpc.make("worktree.list", {
+		payload: {
+			projectId: optional(Schema.String),
+			directory: optional(AbsolutePath),
+			sandbox: optional(SandboxRef),
+		},
+		success: Schema.Array(WorktreeEntry),
+		error: Schema.Union([ProjectNotFoundError, LocationErrors, SandboxErrors, WorktreeError, HostError]),
+	}),
+	/** Reconcile saved spaces with live worktrees on disk in the target env (never wakes stopped sandboxes). */
+	Rpc.make("worktree.refresh", {
+		payload: {
+			projectId: optional(Schema.String),
+			directory: optional(AbsolutePath),
+			sandbox: optional(SandboxRef),
+		},
+		success: Schema.Struct({ spaces: Schema.Array(SpaceInfo) }),
+		error: Schema.Union([ProjectNotFoundError, LocationErrors, SandboxErrors, WorktreeError, HostError]),
+	}),
+	/** Create a new worktree off `directory`, copy `.worktreeinclude` files, register its space, and run `worktree.setup`. */
+	Rpc.make("worktree.create", {
+		payload: {
+			directory: AbsolutePath,
+			hostDir: optional(AbsolutePath),
+			baseRef: optional(Schema.String),
+			branch: optional(Schema.String),
+			name: optional(Schema.String),
+			startFromRemote: optional(Schema.Boolean),
+			attachExisting: optional(Schema.Boolean),
+			sandbox: optional(SandboxRef),
+		},
+		success: WorktreeCreated,
+		error: Schema.Union([LocationErrors, SandboxErrors, WorktreeError, SettingsError, HostError]),
+	}),
+	/** Safely remove a linked worktree (`force: false` refuses dirty/unpushed/missing-parent with `forceRequired: true`). */
+	Rpc.make("worktree.remove", {
+		payload: {
+			spaceId: optional(Schema.String),
+			directory: optional(AbsolutePath),
+			force: optional(Schema.Boolean),
+			deleteBranch: optional(Schema.Boolean),
+			sandbox: optional(SandboxRef),
+		},
+		success: Schema.Struct({ removed: Schema.Boolean }),
+		error: Schema.Union([LocationErrors, SandboxErrors, WorktreeError, SettingsError, HostError]),
+	}),
 	/** Whether `gh` is installed and signed in; `hint` says what to do when it is not. */
 	Rpc.make("github.status", {
 		payload: {},
@@ -973,6 +1081,7 @@ export {
 	SubscriptionOverflowError,
 	ThreadNotFoundError,
 	UnknownServerError,
+	WorktreeError,
 };
 
 export * as Host from "./host.ts";
