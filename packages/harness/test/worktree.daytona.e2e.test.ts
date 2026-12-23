@@ -69,12 +69,14 @@ suite("Worktree E2E (Daytona sandbox with codeworksh/69th)", () => {
 						expect(sesInfo.directory.startsWith(home)).toBe(false);
 						expect(sesInfo.sandbox?.id).toBe(daytona.id);
 
-						// 3. List worktrees inside Daytona
+						// 3. List worktrees inside Daytona and verify sessionCount
 						const listed = yield* Worktree.list({ directory: repoDir, sandbox: daytona });
 						expect(listed.length).toBe(2);
-						expect(
-							listed.some((e) => e.location === sesInfo.directory && e.branch === "codework/daytona-wt"),
-						).toBe(true);
+						const wtEntry = listed.find(
+							(e) => e.location === sesInfo.directory && e.branch === "codework/daytona-wt",
+						);
+						expect(wtEntry).toBeDefined();
+						expect(wtEntry?.sessionCount).toBe(1);
 
 						// 4. Relink session to a second fresh worktree (exercises env-scoped Project.primaryCheckout)
 						const relinked = yield* Session.relink({
