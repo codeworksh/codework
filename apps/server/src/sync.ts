@@ -378,7 +378,7 @@ export const layer = Layer.effect(
 								const written = yield* sql<{ spaceId: string }>`
 									INSERT INTO machine_space_state (machine_id, space_id, type, data, observed_at)
 									SELECT ${machineId}, ${spaceId}, ${frame.type}, ${text}, ${observedAt}
-									WHERE EXISTS (SELECT 1 FROM space WHERE machine_id = ${machineId} AND id = ${spaceId})
+									WHERE EXISTS (SELECT 1 FROM space WHERE machine_id = ${machineId} AND id = ${spaceId} AND deleted_at IS NULL)
 									ON CONFLICT (machine_id, space_id, type) DO UPDATE
 									SET data = excluded.data, observed_at = excluded.observed_at
 									WHERE machine_space_state.observed_at < excluded.observed_at
@@ -467,6 +467,7 @@ export const layer = Layer.effect(
 					() => Effect.succeed(true),
 					(rows, synced) =>
 						Effect.gen(function* () {
+							if (synced.storeId !== info.storeId) return yield* Effect.fail("The index stream changed store");
 							const now = yield* Clock.currentTimeMillis;
 							const wasFull = full || synced.reset === true;
 							let spaces = false;

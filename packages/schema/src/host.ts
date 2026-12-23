@@ -194,7 +194,7 @@ export const Api = RpcGroup.make(
 	 * The index of this machine: every project, space, session and thread whose revision is past
 	 * `after`, in revision order, then `Synced` at the head read when the call began; then the same
 	 * live after each commit. `after: 0` reads the whole index. A row written again moves to a later
-	 * revision and is sent again; the latest wins. A deleted session arrives as `Removed`. `boot` is
+	 * revision and is sent again; the latest wins. A deleted project, space or session arrives as `Removed`. `boot` is
 	 * the one the last `Synced` carried: when the store left that line (a restored backup), it reads
 	 * from zero instead.
 	 */

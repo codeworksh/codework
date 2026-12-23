@@ -461,6 +461,13 @@ export const migrations: MigrationRecord = {
 		const sql = yield* SqlClient.SqlClient;
 		yield* sql`ALTER TABLE inbox ADD COLUMN skills TEXT`;
 	}),
+	"5_project_space_deleted": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE project ADD COLUMN deleted_at INTEGER`;
+		yield* sql`ALTER TABLE space ADD COLUMN deleted_at INTEGER`;
+		// Clear store_id + cursor + boot once so Sync treats the next connect as a full resync and prunes orphaned projects/spaces.
+		yield* sql`UPDATE machine SET store_id = NULL, cursor = 0, boot = NULL`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

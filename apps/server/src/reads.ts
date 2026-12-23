@@ -77,11 +77,11 @@ export const sidebar = Effect.fn("Reads.sidebar")(function* ({ machines }: { rea
 	>`
 		SELECT project.machine_id, ${sql.literal(MACHINE)}, project.id, project.name, project.created_at, project.updated_at,
 			(SELECT location FROM space WHERE space.machine_id = project.machine_id AND space.project_id = project.id
-				ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS location,
+				AND space.deleted_at IS NULL ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS location,
 			(SELECT location FROM space WHERE space.machine_id = project.machine_id AND space.project_id = project.id
-				AND space.env IS NULL ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS host_location
+				AND space.env IS NULL AND space.deleted_at IS NULL ORDER BY space.kind = 'primary' DESC, space.created_at LIMIT 1) AS host_location
 		FROM project JOIN machine ON machine.id = project.machine_id
-		WHERE project.status = 'active' ${onMachines(sql, machines)}
+		WHERE project.status = 'active' AND project.deleted_at IS NULL ${onMachines(sql, machines)}
 		ORDER BY project.updated_at DESC
 	`;
 	const sessions = yield* sql<{
@@ -508,7 +508,7 @@ export const spaces = Effect.fn("Reads.spaces")(function* ({
 	const sql = yield* SqlClient.SqlClient;
 	return yield* sql<ProjectSpace>`
 		SELECT id, location, kind, env, status FROM space
-		WHERE machine_id = ${machineId} AND project_id = ${projectId}
+		WHERE machine_id = ${machineId} AND project_id = ${projectId} AND deleted_at IS NULL
 		ORDER BY kind <> 'primary', location
 	`;
 }, Effect.orDie);

@@ -160,6 +160,7 @@ export const index = (
 						status: project.status,
 						createdAt: project.createdAt,
 						updatedAt: project.updatedAt,
+						deletedAt: null,
 					});
 					changes.project.add(project.id);
 					break;
@@ -176,6 +177,7 @@ export const index = (
 						status: space.status,
 						createdAt: space.createdAt,
 						updatedAt: space.updatedAt,
+						deletedAt: null,
 					});
 					changes.space.add(space.id);
 					break;
@@ -203,19 +205,33 @@ export const index = (
 					changes.thread.add(row.thread.id);
 					break;
 				case "Removed":
-					yield* sql`UPDATE session SET deleted_at = ${now} WHERE id = ${row.id} AND deleted_at IS NULL`;
-					yield* sql`UPDATE thread SET deleted_at = ${now} WHERE session_id = ${row.id} AND deleted_at IS NULL`;
-					yield* sql`
-						DELETE FROM kv WHERE package = 'codework' AND (
-							key = ${`handoff/session/${row.id}`}
-							OR key IN (
-								SELECT 'handoff/' || entry.id FROM entry
-								JOIN thread ON thread.id = entry.thread_id
-								WHERE thread.session_id = ${row.id}
+					if (row.kind === "project") {
+						yield* sql`
+							UPDATE project SET deleted_at = ${now}
+							WHERE machine_id = ${machine.id} AND id = ${row.id} AND deleted_at IS NULL
+						`;
+						changes.project.add(row.id);
+					} else if (row.kind === "space") {
+						yield* sql`
+							UPDATE space SET deleted_at = ${now}
+							WHERE machine_id = ${machine.id} AND id = ${row.id} AND deleted_at IS NULL
+						`;
+						changes.space.add(row.id);
+					} else {
+						yield* sql`UPDATE session SET deleted_at = ${now} WHERE id = ${row.id} AND deleted_at IS NULL`;
+						yield* sql`UPDATE thread SET deleted_at = ${now} WHERE session_id = ${row.id} AND deleted_at IS NULL`;
+						yield* sql`
+							DELETE FROM kv WHERE package = 'codework' AND (
+								key = ${`handoff/session/${row.id}`}
+								OR key IN (
+									SELECT 'handoff/' || entry.id FROM entry
+									JOIN thread ON thread.id = entry.thread_id
+									WHERE thread.session_id = ${row.id}
+								)
 							)
-						)
-					`;
-					changes.removed.add(row.id);
+						`;
+						changes.removed.add(row.id);
+					}
 					break;
 			}
 		}
@@ -223,14 +239,26 @@ export const index = (
 	});
 
 /**
- * Ends a full sync's first batch: the machine's sessions and threads it did not send are gone from
- * the store, and every thread's detail starts over from a first open.
+ * Ends a full sync's first batch: the machine's projects, spaces, sessions and threads it did not
+ * send are gone from the store, and every thread's detail starts over from a first open.
  */
 export const unseen = (machineId: string, seen: Changes, now: number) =>
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
+		const projects = [...seen.project];
+		const spaces = [...seen.space];
 		const sessions = [...seen.session];
 		const threads = [...seen.thread];
+		const goneProjects = yield* sql<{ id: string }>`
+			SELECT id FROM project WHERE machine_id = ${machineId} AND deleted_at IS NULL
+			${projects.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(projects)}`}
+		`;
+		for (const { id } of goneProjects) seen.project.add(id);
+		const goneSpaces = yield* sql<{ id: string }>`
+			SELECT id FROM space WHERE machine_id = ${machineId} AND deleted_at IS NULL
+			${spaces.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(spaces)}`}
+		`;
+		for (const { id } of goneSpaces) seen.space.add(id);
 		const gone = yield* sql<{ id: string }>`
 			SELECT id FROM session WHERE machine_id = ${machineId} AND deleted_at IS NULL
 			${sessions.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(sessions)}`}
@@ -250,6 +278,14 @@ export const unseen = (machineId: string, seen: Changes, now: number) =>
 				)
 			`;
 		}
+		yield* sql`
+			UPDATE project SET deleted_at = ${now} WHERE machine_id = ${machineId} AND deleted_at IS NULL
+			${projects.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(projects)}`}
+		`;
+		yield* sql`
+			UPDATE space SET deleted_at = ${now} WHERE machine_id = ${machineId} AND deleted_at IS NULL
+			${spaces.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(spaces)}`}
+		`;
 		yield* sql`
 			UPDATE session SET deleted_at = ${now} WHERE machine_id = ${machineId} AND deleted_at IS NULL
 			${sessions.length === 0 ? sql.literal("") : sql`AND id NOT IN ${sql.in(sessions)}`}

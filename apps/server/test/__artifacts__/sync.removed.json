@@ -141,7 +141,9 @@
 			"error": null,
 			"size": 38,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": null,
+			"model_id": null
 		},
 		{
 			"id": "<assistant 1>",
@@ -152,7 +154,9 @@
 			"error": null,
 			"size": 47,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": "openai",
+			"model_id": "gpt-5.6-luna"
 		}
 	]
 }

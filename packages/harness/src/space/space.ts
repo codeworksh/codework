@@ -228,6 +228,7 @@ export const layer = Layer.effect(
 					),
 					Effect.orDie,
 				);
+				yield* sql`DELETE FROM removed WHERE kind = 'space' AND id = ${input.id}`;
 			},
 			store.write,
 			Effect.orDie,
@@ -237,7 +238,13 @@ export const layer = Layer.effect(
 			function* (input: AbsorbInput) {
 				const rev = yield* store.rev;
 				yield* sql`UPDATE session SET space_id = ${input.into}, rev = ${rev} WHERE space_id = ${input.strayId}`;
-				yield* sql`DELETE FROM space WHERE id = ${input.strayId}`;
+				const deleted = yield* sql<{ id: string }>`DELETE FROM space WHERE id = ${input.strayId} RETURNING id`;
+				for (const { id } of deleted) {
+					yield* sql`
+						INSERT INTO removed (kind, id, rev) VALUES ('space', ${id}, ${rev})
+						ON CONFLICT (kind, id) DO UPDATE SET rev = excluded.rev
+					`;
+				}
 			},
 			store.write,
 			Effect.orDie,

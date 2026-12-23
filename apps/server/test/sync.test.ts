@@ -1,6 +1,7 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite stops, copies and removes CodeWork stores in temp dirs. */
 import { Effect, Stream } from "effect";
-import { copyFileSync, existsSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vite-plus/test";
 import { Contract } from "@codeworksh/contract";
@@ -750,3 +751,135 @@ it("thread status follows its runs: enqueued until started, working until the us
 		}),
 	);
 }, 120_000);
+
+it("promoting a plain folder to a git repo tombstones the provisional project and absorbed subdirectory space", async () => {
+	const cwHome = tempDir("promote-cw");
+	const appHome = tempDir("promote-app");
+	const landing = join(cwHome, "landing");
+	const nested = join(landing, "web");
+	mkdirSync(nested, { recursive: true });
+
+	const server = await codework(cwHome, await freePort());
+	const first = await session(server, landing, "Before git");
+	const sub = await session(server, nested, "Subdir before git");
+
+	const desk = await app(appHome);
+	const machineId = await addMachine(appHome, server, desk.run);
+	await synced(appHome, machineId, server);
+
+	const beforeSidebar = await desk.run((rpc) => rpc["sidebar.list"]({ machines: "all" }));
+	expect(beforeSidebar.map((p) => p.name).toSorted()).toEqual(["landing", "web"]);
+
+	const gitEnv = {
+		...process.env,
+		GIT_AUTHOR_NAME: "Codework Test",
+		GIT_AUTHOR_EMAIL: "test@codework.sh",
+		GIT_COMMITTER_NAME: "Codework Test",
+		GIT_COMMITTER_EMAIL: "test@codework.sh",
+		GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z",
+		GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
+	};
+	execFileSync("git", ["init", "-q", "-b", "main"], { cwd: landing, env: gitEnv });
+	writeFileSync(join(landing, "README.md"), "landing\n");
+	execFileSync("git", ["add", "README.md"], { cwd: landing, env: gitEnv });
+	execFileSync("git", ["commit", "-q", "-m", "initial"], { cwd: landing, env: gitEnv });
+	const rootCommit = execFileSync("git", ["rev-list", "--max-parents=0", "HEAD"], { cwd: landing, env: gitEnv })
+		.toString()
+		.trim();
+
+	const afterGit = await session(server, landing, "After git");
+	const { storeId } = await synced(appHome, machineId, server);
+
+	const afterSidebar = await desk.run((rpc) => rpc["sidebar.list"]({ machines: "all" }));
+	expect(afterSidebar.map((p) => ({ id: p.id, name: p.name, sessions: p.sessions.length }))).toEqual([
+		{ id: rootCommit, name: "landing", sessions: 3 },
+	]);
+	const liveSpaces = await desk.run((rpc) => rpc["projects.spaces"]({ machineId, projectId: rootCommit }));
+	expect(liveSpaces).toHaveLength(1);
+	expect(liveSpaces[0]!.id).toBe(first.session.spaceId);
+
+	const activeProjects = query(
+		appHome,
+		"SELECT id, name, status, deleted_at FROM project WHERE machine_id = ? AND deleted_at IS NULL",
+		machineId,
+	);
+	const deletedProjects = query(
+		appHome,
+		"SELECT id, name, deleted_at IS NOT NULL AS deleted FROM project WHERE machine_id = ? AND deleted_at IS NOT NULL ORDER BY name",
+		machineId,
+	);
+	const deletedSpaces = query(
+		appHome,
+		"SELECT id, location, deleted_at IS NOT NULL AS deleted FROM space WHERE machine_id = ? AND deleted_at IS NOT NULL",
+		machineId,
+	);
+	expect(activeProjects).toHaveLength(1);
+	expect(deletedProjects).toHaveLength(2);
+	expect(deletedSpaces).toHaveLength(1);
+	expect(deletedSpaces[0]!.id).toBe(sub.session.spaceId);
+
+	await snapshot(
+		"promoted",
+		normalizer(
+			[cwHome, appHome],
+			[
+				[storeId, "<store>"],
+				[machineId, "<machine>"],
+				[rootCommit, "<root-commit>"],
+				[first.session.id, "<ses 1>"],
+				[sub.session.id, "<ses 2>"],
+				[afterGit.session.id, "<ses 3>"],
+			],
+		)({
+			sidebar: afterSidebar.map((p) => ({ id: p.id, name: p.name, sessionCount: p.sessions.length })),
+			activeProjects,
+			deletedProjects,
+			deletedSpaces,
+		}),
+	);
+}, 90_000);
+
+it("upgrading an existing app.db from migration 4 to 5 self-heals pre-existing dangling projects while keeping desktop columns", async () => {
+	const cwHome = tempDir("upgrade5-cw");
+	const appHome = tempDir("upgrade5-app");
+	const server = await codework(cwHome, await freePort());
+	const created = await session(server, cwHome, "Keep my desktop columns", "Alpha");
+
+	let desk = await app(appHome);
+	const machineId = await addMachine(appHome, server, desk.run);
+	await synced(appHome, machineId, server);
+	await desk.run((rpc) =>
+		rpc["threads.setStatus"]({ threadId: created.id, status: "review" }).pipe(
+			Effect.andThen(rpc["threads.setPriority"]({ threadId: created.id, priority: 2 })),
+		),
+	);
+	await stop(desk.proc);
+
+	// Rewind app.db to the exact pre-migration-5 schema (head = 4) with a dangling orphan project row.
+	write(appHome, "ALTER TABLE project DROP COLUMN deleted_at");
+	write(appHome, "ALTER TABLE space DROP COLUMN deleted_at");
+	write(appHome, "DELETE FROM effect_sql_migrations WHERE migration_id = 5");
+	write(
+		appHome,
+		`INSERT INTO project (machine_id, id, namespace, name, status, created_at, updated_at)
+		 VALUES (?, 'orphan_landing', 'codework', 'landing', 'active', 1, 1)`,
+		machineId,
+	);
+
+	// Re-launch upgraded app server: migration 5 runs, clears store_id/cursor/boot, and triggers full resync.
+	desk = await app(appHome);
+	await synced(appHome, machineId, server);
+
+	const sidebar = await desk.run((rpc) => rpc["sidebar.list"]({ machines: "all" }));
+	expect(sidebar.map((p) => p.name)).toEqual(["Alpha"]);
+
+	const orphan = query(
+		appHome,
+		"SELECT id, deleted_at IS NOT NULL AS deleted FROM project WHERE machine_id = ? AND id = 'orphan_landing'",
+		machineId,
+	);
+	expect(orphan).toEqual([{ id: "orphan_landing", deleted: 1 }]);
+
+	const preserved = query(appHome, "SELECT status, priority FROM thread WHERE id = ?", created.id);
+	expect(preserved).toEqual([{ status: "review", priority: 2 }]);
+}, 90_000);

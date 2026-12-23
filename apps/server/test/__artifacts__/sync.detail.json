@@ -115,7 +115,9 @@
 			"error": null,
 			"size": 300032,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": null,
+			"model_id": null
 		},
 		{
 			"id": "<assistant 1>",
@@ -126,7 +128,9 @@
 			"error": null,
 			"size": 300041,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": "openai",
+			"model_id": "gpt-5.6-luna"
 		},
 		{
 			"id": "<id 1>",
@@ -137,7 +141,9 @@
 			"error": null,
 			"size": 300033,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": null,
+			"model_id": null
 		},
 		{
 			"id": "<assistant 2>",
@@ -148,7 +154,9 @@
 			"error": null,
 			"size": 300042,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": "openai",
+			"model_id": "gpt-5.6-luna"
 		},
 		{
 			"id": "<id 2>",
@@ -159,7 +167,9 @@
 			"error": null,
 			"size": 37,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": null,
+			"model_id": null
 		},
 		{
 			"id": "<assistant 3>",
@@ -170,7 +180,9 @@
 			"error": null,
 			"size": 46,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": "openai",
+			"model_id": "gpt-5.6-luna"
 		},
 		{
 			"id": "<id 4>",
@@ -181,7 +193,9 @@
 			"error": null,
 			"size": 37,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": null,
+			"model_id": null
 		},
 		{
 			"id": "<assistant 4>",
@@ -192,7 +206,9 @@
 			"error": null,
 			"size": 46,
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"model_provider": "openai",
+			"model_id": "gpt-5.6-luna"
 		}
 	],
 	"part": [

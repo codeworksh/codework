@@ -8,8 +8,12 @@
 			"machineId": "<machine cw-c>",
 			"full": true,
 			"items": 0,
-			"project": [],
-			"space": [],
+			"project": [
+				"<id 1>"
+			],
+			"space": [
+				"<id 2>"
+			],
 			"session": [],
 			"thread": [],
 			"entry": [],
@@ -23,8 +27,8 @@
 		{
 			"id": "<ses 1>",
 			"machine_id": "<machine cw-c>",
-			"space_id": "<id 1>",
-			"slug": "<id 2>",
+			"space_id": "<id 2>",
+			"slug": "<id 3>",
 			"dir": "<home>/cw-home/work",
 			"hostdir": null,
 			"tag": null,
@@ -37,8 +41,8 @@
 		{
 			"id": "<ses 2>",
 			"machine_id": "<machine cw-c>",
-			"space_id": "<id 1>",
-			"slug": "<id 3>",
+			"space_id": "<id 2>",
+			"slug": "<id 4>",
 			"dir": "<home>/cw-home/work",
 			"hostdir": null,
 			"tag": null,

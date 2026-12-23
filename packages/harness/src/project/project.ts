@@ -171,13 +171,16 @@ export const layer = Layer.effect(
 			yield* store
 				.write(
 					Effect.gen(function* () {
+						const rev = yield* store.rev;
 						const row = yield* ProjectRow.insert.makeEffect({
 							id: projectId,
 							name,
 							status: "active",
-							rev: yield* store.rev,
+							rev,
 						});
 						yield* upsertProject(row);
+						// Deterministic ids can be re-created after deletion; drop any prior tombstone so full sync agrees.
+						yield* sql`DELETE FROM removed WHERE kind = 'project' AND id = ${projectId}`;
 
 						for (const member of members) {
 							const kind: SpaceSchema.Kind =
@@ -204,10 +207,17 @@ export const layer = Layer.effect(
 						}
 						// RESTRICT keeps this honest: a project still referenced is left alone.
 						for (const strayProject of new Set(verified.map((stray) => stray.projectId))) {
-							yield* sql`
+							const deleted = yield* sql<{ id: string }>`
 								DELETE FROM project WHERE id = ${strayProject}
 									AND NOT EXISTS (SELECT 1 FROM space WHERE project_id = ${strayProject})
+								RETURNING id
 							`;
+							for (const { id } of deleted) {
+								yield* sql`
+									INSERT INTO removed (kind, id, rev) VALUES ('project', ${id}, ${rev})
+									ON CONFLICT (kind, id) DO UPDATE SET rev = excluded.rev
+								`;
+							}
 						}
 					}),
 				)
