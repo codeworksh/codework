@@ -24,7 +24,8 @@
 		"prepare": "node scripts/clean-tsgo-backups.mjs && effect-tsgo patch --typescript --oxlint",
 		"test": "vp test",
 		"test:packages": "vp run -r test",
-		"typecheck": "vp run -r --concurrency-limit 2 typecheck"
+		"typecheck": "vp run -r --concurrency-limit 2 typecheck",
+		"verify:desktop-bundles": "node scripts/verify-desktop-bundles.mjs"
 	},
 	"devDependencies": {
 		"@acme/codework-local-plugins": "workspace:*",

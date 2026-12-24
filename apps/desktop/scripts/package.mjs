@@ -78,6 +78,7 @@ const serverDir = path.resolve(desktopDir, "../server");
 run("vp", ["pack"], serverDir);
 stageNativeAddons(serverDir);
 run("vp", ["pack"], desktopDir);
+run(process.execPath, [path.join(repoRoot, "scripts/verify-desktop-bundles.mjs")], repoRoot);
 run(
 	"pnpm",
 	[
