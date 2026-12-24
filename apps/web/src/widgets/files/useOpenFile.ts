@@ -2,40 +2,42 @@ import type { FilesReadOutput } from "@codeworksh/contract";
 import { useCallback, useEffect, useState } from "react";
 
 import type { FilesCallOutcome, FilesClient } from "./data";
+import { classifyPreview } from "./previewKind";
 
-const imageTypes = new Map([
-	["png", "image/png"],
-	["jpg", "image/jpeg"],
-	["jpeg", "image/jpeg"],
-	["gif", "image/gif"],
-	["webp", "image/webp"],
-	["avif", "image/avif"],
-	["ico", "image/x-icon"],
-	["svg", "image/svg+xml"],
-]);
+const MAX_BINARY_PREVIEW_BYTES = 4_194_304;
 
-function imageMime(path: string, mime?: string) {
-	const type = mime?.split(";", 1)[0]?.trim().toLowerCase();
-	if (type === "image/vnd.microsoft.icon") return "image/x-icon";
-	if (type && [...imageTypes.values()].includes(type)) return type;
-	return imageTypes.get(/\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "");
-}
-
-async function readFile(client: FilesClient, path: string) {
-	let mime = imageMime(path);
-	if (!mime) {
-		const result = await client.read(path, { encoding: "auto" });
+async function readFile(client: FilesClient, path: string): Promise<FilesCallOutcome<FilesReadOutput>> {
+	const byPath = classifyPreview(path);
+	if (byPath.binaryFetch) {
+		const result = await client.read(path, { encoding: "base64", maxBytes: MAX_BINARY_PREVIEW_BYTES });
 		if (!result.ok) return result;
-		mime = imageMime(path, result.data.mime);
-		if (!mime) return result;
+		return {
+			ok: true,
+			data: {
+				...result.data,
+				mime: byPath.mime,
+				content: result.data.truncated ? "" : result.data.content,
+			},
+		};
 	}
-	// Auto reads only probe binaries; request the actual bytes even for MIME-only matches.
-	const result = await client.read(path, { encoding: "base64", maxBytes: 4_194_304 });
+
+	const result = await client.read(path, { encoding: "auto" });
 	if (!result.ok) return result;
+
+	const byMime = classifyPreview(path, result.data.mime);
+	if (!byMime.binaryFetch) return result;
+
+	// Auto reads only probe binaries; request actual bytes for MIME-detected binary previews.
+	const binaryResult = await client.read(path, { encoding: "base64", maxBytes: MAX_BINARY_PREVIEW_BYTES });
+	if (!binaryResult.ok) return binaryResult;
 	return {
 		ok: true,
-		data: { ...result.data, mime, content: result.data.truncated ? "" : result.data.content },
-	} as const;
+		data: {
+			...binaryResult.data,
+			mime: byMime.mime,
+			content: binaryResult.data.truncated ? "" : binaryResult.data.content,
+		},
+	};
 }
 
 type CachedFile = {

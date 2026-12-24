@@ -25,14 +25,18 @@
 		"@pierre/trees": "^1.5.0",
 		"@tanstack/react-router": "^1.161.0",
 		"effect": "catalog:",
+		"fflate": "^0.8.4",
 		"lucide-react": "^1.92.0",
+		"mermaid": "^13.0.0",
+		"pdfjs-dist": "^6.5.438",
 		"react": "^19.3.0",
 		"react-dom": "^19.3.0",
 		"remark-gfm": "^4.0.1",
 		"remark-parse": "11.0.0",
 		"remark-rehype": "11.1.2",
 		"scheduler": "^0.27.0",
-		"sonner": "^2.0.8"
+		"sonner": "^2.0.8",
+		"sql.js": "^1.17.0"
 	},
 	"devDependencies": {
 		"@tailwindcss/vite": "^4.3.3",
@@ -42,6 +46,7 @@
 		"@types/node": "catalog:",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
+		"@types/sql.js": "^1.16.1",
 		"@vitejs/plugin-react": "^6.0.0",
 		"oxc-transform-react": "~0.152.0",
 		"tailwindcss": "^4.3.3",

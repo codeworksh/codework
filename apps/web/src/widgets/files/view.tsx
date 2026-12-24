@@ -6,7 +6,9 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { AlertCircle, FileWarning, PanelRight, Power, RefreshCw } from "lucide-react";
 import {
+	lazy,
 	memo,
+	Suspense,
 	useCallback,
 	useContext,
 	useEffect,
@@ -48,8 +50,25 @@ import {
 	selectFileInNav,
 	targetPathForCommand,
 } from "./navigation";
+import { classifyPreview } from "./previewKind";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useOpenFile } from "./useOpenFile";
+
+const MarkdownPreview = lazy(() => import("./previews/MarkdownPreview").then((m) => ({ default: m.MarkdownPreview })));
+const DelimitedPreview = lazy(() =>
+	import("./previews/DelimitedPreview").then((m) => ({ default: m.DelimitedPreview })),
+);
+const HtmlPreview = lazy(() => import("./previews/HtmlPreview").then((m) => ({ default: m.HtmlPreview })));
+const MermaidPreview = lazy(() => import("./previews/MermaidPreview").then((m) => ({ default: m.MermaidPreview })));
+const NotebookPreview = lazy(() => import("./previews/NotebookPreview").then((m) => ({ default: m.NotebookPreview })));
+const RtfPreview = lazy(() => import("./previews/RtfPreview").then((m) => ({ default: m.RtfPreview })));
+const AudioPreview = lazy(() => import("./previews/MediaPreview").then((m) => ({ default: m.AudioPreview })));
+const VideoPreview = lazy(() => import("./previews/MediaPreview").then((m) => ({ default: m.VideoPreview })));
+const FontPreview = lazy(() => import("./previews/MediaPreview").then((m) => ({ default: m.FontPreview })));
+const PdfPreview = lazy(() => import("./previews/PdfPreview").then((m) => ({ default: m.PdfPreview })));
+const ArchivePreview = lazy(() => import("./previews/ArchivePreview").then((m) => ({ default: m.ArchivePreview })));
+const SqlitePreview = lazy(() => import("./previews/SqlitePreview").then((m) => ({ default: m.SqlitePreview })));
+const OfficePreview = lazy(() => import("./previews/OfficePreview").then((m) => ({ default: m.OfficePreview })));
 
 const WIDE_THRESHOLD = 480;
 
@@ -411,17 +430,72 @@ const FileViewerBody = memo(function FileViewerBody({ result }: Pick<ReturnType<
 			/>
 		);
 	const { data } = result;
-	if (data.mime.startsWith("image/") && data.encoding === "base64") {
-		if (data.truncated)
-			return <FileMessage message="Image exceeds the 4 MiB preview limit." detail={formatBytes(data.size)} />;
-		return (
-			<ImagePreview
-				key={`${data.mtime}:${data.size}`}
-				data={data}
-				renderSource={(content) => <TextViewer path={data.path} content={content} lang="xml" />}
-			/>
-		);
+	const preview = classifyPreview(data.path, data.mime);
+	const versionKey = `${data.mtime}:${data.size}`;
+
+	if (preview.binaryFetch && data.encoding === "base64") {
+		if (data.truncated) {
+			const label = preview.kind === "image" ? "Image" : "File";
+			return <FileMessage message={`${label} exceeds the 4 MiB preview limit.`} detail={formatBytes(data.size)} />;
+		}
+		switch (preview.kind) {
+			case "image":
+				return (
+					<ImagePreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} lang="xml" />}
+					/>
+				);
+			case "pdf":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading PDF preview…</EmptyMessage>}>
+						<PdfPreview key={versionKey} data={data} />
+					</Suspense>
+				);
+			case "audio":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading audio preview…</EmptyMessage>}>
+						<AudioPreview key={versionKey} data={data} />
+					</Suspense>
+				);
+			case "video":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading video preview…</EmptyMessage>}>
+						<VideoPreview key={versionKey} data={data} />
+					</Suspense>
+				);
+			case "font":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading font preview…</EmptyMessage>}>
+						<FontPreview key={versionKey} data={data} />
+					</Suspense>
+				);
+			case "archive":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading archive preview…</EmptyMessage>}>
+						<ArchivePreview
+							key={versionKey}
+							data={data}
+							renderSource={(path, content) => <TextViewer path={path} content={content} />}
+						/>
+					</Suspense>
+				);
+			case "sqlite":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading database preview…</EmptyMessage>}>
+						<SqlitePreview key={versionKey} data={data} />
+					</Suspense>
+				);
+			case "office":
+				return (
+					<Suspense fallback={<EmptyMessage>Loading document preview…</EmptyMessage>}>
+						<OfficePreview key={versionKey} data={data} />
+					</Suspense>
+				);
+		}
 	}
+
 	if (data.binary)
 		return (
 			<FileMessage
@@ -429,6 +503,70 @@ const FileViewerBody = memo(function FileViewerBody({ result }: Pick<ReturnType<
 				detail={[data.mime, formatBytes(data.size)].filter(Boolean).join(" · ")}
 			/>
 		);
+
+	switch (preview.kind) {
+		case "markdown":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading preview…</EmptyMessage>}>
+					<MarkdownPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} />}
+					/>
+				</Suspense>
+			);
+		case "delimited":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading table preview…</EmptyMessage>}>
+					<DelimitedPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} />}
+					/>
+				</Suspense>
+			);
+		case "html":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading HTML preview…</EmptyMessage>}>
+					<HtmlPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} />}
+					/>
+				</Suspense>
+			);
+		case "mermaid":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading diagram…</EmptyMessage>}>
+					<MermaidPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} />}
+					/>
+				</Suspense>
+			);
+		case "notebook":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading notebook…</EmptyMessage>}>
+					<NotebookPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} lang="json" />}
+					/>
+				</Suspense>
+			);
+		case "rtf":
+			return (
+				<Suspense fallback={<EmptyMessage>Loading RTF preview…</EmptyMessage>}>
+					<RtfPreview
+						key={versionKey}
+						data={data}
+						renderSource={(content) => <TextViewer path={data.path} content={content} />}
+					/>
+				</Suspense>
+			);
+	}
+
 	return (
 		<>
 			{data.truncated && (
