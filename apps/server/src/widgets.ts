@@ -2,10 +2,10 @@ import { backends } from "@codeworksh/web/backends";
 import { Bus, Codework, Kv as WidgetKv, Sync as WidgetSync } from "@codeworksh/widget/backend";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import { Event } from "./event.ts";
-import { Kv } from "./kv.ts";
-import { Reads } from "./reads.ts";
-import { Sync } from "./sync.ts";
+import * as Event from "./event.ts";
+import * as Kv from "./kv.ts";
+import * as Reads from "./reads.ts";
+import * as Sync from "./sync.ts";
 
 /** A topic outside the publisher's package is a bug in the widget, not a runtime condition. */
 const owned = (pkg: string, topic: string) =>
@@ -73,5 +73,3 @@ export const layer = Layer.effectDiscard(
 		);
 	}),
 );
-
-export * as Widgets from "./widgets.ts";

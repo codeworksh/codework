@@ -25,18 +25,18 @@ import loadHostBinding from "../../../packages/codework/src/server/iroh-binding.
 import * as HostServer from "../../../packages/codework/src/server/server.ts";
 import { connect as connectHost } from "../../../packages/codework/test/utils/client.ts";
 import { testModel } from "../../../packages/codework/test/utils/model.ts";
-import { Codework } from "../src/codework.ts";
-import { Db } from "../src/db.ts";
-import { Event } from "../src/event.ts";
-import { Handlers } from "../src/handlers.ts";
-import { Health } from "../src/health.ts";
-import { Iroh } from "../src/iroh.ts";
+import * as Codework from "../src/codework.ts";
+import * as Db from "../src/db.ts";
+import * as Event from "../src/event.ts";
+import * as Handlers from "../src/handlers.ts";
+import * as Health from "../src/health.ts";
+import * as Iroh from "../src/iroh.ts";
 import loadAppBinding from "../src/iroh-binding.ts";
-import { Kv } from "../src/kv.ts";
-import { Migrator } from "../src/migrator.ts";
-import { Servers } from "../src/servers.ts";
-import { Sync } from "../src/sync.ts";
-import { UiMcp } from "../src/uimcp.ts";
+import * as Kv from "../src/kv.ts";
+import * as Migrator from "../src/migrator.ts";
+import * as Servers from "../src/servers.ts";
+import * as Sync from "../src/sync.ts";
+import * as UiMcp from "../src/uimcp.ts";
 
 process.env.CODEWORK_MODELS_FILE ??= fileURLToPath(new URL("../../../models.gen.json", import.meta.url));
 

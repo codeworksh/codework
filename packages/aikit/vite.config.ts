@@ -35,7 +35,7 @@ export default defineConfig({
 		clean: true,
 		dts: {
 			resolver: "oxc",
-			tsconfig: "../../tsconfig.pack.json",
+			tsconfig: "./tsconfig.pack.json",
 		},
 	},
 	test: {

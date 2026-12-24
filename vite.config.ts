@@ -62,7 +62,16 @@ const aliases = [
 
 // Packages written against Effect. Kept as a list so lint overrides and the
 // Effect rule set stay in one place as more Effect packages land.
-const effectPackages = ["packages/harness/src/**/*.ts", "packages/plugin/src/**/*.ts", "packages/codework/src/**/*.ts"];
+const effectPackages = [
+	"packages/harness/src/**/*.ts",
+	"packages/plugin/src/**/*.ts",
+	"packages/codework/src/**/*.ts",
+	"packages/schema/src/**/*.ts",
+	"apps/server/src/**/*.ts",
+	"apps/contract/src/**/*.ts",
+	"infra/relay/src/**/*.ts",
+	"infra/mail/src/**/*.ts",
+];
 
 const effectRules = {
 	...recommended.rules,
@@ -133,13 +142,6 @@ export default defineConfig({
 			release: { command: "node scripts/release.mjs", cache: false },
 			// CI's check gate. Type-aware lint, like each package's typecheck, resolves aikit (and, in the
 			// CLI, schema) through their generated declarations, so they are built first.
-			// Dead files and dependencies everywhere, dead exports in the workspaces kept clean so far.
-			// Both read the same files and write nothing, so they run side by side.
-			"knip:check:all": {
-				command: 'node -e ""',
-				dependsOn: ["knip:check:files", "knip:check:exports"],
-				cache: false,
-			},
 			"lint:tailwind": { command: "CODEWORK_LINT_TAILWIND=1 vp lint apps/web/src", cache: false },
 			verify: {
 				command: [

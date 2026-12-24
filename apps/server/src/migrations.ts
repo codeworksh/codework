@@ -614,5 +614,3 @@ export const run = Effect.fn("Migrations.run")(function* (options: RunOptions = 
 	}
 	return executed;
 });
-
-export * as Migrations from "./migrations.ts";

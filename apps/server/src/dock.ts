@@ -41,5 +41,3 @@ export const handlers = Effect.gen(function* () {
 		}),
 	};
 });
-
-export * as Dock from "./dock.ts";

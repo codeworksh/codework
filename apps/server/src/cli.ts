@@ -1,9 +1,10 @@
-import { Config, Effect, FileSystem, Option, Schedule, Stream } from "effect";
+import { Config, Effect, FileSystem, Option, Schedule, Schema, Stream } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 /* @effect-diagnostics nodeBuiltinImport:off -- the install folder sits under the OS home directory. */
 import os from "node:os";
 import path from "node:path";
-import { Codework } from "./codework.ts";
+import * as Codework from "./codework.ts";
 import {
 	type CliAction,
 	type CliChannel,
@@ -13,7 +14,7 @@ import {
 	type ServerStatus,
 } from "@codeworksh/contract";
 import { Jws } from "@codeworksh/schema/jws";
-import { Servers } from "./servers.ts";
+import * as Servers from "./servers.ts";
 
 // Where the install script puts the binary unless told otherwise.
 const installDir = Config.String("CODEWORK_INSTALL_DIR").pipe(
@@ -265,6 +266,7 @@ export const defaultChannel = Config.String("CODEWORK_CHANNEL").pipe(
 const releaseUrl = Config.String("CODEWORK_RELEASE_URL").pipe(Config.option, Effect.orDie);
 
 const parseReleaseVersion = (text: string | null) => /cli@v(\d+\.\d+\.\d+\S*)/.exec(text ?? "")?.[1] ?? null;
+const DevRelease = Schema.Struct({ name: Schema.optional(Schema.String) });
 
 /** Newest published CLI version for `cliChannel`, or null when offline or unreachable. */
 export const latestVersion = (cliChannel: CliChannel) =>
@@ -277,24 +279,25 @@ export const latestVersion = (cliChannel: CliChannel) =>
 				? "https://api.github.com/repos/codeworksh/codework/releases/tags/devel"
 				: "https://github.com/codeworksh/codework/releases/latest",
 		);
-		return yield* Effect.tryPromise(async () => {
-			if (isDev) {
-				const response = await fetch(url, {
-					headers: { accept: "application/vnd.github+json", "user-agent": "codework" },
-					signal: AbortSignal.timeout(5_000),
-				});
-				if (!response.ok) return null;
-				const body = (await response.json()) as { readonly name?: unknown };
-				return typeof body.name === "string" ? parseReleaseVersion(body.name) : null;
-			}
-			const response = await fetch(url, {
-				method: "HEAD",
-				redirect: "manual",
-				signal: AbortSignal.timeout(5_000),
-			});
-			return parseReleaseVersion(response.headers.get("location"));
-		}).pipe(Effect.orElseSucceed(() => null));
-	});
+		if (isDev) {
+			const response = yield* HttpClient.execute(
+				HttpClientRequest.get(url).pipe(
+					HttpClientRequest.setHeaders({ accept: "application/vnd.github+json", "user-agent": "codework" }),
+				),
+			).pipe(Effect.timeout("5 seconds"));
+			if (response.status < 200 || response.status >= 300) return null;
+			const body = yield* HttpClientResponse.schemaBodyJson(DevRelease)(response);
+			return body.name === undefined ? null : parseReleaseVersion(body.name);
+		}
+		const response = yield* HttpClient.execute(HttpClientRequest.head(url)).pipe(
+			Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+			Effect.timeout("5 seconds"),
+		);
+		return parseReleaseVersion(response.headers.location ?? null);
+	}).pipe(
+		Effect.provide(FetchHttpClient.layer),
+		Effect.orElseSucceed(() => null),
+	);
 
 /**
  * Installs codework the way the install command does, into the install script's folder, then starts
@@ -303,21 +306,26 @@ export const latestVersion = (cliChannel: CliChannel) =>
  */
 export const install = Effect.fn("Cli.install")(function* (row: Servers.LocalRow, cliChannel: CliChannel) {
 	const url = yield* installScript;
-	const script = yield* Effect.tryPromise({
-		try: () =>
-			fetch(url).then((response) => {
-				if (!response.ok) throw new Error(`the download answered ${response.status}`);
-				return response.text();
-			}),
-		// fetch rejects with a TypeError when the network is down or the host unknown.
-		catch: (error) =>
-			new ServersError({
-				message:
-					error instanceof TypeError
-						? "Couldn't download the installer. Check your connection, then try again."
-						: `Couldn't download the installer: ${error instanceof Error ? error.message : String(error)}`,
-			}),
-	});
+	const script = yield* Effect.gen(function* () {
+		const response = yield* HttpClient.execute(HttpClientRequest.get(url));
+		if (response.status < 200 || response.status >= 300) {
+			return yield* new ServersError({
+				message: `Couldn't download the installer: the download answered ${response.status}`,
+			});
+		}
+		return yield* response.text;
+	}).pipe(
+		Effect.provide(FetchHttpClient.layer),
+		Effect.mapError((error) =>
+			Schema.is(ServersError)(error)
+				? error
+				: error.reason._tag === "TransportError"
+					? new ServersError({
+							message: "Couldn't download the installer. Check your connection, then try again.",
+						})
+					: new ServersError({ message: `Couldn't download the installer: ${error.message}` }),
+		),
+	);
 	const flags = ["--no-modify-path", ...(cliChannel === "dev" ? ["--dev"] : [])];
 	const { output, code } = yield* run("sh", ["-c", script, "install", ...flags], "300 seconds", {
 		CODEWORK_INSTALL_DIR: yield* installDir,
@@ -347,5 +355,3 @@ export const cleanupStore = Effect.fn("Cli.cleanupStore")(function* (row: Server
 		return yield* new ServersError({ message: `Couldn't reset the local store: ${reason(output, code)}` });
 	yield* service(row, "start");
 });
-
-export * as Cli from "./cli.ts";

@@ -3,10 +3,10 @@ import type * as Mirror from "@codeworksh/schema/host";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
-import { Changes } from "./changes.ts";
-import { Cli } from "./cli.ts";
+import * as Changes from "./changes.ts";
+import * as Cli from "./cli.ts";
 import { SessionID } from "@codeworksh/schema/ids";
-import { Codework } from "./codework.ts";
+import * as Codework from "./codework.ts";
 import {
 	type CliAction,
 	CodeworkUnavailable,
@@ -26,21 +26,21 @@ import {
 	syncTopics,
 	WorktreeError,
 } from "@codeworksh/contract";
-import { Dock } from "./dock.ts";
-import { Event } from "./event.ts";
-import { Health } from "./health.ts";
-import { Kv } from "./kv.ts";
-import { Metrics } from "./metrics.ts";
-import { Migrator } from "./migrator.ts";
+import * as Dock from "./dock.ts";
+import * as Event from "./event.ts";
+import * as Health from "./health.ts";
+import * as Kv from "./kv.ts";
+import * as Metrics from "./metrics.ts";
+import * as Migrator from "./migrator.ts";
 import { acquireLoopback } from "./oauth-loopback.ts";
-import { Prefs } from "./prefs.ts";
-import { Reads } from "./reads.ts";
-import { Skills } from "./skills.ts";
-import { Servers } from "./servers.ts";
-import { Sync } from "./sync.ts";
-import { Tabs } from "./tabs.ts";
-import { Tracking } from "./tracking.ts";
-import { UiMcp } from "./uimcp.ts";
+import * as Prefs from "./prefs.ts";
+import * as Reads from "./reads.ts";
+import * as Skills from "./skills.ts";
+import * as Servers from "./servers.ts";
+import * as Sync from "./sync.ts";
+import * as Tabs from "./tabs.ts";
+import * as Tracking from "./tracking.ts";
+import * as UiMcp from "./uimcp.ts";
 
 type SettingsRefusal =
 	| Mirror.SettingsError
@@ -127,12 +127,10 @@ export const layer = Contract.Api.toLayer(
 					: connection(machineId).pipe(
 							Effect.flatMap((client) =>
 								Effect.provideService(effect, Client, client).pipe(
-									Effect.catchIf(
-										(error) => error instanceof CodeworkUnavailable,
-										() =>
-											Effect.flatMap(nameOf(machineId), (name) =>
-												Effect.fail(new CodeworkUnavailable({ message: `${name} did not answer.` })),
-											),
+									Effect.catchIf(Schema.is(CodeworkUnavailable), () =>
+										Effect.flatMap(nameOf(machineId), (name) =>
+											Effect.fail(new CodeworkUnavailable({ message: `${name} did not answer.` })),
+										),
 									),
 								),
 							),
@@ -864,5 +862,3 @@ export const layer = Contract.Api.toLayer(
 		});
 	}),
 );
-
-export * as Handlers from "./handlers.ts";

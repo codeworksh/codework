@@ -14,9 +14,9 @@
 		"@codeworksh/schema": "workspace:*",
 		"@codeworksh/web": "workspace:*",
 		"@codeworksh/widget": "workspace:*",
-		"@effect/platform-node": "4.0.5",
-		"@effect/sql-sqlite-node": "4.0.5",
-		"effect": "4.0.5"
+		"@effect/platform-node": "catalog:",
+		"@effect/sql-sqlite-node": "catalog:",
+		"effect": "catalog:"
 	},
 	"devDependencies": {
 		"@codeworksh/aikit": "workspace:*",

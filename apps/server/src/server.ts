@@ -1,24 +1,24 @@
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
-import { Config, Effect, FileSystem, Layer, Option, Schedule } from "effect";
+import { Config, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 /* @effect-diagnostics nodeBuiltinImport:off -- the RPC listener needs a raw node server. */
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import path from "node:path";
-import { Codework } from "./codework.ts";
+import * as Codework from "./codework.ts";
 import { Contract } from "@codeworksh/contract";
 import { Door } from "@codeworksh/schema/door";
-import { Db } from "./db.ts";
-import { Event } from "./event.ts";
-import { Handlers } from "./handlers.ts";
-import { Health } from "./health.ts";
-import { Kv } from "./kv.ts";
-import { Migrator } from "./migrator.ts";
-import { Servers } from "./servers.ts";
-import { Sync } from "./sync.ts";
-import { UiMcp } from "./uimcp.ts";
-import { Widgets } from "./widgets.ts";
+import * as Db from "./db.ts";
+import * as Event from "./event.ts";
+import * as Handlers from "./handlers.ts";
+import * as Health from "./health.ts";
+import * as Kv from "./kv.ts";
+import * as Migrator from "./migrator.ts";
+import * as Servers from "./servers.ts";
+import * as Sync from "./sync.ts";
+import * as UiMcp from "./uimcp.ts";
+import * as Widgets from "./widgets.ts";
 
 /**
  * The RPC listener. Closing a Node server waits for every connection to end, and the app's page keeps
@@ -39,6 +39,16 @@ const listener = () => {
 	return server;
 };
 
+const encodeReady = Schema.encodeEffect(
+	Schema.fromJsonString(
+		Schema.Struct({
+			type: Schema.Literal("ready"),
+			port: Schema.Int,
+			token: Schema.String,
+		}),
+	),
+);
+
 // The port is chosen by the OS and the token made at start, so the supervisor learns both from this
 // line; it never logs it.
 const announceReady = (token: string) =>
@@ -47,7 +57,8 @@ const announceReady = (token: string) =>
 			const server = yield* HttpServer.HttpServer;
 			if (server.address._tag === "UnixPathAddress") return;
 			const port = server.address.port;
-			yield* Effect.sync(() => process.stdout.write(`${JSON.stringify({ type: "ready", port, token })}\n`));
+			const line = yield* encodeReady({ type: "ready", port, token }).pipe(Effect.orDie);
+			yield* Effect.sync(() => process.stdout.write(`${line}\n`));
 		}),
 	);
 
@@ -140,5 +151,3 @@ export const layer = Layer.unwrap(
 		);
 	}),
 );
-
-export * as Server from "./server.ts";

@@ -18,7 +18,7 @@ Not every operation is a method. Many domains export plain `Effect.fn` functions
 
 ## Naming Effect Functions
 
-Reusable functions use `Effect.fn("Module.operation")`. `Module` is the namespace consumers use (`Control.prompt`, `Settings.load`, `Project.rename`), and CLI handlers use `CLI.<command>` (`CLI.thread.list`). The name becomes the span name, so it is telemetry vocabulary; keep it stable. Keep `Effect.gen` for inline programs and layer construction.
+Reusable functions use `Effect.fn("Module.operation")` when tracing is useful, and `Effect.fnUntraced` for tight helpers, per-chunk/per-event loops, or RPC handlers that share an enclosing span — avoid arrow functions that only wrap `Effect.gen`. `Module` is the namespace consumers use (`Control.prompt`, `Settings.load`, `Project.rename`), and CLI handlers use `CLI.<command>` (`CLI.thread.list`). The name becomes the span name, so it is telemetry vocabulary; keep it stable. Keep `Effect.gen` for inline programs and layer construction.
 
 ```ts
 export const resolve = Effect.fn("Global.resolve")(function* (input: Partial<Interface> = {}) {
@@ -69,7 +69,7 @@ The harness's [host.ts](../../packages/harness/src/host.ts) builds Node's `FileS
 
 ## Diagnostics and Imports
 
-The Effect language service runs in `harness`, `codework` and `plugin` with strict severities (see each `tsconfig.json`). Node built-in imports, global `Date`, `fetch`, timers, `console` and `Math.random`, and `JSON.parse` where a Schema fits are all errors. Use Effect's platform services, `Clock` and `Schema` instead. Tests are the host boundary, so the harness and plugin `tsconfig.json` turn those rules off under `test/`.
+The Effect language service runs via the shared [tsconfig.effect.json](../../tsconfig.effect.json) across `harness`, `codework`, `plugin`, `schema`, `apps/server`, `apps/contract`, `infra/relay`, and `infra/mail`, with matching `effecttsgo/*` Oxlint rules in [vite.config.ts](../../vite.config.ts). Node built-in imports, global `Date`, `fetch`, timers, `console` and `Math.random`, and `JSON.parse`/`JSON.stringify` where a Schema fits are all errors. Use Effect's platform services, `Clock`, `DateTime`, `HttpClient` and `Schema` instead. Tests are the host boundary, so `tsconfig.effect.json` turns those rules off under `test/`.
 
 A rule is turned off only with a reason:
 
@@ -79,4 +79,4 @@ A rule is turned off only with a reason:
 
 For a single line, put `// @effect-diagnostics-next-line <rule>:off` under a comment saying why. `oxlint-disable effecttsgo/...` directives take the same `-- reason` suffix.
 
-Effect modules are named imports from the `effect` root (`import { Effect, Layer } from "effect"`), plus subpaths for areas outside it, such as `effect/rpc`, `effect/http`, `effect/sql`, `effect/cli` and `effect/process`. Our own modules are namespace imports with the `.ts` extension.
+Effect modules are named imports from the `effect` root (`import { Effect, Layer } from "effect"`), plus subpaths for areas outside it, such as `effect/rpc`, `effect/http`, `effect/sql`, `effect/cli` and `effect/process`. Our own service modules are imported as namespaces with the `.ts` extension (`import * as Mirror from "./mirror.ts"`), never self-re-exported with `export * as Foo from "./foo.ts"`.

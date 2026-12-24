@@ -352,7 +352,7 @@ const exportRun = async (collector: Awaited<ReturnType<typeof serve>>, traceLeve
 	for (const key of Object.keys(env)) {
 		if (key.startsWith("OTEL_") && !configured.has(key)) delete env[key];
 	}
-	delete env.CODEWORK_TRACE_LEVEL;
+	delete env["CODEWORK_TRACE_LEVEL"];
 	if (traceLevel !== undefined) env.CODEWORK_TRACE_LEVEL = traceLevel;
 
 	const result = await runCli(

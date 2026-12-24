@@ -12,7 +12,7 @@
 	},
 	"dependencies": {
 		"@codeworksh/schema": "workspace:*",
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",

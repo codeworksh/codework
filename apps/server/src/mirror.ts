@@ -1,8 +1,8 @@
-import { Effect, String as Str } from "effect";
+import { Effect, Schema, String as Str } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Publish } from "@codeworksh/widget/event";
 import type { Codework } from "@codeworksh/widget/codework";
-import { Ordering } from "./ordering.ts";
+import * as Ordering from "./ordering.ts";
 import { syncTopics, type SyncChanged, type SyncStatus, type ThreadStatus } from "@codeworksh/contract";
 
 /*
@@ -14,6 +14,9 @@ type IndexRow = Exclude<Codework.IndexItem, { _tag: "Synced" }>;
 type ThreadRow = Exclude<Codework.ThreadItem, { _tag: "Synced" }>;
 type UsageRow = Exclude<Codework.UsageItem, { _tag: "Synced" }>;
 type Append = (input: Publish) => Effect.Effect<void>;
+
+const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodeSkillsJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 /** The rows a batch wrote, for its `SyncChanged` notice. */
 export class Changes {
@@ -192,7 +195,10 @@ export const index = (
 						dir: session.directory,
 						hostdir: session.hostDir ?? null,
 						tag: session.tag ?? null,
-						metadata: session.metadata === undefined ? null : JSON.stringify(session.metadata),
+						metadata:
+							session.metadata === undefined
+								? null
+								: yield* encodeUnknownJson(session.metadata).pipe(Effect.orDie),
 						createdAt: session.createdAt,
 						updatedAt: session.updatedAt,
 						deletedAt: null,
@@ -398,7 +404,10 @@ export const thread = (threadId: string, rows: ReadonlyArray<ThreadRow>) =>
 					threadId,
 					delivery: prompt.delivery,
 					text: prompt.text,
-					skills: prompt.skills === undefined || prompt.skills.length === 0 ? null : JSON.stringify(prompt.skills),
+					skills:
+						prompt.skills === undefined || prompt.skills.length === 0
+							? null
+							: yield* encodeSkillsJson(prompt.skills).pipe(Effect.orDie),
 					admittedSeq: prompt.admittedSeq,
 					createdAt: prompt.createdAt,
 				});
@@ -407,5 +416,3 @@ export const thread = (threadId: string, rows: ReadonlyArray<ThreadRow>) =>
 		}
 		return changes;
 	});
-
-export * as Mirror from "./mirror.ts";

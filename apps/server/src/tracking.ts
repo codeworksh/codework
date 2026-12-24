@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Crypto, Effect, Schema } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import type { Publish } from "@codeworksh/widget/event";
 import {
@@ -12,8 +12,8 @@ import {
 	type ThreadStatus,
 	TrackingError,
 } from "@codeworksh/contract";
-import { Event } from "./event.ts";
-import { Ordering } from "./ordering.ts";
+import * as Event from "./event.ts";
+import * as Ordering from "./ordering.ts";
 
 /*
  * The user's edits of the desktop columns: status, priority, group, order and color. Each is written
@@ -42,6 +42,7 @@ const tracking = (append: Append, payload: SyncTracking) =>
 export const handlers = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient;
 	const events = yield* Event.Service;
+	const crypto = yield* Crypto.Crypto;
 
 	const transact = <A>(
 		body: (append: Append) => Effect.Effect<A, TrackingError | SqlError.SqlError, SqlClient.SqlClient>,
@@ -185,7 +186,7 @@ export const handlers = Effect.gen(function* () {
 			yield* checkColor(color);
 			return yield* transact((append) =>
 				Effect.gen(function* () {
-					const id = crypto.randomUUID();
+					const id = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
 					const now = yield* Clock.currentTimeMillis;
 					const ordering = yield* Ordering.edge("grouping", "last");
 					const group = yield* groupRow(
@@ -270,5 +271,3 @@ export const handlers = Effect.gen(function* () {
 		}),
 	};
 });
-
-export * as Tracking from "./tracking.ts";

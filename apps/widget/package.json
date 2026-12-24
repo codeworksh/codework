@@ -19,14 +19,14 @@
 	"devDependencies": {
 		"@codeworksh/ui": "workspace:*",
 		"@types/react": "^19.3.0",
-		"effect": "4.0.5",
+		"effect": "catalog:",
 		"lucide-react": "^1.92.0",
 		"react": "^19.3.0",
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {
 		"@codeworksh/ui": "workspace:*",
-		"effect": "4.0.5",
+		"effect": "catalog:",
 		"lucide-react": "^1.0.0",
 		"react": "^19.3.0"
 	},

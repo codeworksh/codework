@@ -80,7 +80,7 @@ export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()(
 ) {}
 
 /** A person whose session token the auth vendor verified: only the vendor's subject id. */
-export class Person extends Context.Service<Person, { readonly authId: string }>()("relay/Person") {}
+export class Person extends Context.Service<Person, { readonly authId: string }>()("@codeworksh/schema/relay/Person") {}
 
 /** Verifies a person's bearer session token and provides {@link Person}. */
 export class PersonAuth extends HttpApiMiddleware.Service<PersonAuth, { provides: Person; requires: never }>()(

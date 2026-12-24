@@ -93,7 +93,7 @@ function messagesMetadata(messages: unknown): RequestMetadata {
 }
 
 /** Derive `x-initiator` and `Copilot-Vision-Request` inputs from the serialized body. */
-export function copilotRequestMetadata(url: string, body: unknown): RequestMetadata {
+function copilotRequestMetadata(url: string, body: unknown): RequestMetadata {
 	if (!isRecord(body)) return { agent: false, vision: false };
 	if (url.includes("/responses")) return responsesMetadata(body.input);
 	if (Array.isArray(body.messages)) {

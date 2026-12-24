@@ -61,7 +61,7 @@ The app does no WSL discovery. On Windows the preload omits the folder picker an
 
 [sync.ts](../../apps/server/src/sync.ts) keeps app.db a copy of every machine's state, one connection per row. Three cursors move independently: the index (`index.sync`), the usage rollup (`usage.sync`), and the detail of opened threads (`thread.sync`).
 
-- **Resume or start over.** A store is known by its id and boot. The sync resumes only on the same store with a head at or past the cursor. Otherwise it reads from zero, and that first batch soft-deletes every session and thread it did not send.
+- **Resume or start over.** A store is known by its id and boot. The sync resumes only on the same store with a head at or past the cursor. Otherwise it reads from zero, and that first batch soft-deletes every project, space, session and thread it did not send.
 - **One store, one row.** The same server added twice has one row sync and the other wait, with a warning.
 - **One transaction per batch.** Each batch commits with its bus notice through `Event.transact`, so a row and its event land together. Foreign keys are deferred to commit, because rows arrive in revision order.
 - **Keys.** Projects and spaces are keyed by machine and id, since core ids are repo hashes and collide across machines.
@@ -75,7 +75,7 @@ Reads ([reads.ts](../../apps/server/src/reads.ts), [metrics.ts](../../apps/serve
 
 Issue tracking lives only in app.db, never in the harness or its RPC. Status, priority, group, order and color are desktop columns, and only the app server writes them. The sync moves status to `enqueued` or `working` as runs start. A run ending changes nothing: the user moves the thread to review, settled or cancelled through [tracking.ts](../../apps/server/src/tracking.ts), which writes each edit with its bus event in one transaction. Order is fractional, so a move writes one row ([ordering.ts](../../apps/server/src/ordering.ts)).
 
-Tabs, the desk of widget instances, per-package kv and the event log are app.db tables too ([tabs.ts](../../apps/server/src/tabs.ts), [desk.ts](../../apps/server/src/desk.ts)). The desk is read and replaced whole.
+Tabs, per-context dock panels, UI preferences, per-package kv and the event log are app.db tables too ([tabs.ts](../../apps/server/src/tabs.ts), [dock.ts](../../apps/server/src/dock.ts), [prefs.ts](../../apps/server/src/prefs.ts)).
 
 ## Widgets and the Bus
 
@@ -83,15 +83,11 @@ A widget backend is an Effect program that runs inside the app server. Built-in 
 
 The bus is the event log in app.db ([event.ts](../../apps/server/src/event.ts)). Topics are `<package>/<name>`, and a widget publishes only under its own package. A backend that tries another package dies, because that is a bug, not a runtime condition. A subscription replays after a seq, sends `Synced`, then goes live. Ephemeral events are never stored. `watchers` counts subscribers per topic, so a backend keeps work going only while someone looks.
 
-The window manager ([wm](../../apps/web/src/wm/desktop.tsx)) is built on webwm. An instance's tag mask is the set of tabs it shows on. [resolver.ts](../../apps/web/src/wm/resolver.ts) picks the widget for an address. Desk saves wait until edits settle, run one at a time, and never resend the desk as loaded.
+The desktop shell ([shell.tsx](../../apps/web/src/shell/shell.tsx), [store.ts](../../apps/web/src/shell/store.ts)) manages tabs, split panes ([pane.tsx](../../apps/web/src/shell/pane.tsx)), and docks on top of the app server's persisted tables. Shell saves coalesce while edits settle so rapid layout moves do not flood `app.db`.
 
 ## UI Performance
 
-- **Notices, not rows.** Bus notices carry ids. A view re-reads when a topic in `readTopics` fires.
-- **Bounded payloads.** Line pages are cut to a byte budget, large read replies are ephemeral, and deltas are live only.
-- **Stable objects.** [keep.ts](../../apps/web/src/kernel/keep.ts) reuses unchanged items from the previous read, so memoized rows skip rendering.
-- **Little off screen.** The transcript loads in pages, newest first. Long lists such as thread rows use `content-visibility`, so off-screen rows skip layout and paint.
-- **No endless repaint.** Looping loaders pause off screen and in hidden tabs ([visible.ts](../../apps/web/src/lib/visible.ts)) and respect reduced motion. The text shimmer steps instead of animating every frame, because `background-position` repaints.
+UI and sync performance rules live in [performance](./15_performance.md). In short: bus notices carry ids rather than rows, line pages are byte-bounded, [keep.ts](../../apps/web/src/kernel/keep.ts) preserves object identity across reads, off-screen lists use `content-visibility`, and looping indicators pause off-screen or in hidden tabs ([observers.ts](../../apps/web/src/lib/observers.ts)) and respect reduced motion.
 
 ## Desktop Connect (UI-as-MCP)
 

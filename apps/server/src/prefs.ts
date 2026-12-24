@@ -34,5 +34,3 @@ export const handlers = Effect.gen(function* () {
 		}),
 	};
 });
-
-export * as Prefs from "./prefs.ts";

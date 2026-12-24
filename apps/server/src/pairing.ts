@@ -10,13 +10,13 @@ const at = (url: string, path: string) => {
 	return `${protocol === "wss:" ? "https:" : "http:"}//${host}${path}`;
 };
 
-export class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("Pairing.TooManyAttempts", {
+class TooManyAttempts extends Schema.TaggedError<TooManyAttempts>()("Pairing.TooManyAttempts", {
 	retryAfter: Schema.optional(Schema.Finite),
 }) {}
 
 export type InsecureReason = "tls_required" | "public_peer";
 
-export class InsecureTransport extends Schema.TaggedError<InsecureTransport>()("Pairing.InsecureTransport", {
+class InsecureTransport extends Schema.TaggedError<InsecureTransport>()("Pairing.InsecureTransport", {
 	reason: Schema.Literals(["tls_required", "public_peer"]),
 	message: Schema.optional(Schema.String),
 }) {}
@@ -154,5 +154,3 @@ export const ticket = Effect.fn("Pairing.ticket")(function* (
 		? ({ _tag: "Clock", skew: Math.round(skew / 1000) * 1000 } satisfies Answer)
 		: ({ _tag: "Refused" } satisfies Answer);
 });
-
-export * as Pairing from "./pairing.ts";

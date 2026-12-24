@@ -10,8 +10,8 @@ import {
 	type ResponsesServiceTier,
 } from "../responses/model.ts";
 
-export const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
-export const OPENAI_CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api";
+const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
+const OPENAI_CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api";
 
 export type OpenAICodexModelId =
 	| "gpt-5.6-luna"

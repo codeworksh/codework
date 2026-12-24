@@ -12,18 +12,19 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { Backup } from "../src/backup.ts";
-import { Codework } from "../src/codework.ts";
-import { Db } from "../src/db.ts";
-import { Event } from "../src/event.ts";
-import { Handlers } from "../src/handlers.ts";
-import { Health } from "../src/health.ts";
-import { Kv } from "../src/kv.ts";
-import { Migrations } from "../src/migrations.ts";
-import { Migrator, type DataMigration } from "../src/migrator.ts";
-import { Servers } from "../src/servers.ts";
-import { Sync } from "../src/sync.ts";
-import { UiMcp } from "../src/uimcp.ts";
+import * as Backup from "../src/backup.ts";
+import * as Codework from "../src/codework.ts";
+import * as Db from "../src/db.ts";
+import * as Event from "../src/event.ts";
+import * as Handlers from "../src/handlers.ts";
+import * as Health from "../src/health.ts";
+import * as Kv from "../src/kv.ts";
+import * as Migrations from "../src/migrations.ts";
+import * as Migrator from "../src/migrator.ts";
+import { type DataMigration } from "../src/migrator.ts";
+import * as Servers from "../src/servers.ts";
+import * as Sync from "../src/sync.ts";
+import * as UiMcp from "../src/uimcp.ts";
 import { cleanup, tempDir } from "./fixtures/apps.ts";
 
 const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
@@ -333,7 +334,7 @@ describe("schema migrations, backups, and boot guards", () => {
 			}),
 			"7_hangs": Effect.gen(function* () {
 				yield* Deferred.succeed(step6Entered, undefined);
-				yield* Effect.never;
+				return yield* Effect.never;
 			}),
 		};
 

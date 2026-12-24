@@ -1,6 +1,5 @@
 {
-	"$schema": "../../node_modules/@effect/tsgo/schema.json",
-	"extends": "../../tsconfig.json",
+	"extends": "../../tsconfig.effect.json",
 	"compilerOptions": {
 		"tsBuildInfoFile": "../../.cache/typescript/codework.tsbuildinfo",
 		"paths": {
@@ -19,45 +18,7 @@
 			"@codeworksh/aikit/oauth/interactive": ["../aikit/dist/pack/oauth/interactive.d.mts"],
 			"@codeworksh/aikit/oauth/summary": ["../aikit/dist/pack/oauth/summary.d.mts"],
 			"@codeworksh/schema/*": ["../schema/dist/pack/*.d.mts"]
-		},
-		"plugins": [
-			{
-				"name": "@effect/language-service",
-				"diagnostics": true,
-				"refactors": true,
-				"namespaceImportPackages": ["@effect/platform-node", "effect"],
-				"diagnosticSeverity": {
-					"importFromBarrel": "error",
-					"anyUnknownInErrorContext": "error",
-					"unsafeEffectTypeAssertion": "error",
-					"instanceOfSchema": "error",
-					"deterministicKeys": "error",
-					"strictEffectProvide": "off",
-					"missingEffectServiceDependency": "error",
-					"leakingRequirements": "error",
-					"globalErrorInEffectCatch": "error",
-					"globalErrorInEffectFailure": "error",
-					"unknownInEffectCatch": "error",
-					"strictBooleanExpressions": "off",
-					"lazyEffect": "off",
-					"preferSchemaOverJson": "error",
-					"schemaSyncInEffect": "error",
-					"cryptoRandomUUID": "error",
-					"cryptoRandomUUIDInEffect": "error",
-					"nodeBuiltinImport": "error",
-					"globalDate": "error",
-					"globalDateInEffect": "error",
-					"globalConsole": "error",
-					"globalConsoleInEffect": "error",
-					"globalRandom": "error",
-					"globalRandomInEffect": "error",
-					"globalTimers": "error",
-					"globalTimersInEffect": "error",
-					"globalFetch": "error",
-					"globalFetchInEffect": "error"
-				}
-			}
-		]
+		}
 	},
 	"include": ["src", "test"]
 }

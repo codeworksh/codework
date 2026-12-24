@@ -1,6 +1,6 @@
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Db } from "./db.ts";
+import * as Db from "./db.ts";
 
 const decodeJson = Schema.decodeUnknownEffect(Db.JsonText);
 const encodeJson = Schema.encodeEffect(Db.JsonText);
@@ -38,5 +38,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as Kv from "./kv.ts";

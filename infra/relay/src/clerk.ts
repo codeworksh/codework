@@ -1,6 +1,6 @@
 import { createClerkClient, verifyToken } from "@clerk/backend";
 import { TokenVerificationError, TokenVerificationErrorReason } from "@clerk/backend/errors";
-import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
+import { Config, Context, Data, Effect, Layer, Option, Redacted } from "effect";
 import { Relay } from "@codeworksh/schema/relay";
 
 /** The desktop app's renderer origins: packaged (`codework://app`) and unpackaged dev (`codeworkdev://app`). */
@@ -63,6 +63,8 @@ const resolveIssuer = Effect.gen(function* () {
 });
 
 /** The auth vendor, behind the things the relay needs from it. */
+class VerifyFailed extends Data.TaggedError("Clerk.VerifyFailed")<{ readonly cause: unknown }> {}
+
 export class Clerk extends Context.Service<
 	Clerk,
 	{
@@ -72,7 +74,7 @@ export class Clerk extends Context.Service<
 		/** Normalized lowercase verified email addresses belonging to `authId`. */
 		readonly verifiedEmails: (authId: string) => Effect.Effect<ReadonlyArray<string>, Relay.Unavailable>;
 	}
->()("relay/Clerk") {
+>()("@codeworksh/relay/clerk") {
 	static readonly layer = Layer.effect(
 		Clerk,
 		Effect.gen(function* () {
@@ -121,9 +123,9 @@ export class Clerk extends Context.Service<
 								clockSkewInMs: TOKEN_CLOCK_SKEW_MS,
 								...(apiUrl === undefined ? {} : { apiUrl }),
 							}),
-						catch: (cause) => cause,
+						catch: (cause) => new VerifyFailed({ cause }),
 					}).pipe(
-						Effect.catch((cause) =>
+						Effect.catch(({ cause }) =>
 							Effect.gen(function* () {
 								if (cause instanceof TokenVerificationError) {
 									yield* Effect.logWarning(`Clerk token verification failed: ${cause.reason}`);

@@ -2,6 +2,7 @@ import {
 	Clock,
 	Config,
 	Context,
+	Crypto,
 	Effect,
 	Equal,
 	FileSystem,
@@ -31,9 +32,9 @@ import {
 import { Jws } from "@codeworksh/schema/jws";
 import type { Machine } from "@codeworksh/schema/machine";
 import { Relay } from "@codeworksh/schema/relay";
-import { Iroh } from "./iroh.ts";
-import { Kv } from "./kv.ts";
-import { Pairing } from "./pairing.ts";
+import * as Iroh from "./iroh.ts";
+import * as Kv from "./kv.ts";
+import * as Pairing from "./pairing.ts";
 
 /** The same home the CLI resolves: CODEWORK_HOME_DIR, else ~/.codework. Only the built-in server falls back to it. */
 export const cliHome = Config.String("CODEWORK_HOME_DIR").pipe(
@@ -151,7 +152,9 @@ const RelayState = Schema.fromJsonString(RemoteServerStatus.fields.relay);
 const decodeRelay = Schema.decodeUnknownOption(RelayState);
 const encodeRelay = Schema.encodeSync(RelayState);
 
-const decodeEnv = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredEnv));
+const StoredEnvJson = Schema.fromJsonString(StoredEnv);
+const decodeEnv = Schema.decodeUnknownEffect(StoredEnvJson);
+const encodeEnv = Schema.encodeEffect(StoredEnvJson);
 
 const MachineKey = Schema.fromJsonString(Jws.PublicKey);
 const decodeMachineKey = Schema.decodeUnknownOption(MachineKey);
@@ -335,6 +338,7 @@ export const layer = Layer.effect(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
 		const fs = yield* FileSystem.FileSystem;
+		const crypto = yield* Crypto.Crypto;
 		const fallback = yield* cliHome.pipe(Effect.orDie);
 
 		// Reads only the public identity fields from `<home>/machine.json` so local deduplication works even
@@ -557,7 +561,7 @@ export const layer = Layer.effect(
 							),
 						),
 						Effect.mapError((error) =>
-							error instanceof PairingRefused || error instanceof ServersError
+							Schema.is(PairingRefused)(error) || Schema.is(ServersError)(error)
 								? error
 								: fail("No Machine answered at that address. Check it, then try again."),
 						),
@@ -725,7 +729,7 @@ export const layer = Layer.effect(
 							scopeRefusals.delete(existingMember.id);
 							return existingMember.id;
 						}
-						const id = crypto.randomUUID().slice(0, 8);
+						const id = (yield* crypto.randomUUIDv4().pipe(Effect.orDie)).slice(0, 8);
 						const [last] = yield* sql<{ pos: number }>`SELECT COALESCE(MAX(pos), 0) AS pos FROM machine`;
 						yield* sql`INSERT INTO machine ${sql.insert({
 							id,
@@ -819,7 +823,8 @@ export const layer = Layer.effect(
 							if (patch.url !== undefined) return yield* fail("Only a remote server has a URL.");
 							if (patch.executable !== undefined) fields.executable = yield* chosenCommand(fs, patch.executable);
 							if (patch.args !== undefined) fields.args = patch.args.trim();
-							if (patch.env !== undefined) fields.env = JSON.stringify(yield* nextEnv(patch.env, row.env));
+							if (patch.env !== undefined)
+								fields.env = yield* encodeEnv(yield* nextEnv(patch.env, row.env)).pipe(Effect.orDie);
 							if (patch.home !== undefined) {
 								const home = yield* chosenPath(patch.home);
 								if (home === null && row.id !== LOCAL_SERVER)
@@ -1064,7 +1069,7 @@ export const layer = Layer.effect(
 									`;
 								}
 							} else {
-								const id = crypto.randomUUID().slice(0, 8);
+								const id = (yield* crypto.randomUUIDv4().pipe(Effect.orDie)).slice(0, 8);
 								keptIds.add(id);
 								keepScopes(id);
 								yield* sql`INSERT INTO machine ${sql.insert({
@@ -1150,5 +1155,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as Servers from "./servers.ts";

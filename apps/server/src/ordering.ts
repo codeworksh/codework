@@ -23,5 +23,3 @@ export const edge = (table: Table, end: "first" | "last") =>
 	});
 
 export const midpoint = (after: number, before: number) => (after + before) / 2;
-
-export * as Ordering from "./ordering.ts";

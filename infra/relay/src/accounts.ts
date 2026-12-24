@@ -23,7 +23,7 @@ export class Accounts extends Context.Service<
 			name: string,
 		) => Effect.Effect<Relay.Workspace, Relay.BadRequest | Relay.Unavailable>;
 	}
->()("relay/Accounts") {
+>()("@codeworksh/relay/accounts") {
 	static readonly layer = Layer.effect(
 		Accounts,
 		Effect.gen(function* () {

@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { clerkUser, newRun, secretKey, startRelay } from "../../../infra/relay/test/utils.ts";
 import * as Client from "../../../packages/codework/src/server/client.ts";
 import * as Contract from "../../../packages/codework/src/server/contract.ts";
-import { Iroh } from "../src/iroh.ts";
+import * as Iroh from "../src/iroh.ts";
 import { app, cleanup, freePort, query, snapshot, tempDir, waitFor, watchOf } from "./fixtures/apps.ts";
 import { available, ensure, machine } from "./machines/orb.ts";
 

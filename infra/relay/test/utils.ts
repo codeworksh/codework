@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { issuerFromPublishableKey } from "../src/clerk.ts";
 
-export const root = fileURLToPath(new URL("..", import.meta.url));
+const root = fileURLToPath(new URL("..", import.meta.url));
 const envPath = fileURLToPath(new URL("../../../.env.local", import.meta.url));
 if (existsSync(envPath)) process.loadEnvFile(envPath);
 export const secretKey = process.env.CLERK_SECRET_KEY;

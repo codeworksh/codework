@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import { isPublished } from "./registry.mjs";
-import { findPackage, repoRoot, workspaceDependencies } from "./workspace.mjs";
+import { catalogVersions, findPackage, repoRoot, workspaceDependencies } from "./workspace.mjs";
 
 function usage() {
 	console.error(
@@ -245,9 +245,17 @@ function rewriteWorkspaceRange(range, version) {
 async function rewriteDependencyMap(dependencies, uploadedDependencies) {
 	if (!dependencies) return undefined;
 
+	const catalog = catalogVersions();
 	const rewritten = {};
 
 	for (const [name, range] of Object.entries(dependencies)) {
+		if (range === "catalog:") {
+			const version = catalog.get(name);
+			if (!version) throw new Error(`Catalog entry missing for ${name} in pnpm-workspace.yaml.`);
+			rewritten[name] = version;
+			continue;
+		}
+
 		if (typeof range === "string" && range.startsWith("workspace:")) {
 			const version = await resolveWorkspaceVersion(name, uploadedDependencies);
 			// A prerelease is pinned exactly; a range would also match other builds of the same channel.

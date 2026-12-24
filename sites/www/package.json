@@ -31,13 +31,13 @@
 	"devDependencies": {
 		"@alchemy.run/cloudflare": "2.0.0-beta.84",
 		"@astrojs/check": "^0.9.10",
-		"@effect/platform-bun": "4.0.5",
-		"@effect/platform-node": "4.0.5",
+		"@effect/platform-bun": "catalog:",
+		"@effect/platform-node": "catalog:",
 		"@types/mdx": "^2.0.14",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
 		"alchemy": "2.0.0-beta.84",
-		"effect": "4.0.5",
+		"effect": "catalog:",
 		"typescript": "^6.0.3"
 	}
 }

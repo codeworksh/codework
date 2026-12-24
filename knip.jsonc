@@ -3,7 +3,7 @@
 	// Exported types are part of our contracts even before they have consumers.
 	"rules": { "types": "off", "nsTypes": "off" },
 	// Supplied by the OS, or run from the package that lists it.
-	"ignoreBinaries": ["plutil", "bumpp"],
+	"ignoreBinaries": ["agent-browser", "bumpp", "orb", "plutil"],
 	// The Effect language service is loaded by tsconfig plugins and patched in by @effect/tsgo.
 	"ignoreDependencies": ["@effect/language-service"],
 	// CI installs every workspace but the site, so knip cannot trace its Astro entries there.

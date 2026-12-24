@@ -1,5 +1,6 @@
 import { Relay } from "@codeworksh/schema/relay";
 import { Config, Context, Duration, Effect, Layer, Option } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 export interface InviteMail {
 	readonly to: string;
@@ -20,10 +21,11 @@ export class Mailer extends Context.Service<
 	{
 		readonly sendInvite: (mail: InviteMail) => Effect.Effect<void>;
 	}
->()("relay/Mailer") {
+>()("@codeworksh/relay/mailer") {
 	static readonly layer = Layer.effect(
 		Mailer,
 		Effect.gen(function* () {
+			const client = yield* HttpClient.HttpClient;
 			const mailUrl = yield* Config.String("MAIL_URL").pipe(Config.option);
 			const mailToken = yield* Config.String("MAIL_AUTH_TOKEN").pipe(Config.option);
 			const endpoint =
@@ -38,24 +40,14 @@ export class Mailer extends Context.Service<
 						);
 						return;
 					}
-					yield* Effect.tryPromise({
-						try: async (signal) => {
-							const response = await fetch(`${endpoint}/v1/invite`, {
-								method: "POST",
-								headers: {
-									"content-type": "application/json",
-									...(token === null ? {} : { authorization: `Bearer ${token}` }),
-								},
-								body: JSON.stringify(mail),
-								signal,
-							});
-							if (!response.ok) {
-								throw new Error(`Mailer responded with ${response.status}`);
-							}
-						},
-						catch: (cause) => cause,
-					}).pipe(
+					const base = HttpClientRequest.post(`${endpoint}/v1/invite`).pipe(
+						token === null ? (req) => req : HttpClientRequest.bearerToken(token),
+					);
+					const request = yield* HttpClientRequest.bodyJson(base, mail).pipe(Effect.orDie);
+					yield* client.execute(request).pipe(
+						Effect.flatMap(HttpClientResponse.filterStatusOk),
 						Effect.timeout(Duration.seconds(5)),
+						Effect.asVoid,
 						Effect.catchCause((cause) =>
 							Effect.logWarning(
 								`Failed to send invite email to ${mail.to}; invite remains active in-app`,
@@ -66,5 +58,5 @@ export class Mailer extends Context.Service<
 				}),
 			});
 		}),
-	);
+	).pipe(Layer.provide(FetchHttpClient.layer));
 }

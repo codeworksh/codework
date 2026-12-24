@@ -8,8 +8,8 @@ import { Socket } from "effect/socket";
 import path from "node:path";
 import { CodeworkUnavailable, HostError } from "@codeworksh/contract";
 import { Door } from "@codeworksh/schema/door";
-import { Pairing } from "./pairing.ts";
-import { Servers } from "./servers.ts";
+import * as Pairing from "./pairing.ts";
+import * as Servers from "./servers.ts";
 
 /** How a running server advertises itself: `<home>/service.json`, written by `codework serve`. */
 const Registration = Schema.fromJsonString(
@@ -443,5 +443,3 @@ export const callHost = <A, E>(
 			),
 		options,
 	).pipe(Effect.flatMap((reply) => ("failed" in reply ? Effect.fail(reply.failed) : Effect.succeed(reply.value))));
-
-export * as Codework from "./codework.ts";

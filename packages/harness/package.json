@@ -80,9 +80,9 @@
 		"@codeworksh/aikit": "workspace:^",
 		"@codeworksh/plugin": "workspace:*",
 		"@codeworksh/schema": "workspace:^",
-		"@effect/platform-node": "4.0.5",
-		"@effect/platform-node-shared": "4.0.5",
-		"@effect/sql-sqlite-node": "4.0.5",
+		"@effect/platform-node": "catalog:",
+		"@effect/platform-node-shared": "catalog:",
+		"@effect/sql-sqlite-node": "catalog:",
 		"@modelcontextprotocol/client": "2.3.1",
 		"@npmcli/arborist": "^10.0.2",
 		"@npmcli/config": "^11.0.1",
@@ -107,12 +107,12 @@
 		"@vercel/sandbox": "^3.3.0",
 		"bumpp": "^12.3.0",
 		"dedent": "^1.7.2",
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	},
 	"peerDependencies": {
 		"@daytona/sdk": "*",
 		"@vercel/sandbox": "*",
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	},
 	"peerDependenciesMeta": {
 		"@daytona/sdk": {

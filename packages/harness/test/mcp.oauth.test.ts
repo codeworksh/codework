@@ -226,7 +226,6 @@ const mockAuthServer = (opts: MockAuthServerOptions) => {
 			if (opts.rewriteToLocalhost) {
 				target.hostname = "localhost";
 			}
-			// @effect-diagnostics-next-line globalFetchInEffect:off
 			await fetch(target.href);
 		}).pipe(Effect.ignore);
 
