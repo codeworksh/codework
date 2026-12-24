@@ -1,20 +1,7 @@
 {
 	"extends": "../../tsconfig.effect.json",
 	"compilerOptions": {
-		"tsBuildInfoFile": "../../.cache/typescript/server.tsbuildinfo",
-		"paths": {
-			"@codeworksh/plugin": ["../../packages/plugin/src/index.ts"],
-			"@codeworksh/plugin/*": ["../../packages/plugin/src/*.ts"],
-			"@codeworksh/harness": ["../../packages/harness/src/index.ts"],
-			"@codeworksh/harness/effect": ["../../packages/harness/src/effect.ts"],
-			"@codeworksh/harness/sandbox": ["../../packages/harness/src/sandbox.ts"],
-			"@codeworksh/aikit": ["../../packages/aikit/dist/pack/index.d.mts"],
-			"@codeworksh/aikit/failure": ["../../packages/aikit/dist/pack/llm/failure.d.mts"],
-			"@codeworksh/aikit/modelgen": ["../../packages/aikit/dist/pack/modelgen.d.mts"],
-			"@codeworksh/aikit/oauth/openai/codex": ["../../packages/aikit/dist/pack/oauth/openai/codex.d.mts"],
-			"@codeworksh/aikit/oauth/github/copilot": ["../../packages/aikit/dist/pack/oauth/github/copilot.d.mts"],
-			"@codeworksh/schema/*": ["../../packages/schema/dist/pack/*.d.mts"]
-		}
+		"tsBuildInfoFile": "../../.cache/typescript/server.tsbuildinfo"
 	},
 	"include": ["src", "test", "vite.config.ts"]
 }

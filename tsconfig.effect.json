@@ -49,6 +49,22 @@
 				 */
 				"overrides": [
 					{
+						"include": ["packages/aikit/**/*.ts", "**/packages/aikit/**/*.ts", "../../packages/aikit/**/*.ts"],
+						"options": {
+							"diagnosticSeverity": {
+								"nodeBuiltinImport": "off",
+								"globalFetch": "off",
+								"globalFetchInEffect": "off",
+								"globalDate": "off",
+								"globalDateInEffect": "off",
+								"globalTimers": "off",
+								"globalTimersInEffect": "off",
+								"globalConsole": "off",
+								"globalConsoleInEffect": "off"
+							}
+						}
+					},
+					{
 						"include": ["test/**/*.ts", "**/test/**/*.ts"],
 						"options": {
 							"diagnosticSeverity": {
