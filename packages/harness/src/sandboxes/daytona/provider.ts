@@ -136,8 +136,21 @@ const remote = (options: Options) =>
 		}),
 	);
 
+const isSymlinkMode = (mode: string | undefined): boolean =>
+	mode !== undefined && (mode.startsWith("l") || mode.startsWith("L"));
+
+const readdirWithFileTypesScript = [
+	'[ -e "$1" ] || exit 2',
+	'[ -d "$1" ] || exit 3',
+	'root="$1"; [ "$root" = "/" ] || root="$root/"',
+	'find "$root" -mindepth 1 -maxdepth 1 -printf "%y\\t%f\\0"',
+].join("\n");
+
+const findTypeToKind = (flag: string): SandboxFileSystem.DirEntryKind =>
+	flag === "d" ? "directory" : flag === "l" ? "symlink" : flag === "f" ? "file" : "other";
+
 const statsFrom = (info: FileInfo): RemoteFileSystem.FileStat => {
-	const symlink = info.mode === undefined ? undefined : info.mode.startsWith("l");
+	const symlink = info.mode === undefined ? undefined : isSymlinkMode(info.mode);
 	const mtime = dateFrom(info.modifiedAt ?? info.modTime);
 
 	// omit size/mtime/isSymbolicLink the toolbox did not report — never fabricate
@@ -159,6 +172,7 @@ type RemoteFilesystemProvider = Pick<
 	| "stat"
 	| "lstat"
 	| "readdir"
+	| "readdirWithFileTypes"
 	| "exists"
 	| "mkdir"
 	| "rm"
@@ -206,6 +220,26 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 		},
 		readdir: async (path: string) =>
 			(await sandbox.fs.listFiles(path).catch(missing("scandir", path))).map((entry) => entry.name),
+		// Daytona's toolbox `listFiles` follows symlinks and omits symlink mode flags;
+		// GNU `find -printf "%y\t%f\0"` reports each entry's own type in one round trip.
+		readdirWithFileTypes: async (path: string) => {
+			const result = await run(["sh", "-c", readdirWithFileTypesScript, "_", path]);
+			if (result.exitCode === 2) throw enoent("scandir", path);
+			if (result.exitCode === 3) {
+				throw Object.assign(new Error(`ENOTDIR: not a directory, scandir '${path}'`), { code: "ENOTDIR" });
+			}
+			if (result.exitCode !== 0) {
+				throw new Error(`readdirWithFileTypes failed (${result.exitCode}): ${result.stdout.trim()}`);
+			}
+			const out: Array<SandboxFileSystem.DirEntry> = [];
+			for (const record of result.stdout.split("\0")) {
+				if (record === "") continue;
+				const tab = record.indexOf("\t");
+				if (tab === -1) continue;
+				out.push({ name: record.slice(tab + 1), kind: findTypeToKind(record.slice(0, tab)) });
+			}
+			return out;
+		},
 		// Only a genuine 404 means "absent". Auth, rate-limit, and transport
 		// failures propagate: a caller that deletes records on absence must not
 		// be told a path is gone because the API was briefly unreachable.

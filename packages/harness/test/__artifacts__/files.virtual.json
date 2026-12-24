@@ -1,0 +1,39 @@
+{
+	"plainList": [
+		{
+			"name": "app",
+			"kind": "directory"
+		},
+		{
+			"name": "node_modules",
+			"kind": "directory"
+		}
+	],
+	"plainFind": [
+		{
+			"path": "app/main.ts",
+			"kind": "file"
+		}
+	],
+	"memList": [
+		{
+			"name": "dev",
+			"kind": "directory"
+		},
+		{
+			"name": "src",
+			"kind": "directory"
+		},
+		{
+			"name": "tmp",
+			"kind": "directory"
+		}
+	],
+	"memRead": "hello virtual\n",
+	"memFind": [
+		{
+			"path": "src/virt.ts",
+			"kind": "file"
+		}
+	]
+}

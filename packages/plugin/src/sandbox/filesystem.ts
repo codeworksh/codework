@@ -51,6 +51,13 @@ export class FileSystemError extends Schema.TaggedError<FileSystemError>()("Sand
 	cause: Schema.optional(Schema.Defect()),
 }) {}
 
+export type DirEntryKind = "file" | "directory" | "symlink" | "other";
+
+export interface DirEntry {
+	readonly name: string;
+	readonly kind: DirEntryKind;
+}
+
 export interface FileStat {
 	readonly isFile: boolean;
 	readonly isDirectory: boolean;
@@ -131,6 +138,8 @@ export interface Provider {
 	readonly writeFile: (path: string, content: string | Uint8Array) => Promise<void>;
 	readonly stat: (path: string) => Promise<FileStat>;
 	readonly readdir: (path: string) => Promise<string[]>;
+	/** Optional: list entries with their own type (never follows symlinks). */
+	readonly readdirWithFileTypes?: (path: string) => Promise<ReadonlyArray<DirEntry>>;
 	readonly exists: (path: string) => Promise<boolean>;
 	readonly mkdir: (path: string, options?: { recursive?: boolean }) => Promise<void>;
 	readonly rm: (path: string, options?: RmOptions) => Promise<void>;
@@ -165,6 +174,8 @@ export interface Interface {
 	readonly writeFile: (path: string, content: string | Uint8Array) => Effect.Effect<void, FileSystemError>;
 	readonly stat: (path: string) => Effect.Effect<FileStat, FileSystemError>;
 	readonly readdir: (path: string) => Effect.Effect<string[], FileSystemError>;
+	/** List directory entries with their own type (never follows symlinks). */
+	readonly readdirWithFileTypes: (path: string) => Effect.Effect<ReadonlyArray<DirEntry>, FileSystemError>;
 	readonly exists: (path: string) => Effect.Effect<boolean, FileSystemError>;
 	readonly mkdir: (path: string, options?: { recursive?: boolean }) => Effect.Effect<void, FileSystemError>;
 	readonly rm: (path: string, options?: RmOptions) => Effect.Effect<void, FileSystemError | OperationUnsupportedError>;
@@ -256,6 +267,37 @@ export const fromProvider = (provider: Provider): Interface => {
 		readdir: Effect.fn("SandboxFileSystem.readdir")((path: string) =>
 			attempt("readdir", path, () => provider.readdir(path)),
 		),
+		readdirWithFileTypes: Effect.fn("SandboxFileSystem.readdirWithFileTypes")(function* (path: string) {
+			if (provider.readdirWithFileTypes !== undefined) {
+				return yield* attempt("readdirWithFileTypes", path, () => provider.readdirWithFileTypes!(path));
+			}
+			const names = yield* attempt("readdirWithFileTypes", path, () => provider.readdir(path));
+			const statEntry = provider.lstat ?? provider.stat;
+			const resolved = yield* Effect.forEach(
+				names,
+				(name) => {
+					const entryPath = posix.join(path, name);
+					return attempt("readdirWithFileTypes", entryPath, () => statEntry(entryPath)).pipe(
+						Effect.map((stats): DirEntry | undefined => ({
+							name,
+							kind: stats.isSymbolicLink
+								? "symlink"
+								: stats.isDirectory
+									? "directory"
+									: stats.isFile
+										? "file"
+										: "other",
+						})),
+						Effect.catchIf(
+							(error) => isNotFoundError(error.cause),
+							() => Effect.void,
+						),
+					);
+				},
+				{ concurrency: 16 },
+			);
+			return resolved.filter((entry): entry is DirEntry => entry !== undefined);
+		}),
 		// A backend that cannot answer fails; it does not report "absent". A
 		// caller acting on absence — deleting a record, say — must not be told
 		// the path is gone because a token expired or a request timed out.
@@ -296,6 +338,7 @@ export const withCwd = (fs: Interface, cwd: string): Interface => {
 		writeFile: (path, content) => fs.writeFile(at(path), content),
 		stat: (path) => fs.stat(at(path)),
 		readdir: (path) => fs.readdir(at(path)),
+		readdirWithFileTypes: (path) => fs.readdirWithFileTypes(at(path)),
 		exists: (path) => fs.exists(at(path)),
 		mkdir: (path, options) => fs.mkdir(at(path), options),
 		rm: (path, options) => fs.rm(at(path), options),

@@ -1,0 +1,38 @@
+{
+	"stoppedList": {
+		"ok": false,
+		"reason": "detached"
+	},
+	"stoppedFind": {
+		"ok": false,
+		"reason": "detached"
+	},
+	"providerAfterStoppedRead": "offline",
+	"heldAfterWake": true,
+	"linkEntry": {
+		"name": "readme-link.md",
+		"kind": "symlink"
+	},
+	"envEntry": {
+		"name": ".env",
+		"kind": "file",
+		"ignored": true
+	},
+	"emptyDirEntry": {
+		"name": "empty-dir",
+		"kind": "directory"
+	},
+	"wokenRead": "daytona-ok\n",
+	"wokenHomePath": "/home/daytona",
+	"wokenFind": [
+		{
+			"path": "from-daytona.txt",
+			"kind": "file"
+		}
+	],
+	"afterStopList": {
+		"ok": false,
+		"reason": "detached"
+	},
+	"recoveredEnv": "DAYTONA_SECRET=1\n"
+}

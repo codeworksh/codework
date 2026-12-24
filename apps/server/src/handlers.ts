@@ -4,6 +4,7 @@ import { Codework as Client } from "@codeworksh/widget/backend";
 import { Effect, Predicate, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import * as Changes from "./changes.ts";
+import * as Files from "./files.ts";
 import * as Cli from "./cli.ts";
 import { SessionID } from "@codeworksh/schema/ids";
 import * as Codework from "./codework.ts";
@@ -338,6 +339,11 @@ export const layer = Contract.Api.toLayer(
 			"changes.space": (input) =>
 				Changes.space(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"changes.diff": (input) => Changes.diff(input, sync.client(input.machineId)),
+			"files.list": (input) => Files.list(input, sync.client(input.machineId)),
+			"files.read": (input) => Files.read(input, sync.client(input.machineId)),
+			"files.stat": (input) => Files.stat(input, sync.client(input.machineId)),
+			"files.find": (input) => Files.find(input, sync.client(input.machineId)),
+			"files.wake": (input) => Files.wake(input, sync.client(input.machineId)),
 			"threads.list": (input) => Reads.threads(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"threads.line": (input) =>
 				migrator

@@ -9,6 +9,8 @@ export class DaemonCallError extends Schema.TaggedError<DaemonCallError>()("Daem
 		"invalid_output",
 		"failed",
 	]),
+	/** Optional plugin-specific machine-readable code (e.g. "not_found", "is_directory"). */
+	code: Schema.optional(Schema.String),
 	message: Schema.String,
 }) {}
 

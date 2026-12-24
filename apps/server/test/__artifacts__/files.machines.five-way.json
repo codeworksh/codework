@@ -1,0 +1,47 @@
+[
+	{
+		"name": "local",
+		"envIgnored": true,
+		"emptyNotIgnored": true,
+		"envContent": "MACHINE=local",
+		"markerContent": "hello from local",
+		"foundMarker": true,
+		"foundExcludesEnv": true
+	},
+	{
+		"name": "ubuntu",
+		"envIgnored": true,
+		"emptyNotIgnored": true,
+		"envContent": "MACHINE=ubuntu",
+		"markerContent": "hello from ubuntu",
+		"foundMarker": true,
+		"foundExcludesEnv": true
+	},
+	{
+		"name": "cw-a",
+		"envIgnored": true,
+		"emptyNotIgnored": true,
+		"envContent": "MACHINE=cw-a",
+		"markerContent": "hello from cw-a",
+		"foundMarker": true,
+		"foundExcludesEnv": true
+	},
+	{
+		"name": "cw-b",
+		"envIgnored": true,
+		"emptyNotIgnored": true,
+		"envContent": "MACHINE=cw-b",
+		"markerContent": "hello from cw-b",
+		"foundMarker": true,
+		"foundExcludesEnv": true
+	},
+	{
+		"name": "cw-c",
+		"envIgnored": true,
+		"emptyNotIgnored": true,
+		"envContent": "MACHINE=cw-c",
+		"markerContent": "hello from cw-c",
+		"foundMarker": true,
+		"foundExcludesEnv": true
+	}
+]

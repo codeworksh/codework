@@ -1,0 +1,88 @@
+{
+	"rootEntries": [
+		{
+			"name": ".git",
+			"kind": "directory",
+			"ignored": true
+		},
+		{
+			"name": "empty-dir",
+			"kind": "directory"
+		},
+		{
+			"name": "ignored-dir",
+			"kind": "directory",
+			"ignored": true
+		},
+		{
+			"name": "sub",
+			"kind": "directory"
+		},
+		{
+			"name": ".env",
+			"kind": "file",
+			"ignored": true
+		},
+		{
+			"name": "dangling-link.txt",
+			"kind": "symlink"
+		},
+		{
+			"name": "fresh-untracked.txt",
+			"kind": "file"
+		},
+		{
+			"name": "link-to-utf8.txt",
+			"kind": "symlink"
+		},
+		{
+			"name": "pipe.fifo",
+			"kind": "other"
+		}
+	],
+	"utf8Cut": {
+		"content": "héllo ",
+		"truncated": true
+	},
+	"binAuto": {
+		"binary": true,
+		"content": ""
+	},
+	"largePages": {
+		"p1Bytes": 1048576,
+		"p1Truncated": true,
+		"p2Bytes": 181424,
+		"p2Truncated": false
+	},
+	"errors": {
+		"nulErr": {
+			"ok": false,
+			"reason": "failed",
+			"code": "invalid_path"
+		},
+		"statDangling": {
+			"ok": false,
+			"reason": "failed",
+			"code": "not_found"
+		},
+		"readDirErr": {
+			"ok": false,
+			"reason": "failed",
+			"code": "is_directory"
+		},
+		"readFifoErr": {
+			"ok": false,
+			"reason": "failed",
+			"code": "not_a_file"
+		}
+	},
+	"findUnder": {
+		"matches": [
+			{
+				"path": "nested.ts",
+				"kind": "file"
+			}
+		],
+		"partial": false
+	}
+}

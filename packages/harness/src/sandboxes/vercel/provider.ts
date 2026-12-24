@@ -202,6 +202,7 @@ type RemoteFilesystemProvider = Pick<
 	| "stat"
 	| "lstat"
 	| "readdir"
+	| "readdirWithFileTypes"
 	| "exists"
 	| "mkdir"
 	| "rm"
@@ -231,6 +232,17 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options): RemoteFilesyste
 		// `withFileTypes` lists via `find`, which includes dotfiles (`.git` …);
 		// the bare `readdir` shells out to `ls -1` and would drop them.
 		readdir: async (path: string) => (await sandbox.fs.readdir(path, { withFileTypes: true })).map((e) => e.name),
+		readdirWithFileTypes: async (path: string) =>
+			(await sandbox.fs.readdir(path, { withFileTypes: true })).map((entry) => ({
+				name: entry.name,
+				kind: entry.isSymbolicLink()
+					? "symlink"
+					: entry.isDirectory()
+						? "directory"
+						: entry.isFile()
+							? "file"
+							: "other",
+			})),
 		exists: async (path: string) => {
 			try {
 				await sandbox.fs.stat(path);

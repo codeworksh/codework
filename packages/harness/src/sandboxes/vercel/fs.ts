@@ -47,6 +47,9 @@ export const make = (provider: Interface, options?: Options): SandboxFileSystem.
 		stat: (path) => provider.stat(resolve(path)),
 		...(provider.lstat === undefined ? {} : { lstat: (path: string) => provider.lstat!(resolve(path)) }),
 		readdir: (path) => provider.readdir(resolve(path)),
+		...(provider.readdirWithFileTypes === undefined
+			? {}
+			: { readdirWithFileTypes: (path: string) => provider.readdirWithFileTypes!(resolve(path)) }),
 		exists: (path) => provider.exists(resolve(path)),
 		mkdir: (path, mkdirOptions) => provider.mkdir(resolve(path), mkdirOptions),
 		// option validation happens in `fromProvider`, before any mutation

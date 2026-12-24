@@ -225,6 +225,8 @@ export const SpaceChanges = Schema.Struct({
 	head: Schema.optionalKey(Schema.String),
 	/** Absent on a detached HEAD. */
 	branch: Schema.optionalKey(Schema.String),
+	/** Space directory relative to the git work-tree root (trailing slash when non-empty; "" at root). */
+	prefix: Schema.optionalKey(Schema.String),
 	files: Schema.Array(ChangedFile),
 	reason: Schema.optionalKey(Schema.Literals(["not-a-repository", "git-missing", "failed"])),
 	message: Schema.optionalKey(Schema.String),
@@ -286,6 +288,72 @@ export type ChangesSpace = typeof ChangesSpace.Type;
  */
 export class ChangesError extends Schema.TaggedError<ChangesError>()("Server.ChangesError", {
 	reason: Schema.Literals(["unavailable", "detached", "failed"]),
+	message: Schema.String,
+}) {}
+
+export const FileEntryKind = Schema.Literals(["file", "directory", "symlink", "other"]);
+export type FileEntryKind = typeof FileEntryKind.Type;
+
+export const FilesErrorCode = Schema.Literals([
+	"not_found",
+	"not_a_directory",
+	"is_directory",
+	"not_a_file",
+	"permission_denied",
+	"invalid_path",
+]);
+export type FilesErrorCode = typeof FilesErrorCode.Type;
+
+export const FilesListEntry = Schema.Struct({
+	name: Schema.String,
+	kind: FileEntryKind,
+	ignored: Schema.optionalKey(Schema.Literal(true)),
+});
+export type FilesListEntry = typeof FilesListEntry.Type;
+
+export const FilesListOutput = Schema.Struct({
+	path: Schema.String,
+	entries: Schema.Array(FilesListEntry),
+	truncated: Schema.Boolean,
+});
+export type FilesListOutput = typeof FilesListOutput.Type;
+
+export const FilesReadOutput = Schema.Struct({
+	path: Schema.String,
+	encoding: Schema.Literals(["utf8", "base64"]),
+	content: Schema.String,
+	size: Schema.optionalKey(Schema.Int),
+	mtime: Schema.optionalKey(Schema.Int),
+	mime: Schema.String,
+	binary: Schema.Boolean,
+	truncated: Schema.Boolean,
+});
+export type FilesReadOutput = typeof FilesReadOutput.Type;
+
+export const FilesStatOutput = Schema.Struct({
+	path: Schema.String,
+	kind: FileEntryKind,
+	size: Schema.optionalKey(Schema.Int),
+	mtime: Schema.optionalKey(Schema.Int),
+	mime: Schema.optionalKey(Schema.String),
+});
+export type FilesStatOutput = typeof FilesStatOutput.Type;
+
+export const FilesFindMatch = Schema.Struct({
+	path: Schema.String,
+	kind: Schema.Literals(["file", "directory"]),
+});
+export type FilesFindMatch = typeof FilesFindMatch.Type;
+
+export const FilesFindOutput = Schema.Struct({
+	matches: Schema.Array(FilesFindMatch),
+	partial: Schema.Boolean,
+});
+export type FilesFindOutput = typeof FilesFindOutput.Type;
+
+export class FilesError extends Schema.TaggedError<FilesError>()("Server.FilesError", {
+	reason: Schema.Literals(["unavailable", "detached", "failed"]),
+	code: Schema.optionalKey(FilesErrorCode),
 	message: Schema.String,
 }) {}
 
@@ -1129,6 +1197,61 @@ export const Api = RpcGroup.make(
 		},
 		success: SpaceDiff,
 		error: Schema.Union([CodeworkUnavailable, ChangesError]),
+	}),
+	/** Live directory listing in a space's env/sandbox; never wakes a stopped sandbox. */
+	Rpc.make("files.list", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+			path: Schema.optionalKey(Schema.String),
+		},
+		success: FilesListOutput,
+		error: Schema.Union([CodeworkUnavailable, FilesError]),
+	}),
+	/** Bounded text or base64 file read in a space's env/sandbox; never wakes a stopped sandbox. */
+	Rpc.make("files.read", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+			path: Schema.String,
+			offset: Schema.optionalKey(Schema.Int),
+			maxBytes: Schema.optionalKey(Schema.Int),
+			encoding: Schema.optionalKey(Schema.Literals(["auto", "utf8", "base64"])),
+		},
+		success: FilesReadOutput,
+		error: Schema.Union([CodeworkUnavailable, FilesError]),
+	}),
+	/** Stat a path (follows symlinks) in a space's env/sandbox; never wakes a stopped sandbox. */
+	Rpc.make("files.stat", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+			path: Schema.String,
+		},
+		success: FilesStatOutput,
+		error: Schema.Union([CodeworkUnavailable, FilesError]),
+	}),
+	/** Fuzzy path search over the lazy space index; never wakes a stopped sandbox. */
+	Rpc.make("files.find", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+			query: Schema.String,
+			under: Schema.optionalKey(Schema.String),
+			kind: Schema.optionalKey(Schema.Literals(["file", "directory"])),
+			limit: Schema.optionalKey(Schema.Int),
+		},
+		success: FilesFindOutput,
+		error: Schema.Union([CodeworkUnavailable, FilesError]),
+	}),
+	/** Wake a space's sandbox if needed and open a browse hold so subsequent files.* reads succeed. */
+	Rpc.make("files.wake", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+		},
+		success: Schema.Void,
+		error: Schema.Union([CodeworkUnavailable, FilesError]),
 	}),
 	Rpc.make("sidebar.list", {
 		payload: { machines: Schema.Literals(["default", "all"]) },

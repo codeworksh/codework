@@ -1,0 +1,13 @@
+{
+	"huge20mbP1Bytes": 1048576,
+	"huge20mbP2Bytes": 1048576,
+	"binAuto": {
+		"binary": true,
+		"contentLen": 0,
+		"size": 8388608
+	},
+	"binB64P1Bytes": 4194304,
+	"binB64P2Bytes": 4194304,
+	"concurrentLargeReads": 16,
+	"allCappedAt1MiB": true
+}

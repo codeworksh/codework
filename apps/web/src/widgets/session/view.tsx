@@ -36,6 +36,7 @@ import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
 import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
+import { filesTargetAtom } from "../files/data";
 import { Message } from "./message";
 import { Queue } from "./queue";
 import { buildWorktreeRecoveryAlert } from "./recovery";
@@ -723,10 +724,19 @@ function Conversation({
 	const skills = useSpaceSkills(machineId, projectId, spaceId);
 	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
+	const setFilesTarget = useAtomSet(filesTargetAtom(threadKey(thread)));
 	const setInspectedSkill = useAtomSet(inspectedSkillAtom(threadKey(thread)));
+	const directory = run?.info.directory;
 	useEffect(() => {
-		if (machineId !== undefined && spaceId !== undefined) setChanges(changesAddress(machineId, spaceId));
-	}, [machineId, spaceId, setChanges]);
+		if (machineId !== undefined && spaceId !== undefined) {
+			setChanges(changesAddress(machineId, spaceId));
+			setFilesTarget({
+				machineId,
+				spaceId,
+				...(directory === undefined ? {} : { directory }),
+			});
+		}
+	}, [machineId, spaceId, directory, setChanges, setFilesTarget]);
 	const outcome = `${run?.info.runState}|${failure?.kind ?? ""}|${failure?.message ?? ""}`;
 	const [seenOutcome, setSeenOutcome] = useState(outcome);
 	if (outcome !== seenOutcome) {

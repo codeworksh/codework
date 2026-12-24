@@ -1084,6 +1084,7 @@ export const layer = Contract.Api.toLayer(
 			"connections.oauth.deviceStart": (input) => connectors.deviceStart(input),
 			"connections.oauth.devicePoll": ({ state }) => connectors.devicePoll(state),
 			"daemon.call": (input) => daemons.call(input),
+			"daemon.wake": ({ spaceId }) => daemons.wake(spaceId),
 		});
 	}),
 );

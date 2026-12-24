@@ -89,6 +89,7 @@
 		"@platformatic/vfs": "^0.4.0",
 		"@silvia-odwyer/photon-node": "0.3.4",
 		"diff": "9.0.0",
+		"fuzzysort": "^4.1.0",
 		"ignore": "7.0.8",
 		"jsonc-parser": "3.3.1",
 		"just-bash": "^3.4.2",
