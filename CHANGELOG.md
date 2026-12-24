@@ -6,6 +6,44 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.11.0] - 2026-12-24
+
+### Added
+
+- Added the read-only **Files** explorer widget dockable in right and bottom panels with `@pierre/trees`, interactive full-path breadcrumbs, Copy Path, SSH-like path navigation (`~`, `/`, `..`, `-`, `.`) with Back to cwd reset, unified `files.find` search, and pill open-file tabs with single-click preview and double-click pinning.
+- Added lazy-loaded read-only file previews across code/text (shared `@pierre/diffs` worker pool and virtualizer), images and SVGs (Preview/Source + zoom), Markdown, CSV/TSV tables, Mermaid diagrams, sandboxed HTML, Jupyter notebooks (`.ipynb`), RTF, PDF (`pdfjs-dist` canvas + DPR scaling + zoom), audio, video, fonts, archives (`.zip`, `.jar`, `.tar`, `.gz`, `.tgz` with inline entry preview), SQLite databases (`sql.js` paginated grid), and Office/eBooks (`.docx`, `.odt`, `.xlsx`, `.ods`, `.pptx`, `.odp`, `.epub`).
+- Added `files.list`, `files.read`, `files.find`, `files.stat`, and `files.wake` app-server RPC endpoints proxying across local and paired hosts.
+
+### Fixed
+
+- Bundled workspace `@codeworksh/schema` modules into the packaged desktop server and added CI bundle verification before release.
+- Reordered titlebar panel toggles (bottom then right), kept static toggle icons, and removed duplicate close buttons inside opened panels.
+
+## [@codeworksh/cli@0.15.0] - 2026-12-24
+
+### Added
+
+- Wired the `daemon.wake` Host RPC handler so clients can wake detached remote sandboxes for file browsing alongside updated `@codeworksh/harness` and `@codeworksh/schema`.
+
+## [@codeworksh/harness@0.15.0] - 2026-12-24
+
+### Added
+
+- Added the read-only `codework:files` space daemon (`files.list`, `files.read`, `files.find`, `files.stat`) with SSH-like arbitrary path traversal, symlink resolution, and support across local, virtual, Daytona, and Vercel sandboxes.
+- Added generation-tracked single-flight `daemon.wake` and 5-minute idle browse holds in `DaemonHost` so remote sandboxes wake on demand without timer clobbering or split-brain holds and recover cleanly after stop or auto-stop.
+
+## [@codeworksh/plugin@0.10.0] - 2026-12-24
+
+### Added
+
+- Extended `SandboxFilesystem` with `lstat`, `readlink`, `realpath`, and `homeDir` for sandbox-agnostic file exploration and symlink handling.
+
+## [@codeworksh/schema@0.6.0] - 2026-12-24
+
+### Added
+
+- Added `daemon.wake` to `@codeworksh/schema/host` and `DaemonWake` schema definitions in `@codeworksh/schema/daemon`.
+
 ## [@codeworksh/desktop@0.10.1] - 2026-12-24
 
 ### Fixed
