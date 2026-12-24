@@ -20,7 +20,6 @@ const codexToken = (): string | undefined => {
 		const login = JSON.parse(readFileSync(join(homedir(), ".codework", "aikit", "auth.json"), "utf8"))[
 			"openai-codex"
 		];
-		// @effect-diagnostics-next-line globalDate:off -- module setup, outside any Effect.
 		return typeof login?.access === "string" && login.expires > Date.now() + 10 * 60_000 ? login.access : undefined;
 	} catch {
 		return undefined;

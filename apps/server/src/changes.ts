@@ -9,8 +9,8 @@ import {
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { Codework } from "./codework.ts";
-import { Reads } from "./reads.ts";
+import * as Codework from "./codework.ts";
+import * as Reads from "./reads.ts";
 
 // The daemon's Status event as it came: its `spaceId` is dropped, being the row's key.
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(SpaceChanges));
@@ -130,5 +130,3 @@ export const diff = Effect.fn("Changes.diff")(function* (
 		Effect.mapError((error) => new ChangesError({ reason: "failed", message: error.message })),
 	);
 });
-
-export * as Changes from "./changes.ts";

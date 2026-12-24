@@ -13,12 +13,14 @@ import {
 	SubscriptionRef,
 } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
-import { Event } from "./event.ts";
-import { Kv } from "./kv.ts";
+import * as Event from "./event.ts";
+import * as Kv from "./kv.ts";
 
 const KV_PACKAGE = "migrator";
 const SESSION_PAGE_SIZE = 200;
 const STATUS_BROADCAST_INTERVAL_MS = 150;
+
+export type DataMigrationError = SqlError.SqlError | Schema.SchemaError | Error;
 
 export interface SessionDataMigration {
 	readonly kind: "session";
@@ -34,7 +36,7 @@ export interface SessionDataMigration {
 		now: number,
 	) => Effect.Effect<void, SqlError.SqlError>;
 	/** Migrates one session inside a single SQLite transaction. Must be idempotent. */
-	readonly migrateSession: (sessionId: string, sql: SqlClient.SqlClient) => Effect.Effect<void, unknown>;
+	readonly migrateSession: (sessionId: string, sql: SqlClient.SqlClient) => Effect.Effect<void, DataMigrationError>;
 }
 
 export interface GlobalDataMigration {
@@ -48,7 +50,7 @@ export interface GlobalDataMigration {
 		cursor: string | null,
 		batchSize: number,
 		sql: SqlClient.SqlClient,
-	) => Effect.Effect<{ readonly nextCursor: string | null; readonly processed: number }, unknown>;
+	) => Effect.Effect<{ readonly nextCursor: string | null; readonly processed: number }, DataMigrationError>;
 }
 
 export type DataMigration = SessionDataMigration | GlobalDataMigration;
@@ -612,5 +614,3 @@ export const layer = (tasks: ReadonlyArray<DataMigration> = defaultMigrations) =
 			});
 		}),
 	);
-
-export * as Migrator from "./migrator.ts";

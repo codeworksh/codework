@@ -139,5 +139,3 @@ export const handlers = Effect.gen(function* () {
 		}),
 	};
 });
-
-export * as Tabs from "./tabs.ts";

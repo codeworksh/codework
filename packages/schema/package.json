@@ -235,10 +235,10 @@
 	},
 	"devDependencies": {
 		"bumpp": "^12.3.0",
-		"effect": "4.0.5",
+		"effect": "catalog:",
 		"typescript": "catalog:"
 	},
 	"peerDependencies": {
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	}
 }

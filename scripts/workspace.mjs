@@ -4,6 +4,25 @@ import { fileURLToPath } from "node:url";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+export function catalogVersions() {
+	const text = readFileSync(resolve(repoRoot, "pnpm-workspace.yaml"), "utf8");
+	const entries = new Map();
+	let inCatalog = false;
+	for (const line of text.split(/\r?\n/)) {
+		if (/^catalog:\s*$/.test(line)) {
+			inCatalog = true;
+			continue;
+		}
+		if (!inCatalog) continue;
+		if (/^\S/.test(line)) break;
+		const trimmed = line.trim();
+		if (!trimmed || trimmed.startsWith("#")) continue;
+		const match = /^["']?([^"':\s]+)["']?:\s*["']?([^"'\s#]+)["']?/.exec(trimmed);
+		if (match) entries.set(match[1], match[2]);
+	}
+	return entries;
+}
+
 export function workspaceDependencies(manifest) {
 	return Object.entries({ ...manifest.dependencies, ...manifest.peerDependencies, ...manifest.optionalDependencies })
 		.filter(([, range]) => typeof range === "string" && range.startsWith("workspace:"))

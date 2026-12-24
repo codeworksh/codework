@@ -24,8 +24,8 @@ import { createCopilotFetch, type GitHubCopilotApiKey } from "./copilot-fetch.ts
 import { withCopilotReasoning } from "./copilot-reasoning.ts";
 import type { GitHubCopilotInteractionType } from "./copilot-headers.ts";
 
-export const GITHUB_COPILOT_DEFAULT_BASE_URL = "https://api.githubcopilot.com";
-export const GITHUB_COPILOT_PROVIDER_NAME = "github-copilot";
+const GITHUB_COPILOT_DEFAULT_BASE_URL = "https://api.githubcopilot.com";
+const GITHUB_COPILOT_PROVIDER_NAME = "github-copilot";
 
 const PLACEHOLDER_API_KEY = "github-copilot";
 

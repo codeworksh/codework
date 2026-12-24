@@ -2,8 +2,8 @@
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Cause, Clock, Context, Effect, Exit, Layer, Predicate, Schedule, Schema, Scope, String as Str } from "effect";
 import { SqlClient } from "effect/sql";
-import { Backup } from "./backup.ts";
-import { Migrations } from "./migrations.ts";
+import * as Backup from "./backup.ts";
+import * as Migrations from "./migrations.ts";
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
 const WAL_BUSY_TIMEOUT_MS = 5000;
@@ -32,18 +32,29 @@ export interface LayerOptions {
 	readonly keepBackups?: number;
 }
 
+const encodeMigrationProgress = Schema.encodeEffect(
+	Schema.fromJsonString(
+		Schema.Struct({
+			type: Schema.Literal("migration"),
+			current: Schema.Int,
+			total: Schema.Int,
+			id: Schema.Int,
+			name: Schema.String,
+		}),
+	),
+);
+
 const emitMigrationProgress = (progress: Migrations.MigrationProgress) =>
-	Effect.sync(() => {
-		process.stdout.write(
-			`${JSON.stringify({
-				type: "migration",
-				current: progress.current,
-				total: progress.total,
-				id: progress.id,
-				name: `${progress.id}_${progress.name}`,
-			})}\n`,
-		);
-	});
+	encodeMigrationProgress({
+		type: "migration",
+		current: progress.current,
+		total: progress.total,
+		id: progress.id,
+		name: `${progress.id}_${progress.name}`,
+	}).pipe(
+		Effect.orDie,
+		Effect.flatMap((line) => Effect.sync(() => void process.stdout.write(`${line}\n`))),
+	);
 
 const enableWalWithRetry = (sql: SqlClient.SqlClient) =>
 	Effect.gen(function* () {
@@ -270,5 +281,3 @@ export const layer = (filename: string, options: LayerOptions = {}): Layer.Layer
 		}),
 	);
 };
-
-export * as Db from "./db.ts";

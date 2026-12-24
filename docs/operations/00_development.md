@@ -71,6 +71,6 @@ vp run dev:desktop
 
 ## Checks
 
-- `vp run verify` is CI's gate: `vp check` (format and type-aware lint) over packages, scripts, `.github` and infra, package typechecks, then knip. `vp fmt` formats.
+- `vp run verify` is CI's gate: `vp check` (format and type-aware lint) over packages, scripts, `.github` and infra, package typechecks, then `vp run knip:check` (one cached Knip pass over every workspace). `vp fmt` formats.
 - For focused iteration: `vp check <paths>`, `vp run --filter <pkg> typecheck`, `vp run knip:check`.
 - `vp test` runs the tests in the current directory. See [testing](../internals/13_testing.md) for what each suite runs.

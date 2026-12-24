@@ -17,7 +17,7 @@ import {
 	type ThreadStatus,
 } from "@codeworksh/contract";
 import { HistoryEntry, Part, QueuedPrompt, RunError, UNTITLED } from "@codeworksh/widget/codework";
-import { Servers } from "./servers.ts";
+import * as Servers from "./servers.ts";
 
 /*
  * What the UI reads from app.db: the sidebar and a thread's line. Neither calls CodeWork, so both
@@ -242,7 +242,7 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 	`;
 	const titleOf = titles(rows);
 	const listed = yield* Effect.forEach(rows, (row) =>
-		Effect.gen(function* (): Effect.fn.Return<ListedThread, unknown, never> {
+		Effect.gen(function* () {
 			return {
 				id: row.id,
 				sessionId: row.sessionId,
@@ -260,7 +260,7 @@ export const threads = Effect.fn("Reads.threads")(function* ({ by }: { readonly 
 				ordering: row.ordering,
 				color: row.color,
 				updatedAt: row.updatedAt,
-			};
+			} satisfies ListedThread;
 		}),
 	);
 	const lists: Array<ThreadList> =
@@ -512,5 +512,3 @@ export const spaces = Effect.fn("Reads.spaces")(function* ({
 		ORDER BY kind <> 'primary', location
 	`;
 }, Effect.orDie);
-
-export * as Reads from "./reads.ts";

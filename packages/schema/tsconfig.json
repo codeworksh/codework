@@ -1,5 +1,5 @@
 {
-	"extends": "../../tsconfig.json",
+	"extends": "../../tsconfig.effect.json",
 	"compilerOptions": {
 		"lib": ["ES2023", "DOM"],
 		"tsBuildInfoFile": "../../.cache/typescript/schema.tsbuildinfo"

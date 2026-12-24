@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import {
 	type MetricsHour,
@@ -9,7 +9,7 @@ import {
 	type MetricsUsage,
 } from "@codeworksh/contract";
 import { edges, UNTITLED } from "@codeworksh/widget/codework";
-import { Reads } from "./reads.ts";
+import * as Reads from "./reads.ts";
 
 /*
  * The Metrics page's reads, from the mirrored usage rollup. SQL sums each UTC hour over threads and
@@ -30,10 +30,13 @@ interface Scope {
 /** A day's UTC midnight; a malformed or impossible day (`2026-02-30`) is refused. */
 const midnight = (day: string) => {
 	const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-	const at = parts === null ? Number.NaN : Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
-	return Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== day
+	const utc =
+		parts === null
+			? Option.none()
+			: DateTime.make(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
+	return Option.isNone(utc) || DateTime.formatIsoDateUtc(utc.value) !== day
 		? Effect.fail(new MetricsError({ message: `"${day}" is not a day: expected YYYY-MM-DD.` }))
-		: Effect.succeed(at);
+		: Effect.succeed(DateTime.toEpochMillis(utc.value));
 };
 
 /** Each UTC hour's local day and hour in `zone`; each hour is formatted once. */
@@ -332,5 +335,3 @@ export const hours = Effect.fn("Metrics.hours")(function* (request: Scope & { re
 		return ordered(hours);
 	}).pipe(Effect.orDie);
 });
-
-export * as Metrics from "./metrics.ts";

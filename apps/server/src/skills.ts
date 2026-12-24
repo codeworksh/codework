@@ -2,7 +2,7 @@ import { type CodeworkUnavailable, SpaceSkill, type SpaceSkills } from "@codewor
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Codework } from "@codeworksh/widget/backend";
-import { Reads } from "./reads.ts";
+import * as Reads from "./reads.ts";
 
 const Stored = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(SpaceSkill) }));
 const decode = Schema.decodeUnknownOption(Stored);
@@ -51,5 +51,3 @@ export const list = Effect.fn("Skills.list")(function* (
 		};
 	});
 });
-
-export * as Skills from "./skills.ts";

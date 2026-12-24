@@ -7,11 +7,11 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Client from "../../../../packages/codework/src/server/client.ts";
-import { Pairing } from "../../src/pairing.ts";
+import * as Pairing from "../../src/pairing.ts";
 
 const scripts = fileURLToPath(new URL(".", import.meta.url));
 /** The checkout under test: each machine's setup copies it from here through the Mac mount. */
-export const checkout = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
+const checkout = fileURLToPath(new URL("../../../../", import.meta.url)).replace(/\/$/, "");
 
 export const available = spawnSync("which", ["orb"]).status === 0;
 

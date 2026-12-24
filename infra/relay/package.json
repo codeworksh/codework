@@ -14,9 +14,9 @@
 	"dependencies": {
 		"@clerk/backend": "3.27.0",
 		"@codeworksh/schema": "workspace:*",
-		"@effect/platform-node": "4.0.5",
-		"@effect/sql-libsql": "4.0.5",
-		"effect": "4.0.5",
+		"@effect/platform-node": "catalog:",
+		"@effect/sql-libsql": "catalog:",
+		"effect": "catalog:",
 		"uuidv7": "^1.2.1"
 	},
 	"devDependencies": {

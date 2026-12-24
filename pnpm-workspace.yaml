@@ -9,8 +9,15 @@ packages:
 # Effect TS-Go only ships patch artifacts for specific TypeScript versions.
 # Keep these versions aligned and bump them together.
 catalog:
+   "@effect/atom-react": 4.0.5
+   "@effect/platform-bun": 4.0.5
+   "@effect/platform-node": 4.0.5
+   "@effect/platform-node-shared": 4.0.5
+   "@effect/sql-libsql": 4.0.5
+   "@effect/sql-sqlite-node": 4.0.5
    "@effect/tsgo": 0.45.0
    "@types/node": ^26.5.1
+   effect: 4.0.5
    typescript: 7.0.2
    # `vite` resolves to the Vite+ core so plugins (e.g. @vitejs/plugin-react)
    # build against the same toolchain that `vp` runs.
@@ -39,6 +46,7 @@ allowBuilds:
 patchedDependencies:
    "@legendapp/list@3.3.5": patches/@legendapp__list@3.3.5.patch
    dbus-next@0.10.2: patches/dbus-next@0.10.2.patch
+   knip@6.53.0: patches/knip@6.53.0.patch
 
 # just-bash pins `run` exactly; the harness uses a newer one, and the binary unpacks one copy.
 # The dbus-next patch drops optional native usocket; pnpm resolves from the registry manifest, so cut the edge here too.

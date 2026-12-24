@@ -13,11 +13,11 @@ export type Principal =
 	/** A workspace member admitted via Relay: read-only allowlisted RPCs only. */
 	| { readonly kind: "actor"; readonly actor: ActorRef; readonly name: string | null };
 
-export class Current extends Context.Service<Current, Principal>()("@codeworksh/cli/server/principal/Current") {}
+export class Current extends Context.Service<Current, Principal>()("@codeworksh/schema/host/principal/Current") {}
 
 /** Server-assigned per-connection key injected by the door; never spoofable by clients. */
 export class ConnectionKey extends Context.Service<ConnectionKey, string>()(
-	"@codeworksh/cli/server/principal/ConnectionKey",
+	"@codeworksh/schema/host/principal/ConnectionKey",
 ) {}
 
 export class Unauthorized extends Schema.TaggedError<Unauthorized>()("Server.Unauthorized", {

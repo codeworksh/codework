@@ -1,5 +1,5 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- SQLite backup and restore operate directly on database files and fsync handles. */
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import * as fs from "node:fs";
 import path from "node:path";
 
@@ -38,6 +38,30 @@ export interface UpgradeBaseline {
 	readonly fromHead: number;
 	readonly backupDir: string;
 }
+
+const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const BaselinePayload = Schema.Struct({
+	fromHead: Schema.Int,
+	backupDir: Schema.NonEmptyString,
+});
+const decodeBaselinePayload = Schema.decodeUnknownOption(BaselinePayload);
+const encodeBaselineMarker = Schema.encodeEffect(
+	Schema.fromJsonString(
+		Schema.Struct({
+			version: Schema.Literal(1),
+			fromHead: Schema.Int,
+			backupDir: Schema.NonEmptyString,
+		}),
+	),
+);
+const encodeRestoreMarker = Schema.encodeEffect(
+	Schema.fromJsonString(
+		Schema.Struct({
+			version: Schema.Literal(1),
+			backupDir: Schema.NonEmptyString,
+		}),
+	),
+);
 
 const errnoCode = (error: unknown): string | undefined =>
 	typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
@@ -239,29 +263,24 @@ export const snapshot = Effect.fn("Backup.snapshot")(function* (dbPath: string, 
 export const readUpgradeBaseline = Effect.fn("Backup.readUpgradeBaseline")(function* (
 	backupRoot: string,
 ): Effect.fn.Return<UpgradeBaseline | undefined, BackupError> {
-	return yield* Effect.tryPromise({
+	const raw = yield* Effect.tryPromise({
 		try: async () => {
 			const file = path.join(backupRoot, BASELINE_MARKER);
 			if (!(await exists(file))) return undefined;
-			const raw = await fs.promises.readFile(file, "utf8");
-			const parsed: unknown = JSON.parse(raw);
-			if (
-				typeof parsed !== "object" ||
-				parsed === null ||
-				!("fromHead" in parsed) ||
-				!("backupDir" in parsed) ||
-				typeof parsed.fromHead !== "number" ||
-				!Number.isInteger(parsed.fromHead) ||
-				typeof parsed.backupDir !== "string" ||
-				parsed.backupDir.length === 0
-			) {
-				return undefined;
-			}
-			if (!(await exists(backupFile(parsed.backupDir, "")))) return undefined;
-			return { fromHead: parsed.fromHead, backupDir: parsed.backupDir };
+			return await fs.promises.readFile(file, "utf8");
 		},
 		catch: toBackupError("baseline"),
 	});
+	if (raw === undefined) return undefined;
+	const parsed = yield* decodeUnknownJson(raw).pipe(Effect.mapError(toBackupError("baseline")));
+	const baseline = Option.getOrUndefined(decodeBaselinePayload(parsed));
+	if (baseline === undefined) return undefined;
+	const present = yield* Effect.tryPromise({
+		try: () => exists(backupFile(baseline.backupDir, "")),
+		catch: toBackupError("baseline"),
+	});
+	if (!present) return undefined;
+	return baseline;
 });
 
 /** Records the pre-upgrade baseline snapshot until the target schema head completes cleanly. */
@@ -269,14 +288,16 @@ export const writeUpgradeBaseline = Effect.fn("Backup.writeUpgradeBaseline")(fun
 	backupRoot: string,
 	baseline: UpgradeBaseline,
 ) {
+	const content = yield* encodeBaselineMarker({
+		version: 1,
+		fromHead: baseline.fromHead,
+		backupDir: baseline.backupDir,
+	}).pipe(Effect.mapError(toBackupError("baseline")));
 	yield* Effect.uninterruptible(
 		Effect.tryPromise({
 			try: async () => {
 				await fs.promises.mkdir(backupRoot, { recursive: true, mode: 0o700 });
-				await writeFileAtomic(
-					path.join(backupRoot, BASELINE_MARKER),
-					JSON.stringify({ version: 1, fromHead: baseline.fromHead, backupDir: baseline.backupDir }),
-				);
+				await writeFileAtomic(path.join(backupRoot, BASELINE_MARKER), content);
 			},
 			catch: toBackupError("baseline"),
 		}),
@@ -299,13 +320,16 @@ export const restore = Effect.fn("Backup.restore")(function* (dbPath: string, ba
 		Effect.gen(function* () {
 			if (!(yield* Effect.promise(() => exists(backupDir)))) return false;
 
+			const markerContent = yield* encodeRestoreMarker({ version: 1, backupDir }).pipe(
+				Effect.mapError(toBackupError("restore")),
+			);
 			yield* Effect.tryPromise({
 				try: async () => {
 					if (!(await exists(backupFile(backupDir, "")))) {
 						throw new Error(`Backup at ${backupDir} is missing its database file.`);
 					}
 					const marker = path.join(backupDir, RESTORE_MARKER);
-					await writeFileAtomic(marker, JSON.stringify({ version: 1, backupDir }));
+					await writeFileAtomic(marker, markerContent);
 
 					const resolved = await fs.promises.realpath(dbPath).catch(() => dbPath);
 					// Clear live journal/WAL/SHM first so stale post-migration frames cannot pair with the restored DB.
@@ -410,5 +434,3 @@ export const pruneOld = Effect.fn("Backup.pruneOld")(function* (backupRoot: stri
 		}
 	});
 });
-
-export * as Backup from "./backup.ts";

@@ -7,7 +7,7 @@ import { FetchHttpClient } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { Socket } from "effect/socket";
 import loadBinding from "./iroh-binding.ts";
-import { Kv } from "./kv.ts";
+import * as Kv from "./kv.ts";
 
 const ALPN_BYTES = Array.from(new TextEncoder().encode(Wire.ALPN));
 const CHUNK = 64 * 1024;
@@ -510,5 +510,3 @@ export const layer = <R = never>(deviceKey: Jws.PrivateKey, relays?: RelaySource
 			});
 		}),
 	);
-
-export * as Iroh from "./iroh.ts";

@@ -20,10 +20,10 @@ import {
 import { SqlClient } from "effect/sql";
 import type { Publish } from "@codeworksh/widget/event";
 import { CodeworkUnavailable, SyncError, type SyncThread, type ThreadLine, syncTopics } from "@codeworksh/contract";
-import { Codework } from "./codework.ts";
-import { Event } from "./event.ts";
-import { Mirror } from "./mirror.ts";
-import { Servers } from "./servers.ts";
+import * as Codework from "./codework.ts";
+import * as Event from "./event.ts";
+import * as Mirror from "./mirror.ts";
+import * as Servers from "./servers.ts";
 
 type Connection = typeof Client.Service;
 
@@ -33,11 +33,8 @@ const daemonTypes = ["plugin.git.status", "plugin.skills.list"];
 const decodePoint = Schema.decodeUnknownOption(Schema.Struct({ spaceId: Schema.String, observedAt: Schema.Number }));
 const DataText = Schema.fromJsonString(Schema.Unknown);
 type IndexSynced = Extract<Wire.IndexItem, { _tag: "Synced" }>;
-type IndexRow = Exclude<Wire.IndexItem, IndexSynced>;
 type ThreadSynced = Extract<Wire.ThreadItem, { _tag: "Synced" }>;
-type ThreadRow = Exclude<Wire.ThreadItem, ThreadSynced>;
 type UsageSynced = Extract<Wire.UsageItem, { _tag: "Synced" }>;
-type UsageRow = Exclude<Wire.UsageItem, UsageSynced>;
 
 /** The RPC server's answer to a call it has no handler for: a server older than `usage.sync`. */
 const unserved = (cause: Cause.Cause<unknown>) =>
@@ -104,20 +101,20 @@ const routeOf = (row: Servers.Row, accountId: string | null) =>
  * Runs `apply` on each batch up to its `Synced`, in order; `onItem` sees every other item as it
  * arrives and says whether the batch keeps it.
  */
-const batches = <R, S>(
-	stream: Stream.Stream<R | S, unknown>,
-	isSynced: (item: R | S) => item is S,
-	onItem: (item: R) => Effect.Effect<boolean>,
-	apply: (rows: ReadonlyArray<R>, synced: S) => Effect.Effect<void, unknown>,
+const batches = <Item, S extends Item, EStream, EApply>(
+	stream: Stream.Stream<Item, EStream>,
+	isSynced: (item: Item) => item is S,
+	onItem: (item: Exclude<Item, S>) => Effect.Effect<boolean>,
+	apply: (rows: ReadonlyArray<Exclude<Item, S>>, synced: S) => Effect.Effect<void, EApply>,
 ) =>
 	Effect.suspend(() => {
-		let rows: Array<R> = [];
+		let rows: Array<Exclude<Item, S>> = [];
 		return stream.pipe(
 			Stream.runForEach((item) => {
 				if (!isSynced(item))
-					return onItem(item).pipe(
+					return onItem(item as Exclude<Item, S>).pipe(
 						Effect.map((keep) => {
-							if (keep) rows.push(item);
+							if (keep) rows.push(item as Exclude<Item, S>);
 						}),
 					);
 				const batch = rows;
@@ -151,8 +148,8 @@ export const layer = Layer.effect(
 
 		// Each batch in one transaction, foreign keys checked at its commit: rows arrive in revision
 		// order, so a session can come before the latest version of its space.
-		const transact = (
-			body: (append: (input: Publish) => Effect.Effect<void>) => Effect.Effect<void, unknown, SqlClient.SqlClient>,
+		const transact = <E>(
+			body: (append: (input: Publish) => Effect.Effect<void>) => Effect.Effect<void, E, SqlClient.SqlClient>,
 		) =>
 			events.transact((append) =>
 				sql`PRAGMA defer_foreign_keys = ON`.pipe(
@@ -272,13 +269,13 @@ export const layer = Layer.effect(
 				// A first open is the thread's line as the store has it now, so its first batch replaces the
 				// thread's own detail: after a restored store, entries of the lost line would hold its seqs.
 				let first = row.cursor === null;
-				yield* batches<ThreadRow, ThreadSynced>(
+				yield* batches(
 					live.client("thread.sync", {
 						sessionId: SessionID.make(sessionId),
 						threadId: ThreadID.make(threadId),
 						...(row.cursor === null ? {} : { after: row.cursor }),
 					}),
-					(item) => item._tag === "Synced",
+					(item): item is ThreadSynced => item._tag === "Synced",
 					(item) =>
 						item._tag === "Delta"
 							? fold(threadId, item.delta).pipe(Effect.as(false))
@@ -458,12 +455,12 @@ export const layer = Layer.effect(
 				);
 				const daemons = yield* FiberHandle.make<never>();
 				let following = false;
-				yield* batches<IndexRow, IndexSynced>(
+				yield* batches(
 					client("index.sync", {
 						after: resumed ? machine.cursor : 0,
 						...(resumed && machine.boot !== null ? { boot: machine.boot } : {}),
 					}),
-					(item) => item._tag === "Synced",
+					(item): item is IndexSynced => item._tag === "Synced",
 					() => Effect.succeed(true),
 					(rows, synced) =>
 						Effect.gen(function* () {
@@ -525,12 +522,12 @@ export const layer = Layer.effect(
 				yield* unclaimed(machineId, info.storeId);
 				const resumed = info.storeId === machine.rollupStore && info.rev >= machine.rollup;
 				let whole = !resumed;
-				yield* batches<UsageRow, UsageSynced>(
+				yield* batches(
 					client("usage.sync", {
 						after: resumed ? machine.rollup : 0,
 						...(resumed && machine.rollupBoot !== null ? { boot: machine.rollupBoot } : {}),
 					}),
-					(item) => item._tag === "Synced",
+					(item): item is UsageSynced => item._tag === "Synced",
 					() => Effect.succeed(true),
 					(rows, synced) =>
 						Effect.gen(function* () {
@@ -607,7 +604,7 @@ export const layer = Layer.effect(
 				);
 				yield* Effect.addFinalizer(() => servers.lost(row.id));
 				if (!isMember) yield* Effect.forkScoped(followUsage(row.id, client));
-				yield* connected(row, client).pipe(
+				return yield* connected(row, client).pipe(
 					Effect.catchCause((cause) =>
 						servers
 							.lost(row.id)
@@ -754,5 +751,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as Sync from "./sync.ts";

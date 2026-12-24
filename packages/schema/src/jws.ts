@@ -95,6 +95,8 @@ export const fingerprintOf = (thumbprint: string) => `SHA256:${thumbprint}`;
 /** A public key as people compare it: {@link fingerprintOf} its thumbprint. */
 export const fingerprint = (key: PublicKey) => Effect.map(thumbprint(key), fingerprintOf);
 
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
 /** Signs `claims` with `key`, naming it by `kid` or embedding its public half. */
 export const sign = Effect.fn("Jws.sign")(function* (
 	claims: unknown,
@@ -102,7 +104,9 @@ export const sign = Effect.fn("Jws.sign")(function* (
 	name: { readonly kid: string } | { readonly embed: true },
 ) {
 	const header: Header = "kid" in name ? { alg: "EdDSA", kid: name.kid } : { alg: "EdDSA", jwk: publicOf(key) };
-	const input = `${Base64Url.encode(JSON.stringify(header))}.${Base64Url.encode(JSON.stringify(claims))}`;
+	const headerJson = yield* encodeJson(header).pipe(Effect.mapError(() => new JwsError({ reason: "malformed" })));
+	const claimsJson = yield* encodeJson(claims).pipe(Effect.mapError(() => new JwsError({ reason: "malformed" })));
+	const input = `${Base64Url.encode(headerJson)}.${Base64Url.encode(claimsJson)}`;
 	const signer = yield* crypto(() => globalThis.crypto.subtle.importKey("jwk", key, algorithm, false, ["sign"]));
 	const signature = yield* crypto(() =>
 		globalThis.crypto.subtle.sign(algorithm, signer, new TextEncoder().encode(input)),

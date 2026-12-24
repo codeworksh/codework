@@ -186,12 +186,12 @@
 		"@codeworksh/schema": "workspace:*",
 		"@types/node": "catalog:",
 		"bumpp": "^12.3.0",
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	},
 	"peerDependencies": {
 		"@codeworksh/aikit": "workspace:^",
 		"@codeworksh/schema": "workspace:^",
-		"effect": "4.0.5"
+		"effect": "catalog:"
 	},
 	"engines": {
 		"node": ">=22.0.0"

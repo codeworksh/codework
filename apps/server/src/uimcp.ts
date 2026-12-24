@@ -20,6 +20,7 @@ import {
 	Cause,
 	Clock,
 	Context,
+	Crypto,
 	Deferred,
 	Duration,
 	Effect,
@@ -52,10 +53,10 @@ import {
 	shouldAttachBridge,
 	shouldRunHttp,
 } from "./connect-policy.ts";
-import { Event } from "./event.ts";
-import { Kv } from "./kv.ts";
-import { Servers } from "./servers.ts";
-import { Sync } from "./sync.ts";
+import * as Event from "./event.ts";
+import * as Kv from "./kv.ts";
+import * as Servers from "./servers.ts";
+import * as Sync from "./sync.ts";
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
@@ -82,6 +83,7 @@ type HandoffRecord = {
 const PrefsText = Schema.fromJsonString(PrefsSchema);
 const decodePrefs = Schema.decodeUnknownEffect(PrefsText);
 const encodePrefs = Schema.encodeEffect(PrefsText);
+const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const decodePath = Schema.decodeUnknownEffect(AbsolutePath);
 const isThinkingLevel = Schema.is(ThinkingLevel);
 
@@ -939,6 +941,8 @@ export const layer = Layer.effect(
 		const sync = yield* Sync.Service;
 		const servers = yield* Servers.Service;
 		const defaultClient = yield* Client;
+		const crypto = yield* Crypto.Crypto;
+		const nextUuid = crypto.randomUUIDv4().pipe(Effect.orDie);
 
 		let httpServer: ReturnType<typeof createServer> | null = null;
 		let port: number | null = null;
@@ -1205,7 +1209,7 @@ export const layer = Layer.effect(
 						detail: "No desktop UI window is currently connected.",
 					} satisfies BridgeError;
 				}
-				const id = `uimcp_${crypto.randomUUID()}`;
+				const id = `uimcp_${yield* nextUuid}`;
 				const deferred = yield* Deferred.make<unknown>();
 				pending.set(id, deferred);
 				return yield* Effect.ensuring(
@@ -1972,7 +1976,7 @@ export const layer = Layer.effect(
 
 						const hasPrompt = promptText !== undefined && promptText.trim() !== "";
 						if (hasPrompt) {
-							const messageId = MessageID.make(crypto.randomUUID());
+							const messageId = MessageID.make(yield* nextUuid);
 							if (provenance !== undefined) {
 								yield* kv.set("codework", `handoff/${messageId}`, provenance);
 								yield* events.publish({
@@ -2069,7 +2073,7 @@ export const layer = Layer.effect(
 							};
 						}
 
-						const messageId = MessageID.make(crypto.randomUUID());
+						const messageId = MessageID.make(yield* nextUuid);
 						let provenance: HandoffRecord | undefined;
 						if (caller.sessionId !== undefined) {
 							const fromMeta = yield* sessionMeta(caller.sessionId);
@@ -2811,11 +2815,12 @@ export const layer = Layer.effect(
 								error: { code: -32002, message: data.error },
 							} satisfies JsonRpcResponse;
 						}
+						const text = yield* encodeUnknownJson(data).pipe(Effect.orDie);
 						return {
 							jsonrpc: "2.0",
 							id: rpc.id,
 							result: {
-								contents: [{ uri, mimeType: "application/json", text: JSON.stringify(data) }],
+								contents: [{ uri, mimeType: "application/json", text }],
 							},
 						} satisfies JsonRpcResponse;
 					}
@@ -2855,6 +2860,8 @@ export const layer = Layer.effect(
 							}),
 				),
 			);
+
+		const runHttpEffect = Effect.runPromiseWith(yield* Effect.context<never>());
 
 		const handleHttp = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
 			const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
@@ -2902,31 +2909,41 @@ export const layer = Layer.effect(
 				return;
 			}
 
-			const reply = await Effect.runPromise(handleJsonRpc(rpc, caller));
+			const carriedSession =
+				typeof request.headers["mcp-session-id"] === "string" ? request.headers["mcp-session-id"] : undefined;
+			const outcome = await runHttpEffect(
+				Effect.gen(function* () {
+					const reply = yield* handleJsonRpc(rpc, caller);
+					if (reply === null) return null;
+					const now = yield* Clock.currentTimeMillis;
+					if (carriedSession !== undefined) {
+						const existing = mcpSessions.get(carriedSession);
+						if (existing !== undefined) {
+							existing.lastSeen = now;
+							mcpSessions.delete(carriedSession);
+							mcpSessions.set(carriedSession, existing);
+						}
+					}
+					let sessionHeader = carriedSession;
+					if (rpc.method === "initialize" && reply.error === undefined) {
+						pruneMcpSessions(now);
+						sessionHeader = `uimcp_${yield* nextUuid}`;
+						mcpSessions.set(sessionHeader, { id: sessionHeader, caller, lastSeen: now });
+					}
+					return { reply, sessionHeader };
+				}),
+			);
 			// Notifications (no id) get 202 Accepted per MCP Streamable HTTP spec.
-			if (reply === null) {
+			if (outcome === null) {
 				response.writeHead(202).end();
 				return;
 			}
-
-			const carriedSession =
-				typeof request.headers["mcp-session-id"] === "string" ? request.headers["mcp-session-id"] : undefined;
-			const now = Date.now();
-			if (carriedSession !== undefined) {
-				const existing = mcpSessions.get(carriedSession);
-				if (existing !== undefined) {
-					existing.lastSeen = now;
-					mcpSessions.delete(carriedSession);
-					mcpSessions.set(carriedSession, existing);
-				}
-			}
-			let sessionHeader = carriedSession;
-			if (rpc.method === "initialize" && reply.error === undefined) {
-				pruneMcpSessions(now);
-				sessionHeader = `uimcp_${crypto.randomUUID()}`;
-				mcpSessions.set(sessionHeader, { id: sessionHeader, caller, lastSeen: now });
-			}
-			writeJson(response, 200, reply, sessionHeader === undefined ? undefined : { "mcp-session-id": sessionHeader });
+			writeJson(
+				response,
+				200,
+				outcome.reply,
+				outcome.sessionHeader === undefined ? undefined : { "mcp-session-id": outcome.sessionHeader },
+			);
 		};
 
 		const startListener = Effect.gen(function* () {
@@ -3024,7 +3041,7 @@ export const layer = Layer.effect(
 					return yield* Effect.fail("Bridge stream ended");
 				}).pipe(Effect.scoped);
 
-				yield* attachOnce.pipe(
+				return yield* attachOnce.pipe(
 					Effect.catchCause((cause) => {
 						if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
 						if (isForbiddenBridge(cause)) {
@@ -3171,5 +3188,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as UiMcp from "./uimcp.ts";

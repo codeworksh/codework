@@ -1,7 +1,7 @@
 import { Door } from "@codeworksh/schema/door";
 import { Jws } from "@codeworksh/schema/jws";
 import { Relay } from "@codeworksh/schema/relay";
-import { Clock, Context, Effect, Layer, Result, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
 import * as IpNetwork from "effect/net/IpNetwork";
 import * as NetAddress from "effect/net/NetAddress";
@@ -9,6 +9,9 @@ import { SqlClient } from "effect/sql";
 import { uuidv7 } from "uuidv7";
 import { Accounts } from "./accounts.ts";
 import { bool, fromNow, now, retryTransient, uuid } from "./sqlite.ts";
+
+const encodeJson = (value: unknown) =>
+	Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie);
 
 /** How far a signed request's `iat` may be from the relay's clock. */
 const freshness = 60_000;
@@ -216,7 +219,7 @@ export class Machines extends Context.Service<
 		/** Deletes expired pairing, devkey, vouch and assertion rows using their `expires_at` indexes. */
 		readonly prune: Effect.Effect<void>;
 	}
->()("relay/Machines") {
+>()("@codeworksh/relay/machines") {
 	static readonly layer = Layer.effect(
 		Machines,
 		Effect.gen(function* () {
@@ -400,6 +403,7 @@ export class Machines extends Context.Service<
 								yield* sql`UPDATE pairing SET status = 'superseded' WHERE id = ${pairing.id}`;
 								return undefined;
 							}
+							const pairingKeyJson = yield* encodeJson(pairing.key);
 							const [inserted] = yield* sql<MachineRecord>`
 								INSERT INTO machine (
 									id, source, local_host_name, given_name, os, arch, version, iroh_relay_url,
@@ -407,7 +411,7 @@ export class Machines extends Context.Service<
 								) VALUES (
 									${machineId}, ${info.source}, ${info.localHostName}, ${info.givenName},
 									${info.os}, ${info.arch}, ${info.version}, ${info.irohRelayUrl},
-									${pairing.approvedBy}, ${JSON.stringify(pairing.key)},
+									${pairing.approvedBy}, ${pairingKeyJson},
 									${pairing.keyId}, ${pairing.endpointId}
 								)
 								ON CONFLICT (id) DO UPDATE SET
@@ -439,8 +443,9 @@ export class Machines extends Context.Service<
 								machineId: row.id,
 								account: { id: row.accountId, name: account?.name ?? null },
 							};
+							const connectedJson = yield* encodeJson(connected);
 							yield* sql`
-								UPDATE pairing SET status = 'active', connected = ${JSON.stringify(connected)}
+								UPDATE pairing SET status = 'active', connected = ${connectedJson}
 								WHERE id = ${pairing.id}
 							`;
 							yield* sql`
@@ -544,14 +549,16 @@ export class Machines extends Context.Service<
 									yield* sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`;
 									yield* sql`DELETE FROM registration_challenge WHERE expires_at < ${fromNow(sql, -86_400)}`;
 									const code = userCode();
+									const machineJson = yield* encodeJson(claims.machine);
+									const jwkJson = yield* encodeJson(header.jwk);
 									yield* sql`
 										INSERT INTO pairing (
 											id, user_code, machine_id, machine, key, key_id, endpoint_id, status,
 											requested_by, challenge, request_ip, expires_at
 										)
 										VALUES (
-											${uuidv7()}, ${code}, ${machineId}, ${JSON.stringify(claims.machine)},
-											${JSON.stringify(header.jwk)}, ${keyId}, ${endpointId}, 'pending',
+											${uuidv7()}, ${code}, ${machineId}, ${machineJson},
+											${jwkJson}, ${keyId}, ${endpointId}, 'pending',
 											${requestedBy}, ${boundChallenge}, ${clientIp},
 											${fromNow(sql, pairingSeconds)}
 										)
@@ -1004,7 +1011,9 @@ export class Machines extends Context.Service<
 						sql.withTransaction(
 							Effect.gen(function* () {
 								// The write transaction runs alone, so the caps below hold under concurrent requests.
-								let expiresAt = new Date(Date.now() + vouchSeconds * 1000).toISOString();
+								let expiresAt = DateTime.formatIso(
+									DateTime.add(yield* DateTime.now, { seconds: vouchSeconds }),
+								);
 								if (endpointId !== null) {
 									yield* sql`DELETE FROM devkey WHERE expires_at <= ${now(sql)}`;
 									const [others] = yield* sql<{ readonly count: number }>`
@@ -1080,18 +1089,16 @@ export class Machines extends Context.Service<
 					return bool(row?.admitted);
 				}),
 
-				prune: Effect.fn("Machines.prune")(function* () {
-					yield* retryTransient(sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`).pipe(
-						Effect.orDie,
-					);
+				prune: Effect.gen(function* () {
+					yield* retryTransient(sql`DELETE FROM pairing WHERE expires_at < ${fromNow(sql, -86_400)}`);
 					yield* retryTransient(
 						sql`DELETE FROM registration_challenge WHERE expires_at < ${fromNow(sql, -86_400)}`,
-					).pipe(Effect.orDie);
-					yield* retryTransient(sql`DELETE FROM rate_limit WHERE reset_at < ${now(sql)}`).pipe(Effect.orDie);
-					yield* retryTransient(sql`DELETE FROM devkey WHERE expires_at <= ${now(sql)}`).pipe(Effect.orDie);
-					yield* retryTransient(sql`DELETE FROM vouch WHERE expires_at <= ${now(sql)}`).pipe(Effect.orDie);
-					yield* retryTransient(sql`DELETE FROM assertion WHERE expires_at < ${now(sql)}`).pipe(Effect.orDie);
-				})(),
+					);
+					yield* retryTransient(sql`DELETE FROM rate_limit WHERE reset_at < ${now(sql)}`);
+					yield* retryTransient(sql`DELETE FROM devkey WHERE expires_at <= ${now(sql)}`);
+					yield* retryTransient(sql`DELETE FROM vouch WHERE expires_at <= ${now(sql)}`);
+					yield* retryTransient(sql`DELETE FROM assertion WHERE expires_at < ${now(sql)}`);
+				}).pipe(Effect.orDie, Effect.withSpan("Machines.prune")),
 			});
 		}),
 	);

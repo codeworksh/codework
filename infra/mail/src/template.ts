@@ -1,5 +1,5 @@
 import { Relay } from "@codeworksh/schema/relay";
-import { Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 
 export const InviteEmailPayload = Schema.Struct({
 	to: Relay.InviteEmail,
@@ -31,14 +31,13 @@ const escapeHtml = (value: string) =>
 		.replace(/'/g, "&#39;");
 
 const formatExpiry = (iso: string): string | null => {
-	const date = new Date(iso);
-	if (Number.isNaN(date.getTime())) return null;
-	return new Intl.DateTimeFormat("en-US", {
+	const parsed = DateTime.make(iso);
+	if (Option.isNone(parsed)) return null;
+	return DateTime.formatUtc(parsed.value, {
 		month: "short",
 		day: "numeric",
 		year: "numeric",
-		timeZone: "UTC",
-	}).format(date);
+	});
 };
 
 /** The site's pixel C and cursor dot as a 5×5 table, since mail clients drop SVG. */

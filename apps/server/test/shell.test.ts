@@ -16,8 +16,8 @@ import {
 	type PaneNode,
 	type Tab,
 } from "@codeworksh/contract";
-import { Db } from "../src/db.ts";
-import { Migrations } from "../src/migrations.ts";
+import * as Db from "../src/db.ts";
+import * as Migrations from "../src/migrations.ts";
 import { appProtocol, ready, type Ready } from "./fixtures/apps.ts";
 
 const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));

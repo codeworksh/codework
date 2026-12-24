@@ -3,8 +3,6 @@ export {
 	openaiCodex,
 	openAICodexTools,
 	resolveOpenAICodexUrl,
-	OPENAI_CODEX_API_KEY_ENV,
-	OPENAI_CODEX_DEFAULT_BASE_URL,
 	type OpenAICodexCompatibility,
 	type OpenAICodexModelId,
 	type OpenAICodexProvider,

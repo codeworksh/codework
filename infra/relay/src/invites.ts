@@ -80,7 +80,7 @@ export class Invites extends Context.Service<
 			inviteId: string,
 		) => Effect.Effect<void, Relay.Forbidden | Relay.NotFound | Relay.Conflict | Relay.Unavailable>;
 	}
->()("relay/Invites") {
+>()("@codeworksh/relay/invites") {
 	static readonly layer = Layer.effect(
 		Invites,
 		Effect.gen(function* () {

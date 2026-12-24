@@ -1,6 +1,7 @@
 import {
 	Clock,
 	Context,
+	Crypto,
 	Duration,
 	Effect,
 	Layer,
@@ -13,7 +14,7 @@ import {
 } from "effect";
 import { SqlClient, type SqlError } from "effect/sql";
 import { WidgetEvent, type Event, type Publish, type Request, type Synced } from "@codeworksh/widget/event";
-import { Db } from "./db.ts";
+import * as Db from "./db.ts";
 
 export interface Interface {
 	/**
@@ -60,6 +61,8 @@ export const layer = Layer.effect(
 	Service,
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
+		const crypto = yield* Crypto.Crypto;
+		const nextId = crypto.randomUUIDv4().pipe(Effect.orDie);
 		// Topic-indexed subscriber map: publishing wakes ONLY subscribers listening to `event.topic` (O(watchers(topic))).
 		const topicSubscribers = new Map<string, Set<Queue.Queue<Event>>>();
 		const dispatchSync = (event: Event): void => {
@@ -120,7 +123,7 @@ export const layer = Layer.effect(
 			Effect.orDie,
 		);
 
-		const select = (query: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+		const select = (query: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>) =>
 			query.pipe(
 				Effect.flatMap(decodeRows),
 				Effect.map((rows) => rows.map(toEvent)),
@@ -146,7 +149,7 @@ export const layer = Layer.effect(
 			`);
 
 		const prepare = Effect.fnUntraced(function* ({ ephemeral, ...input }: Publish) {
-			const id = input.id ?? (yield* Effect.sync(() => crypto.randomUUID()));
+			const id = input.id ?? (yield* nextId);
 			const event: Event = { ...input, id, created: yield* Clock.currentTimeMillis };
 			return { event, ephemeral: ephemeral === true };
 		});
@@ -154,7 +157,7 @@ export const layer = Layer.effect(
 		// Run under `lock`: the seq it takes is broadcast before any later one.
 		const insert = (event: Event) =>
 			Effect.gen(function* () {
-				const text = yield* encodePayload(event.payload).pipe(Effect.orDie);
+				const text = yield* encodePayload(event.payload);
 				const rows = yield* sql<{ seq: number }>`
 					INSERT INTO event ${sql.insert({
 						id: event.id,
@@ -164,9 +167,9 @@ export const layer = Layer.effect(
 						payload: text,
 						created: event.created,
 					})} RETURNING seq
-				`.pipe(Effect.orDie);
+				`;
 				return { ...event, seq: rows[0]!.seq } satisfies Event;
-			});
+			}).pipe(Effect.orDie);
 
 		// Untraced fast path for ephemeral streaming deltas; persisted events run under the serializing lock.
 		const publish = Effect.fnUntraced(function* (input: Publish) {
@@ -215,7 +218,7 @@ export const layer = Layer.effect(
 				),
 
 			request: Effect.fn("Event.request")(function* (input, timeout = "30 seconds") {
-				const id = input.id ?? (yield* Effect.sync(() => crypto.randomUUID()));
+				const id = input.id ?? (yield* nextId);
 				const isReply = (event: Event) => event.cause === id && event.topic === input.topic;
 				return yield* Effect.scoped(
 					Effect.gen(function* () {
@@ -266,5 +269,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as Event from "./event.ts";

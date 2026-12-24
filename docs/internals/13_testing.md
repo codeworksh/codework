@@ -59,15 +59,20 @@ These are the `*.live.test.ts` suites in apps/server: the `*.machines.live.test.
 
 ## When an Isolated Test Is Allowed
 
-Never write unit tests after you write code. Write down how a system could fail before writing an isolated test for it, then write the code. Keep one only if it catches a real bug the E2E tests miss. The cases that qualify:
+Proof of a fix is not automatically a permanent test. Record repro output or captures in the PR's Verification section, and commit a new test only when **both** are true:
+
+1. It catches a realistic regression that TypeScript, schemas, lint, and existing tests miss.
+2. Users would hit it — or it guards a high-consequence boundary (auth/permissions, data loss/corruption, durable runs, sync/protocol correctness, migrations, or git/worktree safety).
+
+Extend an existing E2E suite or table before adding a new standalone test file; zero new tests is valid for narrow fixes. Never write unit tests after you write code — write down how the system could fail first, then write the code. The isolated cases that qualify:
 
 - Wire-protocol parsing: provider streams, JSON repair, event streams.
 - OAuth flows and token refresh.
 - Cancellation and concurrency: races between interrupts, MCP connections and turns.
-- Data integrity: the store and the usage rollup.
+- Data integrity: the store, sync reconciliation, and the usage rollup.
 - Security boundaries.
 
-Harness tests that run Effects use the local `it.effect` helper in [utils/effect.ts](../../packages/harness/test/utils/effect.ts), which runs on a test clock. Use `it.live` only for real subprocesses or the network.
+Prefer `TestClock`, `Deferred`, or event/stream waits over wall-clock `setTimeout` or `Effect.sleep` polling. Harness tests that run Effects use the local `it.effect` helper in [utils/effect.ts](../../packages/harness/test/utils/effect.ts), which runs on a test clock. Use `it.live` only for real subprocesses or the network.
 
 ## Commands
 

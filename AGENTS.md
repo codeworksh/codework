@@ -85,6 +85,12 @@ The most common defect is a change that works on the path you tested and is miss
 - **Reverse states.** Every way in needs a way out and a way to see it. A one-way door is a bug.
 - **Docs.** Check whether the change makes existing guidance wrong.
 
+## Ways to Hurt Yourself
+
+- **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID matched by name or path — you can kill the CodeWork instance driving you or another dev server on the machine. Stop only PIDs you captured at spawn.
+- **Touching the live install.** `~/.codework` is the user's real install and database. Never start a dev server against it, open it read-write, or run cleanup against it. Always export `CODEWORK_HOME_DIR="$PWD/.scratch/home"`.
+- **Stepping on port 5173.** The desktop dev server binds `127.0.0.1:5173`; only one runs per machine, so leave it to the primary agent, never subagents.
+
 ## Dev Servers and Test Data
 
 [00_development.md](docs/operations/00_development.md) walks through setup, the dev home and each dev server. A few things matter most when an agent runs them:
@@ -97,8 +103,8 @@ The most common defect is a change that works on the path you tested and is miss
 
 ## Verifying
 
-- We test by running the real thing: E2E first, each case ending in an `__artifacts__/` file, and isolated tests only where they catch a bug E2E misses. Never write unit tests after you write code. [13_testing.md](docs/internals/13_testing.md) has the details.
-- Before handing work back, run `vp run verify`. It's the same gate CI runs: `vp check` over packages, scripts, `.github` and infra, the package typechecks, then knip. Its check and typecheck steps skip `apps/`, so for app changes also run `vp check <paths>` and `vp run --filter <app> typecheck`.
+- We test by running the real thing: E2E first, each case ending in an `__artifacts__/` file, and isolated tests only where they catch a bug E2E misses. Proof of a fix is not automatically a permanent test — commit a new test only when it clears the keep bar in [13_testing.md](docs/internals/13_testing.md). Never write unit tests after you write code.
+- Before handing work back, run `vp run verify`. It's the same gate CI runs: `vp check` over packages, scripts, `.github` and infra, the package typechecks, then `vp run knip:check` (a single cached Knip pass over every workspace). Its check and typecheck steps skip `apps/`, so for app changes also run `vp check <paths>` and `vp run --filter <app> typecheck`.
 - While you iterate, `vp check <paths>`, `vp test <files>` (add `-t "<name>"` in large files) and `vp run --filter <pkg> typecheck` keep the loop fast.
 - CI runs no test suites on pull requests, so it's on you to run the suites for the code you changed. [13_testing.md](docs/internals/13_testing.md) covers what to test, the throwaway home, and the `__artifacts__/` file each E2E case ends with. `vp test -u` accepts whatever the code now does, so use it once you've read the diff.
 - When a change touches provider or model behavior, run the live suites: `*.live.test.ts` in harness and codework, and `test/e2e/` in aikit. They call paid models, so pick the cheapest one that exercises the change.
@@ -141,11 +147,12 @@ Most code changes don't need a doc change; people and agents can read the code. 
 - `packages/plugin` - the SDK third-party plugins and sandbox drivers build against. It owns the contracts the harness implements.
 - `packages/codework` - the `codework` CLI (`@codeworksh/cli`) and its RPC server. Ships on npm and as a Node SEA binary.
 - `packages/schema` - schemas shared across packages: ids, projects, spaces, locations, events, sandbox instances, the host's RPC contract, Relay and signed machine requests. Browser-safe, published, one subpath per module.
-- `apps/desktop` - the Electron app. `apps/server` is its app server, `apps/web` its UI, `apps/contract` the RPC contract between them, and `apps/widget` the widget SDK.
-- `infra/relay` - Relay, the cloud API for accounts, workspaces and machines. `infra/catalog` serves the model catalog.
+- `apps/desktop` - the Electron app. `apps/server` is its app server, `apps/web` its UI, `apps/ui` its shared UI primitives, `apps/contract` the RPC contract between them, and `apps/widget` the widget SDK.
+- `infra/relay` - Relay, the cloud API for accounts, workspaces and machines. `infra/catalog` serves the model catalog, `infra/mail` renders and sends invite emails, and `infra/iroh` holds managed `iroh-relay` configuration.
+- `sites/www` - the public marketing site (excluded from default CI checks).
 - `extras/` - example third-party plugins, handy as templates.
 - `packages/tui` - paused. It stays in the tree but outside the workspace, so nothing checks, builds or publishes it.
-- `.repos/` - vendored reference repos, read-only. Read them for ideas and idioms (Effect 4 lives in `.repos/effect-smol`, start with its `LLMS.md`), but never edit or import from them.
+- `.repos/` - vendored reference repos, read-only. Read them for ideas and idioms (Effect 4 lives in `.repos/effect`, start with its `LLMS.md`), but never edit or import from them.
 
 ### Internal Docs by Area
 
@@ -167,6 +174,7 @@ Each area has a short doc. Reading it before you change that code saves a lot of
 | Telemetry                                | [12_telemetry.md](docs/internals/12_telemetry.md)                                                        |
 | Writing tests                            | [13_testing.md](docs/internals/13_testing.md)                                                            |
 | Releasing and the CLI binary             | [14_releasing.md](docs/internals/14_releasing.md)                                                        |
+| Performance budgets and rules            | [15_performance.md](docs/internals/15_performance.md)                                                    |
 
 ## Taste
 

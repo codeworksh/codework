@@ -1,11 +1,23 @@
-import { Context, Duration, Effect, Layer, Option, Queue, Schema, Semaphore, Stream, SubscriptionRef } from "effect";
+import {
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Queue,
+	Schema,
+	Semaphore,
+	Stream,
+	SubscriptionRef,
+} from "effect";
 import { CliChannel, DEFAULT_SERVER_HEALTH, ServerHealth, type ServerStatus } from "@codeworksh/contract";
 import { Codework as Client } from "@codeworksh/widget/backend";
-import { Cli } from "./cli.ts";
-import { Codework } from "./codework.ts";
-import { Kv } from "./kv.ts";
-import { Servers } from "./servers.ts";
-import { Sync } from "./sync.ts";
+import * as Cli from "./cli.ts";
+import * as Codework from "./codework.ts";
+import * as Kv from "./kv.ts";
+import * as Servers from "./servers.ts";
+import * as Sync from "./sync.ts";
 
 // A server started or stopped outside the app (a terminal's `codework service`) shows quickly.
 const EVERY = Duration.seconds(5);
@@ -104,8 +116,9 @@ export const layer = Layer.effect(
 
 		const refreshLatest = Effect.gen(function* () {
 			const ttl = latestCliVersion === null ? RELEASE_RETRY_MS : RELEASE_TTL_MS;
-			if (latestCheckedAt !== 0 && Date.now() - latestCheckedAt < ttl) return false;
-			latestCheckedAt = Date.now();
+			const now = yield* Clock.currentTimeMillis;
+			if (latestCheckedAt !== 0 && now - latestCheckedAt < ttl) return false;
+			latestCheckedAt = now;
 			const requestedChannel = activeCliChannel;
 			const next = yield* Cli.latestVersion(requestedChannel);
 			if (requestedChannel !== activeCliChannel || next === null || next === latestCliVersion) return false;
@@ -221,5 +234,3 @@ export const layer = Layer.effect(
 		});
 	}),
 );
-
-export * as Health from "./health.ts";

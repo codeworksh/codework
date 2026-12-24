@@ -10,10 +10,10 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"@effect/platform-node": "4.0.5",
+		"@effect/platform-node": "catalog:",
 		"@types/node": "catalog:",
 		"alchemy": "2.0.0-beta.81",
-		"effect": "4.0.5",
+		"effect": "catalog:",
 		"typescript": "catalog:"
 	}
 }
