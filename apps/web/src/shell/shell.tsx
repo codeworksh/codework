@@ -15,6 +15,7 @@ import {
 	Diff,
 	Expand,
 	ExternalLink,
+	FolderTree,
 	GitFork,
 	History,
 	Maximize2,
@@ -38,6 +39,7 @@ import { captureFocusTarget, cycleWorkspaceRegion, isModalOrMenuOpen, restoreFoc
 import { SetupGate } from "../setup-gate";
 import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
 import { registerBuiltins } from "../widgets";
+import { filesFocusSearchAtom } from "../widgets/files/data";
 import { projectsAtom } from "../widgets/session/projects";
 import { createInteract } from "./interact";
 import { ImperativeMenuHost } from "./menus";
@@ -433,6 +435,35 @@ export function Shell() {
 					},
 				},
 				{
+					id: "files.open",
+					title: "Open Files Panel",
+					group: "Workspace",
+					icon: FolderTree,
+					risk: "ui",
+					run: (args) => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab === undefined) return;
+						const side = args?.side === "bottom" ? "bottom" : "right";
+						ctrl.openExtraInPane(tab.id, tab.focused, "files:main", side);
+					},
+				},
+				{
+					id: "files.quickOpen",
+					title: "Quick Open File…",
+					group: "Workspace",
+					icon: FolderTree,
+					shortcut: "mod+p",
+					risk: "ui",
+					run: () => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab === undefined) return;
+						ctrl.openExtraInPane(tab.id, tab.focused, "files:main", "right");
+						atomRegistry.set(filesFocusSearchAtom, atomRegistry.get(filesFocusSearchAtom) + 1);
+					},
+				},
+				{
 					id: "settings.worktrees",
 					title: "Open Worktree Settings",
 					group: "Settings",
@@ -496,6 +527,19 @@ export function Shell() {
 	useEffect(() => {
 		const dispatcher = new ShortcutDispatcher();
 		const cleanups: Array<() => void> = [
+			dispatcher.register({
+				id: "files.quickOpen",
+				combo: "mod+p",
+				allowInEditable: true,
+				when: { sessionActive: true },
+				run: () => {
+					const tabs = atomRegistry.get(tabsListAtom);
+					const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+					if (tab === undefined) return;
+					controller.openExtraInPane(tab.id, tab.focused, "files:main", "right");
+					atomRegistry.set(filesFocusSearchAtom, atomRegistry.get(filesFocusSearchAtom) + 1);
+				},
+			}),
 			dispatcher.register({
 				id: "palette.toggle",
 				combo: "mod+k",

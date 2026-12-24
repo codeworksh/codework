@@ -22,6 +22,7 @@
 		"@effect/atom-react": "catalog:",
 		"@legendapp/list": "3.3.5",
 		"@pierre/diffs": "1.6.2",
+		"@pierre/trees": "^1.5.0",
 		"@tanstack/react-router": "^1.161.0",
 		"effect": "catalog:",
 		"lucide-react": "^1.92.0",

@@ -5,8 +5,10 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { MENU_ROW, MenuChoice } from "@/components/menu";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@codeworksh/ui";
 import { useScreen, useShell } from "@codeworksh/widget/view";
-import { MessageSquareText, Ellipsis, Settings, Diff } from "lucide-react";
+import { MessageSquareText, Ellipsis, Settings, Diff, FolderTree } from "lucide-react";
 import { useState } from "react";
+import { filesAddress } from "../files/address";
+import { filesTargetAtom } from "../files/data";
 import { failed } from "../threads/common";
 import { setColor, setGroup, setPriority, setStatus, threadsAtom } from "../threads/data";
 import {
@@ -117,7 +119,9 @@ function ThreadMenu({
 }) {
 	const [settings, setSettings] = useSettings(instanceId);
 	const ref = threadRef(address);
-	const changes = useAtomValue(changesAtom(ref === undefined ? "" : threadKey(ref)));
+	const key = ref === undefined ? "" : threadKey(ref);
+	const changes = useAtomValue(changesAtom(key));
+	const filesTarget = useAtomValue(filesTargetAtom(key));
 	return (
 		<>
 			<ThreadRows address={address} />
@@ -128,6 +132,17 @@ function ThreadMenu({
 						<Diff aria-hidden />
 					</span>
 					Changes
+				</MenuItem>
+			)}
+			{filesTarget !== undefined && (
+				<MenuItem
+					className={MENU_ROW}
+					onSelect={() => onOpen(filesAddress(filesTarget.machineId, filesTarget.spaceId))}
+				>
+					<span className="grid size-[15px] shrink-0 place-items-center">
+						<FolderTree aria-hidden />
+					</span>
+					Files
 				</MenuItem>
 			)}
 			<MenuItem className={MENU_ROW} onSelect={() => setSettings(!settings)}>
