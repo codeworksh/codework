@@ -218,8 +218,41 @@ describe("Project.resolveOrCreate", () => {
 				{ id: "sx", spaceId: plainX.space.id, directory: x },
 				{ id: "sy", spaceId: plainX.space.id, directory: y },
 			]);
-			// both provisional projects were deleted
+			// both provisional projects were deleted and tombstoned along with the absorbed subdirectory space
 			expect((yield* projects).map((row) => row.id)).toEqual([pinned]);
+			const sql = yield* SqlClient.SqlClient;
+			const removed = yield* sql<{ kind: string; id: string }>`SELECT kind, id FROM removed ORDER BY kind, id`;
+			expect(removed).toEqual(
+				[
+					{ kind: "project", id: plainX.project.id },
+					{ kind: "project", id: plainY.project.id },
+					{ kind: "space", id: plainY.space.id },
+				].toSorted((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id)),
+			);
+			yield* invariants;
+		}));
+
+	it("S5b: re-creating a previously tombstoned deterministic provisional project clears its removed row", () =>
+		Effect.gen(function* () {
+			const x = path.join(yield* root, "x");
+			yield* mkdir(x);
+			const plain = yield* resolve(x);
+			yield* initRepo(x, { commit: true });
+			yield* resolve(x);
+
+			const sql = yield* SqlClient.SqlClient;
+			const before = yield* sql<{ kind: string; id: string }>`
+				SELECT kind, id FROM removed WHERE kind = 'project' AND id = ${plain.project.id}
+			`;
+			expect(before).toEqual([{ kind: "project", id: plain.project.id }]);
+
+			yield* Effect.promise(() => fs.rm(path.join(x, ".git"), { recursive: true, force: true }));
+			const recreated = yield* resolve(x);
+			expect(recreated.project.id).toBe(plain.project.id);
+			const after = yield* sql<{ kind: string; id: string }>`
+				SELECT kind, id FROM removed WHERE kind = 'project' AND id = ${plain.project.id}
+			`;
+			expect(after).toEqual([]);
 			yield* invariants;
 		}));
 

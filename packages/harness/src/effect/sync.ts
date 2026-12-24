@@ -80,14 +80,15 @@ export interface SpaceInfo {
 	readonly updatedAt: number;
 }
 
+export type RemovedKind = "session" | "project" | "space";
+
 /** A row of the index (every project, space, session and thread) at the revision that last wrote it. */
 export type IndexChange =
 	| { readonly _tag: "Project"; readonly project: ProjectInfo; readonly rev: number }
 	| { readonly _tag: "Space"; readonly space: SpaceInfo; readonly rev: number }
 	| { readonly _tag: "Session"; readonly session: Info; readonly rev: number }
 	| { readonly _tag: "Thread"; readonly thread: ThreadSummary; readonly rev: number }
-	/** Only sessions are deleted; their threads go with them. */
-	| { readonly _tag: "Removed"; readonly kind: "session"; readonly id: string; readonly rev: number };
+	| { readonly _tag: "Removed"; readonly kind: RemovedKind; readonly id: string; readonly rev: number };
 
 /**
  * One page of the index rows past `from`, up to revision `upto`, read as one snapshot so every row
@@ -110,7 +111,7 @@ export const index = Effect.fn("Sync.index")(function* (from: Cursor, upto: numb
 		UNION ALL SELECT 'space', id, rev FROM space WHERE ${range}
 		UNION ALL SELECT 'session', id, rev FROM session WHERE ${range}
 		UNION ALL SELECT 'thread', id, rev FROM thread WHERE ${range}
-		UNION ALL SELECT 'removed', id, rev FROM removed WHERE kind = 'session' AND ${range}
+		UNION ALL SELECT 'removed:' || kind, id, rev FROM removed WHERE kind IN ('session', 'project', 'space') AND ${range}
 	`;
 	const change = Effect.fnUntraced(function* ({ kind, id, rev }: Row) {
 		switch (kind) {
@@ -154,6 +155,10 @@ export const index = Effect.fn("Sync.index")(function* (from: Cursor, upto: numb
 					thread: yield* threadSummary(ThreadSchema.ID.make(id)),
 					rev,
 				} satisfies IndexChange;
+			case "removed:project":
+				return { _tag: "Removed", kind: "project", id, rev } satisfies IndexChange;
+			case "removed:space":
+				return { _tag: "Removed", kind: "space", id, rev } satisfies IndexChange;
 			default:
 				return { _tag: "Removed", kind: "session", id, rev } satisfies IndexChange;
 		}

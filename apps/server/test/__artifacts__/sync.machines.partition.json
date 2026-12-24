@@ -34,7 +34,8 @@
 			"name": "Renamed while cut",
 			"status": "active",
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"deleted_at": null
 		}
 	],
 	"space": [
@@ -47,7 +48,8 @@
 			"env": null,
 			"status": "archived",
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"deleted_at": null
 		}
 	],
 	"thread": [

@@ -124,11 +124,11 @@ describe("schema migrations, backups, and boot guards", () => {
 
 		const upgradedRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_extra_col": Effect.gen(function* () {
+			"6_extra_col": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE grouping ADD COLUMN note TEXT`;
 			}),
-			"6_extra_idx": Effect.gen(function* () {
+			"7_extra_idx": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`CREATE INDEX grouping_note_idx ON grouping (note)`;
 			}),
@@ -143,8 +143,9 @@ describe("schema migrations, backups, and boot guards", () => {
 				{ id: 2, name: "shell" },
 				{ id: 3, name: "entry_model" },
 				{ id: 4, name: "inbox_skills" },
-				{ id: 5, name: "extra_col" },
-				{ id: 6, name: "extra_idx" },
+				{ id: 5, name: "project_space_deleted" },
+				{ id: 6, name: "extra_col" },
+				{ id: 7, name: "extra_idx" },
 			]);
 		}).pipe(Effect.scoped, Effect.runPromise);
 
@@ -157,12 +158,12 @@ describe("schema migrations, backups, and boot guards", () => {
 			.filter(Boolean)
 			.map((line) => JSON.parse(line) as Record<string, unknown>);
 		expect(parsedStdout).toEqual([
-			{ type: "migration", current: 1, total: 2, id: 5, name: "5_extra_col" },
-			{ type: "migration", current: 2, total: 2, id: 6, name: "6_extra_idx" },
+			{ type: "migration", current: 1, total: 2, id: 6, name: "6_extra_col" },
+			{ type: "migration", current: 2, total: 2, id: 7, name: "7_extra_idx" },
 		]);
 
 		const backups = readdirSync(Backup.rootOf(dbPath));
-		expect(backups.some((name) => name.startsWith("4-to-6-"))).toBe(true);
+		expect(backups.some((name) => name.startsWith("5-to-7-"))).toBe(true);
 
 		// Subsequent no-op open emits no progress.
 		const progress: Array<Migrations.MigrationProgress> = [];
@@ -189,11 +190,11 @@ describe("schema migrations, backups, and boot guards", () => {
 
 		const failingRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_mutates": Effect.gen(function* () {
+			"6_mutates": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`UPDATE grouping SET name = 'Mutated' WHERE id = 'g1'`;
 			}),
-			"6_fails": Effect.gen(function* () {
+			"7_fails": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`INSERT INTO nonexistent_table VALUES (1)`;
 			}),
@@ -209,14 +210,14 @@ describe("schema migrations, backups, and boot guards", () => {
 		expect(error.code).toBe("migration-failed");
 		expect(error.backupPath).toBeDefined();
 
-		// Live DB must be restored to pre-migration state (migration 3, original 'KeepMe' row).
+		// Live DB must be restored to pre-migration state (migration 5, original 'KeepMe' row).
 		const db = new DatabaseSync(dbPath);
 		const row = db.prepare("SELECT name FROM grouping WHERE id = 'g1'").get() as { readonly name: string };
 		const ids = db.prepare("SELECT migration_id FROM effect_sql_migrations ORDER BY migration_id").all() as Array<{
 			readonly migration_id: number;
 		}>;
 		expect(row.name).toBe("KeepMe");
-		expect(ids.map((r) => r.migration_id)).toEqual([1, 2, 3, 4]);
+		expect(ids.map((r) => r.migration_id)).toEqual([1, 2, 3, 4, 5]);
 
 		// Simulate a valid interrupted restore: mutate live row and leave valid `.restore-pending`.
 		db.prepare("UPDATE grouping SET name = 'HalfRestored' WHERE id = 'g1'").run();
@@ -269,11 +270,11 @@ describe("schema migrations, backups, and boot guards", () => {
 
 		const failingRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_mutates": Effect.gen(function* () {
+			"6_mutates": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`UPDATE grouping SET name = 'Clobbered' WHERE id = 'g_wal'`;
 			}),
-			"6_fails": Effect.gen(function* () {
+			"7_fails": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`INSERT INTO nonexistent_table VALUES (1)`;
 			}),
@@ -322,16 +323,16 @@ describe("schema migrations, backups, and boot guards", () => {
 			yield* sql`INSERT INTO grouping (id, name, ordering, created_at, updated_at) VALUES ('g1', 'Original', 1, 1, 1)`;
 		}).pipe(Effect.scoped, Effect.runPromise);
 
-		// Case A: clean fiber interrupt after step 5 commits rolls back to head 4 immediately.
-		const step5Entered = Deferred.makeUnsafe<void>();
+		// Case A: clean fiber interrupt after step 6 commits rolls back to head 5 immediately.
+		const step6Entered = Deferred.makeUnsafe<void>();
 		const interruptedRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_step4": Effect.gen(function* () {
+			"6_step6": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
-				yield* sql`UPDATE grouping SET name = 'Step4' WHERE id = 'g1'`;
+				yield* sql`UPDATE grouping SET name = 'Step6' WHERE id = 'g1'`;
 			}),
-			"6_hangs": Effect.gen(function* () {
-				yield* Deferred.succeed(step5Entered, undefined);
+			"7_hangs": Effect.gen(function* () {
+				yield* Deferred.succeed(step6Entered, undefined);
 				yield* Effect.never;
 			}),
 		};
@@ -340,7 +341,7 @@ describe("schema migrations, backups, and boot guards", () => {
 			const fiber = yield* Layer.build(
 				Db.layer(dbPath, { record: interruptedRecord, announceProgress: false }),
 			).pipe(Effect.scoped, Effect.forkChild);
-			yield* Deferred.await(step5Entered);
+			yield* Deferred.await(step6Entered);
 			yield* Fiber.interrupt(fiber);
 			return yield* Fiber.await(fiber);
 		}).pipe(Effect.runPromise);
@@ -355,36 +356,36 @@ describe("schema migrations, backups, and boot guards", () => {
 			.all() as Array<{ readonly migration_id: number }>;
 		afterInterrupt.close();
 		expect(afterInterruptRow.name).toBe("Original");
-		expect(afterInterruptIds.map((r) => r.migration_id)).toEqual([1, 2, 3, 4]);
+		expect(afterInterruptIds.map((r) => r.migration_id)).toEqual([1, 2, 3, 4, 5]);
 
-		// Case B: abrupt crash (e.g. SIGKILL) leaves DB at head 5 with `.upgrade-baseline` pointing to head 4 snapshot;
-		// next launch fails on step 6 and must roll back all the way to head 4 ('Original').
+		// Case B: abrupt crash (e.g. SIGKILL) leaves DB at head 6 with `.upgrade-baseline` pointing to head 5 snapshot;
+		// next launch fails on step 7 and must roll back all the way to head 5 ('Original').
 		const backupRoot = Backup.rootOf(dbPath);
-		const preUpgradeBackup = await Backup.snapshot(dbPath, backupRoot, "3-to-5-baseline").pipe(Effect.runPromise);
-		await Backup.writeUpgradeBaseline(backupRoot, { fromHead: 3, backupDir: preUpgradeBackup }).pipe(
+		const preUpgradeBackup = await Backup.snapshot(dbPath, backupRoot, "5-to-7-baseline").pipe(Effect.runPromise);
+		await Backup.writeUpgradeBaseline(backupRoot, { fromHead: 5, backupDir: preUpgradeBackup }).pipe(
 			Effect.runPromise,
 		);
-		const step4OnlyRecord: Migrations.MigrationRecord = {
+		const step6OnlyRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_step4": Effect.gen(function* () {
+			"6_step6": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
-				yield* sql`UPDATE grouping SET name = 'CommittedStep4' WHERE id = 'g1'`;
+				yield* sql`UPDATE grouping SET name = 'CommittedStep6' WHERE id = 'g1'`;
 			}),
 		};
 		await Effect.gen(function* () {
-			const ctx = yield* Layer.build(Db.layer(dbPath, { record: step4OnlyRecord, announceProgress: false }));
+			const ctx = yield* Layer.build(Db.layer(dbPath, { record: step6OnlyRecord, announceProgress: false }));
 			const sql = Context.get(ctx, SqlClient.SqlClient);
 			const rows = yield* sql<{ readonly name: string }>`SELECT name FROM grouping WHERE id = 'g1'`;
-			expect(rows[0]?.name).toBe("CommittedStep4");
+			expect(rows[0]?.name).toBe("CommittedStep6");
 		}).pipe(Effect.scoped, Effect.runPromise);
-		// Re-write baseline to simulate process killed right after step 4 committed (before clean boot cleared it).
-		await Backup.writeUpgradeBaseline(backupRoot, { fromHead: 3, backupDir: preUpgradeBackup }).pipe(
+		// Re-write baseline to simulate process killed right after step 6 committed (before clean boot cleared it).
+		await Backup.writeUpgradeBaseline(backupRoot, { fromHead: 5, backupDir: preUpgradeBackup }).pipe(
 			Effect.runPromise,
 		);
 
 		const resumeFailingRecord: Migrations.MigrationRecord = {
-			...step4OnlyRecord,
-			"6_fails": Effect.gen(function* () {
+			...step6OnlyRecord,
+			"7_fails": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`INSERT INTO nonexistent_table VALUES (1)`;
 			}),
@@ -407,7 +408,7 @@ describe("schema migrations, backups, and boot guards", () => {
 			.all() as Array<{ readonly migration_id: number }>;
 		afterResumeFail.close();
 		expect(finalRow.name).toBe("Original");
-		expect(finalIds.map((r) => r.migration_id)).toEqual([1, 2, 3, 4]);
+		expect(finalIds.map((r) => r.migration_id)).toEqual([1, 2, 3, 4, 5]);
 	});
 
 	it("maps disk-space exhaustion, ignores unsupported statfs, and classifies SQLITE_BUSY as non-corrupt database-open", async () => {
@@ -420,7 +421,7 @@ describe("schema migrations, backups, and boot guards", () => {
 
 		const upgradedRecord: Migrations.MigrationRecord = {
 			...Migrations.migrations,
-			"5_extra": Effect.gen(function* () {
+			"6_extra": Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE grouping ADD COLUMN note TEXT`;
 			}),

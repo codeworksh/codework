@@ -21,7 +21,8 @@
 			"name": "Alpha",
 			"status": "active",
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"deleted_at": null
 		}
 	],
 	"space": [
@@ -34,7 +35,8 @@
 			"env": null,
 			"status": "active",
 			"created_at": "<time>",
-			"updated_at": "<time>"
+			"updated_at": "<time>",
+			"deleted_at": null
 		}
 	],
 	"session": [

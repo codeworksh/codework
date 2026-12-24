@@ -252,10 +252,13 @@ NodeRuntime.runMain(
 				yield* Layer.build(
 					mode === "older"
 						? older
-						: Server.layer({ host, port: Number(port), harness, identity }).pipe(
-								Layer.provide(skew === 0 ? Layer.empty : skewed),
-								Layer.provide(authorityTimings),
-							),
+						: Server.layer({
+								host,
+								port: Number(port),
+								harness,
+								identity,
+								...(process.env.CODEWORK_ALLOW_INSECURE_HTTP === "1" ? { allowInsecureHttp: true } : {}),
+							}).pipe(Layer.provide(skew === 0 ? Layer.empty : skewed), Layer.provide(authorityTimings)),
 				);
 				yield* Effect.sync(() => process.stdout.write(`${JSON.stringify({ type: "ready" })}\n`));
 				return yield* Effect.never;

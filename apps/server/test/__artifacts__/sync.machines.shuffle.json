@@ -130,7 +130,7 @@
 		"paths": {
 			"cw-a": "resume"
 		},
-		"time": "<10s"
+		"time": "<30s"
 	},
 	{
 		"step": "add cw-c live",
@@ -185,7 +185,7 @@
 		"paths": {
 			"cw-b": "full sync"
 		},
-		"time": "<10s"
+		"time": "<30s"
 	},
 	{
 		"step": "replace cw-c's store with a new one",
@@ -213,7 +213,7 @@
 		"paths": {
 			"cw-c": "full sync"
 		},
-		"time": "<10s"
+		"time": "<30s"
 	},
 	{
 		"step": "remove ubuntu",

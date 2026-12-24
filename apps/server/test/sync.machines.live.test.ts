@@ -89,6 +89,8 @@ const session = (server: Server, directory: string, text: string) =>
 
 const work = (m: Machine) => `${m.cwHome}/work`;
 
+const start = (m: Machine) => m.start({ CODEWORK_ALLOW_INSECURE_HTTP: "1" });
+
 /** A machine with a fresh store and its server running. */
 const fresh = async (m: Machine) => {
 	await m.net("restore");
@@ -96,7 +98,7 @@ const fresh = async (m: Machine) => {
 	await m.stop("KILL");
 	await m.wipe();
 	await m.sh(`mkdir -p ${work(m)}`);
-	await m.start();
+	await start(m);
 };
 
 // What app.db holds for a machine, and the harness rows it mirrors.
@@ -481,7 +483,7 @@ describeMachines("sync across OrbStack machines", () => {
 
 		const at = lastSeq(appHome);
 		await step("crash cw-a mid-run and restart it", async () => {
-			await cwA.start();
+			await start(cwA);
 			await waitFor(
 				() =>
 					row().run_started_at !== running.run_started_at && row().run_state === "running" ? row() : undefined,
@@ -530,7 +532,7 @@ describeMachines("sync across OrbStack machines", () => {
 
 		await cwB.stop("TERM");
 		await cwB.sh(`cp ${cwB.database} ${cwB.cwHome}/backup.db`);
-		await cwB.start();
+		await start(cwB);
 		const after = await session(cwB, work(cwB), "After backup");
 		const { rev: head } = await caughtUp(machineId, cwB);
 		await cwB.stop("TERM");
@@ -540,7 +542,7 @@ describeMachines("sync across OrbStack machines", () => {
 		let fullMs = 0;
 		let restored = { storeId: "", rev: 0 };
 		await step("restore cw-b's store from a backup", async () => {
-			await cwB.start();
+			await start(cwB);
 			const startedAt = performance.now();
 			restored = await cwB.run((rpc) => rpc["server.info"]({}));
 			await waitFor(
@@ -868,7 +870,7 @@ describeMachines("sync across OrbStack machines", () => {
 			const at = lastSeq(appHome);
 			await orb(["stop", "cw-c"], { timeout: 120_000 });
 			await orb(["start", "cw-c"], { timeout: 300_000 });
-			await cwC.start();
+			await start(cwC);
 			// The machine's name answers again a moment after it boots, sometimes after minutes.
 			const bootedAt = performance.now();
 			await waitFor(
@@ -899,7 +901,46 @@ describeMachines("sync across OrbStack machines", () => {
 		expect(differences(appTables(idOf(ubuntu)), await harnessTables(ubuntu))).toEqual([]);
 	}, 900_000);
 
-	it("10. concurrent writes take strictly increasing revisions; a write without the current one is refused", async () => {
+	it("10. promoting a plain folder and nested subdir to git on a remote machine removes dangling projects in app.db", async () => {
+		const machineId = idOf(ubuntu);
+		const landing = `${work(ubuntu)}/landing`;
+		const nested = `${landing}/web`;
+		await ubuntu.sh(`rm -rf ${landing} && mkdir -p ${nested}`);
+
+		const before = await session(ubuntu, landing, "Before git on linux");
+		const sub = await session(ubuntu, nested, "Subdir before git on linux");
+		await caughtUp(machineId, ubuntu);
+
+		const rootCommit = (
+			await ubuntu.sh(
+				`cd ${landing} && git init -q -b main && git config user.email test@codework.sh && git config user.name Test && echo hi > README.md && git add README.md && GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z git commit -q -m init && git rev-list --max-parents=0 HEAD`,
+			)
+		).trim();
+
+		await session(ubuntu, landing, "After git on linux");
+		await caughtUp(machineId, ubuntu);
+
+		const diffs = differences(appTables(machineId), await harnessTables(ubuntu));
+		expect(diffs).toEqual([]);
+
+		const sidebar = await desk.run((rpc) => rpc["sidebar.list"]({ machines: "all" }));
+		const landingSidebar = sidebar.filter((p) => p.machine.id === machineId && p.name === "landing");
+		expect(landingSidebar.map((p) => ({ id: p.id, sessions: p.sessions.length }))).toEqual([
+			{ id: rootCommit, sessions: 3 },
+		]);
+		const liveSpaces = await desk.run((rpc) => rpc["projects.spaces"]({ machineId, projectId: rootCommit }));
+		expect(liveSpaces.map((s) => s.id)).toEqual([before.session.spaceId]);
+
+		const deletedSpace = query(
+			appHome,
+			"SELECT id, deleted_at IS NOT NULL AS deleted FROM space WHERE machine_id = ? AND id = ?",
+			machineId,
+			sub.session.spaceId,
+		);
+		expect(deletedSpace).toEqual([{ id: sub.session.spaceId, deleted: 1 }]);
+	}, 300_000);
+
+	it("11. concurrent writes take strictly increasing revisions; a write without the current one is refused", async () => {
 		const machineId = idOf(ubuntu);
 		const created = await session(ubuntu, work(ubuntu), "Revisions");
 		const sessionId = created.session.id;
@@ -993,6 +1034,7 @@ describeMachines("sync across OrbStack machines", () => {
 			}),
 		);
 	}, 300_000);
+
 	it("shuffle: the machine set's moves, rows and sync paths", async () => {
 		expect(shuffle.length).toBeGreaterThan(0);
 		await snapshot("shuffle", normalize()(shuffle));

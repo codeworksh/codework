@@ -184,7 +184,11 @@ export const IndexItem = Schema.Union([
 	Schema.TaggedStruct("Space", { space: SpaceInfo, rev: Schema.Int }),
 	Schema.TaggedStruct("Session", { session: SessionInfo, rev: Schema.Int }),
 	Schema.TaggedStruct("Thread", { thread: ThreadSummary, rev: Schema.Int }),
-	Schema.TaggedStruct("Removed", { kind: Schema.Literal("session"), id: Schema.String, rev: Schema.Int }),
+	Schema.TaggedStruct("Removed", {
+		kind: Schema.Literals(["session", "project", "space"]),
+		id: Schema.String,
+		rev: Schema.Int,
+	}),
 	/**
 	 * Every row with a revision up to `rev` has been sent. `boot` is the store's latest open, for the
 	 * next call; `reset` marks the first one after a `boot` off the store's line: the whole index was

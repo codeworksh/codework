@@ -1585,18 +1585,18 @@ export const layer = Layer.effect(
 					const projRows =
 						machineId !== undefined
 							? yield* sql<{ readonly machineId: string }>`
-									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} LIMIT 1
+									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} AND deleted_at IS NULL LIMIT 1
 								`.pipe(Effect.orDie)
 							: yield* sql<{ readonly machineId: string }>`
 									SELECT machine_id FROM project
-									WHERE id = ${projectIdArg}
+									WHERE id = ${projectIdArg} AND deleted_at IS NULL
 									ORDER BY machine_id = ${LOCAL_SERVER} DESC
 									LIMIT 1
 								`.pipe(Effect.orDie);
 					if (projRows.length === 0) {
 						if (machineId !== undefined && caller.machineId !== undefined) {
 							const other = yield* sql<{ readonly machineId: string }>`
-								SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
+								SELECT machine_id FROM project WHERE id = ${projectIdArg} AND deleted_at IS NULL LIMIT 1
 							`.pipe(Effect.orDie);
 							const projPin = checkMachinePin(caller.machineId, other[0]?.machineId, action);
 							if (projPin !== null) return projPin;
@@ -1611,7 +1611,7 @@ export const layer = Layer.effect(
 					machineId = projectMachineId;
 					const rows = yield* sql<{ readonly location: string }>`
 						SELECT location FROM space
-						WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL
+						WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL AND deleted_at IS NULL
 						ORDER BY kind = 'primary' DESC, created_at ASC
 						LIMIT 1
 					`.pipe(Effect.orDie);
@@ -1829,12 +1829,12 @@ export const layer = Layer.effect(
 						if (projectIdArg !== undefined) {
 							if (machineId !== undefined) {
 								const proj = yield* sql<{ readonly machineId: string }>`
-									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} LIMIT 1
+									SELECT machine_id FROM project WHERE machine_id = ${machineId} AND id = ${projectIdArg} AND deleted_at IS NULL LIMIT 1
 								`.pipe(Effect.orDie);
 								if (proj.length === 0) {
 									if (caller.machineId !== undefined) {
 										const other = yield* sql<{ readonly machineId: string }>`
-											SELECT machine_id FROM project WHERE id = ${projectIdArg} LIMIT 1
+											SELECT machine_id FROM project WHERE id = ${projectIdArg} AND deleted_at IS NULL LIMIT 1
 										`.pipe(Effect.orDie);
 										const projPin = checkMachinePin(caller.machineId, other[0]?.machineId, "session.create");
 										if (projPin !== null) return projPin;
@@ -1849,7 +1849,7 @@ export const layer = Layer.effect(
 							} else {
 								const proj = yield* sql<{ readonly machineId: string }>`
 									SELECT machine_id FROM project
-									WHERE id = ${projectIdArg}
+									WHERE id = ${projectIdArg} AND deleted_at IS NULL
 									ORDER BY machine_id = ${LOCAL_SERVER} DESC
 									LIMIT 1
 								`.pipe(Effect.orDie);
@@ -1880,7 +1880,7 @@ export const layer = Layer.effect(
 						} else if (projectIdArg !== undefined && projectMachineId !== undefined) {
 							const rows = yield* sql<{ readonly location: string }>`
 								SELECT location FROM space
-								WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL
+								WHERE machine_id = ${projectMachineId} AND project_id = ${projectIdArg} AND env IS NULL AND deleted_at IS NULL
 								ORDER BY kind = 'primary' DESC, created_at ASC
 								LIMIT 1
 							`.pipe(Effect.orDie);

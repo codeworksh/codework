@@ -1,0 +1,36 @@
+{
+	"sidebar": [
+		{
+			"id": "<root-commit>",
+			"name": "landing",
+			"sessionCount": 3
+		}
+	],
+	"activeProjects": [
+		{
+			"id": "<root-commit>",
+			"name": "landing",
+			"status": "active",
+			"deleted_at": null
+		}
+	],
+	"deletedProjects": [
+		{
+			"id": "<id 1>",
+			"name": "landing",
+			"deleted": 1
+		},
+		{
+			"id": "<id 2>",
+			"name": "web",
+			"deleted": 1
+		}
+	],
+	"deletedSpaces": [
+		{
+			"id": "<id 3>",
+			"location": "<home>/landing/web",
+			"deleted": 1
+		}
+	]
+}

@@ -6,7 +6,8 @@
 			"delivery": "followUp",
 			"text": "Queued",
 			"admitted_seq": "<seq 2>",
-			"created_at": "<time>"
+			"created_at": "<time>",
+			"skills": null
 		}
 	],
 	"promoted": {
@@ -21,7 +22,9 @@
 				"error": null,
 				"size": 29,
 				"created_at": "<time>",
-				"updated_at": "<time>"
+				"updated_at": "<time>",
+				"model_provider": null,
+				"model_id": null
 			},
 			{
 				"id": "<assistant 1>",
@@ -32,7 +35,9 @@
 				"error": null,
 				"size": 37,
 				"created_at": "<time>",
-				"updated_at": "<time>"
+				"updated_at": "<time>",
+				"model_provider": "openai",
+				"model_id": "gpt-5.6-luna"
 			},
 			{
 				"id": "<id 1>",
@@ -43,7 +48,9 @@
 				"error": null,
 				"size": 31,
 				"created_at": "<time>",
-				"updated_at": "<time>"
+				"updated_at": "<time>",
+				"model_provider": null,
+				"model_id": null
 			},
 			{
 				"id": "<assistant 2>",
@@ -54,7 +61,9 @@
 				"error": null,
 				"size": 40,
 				"created_at": "<time>",
-				"updated_at": "<time>"
+				"updated_at": "<time>",
+				"model_provider": "openai",
+				"model_id": "gpt-5.6-luna"
 			}
 		]
 	}

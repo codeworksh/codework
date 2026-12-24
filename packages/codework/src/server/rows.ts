@@ -6,11 +6,39 @@ export const batch = 500;
 
 type Pages<A, R> = (from: Sync.Cursor, upto: number) => Effect.Effect<Sync.Page<A>, never, R>;
 
-/** Every row past `from` up to `head`, page by page, then `synced` at that head. */
-const range = <A, R>(from: number, head: Store.Head, page: Pages<A, R>, synced: (head: Store.Head) => A) =>
-	Stream.paginate<Sync.Cursor, A, never, R>({ rev: from }, (cursor) =>
-		page(cursor, head.rev).pipe(Effect.map(({ items, next }) => [items, Option.fromUndefinedOr(next)] as const)),
-	).pipe(Stream.concat(Stream.make(synced(head))));
+/**
+ * Every row past `from` up to a consistent head, page by page, then `synced` at that head.
+ * If a write commits between pages, pagination keeps advancing through the newer head before
+ * emitting `synced` so a parent row whose revision moved past the initial head is never omitted
+ * from the same batch as its children.
+ */
+const range = <A, R>(
+	from: number,
+	initial: Store.Head,
+	page: Pages<A, R>,
+	synced: (head: Store.Head) => A,
+	onHead?: (head: Store.Head) => void,
+): Stream.Stream<A, never, R | Store.Service> =>
+	Stream.unwrap(
+		Effect.gen(function* () {
+			const store = yield* Store.Service;
+			type Step = { readonly cursor: Sync.Cursor; readonly head: Store.Head };
+			return Stream.paginate<Step, A, never, R>({ cursor: { rev: from }, head: initial }, ({ cursor, head }) =>
+				Effect.gen(function* () {
+					const { items, next } = yield* page(cursor, head.rev);
+					if (next !== undefined) {
+						return [items, Option.some({ cursor: next, head })] as const;
+					}
+					const latest = yield* store.head;
+					if (latest.rev > head.rev) {
+						return [items, Option.some({ cursor: { rev: head.rev }, head: latest })] as const;
+					}
+					onHead?.(head);
+					return [[...items, synced(head)], Option.none()] as const;
+				}),
+			);
+		}),
+	);
 
 /**
  * A revision-ordered stream: `start` at the head when it opens, then every row past the last head
@@ -18,7 +46,7 @@ const range = <A, R>(from: number, head: Store.Head, page: Pages<A, R>, synced: 
  * before the first read, so no commit falls between.
  */
 export const watch = <A, R, R2>(
-	start: (head: Store.Head) => Stream.Stream<A, never, R2>,
+	start: (head: Store.Head, onHead: (head: Store.Head) => void) => Stream.Stream<A, never, R2>,
 	page: Pages<A, R>,
 	synced: (head: Store.Head) => A,
 ): Stream.Stream<A, never, R | R2 | Store.Service> =>
@@ -27,14 +55,17 @@ export const watch = <A, R, R2>(
 			const store = yield* Store.Service;
 			const wake = yield* store.wake;
 			let sent: number | undefined;
+			const record = (head: Store.Head) => {
+				sent = head.rev;
+			};
 			const round = Stream.unwrap(
 				Effect.gen(function* () {
 					const head = yield* store.head;
 					if (head.rev === sent) return Stream.empty;
 					const from = sent;
 					sent = head.rev;
-					const next: Stream.Stream<A, never, R | R2> =
-						from === undefined ? start(head) : range(from, head, page, synced);
+					const next: Stream.Stream<A, never, R | R2 | Store.Service> =
+						from === undefined ? start(head, record) : range(from, head, page, synced, record);
 					return next;
 				}),
 			);
@@ -50,7 +81,8 @@ export const follow = <A, R>(
 	after: number,
 	page: Pages<A, R>,
 	synced: (head: Store.Head) => A,
-): Stream.Stream<A, never, R | Store.Service> => watch((head) => range(after, head, page, synced), page, synced);
+): Stream.Stream<A, never, R | Store.Service> =>
+	watch((head, onHead) => range(after, head, page, synced, onHead), page, synced);
 
 /**
  * `follow` from `after` on the line of `boot`, the one the client's last `synced` carried: when the
