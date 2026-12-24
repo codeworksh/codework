@@ -1,16 +1,7 @@
 import type { DockPane, PaneDock } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
 import { Boundary, useInteract, useRegistry, type View, type ViewContext } from "@codeworksh/widget/view";
-import {
-	ArrowDownToLine,
-	ArrowRightToLine,
-	Maximize2,
-	Minimize2,
-	PanelBottomClose,
-	PanelRightClose,
-	Plus,
-	X,
-} from "lucide-react";
+import { ArrowDownToLine, ArrowRightToLine, Maximize2, Minimize2, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
@@ -256,7 +247,7 @@ function DockPaneView({
 					)}
 				</TabStrip>
 
-				{/* Dock controls: Move RP↔BP, Maximize, Hide panel */}
+				{/* Dock controls: Move RP↔BP, Maximize */}
 				<div className="flex shrink-0 items-center gap-1 [&>button]:w-8">
 					{activeId !== undefined && !showingLauncher && (
 						<button
@@ -274,30 +265,15 @@ function DockPaneView({
 						</button>
 					)}
 					{dockPaneIdx === totalDockPanes - 1 && (
-						<>
-							<button
-								type="button"
-								aria-label={isMaximized ? "Restore panel" : "Maximize in pane"}
-								title={isMaximized ? "Restore Panel" : "Maximize in Pane"}
-								onClick={() => controller.toggleMaximize(tabId, paneId, side)}
-								className={panelButton}
-							>
-								{isMaximized ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
-							</button>
-							<button
-								type="button"
-								aria-label={side === "rp" ? "Hide right panel" : "Hide bottom panel"}
-								title={side === "rp" ? "Hide Right Panel" : "Hide Bottom Panel"}
-								onClick={() => controller.toggleDock(tabId, paneId, side)}
-								className={panelButton}
-							>
-								{side === "rp" ? (
-									<PanelRightClose size={15} aria-hidden />
-								) : (
-									<PanelBottomClose size={15} aria-hidden />
-								)}
-							</button>
-						</>
+						<button
+							type="button"
+							aria-label={isMaximized ? "Restore panel" : "Maximize in pane"}
+							title={isMaximized ? "Restore Panel" : "Maximize in Pane"}
+							onClick={() => controller.toggleMaximize(tabId, paneId, side)}
+							className={panelButton}
+						>
+							{isMaximized ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
+						</button>
 					)}
 				</div>
 			</div>

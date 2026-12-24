@@ -2,19 +2,7 @@ import type { Tab } from "@codeworksh/contract";
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@codeworksh/ui";
 import { isMac, Slot, useInteract, useRegistry } from "@codeworksh/widget/view";
 import { useAtomValue } from "@effect/atom-react";
-import {
-	ChevronLeft,
-	ChevronRight,
-	PanelBottom,
-	PanelBottomClose,
-	PanelLeft,
-	PanelLeftClose,
-	PanelRight,
-	PanelRightClose,
-	Pin,
-	Plus,
-	X,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, PanelBottom, PanelLeft, PanelRight, Pin, Plus, X } from "lucide-react";
 import { type DragEvent, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
@@ -185,7 +173,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 						onClick={() => controller.toggleLp()}
 						className={titlebarAction}
 					>
-						{lpOpened ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeft size={16} aria-hidden />}
+						<PanelLeft size={16} aria-hidden />
 					</TooltipTrigger>
 					<TooltipContent>
 						{lpOpened ? "Hide Sidebar" : "Show Sidebar"} ({isMac ? "⌘B" : "Ctrl+B"})
@@ -354,24 +342,6 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 					<>
 						<Tooltip>
 							<TooltipTrigger
-								aria-label="Toggle right panel"
-								aria-pressed={activePane.rp.opened}
-								onClick={() => controller.toggleDock(activeTab.id, activePane.id, "rp")}
-								className={cn(
-									titlebarAction,
-									activePane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
-								)}
-							>
-								{activePane.rp.opened ? (
-									<PanelRightClose size={16} aria-hidden />
-								) : (
-									<PanelRight size={16} aria-hidden />
-								)}
-							</TooltipTrigger>
-							<TooltipContent>Toggle Right Panel ({isMac ? "⌥⌘B" : "Alt+Ctrl+B"})</TooltipContent>
-						</Tooltip>
-						<Tooltip>
-							<TooltipTrigger
 								aria-label="Toggle bottom panel"
 								aria-pressed={activePane.bp.opened}
 								onClick={() => controller.toggleDock(activeTab.id, activePane.id, "bp")}
@@ -380,13 +350,23 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 									activePane.bp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
 								)}
 							>
-								{activePane.bp.opened ? (
-									<PanelBottomClose size={16} aria-hidden />
-								) : (
-									<PanelBottom size={16} aria-hidden />
-								)}
+								<PanelBottom size={16} aria-hidden />
 							</TooltipTrigger>
 							<TooltipContent>Toggle Bottom Panel ({isMac ? "⌘J" : "Ctrl+J"})</TooltipContent>
+						</Tooltip>
+						<Tooltip>
+							<TooltipTrigger
+								aria-label="Toggle right panel"
+								aria-pressed={activePane.rp.opened}
+								onClick={() => controller.toggleDock(activeTab.id, activePane.id, "rp")}
+								className={cn(
+									titlebarAction,
+									activePane.rp.opened && "bg-[var(--cw-selection)] text-[var(--cw-ink)]",
+								)}
+							>
+								<PanelRight size={16} aria-hidden />
+							</TooltipTrigger>
+							<TooltipContent>Toggle Right Panel ({isMac ? "⌥⌘B" : "Alt+Ctrl+B"})</TooltipContent>
 						</Tooltip>
 					</>
 				)}
