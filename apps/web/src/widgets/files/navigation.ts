@@ -12,6 +12,9 @@ export interface FilesNavState {
 	readonly rootPath: string;
 	/** Previous browsed root for `cd -` toggle. */
 	readonly previousRoot: string | null;
+	readonly tabs: readonly string[];
+	/** At most one tab can be replaced by the next tree selection. */
+	readonly preview: string | null;
 	/** Currently open file's absolute path (or null when browsing tree-only). */
 	readonly selectedFile: string | null;
 	/** Retained deepest absolute directory path for breadcrumbs (lets stepping up keep dimmed downstream segments). */
@@ -134,16 +137,27 @@ export function commitRootJump(state: FilesNavState, resolvedAbsPath: string): F
 	};
 }
 
-/** Updates `selectedFile` and extends `folderTrail` to the file's parent directory. */
-export function selectFileInNav(state: FilesNavState, absFilePath: string | null): FilesNavState {
-	if (absFilePath === null) return { ...state, selectedFile: null };
-	const norm = normalizePosix(absFilePath);
-	const parent = parentPosix(norm) ?? "/";
-	return {
-		...state,
-		selectedFile: norm,
-		folderTrail: parent,
-	};
+export function selectFileInNav(state: FilesNavState, path: string, pin = false): FilesNavState {
+	const file = normalizePosix(path);
+	const folderTrail = parentPosix(file) ?? "/";
+	const root = relativeInside(state.sessionCwd, file) !== null ? state.sessionCwd : folderTrail;
+	const nav = relativeInside(state.rootPath, file) === null ? commitRootJump(state, root) : state;
+	const next = { ...nav, selectedFile: file, folderTrail };
+	if (nav.tabs.includes(file)) {
+		return pin && nav.preview === file ? { ...next, preview: null } : next;
+	}
+	const tabs = nav.preview === null ? [...nav.tabs, file] : nav.tabs.map((tab) => (tab === nav.preview ? file : tab));
+	return { ...next, tabs, preview: pin ? null : file };
+}
+
+export function closeFile(state: FilesNavState, path: string): FilesNavState {
+	const index = state.tabs.indexOf(path);
+	if (index < 0) return state;
+	const tabs = state.tabs.filter((tab) => tab !== path);
+	const next = { ...state, tabs, preview: state.preview === path ? null : state.preview };
+	if (state.selectedFile !== path) return next;
+	const adjacent = tabs[index] ?? tabs[index - 1];
+	return adjacent === undefined ? { ...next, selectedFile: null } : selectFileInNav(next, adjacent);
 }
 
 export interface BreadcrumbSegment {

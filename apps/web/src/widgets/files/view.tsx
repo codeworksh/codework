@@ -1,13 +1,23 @@
-import type { FilesReadOutput } from "@codeworksh/contract";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { useMountedSession, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import type { FileContents } from "@pierre/diffs";
 import { File as PierreFile, useVirtualizer, VirtualizerContext, WorkerPoolContext } from "@pierre/diffs/react";
 import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { AlertCircle, FileWarning, FolderTree, PanelRight, Power, RefreshCw, X } from "lucide-react";
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, FileWarning, PanelRight, Power, RefreshCw } from "lucide-react";
+import {
+	memo,
+	useCallback,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 
+import { CopyPathButton } from "../../components/worktree";
 import { observeIntersection, observeResize } from "../../lib/observers";
 import {
 	getPlainPierrePool,
@@ -26,20 +36,24 @@ import { filesRef } from "./address";
 import { createFilesClient, filesFocusSearchAtom, filesTargetAtom, formatBytes } from "./data";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { FileExplorerPane } from "./FileExplorerPane";
+import { FileTabs, toolButton } from "./FileTabs";
+import { ImagePreview } from "./ImagePreview";
 import {
 	basenamePosix,
+	closeFile,
 	commitRootJump,
 	type FilesNavState,
-	type NavCommand,
 	normalizePosix,
+	parentPosix,
 	selectFileInNav,
 	targetPathForCommand,
 } from "./navigation";
 import { useDirectoryEntries } from "./useDirectoryEntries";
+import { useOpenFile } from "./useOpenFile";
 
 const WIDE_THRESHOLD = 480;
 
-/** Remembers last navigation state per space so moving Files RP ↔ BP keeps the active file & root. */
+/** Remember paths, not file contents, when moving Files between panels. */
 const rememberedNav = new Map<string, FilesNavState>();
 
 export function Files({ address }: ViewRenderProps) {
@@ -59,7 +73,7 @@ export function Files({ address }: ViewRenderProps) {
 	const spaceId = parsed?.spaceId ?? target?.spaceId;
 
 	if (machineId === undefined || spaceId === undefined) {
-		return <EmptyMessage>Waiting for Session Space…</EmptyMessage>;
+		return <EmptyMessage>Waiting for session space…</EmptyMessage>;
 	}
 
 	return (
@@ -72,18 +86,6 @@ export function Files({ address }: ViewRenderProps) {
 		/>
 	);
 }
-
-type OpenFileState =
-	| { readonly status: "idle" }
-	| { readonly status: "loading"; readonly path: string; readonly previous?: FilesReadOutput | undefined }
-	| { readonly status: "ready"; readonly path: string; readonly data: FilesReadOutput }
-	| {
-			readonly status: "error";
-			readonly path: string;
-			readonly code?: string | undefined;
-			readonly message: string;
-			readonly previous?: FilesReadOutput | undefined;
-	  };
 
 function FilesBrowser({
 	machineId,
@@ -101,197 +103,130 @@ function FilesBrowser({
 	const where = Option.getOrNull(AsyncResult.value(useAtomValue(spaceAtom(spaceKey))));
 	const status = Option.getOrUndefined(AsyncResult.value(useAtomValue(statusAtom(spaceKey)))) ?? undefined;
 	const focusSignal = useAtomValue(filesFocusSearchAtom);
-
 	const spaceRoot = normalizePosix(where?.location ?? initialDirectory ?? "/");
 	const sessionCwd = normalizePosix(initialDirectory ?? where?.location ?? "/");
-	const isRemote = where?.env !== null && where?.env !== undefined;
-
+	const isRemote = where?.env != null;
 	const client = useMemo(() => createFilesClient(registry, machineId, spaceId), [registry, machineId, spaceId]);
 
 	const [nav, setNav] = useState<FilesNavState>(() => {
-		if (initialDeepLink === undefined) {
-			const saved = rememberedNav.get(spaceKey);
-			if (saved !== undefined) return saved;
-		}
-		return {
+		const saved = rememberedNav.get(spaceKey) ?? {
 			sessionCwd,
 			spaceRoot,
 			rootPath: sessionCwd,
 			previousRoot: null,
-			selectedFile: initialDeepLink !== undefined ? normalizePosix(initialDeepLink) : null,
+			selectedFile: null,
+			tabs: [],
+			preview: null,
 			folderTrail: sessionCwd,
 		};
+		return initialDeepLink ? selectFileInNav(saved, initialDeepLink) : saved;
 	});
-
-	useEffect(() => {
+	useLayoutEffect(() => {
 		rememberedNav.set(spaceKey, nav);
 	}, [spaceKey, nav]);
 
-	// Sync spaceRoot / sessionCwd once spaceAtom resolves on cold open without clobbering user jumps.
-	const initializedSpaceRef = useRef(false);
 	useEffect(() => {
-		if (initializedSpaceRef.current) return;
 		if (where?.location === undefined && initialDirectory === undefined) return;
-		initializedSpaceRef.current = true;
 		setNav((prev) => {
-			if (prev.rootPath !== "/" && prev.rootPath !== prev.sessionCwd) {
-				return { ...prev, sessionCwd, spaceRoot };
-			}
+			if (prev.sessionCwd === sessionCwd && prev.spaceRoot === spaceRoot) return prev;
+			const followCwd = prev.rootPath === prev.sessionCwd;
 			return {
 				...prev,
 				sessionCwd,
 				spaceRoot,
-				rootPath: sessionCwd,
-				folderTrail: prev.selectedFile !== null ? prev.folderTrail : sessionCwd,
+				rootPath: followCwd ? sessionCwd : prev.rootPath,
+				folderTrail: followCwd && !prev.selectedFile ? sessionCwd : prev.folderTrail,
 			};
 		});
 	}, [where?.location, initialDirectory, sessionCwd, spaceRoot]);
 
 	const { snapshot, load, refreshLoaded, markWoken, loadAncestorsOf, persistedExpanded, saveExpanded } =
-		useDirectoryEntries({
-			machineId,
-			spaceId,
-			rootPath: nav.rootPath,
-			client,
-		});
-
-	const [openFile, setOpenFile] = useState<OpenFileState>({ status: "idle" });
+		useDirectoryEntries({ machineId, spaceId, rootPath: nav.rootPath, client });
 	const [waking, setWaking] = useState(false);
 	const [wakeError, setWakeError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 	const [drawerOpen, setDrawerOpen] = useState(true);
-
+	const [overlayOpen, setOverlayOpen] = useState(false);
 	const containerRef = useRef<HTMLDivElement>(null);
-	const viewerScrollerRef = useRef<HTMLDivElement>(null);
+	const treeToggle = useRef<HTMLButtonElement>(null);
 	const [wide, setWide] = useState(true);
 	const [visible, setVisible] = useState(true);
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const el = containerRef.current;
-		if (el === null) return;
+		if (!el) return;
 		setWide(el.clientWidth >= WIDE_THRESHOLD);
-		const stopResize = observeResize(el, (entry) => {
-			setWide(entry.contentRect.width >= WIDE_THRESHOLD);
-		});
-		const stopVis = observeIntersection(el, (entry) => {
-			setVisible(entry.isIntersecting);
-		});
+		const stopResize = observeResize(el, (entry) => setWide(entry.contentRect.width >= WIDE_THRESHOLD));
+		const stopVis = observeIntersection(el, (entry) => setVisible(entry.isIntersecting));
 		return () => {
 			stopResize();
 			stopVis();
 		};
 	}, []);
 
-	// Update pane title with active filename or current folder name.
-	useViewMeta({
-		title: nav.selectedFile !== null ? basenamePosix(nav.selectedFile) : basenamePosix(nav.rootPath),
-	});
+	const active = nav.selectedFile;
+	const paneMode = active === null ? "full" : wide ? "side" : "overlay";
+	const showTree = paneMode === "full" || (wide ? drawerOpen : overlayOpen);
+	const setTreeOpen = wide ? setDrawerOpen : setOverlayOpen;
+	const currentPath = active && parentPosix(active) === nav.folderTrail ? active : nav.rootPath;
+	useViewMeta({ title: basenamePosix(currentPath) });
 
-	const readEpochRef = useRef(0);
+	const lastSignal = useRef(focusSignal);
+	useLayoutEffect(() => {
+		if (focusSignal === lastSignal.current || !visible) return;
+		lastSignal.current = focusSignal;
+		setTreeOpen(true);
+	}, [focusSignal, visible, setTreeOpen]);
 
-	const loadFile = useCallback(
-		async (absPath: string) => {
-			const epoch = ++readEpochRef.current;
-			setOpenFile((prev) => ({
-				status: "loading",
-				path: absPath,
-				previous: prev.status === "ready" ? prev.data : prev.status === "loading" ? prev.previous : undefined,
-			}));
-			const outcome = await client.read(absPath, { encoding: "auto" });
-			if (readEpochRef.current !== epoch) return;
-			if (outcome.ok) {
-				setOpenFile({ status: "ready", path: outcome.data.path, data: outcome.data });
-				return;
-			}
-			// Clicking a symlink that resolves to a directory jumps into it cleanly.
-			if (outcome.code === "is_directory") {
-				setOpenFile({ status: "idle" });
-				setNav((prev) => ({
-					...commitRootJump(prev, absPath),
-					selectedFile: null,
-				}));
-				return;
-			}
-			if (outcome.reason === "detached") {
-				// Preserve last rendered file if any; directory store also tracks detached banner.
-				setOpenFile((prev) =>
-					prev.status === "loading" && prev.previous !== undefined
-						? { status: "ready", path: prev.previous.path, data: prev.previous }
-						: { status: "error", path: absPath, code: "detached", message: "Sandbox is stopped or detached." },
-				);
-				return;
-			}
-			setOpenFile({
-				status: "error",
-				path: absPath,
-				code: outcome.code,
-				message: outcome.code === "not_found" ? "File not found (or broken symlink)." : outcome.message,
-			});
+	const displacedClick = useRef<{ x: number; y: number } | null>(null);
+	const jumpEpoch = useRef(0);
+	const select = useCallback(
+		(path: string, pin = false) => {
+			jumpEpoch.current++;
+			setNav((prev) => selectFileInNav(prev, path, pin));
+			setOverlayOpen(false);
 		},
-		[client],
+		[setNav, setOverlayOpen],
 	);
-
-	// Load initial deep-linked or remembered selected file on mount.
-	const initialSelectedRef = useRef(nav.selectedFile);
+	const deepLink = useRef(initialDeepLink);
 	useEffect(() => {
-		const targetFile = initialDeepLink !== undefined ? normalizePosix(initialDeepLink) : initialSelectedRef.current;
-		if (targetFile !== null) {
-			void loadAncestorsOf(targetFile);
-			void loadFile(targetFile);
+		if (initialDeepLink && initialDeepLink !== deepLink.current) select(initialDeepLink);
+		deepLink.current = initialDeepLink;
+	}, [initialDeepLink, select]);
+	useEffect(() => {
+		if (active !== null) void loadAncestorsOf(active);
+	}, [active, loadAncestorsOf]);
+
+	const jump = async (target: string) => {
+		const epoch = ++jumpEpoch.current;
+		setTreeOpen(true);
+		if (target === "~" || target.startsWith("~/")) {
+			const outcome = await client.list(target);
+			if (epoch !== jumpEpoch.current) return;
+			if (outcome.ok) target = outcome.data.path;
 		}
-	}, [initialDeepLink, loadAncestorsOf, loadFile]);
-
-	const handleSelectFile = useCallback(
-		(absPath: string) => {
-			const norm = normalizePosix(absPath);
-			setNav((prev) => selectFileInNav(prev, norm));
-			if (!wide) setDrawerOpen(false);
-			void loadFile(norm);
+		setNav((prev) => commitRootJump(prev, target));
+	};
+	const openDirectory = useCallback(
+		(path: string) => {
+			setNav((prev) => (prev.selectedFile === path ? commitRootJump(closeFile(prev, path), path) : prev));
+			setTreeOpen(true);
 		},
-		[wide, loadFile],
+		[setTreeOpen, setNav],
 	);
+	const { result, invalidate, loading } = useOpenFile(client, nav.tabs, active, openDirectory);
+	const detached = snapshot.detached || (result?.ok === false && result.reason === "detached");
 
-	const handleJumpRoot = useCallback(
-		async (rawTarget: string) => {
-			// Resolve `~` or `..` via daemon so nav state always stores canonical absolute path.
-			if (rawTarget === "~" || rawTarget.startsWith("~/")) {
-				const outcome = await client.list(rawTarget);
-				if (outcome.ok) {
-					setNav((prev) => commitRootJump(prev, outcome.data.path));
-					return;
-				}
-			}
-			setNav((prev) => commitRootJump(prev, rawTarget));
-		},
-		[client],
-	);
-
-	const handleNavCommand = useCallback(
-		(command: NavCommand) => {
-			const target = targetPathForCommand(nav, command);
-			void handleJumpRoot(target);
-		},
-		[nav, handleJumpRoot],
-	);
-
-	const handleResetCwd = useCallback(() => {
-		setNav((prev) => commitRootJump(prev, prev.sessionCwd));
-	}, []);
-
-	const handleRefresh = async () => {
+	const refresh = async () => {
 		setRefreshing(true);
+		invalidate();
 		try {
 			await refreshLoaded();
-			if (nav.selectedFile !== null) {
-				await loadFile(nav.selectedFile);
-			}
 		} finally {
 			setRefreshing(false);
 		}
 	};
-
-	const handleWake = useCallback(async () => {
-		if (waking) return;
+	const wake = async () => {
 		setWaking(true);
 		setWakeError(null);
 		const outcome = await client.wake();
@@ -301,173 +236,163 @@ function FilesBrowser({
 			return;
 		}
 		markWoken();
-		await refreshLoaded();
-		if (nav.selectedFile !== null) {
-			await loadFile(nav.selectedFile);
-		}
-	}, [waking, client, markWoken, refreshLoaded, nav.selectedFile, loadFile]);
+		await refresh();
+	};
 
-	// Auto-refetch ONLY when visible AND live: on git status observedAt advance or thread run completion (never on window focus).
+	// Coalesce git and turn-end signals, without a tab switch cancelling a pending refresh.
 	const observedAt = status?.observedAt;
 	const running = where?.threads.some((t) => t.runState !== "idle") === true;
-	const prevObservedRef = useRef<number | undefined>(observedAt);
+	const prevObservedRef = useRef(observedAt);
 	const prevRunningRef = useRef(running);
-
+	const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const refreshIfVisible = useEffectEvent(() => {
+		if (visible && !detached) void refresh();
+	});
 	useEffect(() => {
 		const observedMoved =
 			observedAt !== undefined && prevObservedRef.current !== undefined && observedAt !== prevObservedRef.current;
 		const turnFinished = prevRunningRef.current && !running;
 		prevObservedRef.current = observedAt;
 		prevRunningRef.current = running;
-
-		if ((!observedMoved && !turnFinished) || !visible || snapshot.detached) return;
-		const timer = setTimeout(() => {
-			void refreshLoaded();
-			if (nav.selectedFile !== null) void loadFile(nav.selectedFile);
-		}, 200);
-		return () => clearTimeout(timer);
-	}, [observedAt, running, visible, snapshot.detached, refreshLoaded, nav.selectedFile, loadFile]);
-
-	const hasSelectedFile = nav.selectedFile !== null;
-	const paneMode: "full" | "side" | "overlay" = !hasSelectedFile ? "full" : wide ? "side" : "overlay";
-	const showTree = paneMode === "full" || drawerOpen;
+		if (!observedMoved && !turnFinished) return;
+		clearTimeout(refreshTimer.current);
+		refreshTimer.current = setTimeout(() => refreshIfVisible(), 200);
+	}, [observedAt, running]);
+	useEffect(() => () => clearTimeout(refreshTimer.current), []);
 
 	return (
-		<div ref={containerRef} className="relative flex h-full min-h-0 flex-col bg-frame outline-none">
-			<header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-edge px-2">
+		<div
+			ref={containerRef}
+			className="relative flex h-full min-h-0 min-w-0 flex-col bg-frame"
+			onClickCapture={(event) => {
+				// A first preview moves the full tree or dismisses the overlay under the pointer.
+				const first = displacedClick.current;
+				displacedClick.current = null;
+				if (
+					event.detail === 2 &&
+					first &&
+					active &&
+					Math.abs(first.x - event.clientX) < 5 &&
+					Math.abs(first.y - event.clientY) < 5
+				) {
+					event.stopPropagation();
+					select(active, true);
+				} else if (
+					event.detail === 1 &&
+					paneMode !== "side" &&
+					event.nativeEvent
+						.composedPath()
+						.some(
+							(node) =>
+								node instanceof HTMLElement && node.dataset.itemPath && !node.dataset.itemPath.endsWith("/"),
+						)
+				) {
+					displacedClick.current = { x: event.clientX, y: event.clientY };
+				}
+			}}
+		>
+			<header className="@container/tools flex shrink-0 items-center border-b border-edge/60 px-1">
 				<FileBreadcrumbs
 					sessionCwd={nav.sessionCwd}
 					rootPath={nav.rootPath}
 					folderTrail={nav.folderTrail}
-					selectedFile={nav.selectedFile}
+					selectedFile={currentPath === active ? active : null}
 					client={client}
-					onJumpRoot={(p) => void handleJumpRoot(p)}
-					onResetCwd={handleResetCwd}
-					onSelectFile={handleSelectFile}
+					onJumpRoot={(path) => void jump(path)}
+					onResetCwd={() => void jump(nav.sessionCwd)}
+					onSelectFile={select}
 				/>
-				<div className="ml-auto flex shrink-0 items-center gap-1">
-					{snapshot.detached && isRemote ? (
-						<button
-							type="button"
-							disabled={waking}
-							onClick={() => void handleWake()}
-							className="inline-flex h-6 items-center gap-1 rounded-md bg-ink px-2 text-2xs font-medium text-frame transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-						>
-							<Power className="size-3" aria-hidden />
-							<span>{waking ? "Waking…" : "Wake"}</span>
-						</button>
-					) : (
-						<button
-							type="button"
-							disabled={refreshing}
-							onClick={() => void handleRefresh()}
-							aria-label="Refresh files"
-							title="Refresh files"
-							className="grid size-7 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-						>
-							<RefreshCw className="size-3.5" aria-hidden />
-						</button>
-					)}
-					{hasSelectedFile && (
-						<button
-							type="button"
-							onClick={() => setDrawerOpen((open) => !open)}
-							aria-label={drawerOpen ? "Hide file tree" : "Show file tree"}
-							aria-pressed={drawerOpen}
-							title={drawerOpen ? "Hide file tree" : "Show file tree"}
-							className="grid size-7 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-ink/8 aria-pressed:text-ink"
-						>
-							<PanelRight className="size-3.5" aria-hidden />
-						</button>
-					)}
-				</div>
+				<CopyPathButton
+					key={currentPath}
+					path={currentPath}
+					className={`${toolButton} motion-reduce:transition-none`}
+				/>
+				{detached && isRemote ? (
+					<button
+						type="button"
+						disabled={waking}
+						onClick={() => void wake()}
+						className="inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2 text-xs font-medium text-frame hover:opacity-90 disabled:bg-ink-muted"
+					>
+						<Power className="size-3.5" aria-hidden />
+						{waking ? "Waking…" : "Wake"}
+					</button>
+				) : (
+					<button
+						type="button"
+						disabled={refreshing || loading}
+						onClick={() => void refresh()}
+						aria-label="Refresh files"
+						title="Refresh files"
+						className={toolButton}
+					>
+						<RefreshCw className="size-3.5" aria-hidden />
+					</button>
+				)}
+				{active !== null && (
+					<button
+						type="button"
+						ref={treeToggle}
+						onClick={() => setTreeOpen(!showTree)}
+						aria-label={showTree ? "Hide file tree" : "Show file tree"}
+						aria-pressed={showTree}
+						title={showTree ? "Hide file tree" : "Show file tree"}
+						className={toolButton}
+					>
+						<PanelRight className="size-3.5" aria-hidden />
+					</button>
+				)}
 			</header>
-
-			{(snapshot.detached || wakeError !== null) && (
+			{active !== null && (
+				<FileTabs
+					tabs={nav.tabs}
+					active={active}
+					preview={nav.preview}
+					onSelect={select}
+					onClose={(path) => {
+						jumpEpoch.current++;
+						setNav((prev) => closeFile(prev, path));
+						if (nav.tabs.length === 1) {
+							setDrawerOpen(true);
+							requestAnimationFrame(() => containerRef.current?.querySelector("input")?.focus());
+						}
+					}}
+				/>
+			)}
+			{(detached || wakeError) && (
 				<div
 					role="status"
-					className="flex shrink-0 items-center gap-2 border-b border-edge bg-warning/8 px-3 py-1 text-2xs text-warning"
+					className="flex shrink-0 items-center gap-2 border-b border-edge bg-warning/8 px-3 py-1 text-xs text-warning-foreground"
 				>
-					<AlertCircle className="size-3 shrink-0" aria-hidden />
-					<span className="min-w-0 truncate">
-						{wakeError ?? "Sandbox is detached — showing last loaded view."}
-					</span>
-					{isRemote && (
-						<button
-							type="button"
-							disabled={waking}
-							onClick={() => void handleWake()}
-							className="ml-auto shrink-0 font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
-						>
-							{waking ? "Waking…" : "Wake Sandbox"}
-						</button>
-					)}
+					<AlertCircle className="size-3.5 shrink-0" aria-hidden />
+					<span>{wakeError ?? "Sandbox detached. Showing the last loaded view."}</span>
 				</div>
 			)}
-
 			<div className="relative flex min-h-0 flex-1 overflow-hidden">
-				{hasSelectedFile && (
-					<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-						<div className="flex h-7 shrink-0 items-center gap-2 border-b border-edge bg-frame-top px-2.5 text-2xs text-ink-muted">
-							<span title={nav.selectedFile ?? undefined} className="min-w-0 truncate font-mono text-ink">
-								{basenamePosix(nav.selectedFile ?? "")}
-							</span>
-							{openFile.status === "ready" && (
-								<>
-									<span className="shrink-0 tabular-nums">{formatBytes(openFile.data.size)}</span>
-									{openFile.data.truncated && (
-										<span className="shrink-0 rounded bg-warning/15 px-1.5 py-0.5 text-warning">
-											Truncated to {formatBytes(openFile.data.content.length)}
-										</span>
-									)}
-								</>
-							)}
-							<button
-								type="button"
-								onClick={() => {
-									setNav((prev) => selectFileInNav(prev, null));
-									setOpenFile({ status: "idle" });
-								}}
-								aria-label="Close file viewer"
-								title="Close file"
-								className="ml-auto grid size-5 shrink-0 place-items-center rounded text-ink-muted hover:bg-ink/8 hover:text-ink"
-							>
-								<X className="size-3" aria-hidden />
-							</button>
-						</div>
-
-						<PierrePool scroller={viewerScrollerRef}>
-							<div
-								ref={viewerScrollerRef}
-								className="relative min-h-0 flex-1 overflow-auto [scrollbar-color:var(--cw-scrollbar)_transparent]"
-							>
-								<FileViewerBody
-									state={openFile}
-									isRemote={isRemote}
-									waking={waking}
-									onWake={() => void handleWake()}
-								/>
-							</div>
-						</PierrePool>
+				{active !== null && (
+					<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" inert={!wide && showTree}>
+						<FileViewerBody key={active} result={result} />
 					</div>
 				)}
-
 				{showTree && (
 					<FileExplorerPane
 						rootPath={nav.rootPath}
 						spaceRoot={nav.spaceRoot}
-						selectedFile={nav.selectedFile}
+						selectedFile={active}
 						snapshot={snapshot}
 						status={status}
 						client={client}
 						persistedExpanded={persistedExpanded}
 						onLoadDir={load}
 						onSaveExpanded={saveExpanded}
-						onSelectFile={handleSelectFile}
-						onNavCommand={handleNavCommand}
+						onSelectFile={select}
+						onNavCommand={(cmd) => void jump(targetPathForCommand(nav, cmd))}
 						focusSignal={focusSignal}
 						mode={paneMode}
-						onCloseOverlay={() => setDrawerOpen(false)}
+						onCloseOverlay={() => {
+							setOverlayOpen(false);
+							treeToggle.current?.focus();
+						}}
 					/>
 				)}
 			</div>
@@ -475,65 +400,84 @@ function FilesBrowser({
 	);
 }
 
-const FileViewerBody = memo(function FileViewerBody({
-	state,
-	isRemote,
-	waking,
-	onWake,
-}: {
-	readonly state: OpenFileState;
-	readonly isRemote: boolean;
-	readonly waking: boolean;
-	readonly onWake: () => void;
-}) {
-	if (state.status === "idle") {
-		return <EmptyMessage>Select a file to view</EmptyMessage>;
-	}
-	if (state.status === "loading" && state.previous === undefined) {
-		return <EmptyMessage>Loading file…</EmptyMessage>;
-	}
-	if (state.status === "error") {
+const FileViewerBody = memo(function FileViewerBody({ result }: Pick<ReturnType<typeof useOpenFile>, "result">) {
+	if (!result) return <EmptyMessage>Loading file…</EmptyMessage>;
+	if (!result.ok)
 		return (
-			<div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center text-xs">
-				<FileWarning className="size-5 text-ink-muted" aria-hidden />
-				<p className="font-medium text-ink">{state.message}</p>
-				{state.code === "detached" && isRemote && (
-					<button
-						type="button"
-						disabled={waking}
-						onClick={onWake}
-						className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-md bg-ink px-3 text-xs font-medium text-frame hover:opacity-90 disabled:opacity-50"
-					>
-						<Power className="size-3.5" aria-hidden />
-						<span>{waking ? "Waking…" : "Wake Sandbox"}</span>
-					</button>
-				)}
-			</div>
+			<FileMessage
+				message={
+					result.code === "not_found" ? "File not found. Check the path or symlink and refresh." : result.message
+				}
+			/>
+		);
+	const { data } = result;
+	if (data.mime.startsWith("image/") && data.encoding === "base64") {
+		if (data.truncated)
+			return <FileMessage message="Image exceeds the 4 MiB preview limit." detail={formatBytes(data.size)} />;
+		return (
+			<ImagePreview
+				key={`${data.mtime}:${data.size}`}
+				data={data}
+				renderSource={(content) => <TextViewer path={data.path} content={content} lang="xml" />}
+			/>
 		);
 	}
-	const data = state.status === "ready" ? state.data : state.previous!;
-	if (data.binary) {
+	if (data.binary)
 		return (
-			<div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center text-xs">
-				<FolderTree className="size-5 text-ink-muted" aria-hidden />
-				<p className="font-medium text-ink">Binary file cannot be displayed as text</p>
-				<p className="text-ink-muted">
-					{data.mime}
-					{data.size !== undefined ? ` · ${formatBytes(data.size)}` : ""}
-				</p>
-			</div>
+			<FileMessage
+				message="No preview for this binary file"
+				detail={[data.mime, formatBytes(data.size)].filter(Boolean).join(" · ")}
+			/>
 		);
-	}
-	return <RenderedTextFile path={data.path} content={data.content} />;
+	return (
+		<>
+			{data.truncated && (
+				<div
+					role="status"
+					className="flex shrink-0 items-center gap-1.5 bg-warning/8 px-3 py-1 text-xs text-warning-foreground tabular-nums"
+				>
+					<AlertCircle className="size-3.5" aria-hidden />
+					Preview truncated to {formatBytes(new TextEncoder().encode(data.content).length)}
+					{data.size !== undefined && ` of ${formatBytes(data.size)}`}.
+				</div>
+			)}
+			<TextViewer path={data.path} content={data.content} />
+		</>
+	);
 });
 
-const RenderedTextFile = memo(function RenderedTextFile({
-	path,
-	content,
-}: {
-	readonly path: string;
-	readonly content: string;
-}) {
+function FileMessage({ message, detail }: { message: string; detail?: string }) {
+	return (
+		<div
+			role="status"
+			className="flex h-full flex-col items-center justify-center gap-1.5 px-6 text-center text-xs wrap-anywhere"
+		>
+			<FileWarning className="size-5 text-ink-muted" aria-hidden />
+			<p className="font-medium text-pretty text-ink">{message}</p>
+			{detail && <p className="text-ink-muted tabular-nums">{detail}</p>}
+		</div>
+	);
+}
+
+type TextFile = { path: string; content: string; lang?: FileContents["lang"] };
+
+function TextViewer(props: TextFile) {
+	const scroller = useRef<HTMLDivElement>(null);
+	return (
+		<PierrePool scroller={scroller}>
+			<div
+				ref={scroller}
+				role="region"
+				aria-label={`${basenamePosix(props.path)} (read-only)`}
+				className="relative min-h-0 flex-1 overflow-auto bg-[var(--cw-code,var(--cw-frame))] [scrollbar-color:var(--cw-scrollbar)_transparent]"
+			>
+				<RenderedTextFile {...props} />
+			</div>
+		</PierrePool>
+	);
+}
+
+const RenderedTextFile = memo(function RenderedTextFile({ path, content, lang }: TextFile) {
 	const theme = useAtomValue(resolvedThemeAtom);
 	const skin = useAtomValue(skinAtom);
 	const codeThemes = SKIN_CODE_THEMES[skin];
@@ -551,9 +495,10 @@ const RenderedTextFile = memo(function RenderedTextFile({
 		() => ({
 			name: basenamePosix(path),
 			contents: content,
-			cacheKey: pierreCacheKey(`files:${path}`, content),
+			...(lang && { lang }),
+			cacheKey: pierreCacheKey(`files:${lang ?? "auto"}:${path}`, content),
 		}),
-		[path, content],
+		[path, content, lang],
 	);
 
 	const options = useMemo(
@@ -584,7 +529,10 @@ const RenderedTextFile = memo(function RenderedTextFile({
 
 function EmptyMessage({ children }: { readonly children: string }) {
 	return (
-		<div className="flex h-full min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-ink-muted">
+		<div
+			role="status"
+			className="flex h-full min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-ink-muted"
+		>
 			{children}
 		</div>
 	);

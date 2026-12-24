@@ -1,7 +1,7 @@
 import type { FilesFindOutput, SpaceChanges } from "@codeworksh/contract";
 import type { FileTreeRowAttributes, FileTreeVisibleRow } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { CornerDownLeft, File as FileIcon, FoldVertical, Folder, Search, UnfoldVertical, X } from "lucide-react";
+import { CornerDownLeft, FoldVertical, Folder, Search, UnfoldVertical, X } from "lucide-react";
 import {
 	type KeyboardEvent,
 	type PointerEvent,
@@ -13,9 +13,11 @@ import {
 	useState,
 } from "react";
 
+import { cn } from "../../lib/utils";
 import { complete, directoryOf, filterFolders, leafOf, pastedPath } from "../../shell/paths";
 import { buildGitStatusEntries, type FilesClient } from "./data";
 import type { DirectoryStoreSnapshot, FileDirEntry } from "./directory";
+import { FileGlyph, toolButton } from "./FileTabs";
 import { isPathNavInput, joinPosix, type NavCommand, parseNavCommand, relativeInside } from "./navigation";
 
 const WIDTH_KEY = "codework-files-tree-width";
@@ -71,7 +73,7 @@ export interface FileExplorerPaneProps {
 	readonly persistedExpanded: ReadonlyArray<string>;
 	readonly onLoadDir: (dirKey: string, options?: { readonly force?: boolean }) => Promise<void>;
 	readonly onSaveExpanded: (paths: ReadonlyArray<string>) => void;
-	readonly onSelectFile: (absFilePath: string) => void;
+	readonly onSelectFile: (absFilePath: string, pin?: boolean) => void;
 	readonly onNavCommand: (command: NavCommand) => void;
 	readonly focusSignal: number;
 	/** Full-width mode when no file is selected yet, or overlay mode when container is narrow. */
@@ -104,7 +106,7 @@ export function FileExplorerPane({
 	const inputRef = useRef<HTMLInputElement>(null);
 
 	// Focus search input when Mod+P (`files.quickOpen`) fires.
-	const lastSignalRef = useRef(focusSignal);
+	const lastSignalRef = useRef(mode === "overlay" ? -1 : focusSignal);
 	useEffect(() => {
 		if (focusSignal !== lastSignalRef.current) {
 			lastSignalRef.current = focusSignal;
@@ -187,7 +189,7 @@ export function FileExplorerPane({
 			if (picked === undefined) return;
 			const clean = picked.endsWith("/") ? picked.slice(0, -1) : picked;
 			const meta = entryIndexRef.current.get(clean);
-			if (meta?.kind === "directory") return;
+			if (!meta || meta.kind === "directory") return;
 			const abs = joinPosix(rootPathRef.current, clean);
 			if (abs === selectedFileRef.current) return;
 			onSelectFileRef.current(abs);
@@ -202,6 +204,7 @@ export function FileExplorerPane({
 		if (syncedRootRef.current !== snapshot.rootPath) {
 			syncedRootRef.current = snapshot.rootPath;
 			restoredExpandedRef.current = false;
+			autoExpandDepthRef.current.clear();
 			model.resetPaths([]);
 		}
 
@@ -271,20 +274,30 @@ export function FileExplorerPane({
 	}, [model, snapshot, persistedExpanded]);
 
 	// Keep tree selection synced with `selectedFile` without re-triggering onSelectionChange.
+	const revealed = useRef<string | null>(null);
 	useEffect(() => {
-		if (selectedFile === null) return;
-		const rel = relativeInside(rootPath, selectedFile);
-		if (rel === null || rel === "") return;
-		const item = model.getItem(rel);
-		if (item !== null && !item.isSelected()) {
-			syncingSelectionRef.current = true;
-			try {
-				item.select();
-			} finally {
-				syncingSelectionRef.current = false;
+		if (rootPath !== snapshot.rootPath) return;
+		const rel = selectedFile && relativeInside(rootPath, selectedFile);
+		if (rel && revealed.current === rel) return;
+		const item = rel ? model.getItem(rel) : null;
+		revealed.current = item ? rel : null;
+		if (item?.isSelected()) return;
+		syncingSelectionRef.current = true;
+		try {
+			for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect();
+			if (!item || !rel) return;
+			setQuery("");
+			const parts = rel.split("/");
+			for (let i = 1; i < parts.length; i++) {
+				const folder = model.getItem(`${parts.slice(0, i).join("/")}/`);
+				if (folder && "expand" in folder && !folder.isExpanded()) folder.expand();
 			}
+			item.select();
+			model.scrollToPath(rel, { focus: false });
+		} finally {
+			syncingSelectionRef.current = false;
 		}
-	}, [model, rootPath, selectedFile, snapshot.version]);
+	}, [model, rootPath, selectedFile, snapshot.rootPath, snapshot.version]);
 
 	// Sync git status badges onto @pierre/trees.
 	useEffect(() => {
@@ -389,13 +402,13 @@ export function FileExplorerPane({
 				}
 			}
 
-			if (event.key === "Tab" && pathMode) {
+			if (event.key === "Tab" && !event.shiftKey && pathMode) {
 				event.preventDefault();
 				const dirPart = directoryOf(trimmedQuery);
 				const leaf = leafOf(trimmedQuery);
-				const listTarget = dirPart === "" ? rootPath : dirPart;
+				const listTarget = dirPart.startsWith("~") ? dirPart : joinPosix(rootPath, dirPart);
 				void client.list(listTarget).then((outcome) => {
-					if (!outcome.ok) return;
+					if (!outcome.ok || inputRef.current?.value !== query) return;
 					const folders = outcome.data.entries
 						.filter((e) => e.kind === "directory")
 						.map((e) => ({ name: e.name, path: joinPosix(outcome.data.path, e.name) }));
@@ -480,14 +493,17 @@ export function FileExplorerPane({
 
 	const containerStyle =
 		mode === "side"
-			? { width: `${width}px` }
+			? { width: `${width}px`, maxWidth: "calc(100% - 256px)" }
 			: mode === "overlay"
-				? { width: `${Math.min(width, 320)}px` }
+				? { width: `${Math.min(width, 320)}px`, maxWidth: "100%" }
 				: undefined;
 
 	return (
 		<aside
 			aria-label="File explorer"
+			onKeyDown={(event) => {
+				if (mode === "overlay" && event.key === "Escape" && !event.defaultPrevented) onCloseOverlay?.();
+			}}
 			style={containerStyle}
 			className={
 				mode === "full"
@@ -508,11 +524,11 @@ export function FileExplorerPane({
 					tabIndex={0}
 					onPointerDown={onResizePointerDown}
 					onKeyDown={onResizeKeyDown}
-					className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-none after:absolute after:inset-y-0 after:left-1 after:w-px after:bg-transparent hover:after:bg-ring/50 focus-visible:after:bg-ring"
+					className="absolute inset-y-0 -left-1 z-10 w-2 touch-none cursor-col-resize outline-none after:absolute after:inset-y-0 after:left-1 after:w-px after:bg-transparent hover:after:bg-ring/50 focus-visible:after:bg-ring"
 				/>
 			)}
 
-			<div className="flex h-8 shrink-0 items-center gap-1 border-b border-edge px-2">
+			<div className="@container/tools flex min-h-10 shrink-0 items-center border-b border-edge/60 ps-2 pe-1 pointer-coarse:min-h-11 pointer-coarse:flex-wrap">
 				<div className="relative flex min-w-0 flex-1 items-center">
 					<Search className="pointer-events-none absolute left-1.5 size-3 text-ink-muted" aria-hidden />
 					<input
@@ -525,14 +541,17 @@ export function FileExplorerPane({
 						aria-label="Filter files or jump to path"
 						spellCheck={false}
 						autoComplete="off"
-						className="h-6 w-full rounded-md bg-ink/5 pr-6 pl-6 text-xs text-ink placeholder:text-ink-muted/70 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						className="h-7 w-full min-w-0 touch-manipulation rounded-md bg-ink/5 ps-6 pe-2 text-xs text-ellipsis text-ink placeholder:text-ink-muted hover:bg-ink/8 focus-visible:outline-1 focus-visible:outline-ink-muted not-placeholder-shown:pe-8 pointer-coarse:h-11 pointer-coarse:text-base"
 					/>
 					{query !== "" && (
 						<button
 							type="button"
-							onClick={() => setQuery("")}
+							onClick={() => {
+								setQuery("");
+								inputRef.current?.focus();
+							}}
 							aria-label="Clear search"
-							className="absolute right-1 grid size-4 place-items-center rounded text-ink-muted hover:text-ink"
+							className={cn(toolButton, "absolute end-0 my-0")}
 						>
 							<X className="size-3" aria-hidden />
 						</button>
@@ -545,7 +564,7 @@ export function FileExplorerPane({
 							onClick={expandAll}
 							aria-label="Expand loaded folders"
 							title="Expand loaded folders"
-							className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+							className={toolButton}
 						>
 							<UnfoldVertical className="size-3.5" aria-hidden />
 						</button>
@@ -554,19 +573,14 @@ export function FileExplorerPane({
 							onClick={collapseAll}
 							aria-label="Collapse all folders"
 							title="Collapse all folders"
-							className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
+							className={toolButton}
 						>
 							<FoldVertical className="size-3.5" aria-hidden />
 						</button>
 					</>
 				)}
 				{mode === "overlay" && onCloseOverlay !== undefined && (
-					<button
-						type="button"
-						onClick={onCloseOverlay}
-						aria-label="Close file tree"
-						className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-					>
+					<button type="button" onClick={onCloseOverlay} aria-label="Close file tree" className={toolButton}>
 						<X className="size-3.5" aria-hidden />
 					</button>
 				)}
@@ -609,16 +623,16 @@ export function FileExplorerPane({
 										if (match.kind === "directory") onNavCommand({ kind: "jump", path: abs });
 										else onSelectFile(abs);
 									}}
-									className={`flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+									className={`flex h-7 w-full min-w-0 touch-manipulation items-center gap-2 rounded-md px-2 text-start text-xs outline-none hover:bg-ink/6 pointer-coarse:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
 										active ? "bg-selection text-ink" : "text-ink"
 									}`}
 								>
 									{match.kind === "directory" ? (
 										<Folder className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 									) : (
-										<FileIcon className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+										<FileGlyph path={abs} />
 									)}
-									<span title={match.path} className="truncate font-mono text-[11px]">
+									<span title={match.path} className="truncate font-mono text-xs">
 										{match.path}
 									</span>
 								</button>
@@ -635,7 +649,24 @@ export function FileExplorerPane({
 				) : rootEntries !== undefined && rootEntries.length === 0 ? (
 					<p className="p-3 text-xs text-ink-muted">Empty directory</p>
 				) : (
-					<FileTree model={model} className="block h-full w-full" />
+					<FileTree
+						model={model}
+						className="block h-full w-full"
+						onClickCapture={(event) => {
+							// Pierre doesn't emit a selection change for a second click on the selected row.
+							if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+							const row = event.nativeEvent
+								.composedPath()
+								.find(
+									(node): node is HTMLElement =>
+										node instanceof HTMLElement && node.hasAttribute("data-item-path"),
+								);
+							const path = row?.dataset.itemPath;
+							if (!path || path.endsWith("/") || entryIndex.get(path)?.kind === "directory") return;
+							if (event.detail < 2 && !model.getItem(path)?.isSelected()) return;
+							onSelectFile(joinPosix(rootPath, path), event.detail >= 2);
+						}}
+					/>
 				)}
 			</div>
 

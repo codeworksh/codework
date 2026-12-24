@@ -1,7 +1,9 @@
 import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
-import { ArrowLeft, ChevronRight, CornerUpLeft, File as FileIcon, Folder, Link2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, CornerUpLeft, Folder, Link2 } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { observeResize } from "../../lib/observers";
+import { FileGlyph } from "./FileTabs";
 import type { FilesClient } from "./data";
 import type { FileDirEntry } from "./directory";
 import { basenamePosix, breadcrumbSegments, joinPosix, normalizePosix, parentPosix } from "./navigation";
@@ -40,11 +42,23 @@ export function FileBreadcrumbs({
 	const fileName = selectedFile !== null ? basenamePosix(selectedFile) : null;
 	const fileParent = selectedFile !== null ? parentPosix(selectedFile) : null;
 	const navRef = useRef<HTMLElement>(null);
+	const previousRoot = useRef(normRoot);
 
 	useLayoutEffect(() => {
 		const el = navRef.current;
-		if (el !== null) el.scrollLeft = el.scrollWidth;
-	}, [normRoot, folderTrail, selectedFile]);
+		if (!el) return;
+		const showRoot = !selectedFile || (outsideCwd && previousRoot.current !== normRoot);
+		previousRoot.current = normRoot;
+		const reveal = () => {
+			if (showRoot) {
+				el.querySelector('[aria-current="location"]')?.scrollIntoView({ block: "nearest", inline: "end" });
+			} else {
+				el.scrollLeft = el.scrollWidth;
+			}
+		};
+		reveal();
+		return observeResize(el, reveal);
+	}, [normRoot, folderTrail, selectedFile, outsideCwd]);
 
 	const onBarKeyDown = useCallback(
 		(event: KeyboardEvent<HTMLElement>) => {
@@ -59,62 +73,65 @@ export function FileBreadcrumbs({
 	);
 
 	return (
-		<nav
-			ref={navRef}
-			aria-label="Current path"
-			onKeyDown={onBarKeyDown}
-			className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-0.5 text-xs [scrollbar-width:none]"
-		>
+		<>
 			{outsideCwd && (
 				<button
 					type="button"
 					onClick={onResetCwd}
+					aria-label="Back to cwd"
 					title={`Return to ${normCwd}`}
-					className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-edge bg-ink/5 px-2 text-2xs font-medium text-ink transition-colors duration-150 ease-out hover:bg-ink/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="me-1 inline-flex h-7 shrink-0 touch-manipulation cursor-pointer items-center gap-1 rounded-md bg-selection px-2 text-xs font-medium text-ink hover:bg-selection-strong focus-visible:outline-2 focus-visible:outline-ink-secondary pointer-coarse:h-11"
 				>
 					<CornerUpLeft className="size-3 shrink-0" aria-hidden />
-					<span>Back to cwd</span>
+					<span className="@max-[300px]:sr-only">Back to cwd</span>
 				</button>
 			)}
-			{parent !== null && (
-				<button
-					type="button"
-					onClick={() => onJumpRoot(parent)}
-					aria-label="Parent directory"
-					title={`Go up to ${parent}`}
-					className="grid size-6 shrink-0 place-items-center rounded-md text-ink-muted outline-none hover:bg-ink/8 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<ArrowLeft className="size-3.5" aria-hidden />
-				</button>
-			)}
-			<div className="flex min-w-0 items-center gap-0.5">
-				{segments.map((seg, index) => (
-					<div key={seg.path} className="flex shrink-0 items-center gap-0.5">
-						{index > 0 && <ChevronRight className="size-3 shrink-0 text-ink-muted/60" aria-hidden />}
-						<BreadcrumbDropdown
-							label={seg.label}
-							dirPath={seg.path}
-							isCurrentRoot={seg.path === normRoot}
-							trailing={seg.trailing}
-							client={client}
-							onJumpRoot={onJumpRoot}
-							onSelectFile={onSelectFile}
-						/>
-					</div>
-				))}
-				{fileName !== null && fileParent !== null && (
-					<div className="flex shrink-0 items-center gap-0.5">
-						<ChevronRight className="size-3 shrink-0 text-ink-muted/60" aria-hidden />
-						<span
-							title={selectedFile ?? undefined}
-							className="max-w-48 truncate rounded-md px-1.5 py-0.5 font-medium text-ink"
-						>
-							{fileName}
-						</span>
-					</div>
+			<nav
+				ref={navRef}
+				aria-label="Current path"
+				onKeyDown={onBarKeyDown}
+				className="@container flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs [scrollbar-width:none]"
+			>
+				{parent !== null && (
+					<button
+						type="button"
+						onClick={() => onJumpRoot(parent)}
+						aria-label="Parent directory"
+						title={`Go up to ${parent}`}
+						className="grid size-7 shrink-0 touch-manipulation cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary pointer-coarse:size-11"
+					>
+						<ArrowLeft className="size-3.5" aria-hidden />
+					</button>
 				)}
-			</div>
-		</nav>
+				<div className="flex shrink-0 items-center gap-0.5">
+					{segments.map((seg, index) => (
+						<div key={seg.path} className="flex shrink-0 items-center gap-0.5">
+							{index > 0 && <ChevronRight className="size-3 shrink-0 text-ink-muted/60" aria-hidden />}
+							<BreadcrumbDropdown
+								label={seg.label}
+								dirPath={seg.path}
+								isCurrentRoot={seg.path === normRoot}
+								trailing={seg.trailing}
+								client={client}
+								onJumpRoot={onJumpRoot}
+								onSelectFile={onSelectFile}
+							/>
+						</div>
+					))}
+					{fileName !== null && fileParent !== null && (
+						<div className="flex shrink-0 items-center gap-0.5">
+							<ChevronRight className="size-3 shrink-0 text-ink-muted/60" aria-hidden />
+							<span
+								title={selectedFile ?? undefined}
+								className="max-w-[min(12rem,100cqw)] truncate rounded-md px-1.5 py-0.5 font-medium text-ink"
+							>
+								{fileName}
+							</span>
+						</div>
+					)}
+				</div>
+			</nav>
+		</>
 	);
 }
 
@@ -163,11 +180,12 @@ function BreadcrumbDropdown({
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
 				title={dirPath}
-				className={`max-w-36 truncate rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-ink/8 focus-visible:ring-2 focus-visible:ring-ring data-open:bg-ink/8 ${
+				aria-current={isCurrentRoot ? "location" : undefined}
+				className={`h-7 max-w-[min(9rem,100cqw)] touch-manipulation cursor-pointer truncate rounded-md px-1.5 text-start hover:bg-selection focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary data-open:bg-selection pointer-coarse:h-11 ${
 					trailing
-						? "text-ink-muted/70 hover:text-ink"
+						? "text-ink-muted hover:text-ink"
 						: isCurrentRoot
-							? "font-medium text-ink"
+							? "text-ink"
 							: "text-ink-secondary hover:text-ink"
 				}`}
 			>
@@ -184,7 +202,8 @@ function BreadcrumbDropdown({
 						setOpen(false);
 						onJumpRoot(dirPath);
 					}}
-					className="flex h-7 w-full items-center gap-2 rounded-md border-b border-edge/60 px-2 text-left text-xs font-medium text-ink outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+					title={dirPath}
+					className="flex h-7 w-full touch-manipulation cursor-pointer items-center pointer-coarse:h-11 gap-2 rounded-md border-b border-edge/60 px-2 text-left text-xs font-medium text-ink outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 				>
 					<Folder className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 					<span className="truncate">Open {dirPath}</span>
@@ -206,7 +225,8 @@ function BreadcrumbDropdown({
 								if (isDir) onJumpRoot(childPath);
 								else onSelectFile(childPath);
 							}}
-							className={`flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+							title={childPath}
+							className={`flex h-7 w-full min-w-0 touch-manipulation cursor-pointer items-center pointer-coarse:h-11 gap-2 rounded-md px-2 text-left text-xs outline-none hover:bg-ink/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
 								entry.ignored ? "text-ink-muted/70" : "text-ink"
 							}`}
 						>
@@ -215,7 +235,7 @@ function BreadcrumbDropdown({
 							) : entry.kind === "symlink" ? (
 								<Link2 className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 							) : (
-								<FileIcon className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
+								<FileGlyph path={childPath} />
 							)}
 							<span className="truncate">{entry.name}</span>
 						</button>
