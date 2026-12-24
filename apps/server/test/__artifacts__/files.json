@@ -1,0 +1,58 @@
+{
+	"listed": {
+		"path": "<home>",
+		"entries": [
+			{
+				"name": ".git",
+				"kind": "directory",
+				"ignored": true
+			},
+			{
+				"name": "empty-dir",
+				"kind": "directory"
+			},
+			{
+				"name": ".env",
+				"kind": "file",
+				"ignored": true
+			},
+			{
+				"name": "hello-link.txt",
+				"kind": "symlink"
+			},
+			{
+				"name": "hello.txt",
+				"kind": "file"
+			}
+		],
+		"truncated": false
+	},
+	"readEnv": {
+		"encoding": "utf8",
+		"content": "APP_SECRET=42\n",
+		"binary": false,
+		"truncated": false
+	},
+	"statLink": {
+		"path": "<home>/hello-link.txt",
+		"kind": "file"
+	},
+	"found": {
+		"matches": [
+			{
+				"path": "hello.txt",
+				"kind": "file"
+			},
+			{
+				"path": "hello-link.txt",
+				"kind": "file"
+			}
+		],
+		"partial": false
+	},
+	"missing": {
+		"ok": false,
+		"reason": "failed",
+		"code": "not_found"
+	}
+}

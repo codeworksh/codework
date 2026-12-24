@@ -84,6 +84,11 @@ export interface ListInput {
 	readonly usage?: SandboxInstance.Usage;
 }
 
+export interface HoldOptions {
+	/** Invoked synchronously under the controller gate if `stop` revokes this hold. */
+	readonly onRevoke?: () => void;
+}
+
 export interface Interface {
 	readonly create: <CreateConfig, RuntimeConfig extends SandboxDriver.RuntimeConfigBase>(
 		input: CreateInput<CreateConfig, RuntimeConfig>,
@@ -124,7 +129,10 @@ export interface Interface {
 	 * Keep the sandbox borrowable for the calling scope after its drain lets go: taken only while a
 	 * drain still holds it, and pins the attached transport. Not a lease: `stop` ends it.
 	 */
-	readonly hold: (id: SandboxInstance.ID) => Effect.Effect<void, SandboxNotHeldError | SandboxMountError, Scope.Scope>;
+	readonly hold: (
+		id: SandboxInstance.ID,
+		options?: HoldOptions,
+	) => Effect.Effect<void, SandboxNotHeldError | SandboxMountError, Scope.Scope>;
 	readonly wake: (id: SandboxInstance.ID) => Effect.Effect<SandboxInstance.Info, SandboxWakeError>;
 	readonly stop: (id: SandboxInstance.ID) => Effect.Effect<SandboxInstance.Info, SandboxStopError>;
 	readonly destroy: (id: SandboxInstance.ID, options?: DestroyOptions) => Effect.Effect<void, SandboxDestroyError>;
@@ -206,7 +214,7 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 	const refs = new Map<SandboxInstance.ID, number>();
 	// Handovers open after a drain let go: they let `borrow` in, and are never leases. One token per
 	// hold, so a hold `stop` already ended cannot end a newer one when it closes.
-	const holds = new Map<SandboxInstance.ID, Set<object>>();
+	const holds = new Map<SandboxInstance.ID, Set<{ readonly onRevoke?: () => void }>>();
 	// Leases whose transport is attached: with one, `borrow` pins a built transport and never attaches.
 	const attachedLeases = new Map<SandboxInstance.ID, number>();
 	const countAttached = (id: SandboxInstance.ID, delta: 1 | -1) => {
@@ -813,11 +821,11 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 
 	const isHeld: Interface["held"] = (id) => Effect.sync(() => id === SandboxInstance.ID.local || held(id));
 
-	const hold: Interface["hold"] = (id) =>
+	const hold: Interface["hold"] = (id, holdOptions) =>
 		Effect.gen(function* () {
 			if (id === SandboxInstance.ID.local) return;
 			yield* borrowable(id, () => refCount(id) > 0);
-			const token = {};
+			const token = holdOptions?.onRevoke === undefined ? {} : { onRevoke: holdOptions.onRevoke };
 			holds.set(id, (holds.get(id) ?? new Set()).add(token));
 			yield* Effect.addFinalizer(() =>
 				gate.withPermits(1)(
@@ -918,7 +926,11 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 				const count = refCount(id);
 				if (count > 0) return yield* new SandboxBusyError({ id, refCount: count });
 				// A handover never keeps a sandbox up against a stop: it ends here.
+				const revoked = holds.get(id);
 				holds.delete(id);
+				if (revoked !== undefined) {
+					for (const token of revoked) token.onRevoke?.();
+				}
 				if (latest.status === "offline") return { claimed: false as const, row: latest };
 				if (latest.status === "removed") {
 					return yield* new SandboxRemovedError({

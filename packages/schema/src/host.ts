@@ -907,6 +907,16 @@ export const Api = RpcGroup.make(
 		success: Schema.Unknown,
 		error: DaemonCallError,
 	}),
+	/**
+	 * Wakes a space's sandbox if needed, ensures its daemons are started, and opens a browse hold
+	 * keeping the sandbox borrowable for interactive reads. Concurrent calls for one space share one
+	 * wake attempt.
+	 */
+	Rpc.make("daemon.wake", {
+		payload: { spaceId: Schema.String },
+		success: Schema.Void,
+		error: Schema.Union([DaemonCallError, SandboxErrors]),
+	}),
 	/** Browse the static connector catalog, filtered by page group (`provider`, `mcp`, `integration`), category, or search text. */
 	Rpc.make("connectors.catalog", {
 		payload: {

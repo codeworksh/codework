@@ -31,6 +31,7 @@ import * as Event from "../event/event.ts";
 import * as EventList from "../event/list.ts";
 import { EventSchema } from "../event/schema.ts";
 import * as SandboxController from "../sandbox/control.ts";
+import type { SandboxMountError, SandboxWakeError } from "../sandbox/errors.ts";
 import { SandboxInstance } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import * as Work from "./work.ts";
@@ -38,6 +39,8 @@ import { Detached, BudgetExceeded } from "@codeworksh/plugin/plugin/daemon";
 import { DaemonCallError } from "@codeworksh/schema/daemon";
 
 export { DaemonCallError };
+
+export type WakeError = DaemonCallError | SandboxWakeError | SandboxMountError;
 
 /** A daemon's `start` ran past its deadline; it is left out until the next mount. */
 class DaemonStartTimeout extends Schema.TaggedError<DaemonStartTimeout>()("DaemonStartTimeout", {
@@ -54,6 +57,8 @@ export interface CallInput {
 export interface Interface {
 	/** Call a running daemon's method; never starts an instance and never wakes a sandbox. */
 	readonly call: (input: CallInput) => Effect.Effect<unknown, DaemonCallError>;
+	/** Wake a space's sandbox if needed, ensure daemons are ready, and open a browse hold. */
+	readonly wake: (spaceId: string) => Effect.Effect<void, WakeError>;
 	/** The last event of each of `types` every space daemon published, for a client that subscribes now. */
 	readonly last: (types: ReadonlySet<string>) => ReadonlyArray<EventSchema.Payload>;
 	/** Immediately stop any running daemon instance for `spaceId` (e.g. before removing a worktree). */
@@ -70,6 +75,8 @@ export interface Options {
 	readonly idleTimeout?: Duration.Input;
 	/** How long a sandbox stays borrowable after its last drain let go with work pending. Default: 30 seconds. */
 	readonly handover?: Duration.Input;
+	/** How long a woken sandbox stays borrowable between interactive daemon calls. Default: 5 minutes. */
+	readonly browseHoldDuration?: Duration.Input;
 }
 
 type Handler = (event: EventSchema.Payload) => Effect.Effect<void>;
@@ -88,6 +95,13 @@ interface Running {
 	pending: number;
 }
 
+interface BrowseHold {
+	readonly gen: number;
+	readonly scope: Scope.Closeable;
+	timerSeq: number;
+	timer: Fiber.Fiber<void>;
+}
+
 interface Instance {
 	readonly spaceId: string;
 	readonly scope: Scope.Closeable;
@@ -95,9 +109,91 @@ interface Instance {
 	space: Daemon.SpaceInfo | undefined;
 	env: SandboxInstance.ID | undefined;
 	idle: Fiber.Fiber<void> | undefined;
+	browseHold: BrowseHold | undefined;
 }
 
 const isDetached = Schema.is(Detached);
+
+const POSIX_ERRNO = new Set(["ENOENT", "ENOTDIR", "EISDIR", "EACCES", "EPERM", "EEXIST", "ENOTEMPTY", "EINVAL"]);
+const TRANSPORT_ERRNO = new Set([
+	"ECONNREFUSED",
+	"ECONNRESET",
+	"ETIMEDOUT",
+	"EPIPE",
+	"ENOTFOUND",
+	"EHOSTUNREACH",
+	"UND_ERR_SOCKET",
+	"ERR_NETWORK",
+]);
+const DEAD_TRANSPORT_PATTERN =
+	/sandbox.*(?:not running|not started|stopped|archived|offline|gone|unavailable|destroyed|deleted)|is the sandbox started|failed to resolve container ip|no ip address found|toolbox.*(?:not running|unavailable|stopped|failed)|failed to proxy|bad gateway|service unavailable|socket hang up|502|503|504|fetch failed|ECONNRESET|ECONNREFUSED/i;
+
+const DEAD_TRANSPORT_NAMES = new Set([
+	"DaytonaConnectionError",
+	"DaytonaConnectionTimeoutError",
+	"DaytonaBadGatewayError",
+	"DaytonaServiceUnavailableError",
+	"DaytonaGoneError",
+	"DaytonaTimeoutError",
+]);
+
+/** Heuristic for a remote provider VM auto-stopping mid-call while a browseHold is open. */
+const isDeadRemoteTransport = (cause: unknown): boolean => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth++) {
+		if (typeof current === "object") {
+			const record = current as Record<string, unknown>;
+			if (typeof record.code === "string") {
+				if (POSIX_ERRNO.has(record.code)) return false;
+				if (TRANSPORT_ERRNO.has(record.code)) return true;
+			}
+			if (typeof record.name === "string" && DEAD_TRANSPORT_NAMES.has(record.name)) return true;
+			const status =
+				typeof record.statusCode === "number"
+					? record.statusCode
+					: typeof record.status === "number"
+						? record.status
+						: undefined;
+			if (status === 502 || status === 503 || status === 504 || status === 410) return true;
+			if (
+				(record.source === "DAYTONA_PROXY" || record.source === "DAYTONA_API") &&
+				status !== undefined &&
+				status >= 400
+			) {
+				return true;
+			}
+			const text =
+				current instanceof Error
+					? current.message
+					: typeof record.message === "string"
+						? record.message
+						: undefined;
+			if (text !== undefined && DEAD_TRANSPORT_PATTERN.test(text)) return true;
+			current = record.cause;
+		} else if (typeof current === "string") {
+			return DEAD_TRANSPORT_PATTERN.test(current);
+		} else {
+			break;
+		}
+	}
+	return false;
+};
+
+const formatErrorMessage = (error: unknown, depth = 0): string => {
+	if (depth > 6) return String(error);
+	if (error instanceof Error && error.message !== "") return error.message;
+	if (typeof error === "object" && error !== null) {
+		const record = error as Record<string, unknown>;
+		if (typeof record.message === "string" && record.message !== "") return record.message;
+		if (record.cause !== undefined) return formatErrorMessage(record.cause, depth + 1);
+	}
+	return String(error);
+};
+
+const errorCodeOf = (error: unknown): string | undefined =>
+	typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+		? error.code
+		: undefined;
 
 const threadOf = (event: EventSchema.Payload): string | undefined => {
 	const data: unknown = event.data;
@@ -116,8 +212,11 @@ export const layer = (options: Options) =>
 			const root = yield* Effect.scope;
 			const idleTimeout = Duration.fromInputUnsafe(options.idleTimeout ?? "60 minutes");
 			const handover = Duration.fromInputUnsafe(options.handover ?? "30 seconds");
+			const browseHoldDuration = Duration.fromInputUnsafe(options.browseHoldDuration ?? "5 minutes");
 
 			const instances = new Map<string, Instance>();
+			const wakes = new Map<string, Deferred.Deferred<void, WakeError>>();
+			let nextHoldGen = 0;
 			/** The space each running thread's events belong to. */
 			const threads = new Map<string, string>();
 			/**
@@ -148,6 +247,100 @@ export const layer = (options: Options) =>
 					});
 			}
 
+			const closeBrowseHold = (instance: Instance, expected?: BrowseHold): Effect.Effect<void> => {
+				const hold = instance.browseHold;
+				if (hold === undefined) return Effect.void;
+				if (expected !== undefined && hold !== expected) return Effect.void;
+				instance.browseHold = undefined;
+				return Scope.close(hold.scope, Exit.void);
+			};
+
+			const armBrowseTimer = (instance: Instance, hold: BrowseHold) =>
+				Effect.suspend(() => {
+					const seq = ++hold.timerSeq;
+					return Effect.sleep(browseHoldDuration).pipe(
+						Effect.andThen(
+							Effect.suspend(() =>
+								instance.browseHold === hold && hold.timerSeq === seq
+									? closeBrowseHold(instance, hold)
+									: Effect.void,
+							),
+						),
+						Effect.forkIn(hold.scope),
+					);
+				});
+
+			const openBrowseHold = (instance: Instance, env: SandboxInstance.ID) =>
+				Effect.gen(function* () {
+					yield* closeBrowseHold(instance);
+					if (env === SandboxInstance.ID.local) return;
+					const scope = Scope.forkUnsafe(instance.scope, "sequential");
+					const revoked = Deferred.makeUnsafe<void>();
+					const hold: BrowseHold = { gen: ++nextHoldGen, scope, timerSeq: 0, timer: undefined as never };
+					const taken = yield* controller
+						.hold(env, {
+							// Runs synchronously inside SandboxController.stop()'s gate when holds.delete(env) executes.
+							onRevoke: () => {
+								if (instance.browseHold !== hold) return;
+								instance.browseHold = undefined;
+								Deferred.doneUnsafe(revoked, Effect.void);
+							},
+						})
+						.pipe(
+							Scope.provide(scope),
+							Effect.as(true),
+							Effect.catchCause(() => Effect.succeed(false)),
+						);
+					if (!taken) return yield* Scope.close(scope, Exit.void);
+					yield* Effect.addFinalizer(() => Effect.sync(() => Deferred.doneUnsafe(revoked, Effect.void))).pipe(
+						Scope.provide(scope),
+					);
+					yield* Deferred.await(revoked).pipe(
+						Effect.andThen(Scope.close(scope, Exit.void)),
+						Effect.forkIn(instance.scope),
+					);
+					instance.browseHold = hold;
+					hold.timer = yield* armBrowseTimer(instance, hold);
+				});
+
+			const renewBrowseHold = (instance: Instance) =>
+				Effect.gen(function* () {
+					const hold = instance.browseHold;
+					if (hold === undefined || instance.env === undefined) return;
+					if (!(yield* controller.held(instance.env))) {
+						yield* closeBrowseHold(instance, hold);
+						return;
+					}
+					if (instance.browseHold !== hold) return;
+					const prevTimer = hold.timer;
+					hold.timerSeq += 1;
+					yield* Fiber.interrupt(prevTimer);
+					if (instance.browseHold !== hold) return;
+					if (!(yield* controller.held(instance.env))) {
+						yield* closeBrowseHold(instance, hold);
+						return;
+					}
+					hold.timer = yield* armBrowseTimer(instance, hold);
+				});
+
+			const singleFlightWake = (spaceId: string, run: Effect.Effect<void, WakeError>) =>
+				Effect.suspend(() => {
+					const existing = wakes.get(spaceId);
+					if (existing !== undefined) return Deferred.await(existing);
+					const deferred = Deferred.makeUnsafe<void, WakeError>();
+					wakes.set(spaceId, deferred);
+					const work = run.pipe(
+						Effect.onExit((exit) =>
+							Effect.uninterruptible(
+								Effect.sync(() => {
+									if (wakes.get(spaceId) === deferred) wakes.delete(spaceId);
+								}).pipe(Effect.andThen(Deferred.done(deferred, exit))),
+							),
+						),
+					);
+					return Effect.forkIn(work, root).pipe(Effect.andThen(Deferred.await(deferred)));
+				});
+
 			const readable = (instance: Instance) =>
 				instance.env === undefined ? Effect.succeed(false) : controller.held(instance.env);
 
@@ -155,23 +348,36 @@ export const layer = (options: Options) =>
 				attached: controller.held(env),
 				use: (use, useOptions) => {
 					const budget = Duration.fromInputUnsafe(useOptions?.budget ?? "20 seconds");
+					const detachHold = () =>
+						closeBrowseHold(instance).pipe(
+							Effect.andThen(Effect.fail(new Detached({ spaceId: instance.spaceId }))),
+						);
 					return Effect.gen(function* () {
 						const context = yield* Layer.build(controller.borrow(env, { cwd: space.location })).pipe(
 							Effect.catchTag("SandboxNotHeldError", () =>
-								Effect.fail(new Detached({ spaceId: instance.spaceId })),
+								instance.browseHold !== undefined
+									? detachHold()
+									: Effect.fail(new Detached({ spaceId: instance.spaceId })),
 							),
 							Effect.catchTags({
+								SandboxUnavailError: (error) =>
+									instance.browseHold !== undefined ? detachHold() : Effect.die(error),
+								SandboxProviderError: (error) =>
+									instance.browseHold !== undefined ? detachHold() : Effect.die(error),
 								SandboxNotFoundError: Effect.die,
 								SandboxDriverNotRegisteredError: Effect.die,
-								SandboxUnavailError: Effect.die,
 								SandboxRemovedError: Effect.die,
-								SandboxProviderError: Effect.die,
 							}),
 						);
 						return yield* use({
 							fs: Context.get(context, SandboxIO.FileSystem),
 							shell: Context.get(context, SandboxIO.Shell),
-						});
+						}).pipe(
+							Effect.catchIf(
+								(error) => env !== SandboxInstance.ID.local && isDeadRemoteTransport(error),
+								() => detachHold(),
+							),
+						);
 					}).pipe(
 						Effect.scoped,
 						Effect.timeoutOrElse({
@@ -388,6 +594,7 @@ export const layer = (options: Options) =>
 							space: undefined,
 							env: undefined,
 							idle: undefined,
+							browseHold: undefined,
 						};
 						instances.set(spaceId, instance);
 					}
@@ -441,6 +648,7 @@ export const layer = (options: Options) =>
 				Effect.gen(function* () {
 					// Its last events stay: a client subscribing later still sees how the space was, and how long ago.
 					instances.delete(instance.spaceId);
+					yield* closeBrowseHold(instance);
 					yield* Scope.close(instance.scope, Exit.void);
 				});
 
@@ -496,6 +704,8 @@ export const layer = (options: Options) =>
 						const data = event.data as EventList.SpaceMountAttached["data"];
 						threads.set(data.threadId, data.spaceId);
 						const instance = yield* ensure(data.spaceId);
+						// Active run lease takes over from any browseHold.
+						yield* closeBrowseHold(instance);
 						if (instance.idle !== undefined) {
 							yield* Fiber.interrupt(instance.idle);
 							instance.idle = undefined;
@@ -550,6 +760,52 @@ export const layer = (options: Options) =>
 					return instance.plugins.get(plugin);
 				});
 
+			const awaitAllDaemons = (instance: Instance) =>
+				Effect.forEach([...instance.plugins.values()], (running) => Deferred.await(running.ready), {
+					discard: true,
+				});
+
+			const wake: Interface["wake"] = (spaceId) =>
+				singleFlightWake(
+					spaceId,
+					Effect.gen(function* () {
+						const rows = yield* sql<{ env: string | null }>`
+							SELECT env FROM space WHERE id = ${spaceId} AND status = 'active'
+						`.pipe(Effect.orDie);
+						const row = rows[0];
+						if (row === undefined) {
+							return yield* new DaemonCallError({
+								reason: "unavailable",
+								message: `Space ${spaceId} is not active`,
+							});
+						}
+						const env = SandboxInstance.ID.make(row.env ?? SandboxInstance.ID.local);
+						if (env === SandboxInstance.ID.local) {
+							const instance = yield* ensure(spaceId);
+							if (!occupied(spaceId)) yield* scheduleIdle(instance);
+							yield* awaitAllDaemons(instance);
+							return;
+						}
+						const existing = instances.get(spaceId);
+						if (existing !== undefined) yield* closeBrowseHold(existing);
+						if (!(yield* controller.held(env))) {
+							yield* controller.wake(env);
+						}
+						yield* controller.withMount(
+							env,
+							Effect.gen(function* () {
+								const instance = yield* ensure(spaceId);
+								yield* awaitAllDaemons(instance);
+								for (const running of instance.plugins.values()) {
+									for (const work of running.works) yield* work.wake;
+								}
+								yield* openBrowseHold(instance, env);
+								if (!occupied(spaceId)) yield* scheduleIdle(instance);
+							}),
+						);
+					}),
+				);
+
 			const call: Interface["call"] = (input) =>
 				Effect.gen(function* () {
 					let running = instances.get(input.spaceId)?.plugins.get(input.plugin);
@@ -583,17 +839,22 @@ export const layer = (options: Options) =>
 										message: `Space ${input.spaceId} is not mounted`,
 									}),
 								);
+							const code = errorCodeOf(error);
 							return Effect.fail(
 								new DaemonCallError({
 									reason: "failed",
-									message: error instanceof Error ? error.message : String(error),
+									...(code === undefined ? {} : { code }),
+									message: formatErrorMessage(error),
 								}),
 							);
 						}),
 					);
-					return yield* Schema.encodeUnknownEffect(method.output)(output).pipe(
+					const encoded = yield* Schema.encodeUnknownEffect(method.output)(output).pipe(
 						Effect.mapError((error) => new DaemonCallError({ reason: "invalid_output", message: String(error) })),
 					);
+					const instance = instances.get(input.spaceId);
+					if (instance?.browseHold !== undefined) yield* renewBrowseHold(instance);
+					return encoded;
 				});
 
 			const last: Interface["last"] = (types) => [...lastEvents.values()].filter((event) => types.has(event.type));
@@ -618,6 +879,6 @@ export const layer = (options: Options) =>
 				}
 			});
 
-			return Service.of({ call, last, stopSpace, refreshSpace });
+			return Service.of({ call, wake, last, stopSpace, refreshSpace });
 		}),
 	);

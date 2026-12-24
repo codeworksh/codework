@@ -71,8 +71,8 @@ export interface Options {
 	readonly watchModels?: boolean;
 	/** How long an MCP server no running session holds stays open. Default: 10 minutes. */
 	readonly mcpIdleTimeout?: Duration.Input;
-	/** Space daemon timings: the handover after a space's last drain, and the idle stop. */
-	readonly daemons?: Pick<DaemonHost.Options, "handover" | "idleTimeout">;
+	/** Space daemon timings: the handover after a space's last drain, browse hold duration, and the idle stop. */
+	readonly daemons?: Pick<DaemonHost.Options, "handover" | "idleTimeout" | "browseHoldDuration">;
 	/** Optional host connector broker for workspace/actor provider and MCP credential resolution. */
 	readonly broker?: BrokerInterface;
 }

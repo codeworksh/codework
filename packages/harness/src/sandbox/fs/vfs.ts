@@ -41,6 +41,20 @@ const make = (vfs: VirtualFileSystem): Interface => {
 
 	const readdir = async (path: string) => vfs.promises.readdir(path);
 
+	const readdirWithFileTypes = async (path: string): Promise<ReadonlyArray<SandboxFileSystem.DirEntry>> => {
+		const entries = await vfs.promises.readdir(path, { withFileTypes: true });
+		return entries.map((entry) => ({
+			name: entry.name,
+			kind: entry.isSymbolicLink()
+				? "symlink"
+				: entry.isDirectory()
+					? "directory"
+					: entry.isFile()
+						? "file"
+						: "other",
+		}));
+	};
+
 	// Positional reads through a descriptor: the VFS read stream loads the whole
 	// file first, and the host provider reads only what is asked.
 	const open = (path: string) =>
@@ -85,6 +99,7 @@ const make = (vfs: VirtualFileSystem): Interface => {
 		// tell local from remote by whether it can see a link at all.
 		lstat: async (path) => toFileStat(await vfs.promises.lstat(path)),
 		readdir,
+		readdirWithFileTypes,
 		exists: async (path) => {
 			try {
 				await vfs.promises.stat(path);

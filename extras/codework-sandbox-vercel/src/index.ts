@@ -70,6 +70,17 @@ const filesystem = (remote: Remote, execTimeout: number | undefined): SandboxFil
 			};
 		},
 		readdir: async (path) => (await remote.fs.readdir(path, { withFileTypes: true })).map((entry) => entry.name),
+		readdirWithFileTypes: async (path) =>
+			(await remote.fs.readdir(path, { withFileTypes: true })).map((entry) => ({
+				name: entry.name,
+				kind: entry.isSymbolicLink()
+					? "symlink"
+					: entry.isDirectory()
+						? "directory"
+						: entry.isFile()
+							? "file"
+							: "other",
+			})),
 		exists: async (path) => {
 			try {
 				await remote.fs.stat(path);

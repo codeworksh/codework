@@ -38,6 +38,8 @@ export const Status = EventSchema.define({
 		head: Schema.optional(Schema.String),
 		/** Absent on a detached HEAD. */
 		branch: Schema.optional(Schema.String),
+		/** Space directory relative to the git work-tree root (trailing slash when non-empty; "" at root). */
+		prefix: Schema.optional(Schema.String),
 		files: Schema.Array(FileStatus),
 		reason: Schema.optional(Schema.Literals(["not-a-repository", "git-missing", "failed"])),
 		message: Schema.optional(Schema.String),
@@ -121,9 +123,13 @@ const BASE = `base=$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null || gi
 const untracked = (args: string, filter = "") =>
 	`git -c core.quotepath=false ls-files -z -o --exclude-standard ${args} | tr '\\n\\0' '\\0\\n'${filter} | head -n ${MAX_COUNTED_UNTRACKED} | tr '\\n\\0' '\\0\\n'`;
 
-/** Status, tracked line counts and untracked line counts in one exec, sections split by a {@link SEPARATOR} record. */
+/** Status, tracked line counts, untracked line counts and subdir prefix in one exec, split by {@link SEPARATOR}. */
 const SUMMARY = [
-	PRELUDE,
+	"export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 LC_ALL=C",
+	// Captured before `cd "$top"` — afterwards `--show-prefix` is always "".
+	"prefix=$(git rev-parse --show-prefix) || exit $?",
+	"top=$(git rev-parse --show-toplevel) || exit $?",
+	'cd "$top" || exit $?',
 	// A wholly untracked folder is one `dir/` entry, as git shows it by default: a run that fills one
 	// with thousands of files must not turn every published summary into thousands of entries.
 	"git -c core.quotepath=false status --porcelain=v2 -z --branch --untracked-files=normal --no-renames || exit $?",
@@ -133,6 +139,8 @@ const SUMMARY = [
 	"printf '\\001\\000'",
 	// Listed the way status lists them, folders collapsed: only untracked files get line counts.
 	`${untracked("--directory --no-empty-directory", " | grep -av '/$'")} | xargs -0 -n 1 git diff --no-index --numstat -z -- /dev/null 2>/dev/null`,
+	"printf '\\001\\000'",
+	'printf "%s" "$prefix"',
 	"exit 0",
 ].join("\n");
 
@@ -164,17 +172,22 @@ const statusOf = (xy: string): FileStatus["status"] | undefined =>
 export interface Summary {
 	readonly head?: string;
 	readonly branch?: string;
+	readonly prefix?: string;
 	readonly files: ReadonlyArray<FileStatus>;
 }
 
-/** Parses {@link SUMMARY}'s output: porcelain v2 status, then tracked and untracked numstat. */
+/** Parses {@link SUMMARY}'s output: porcelain v2 status, tracked numstat, untracked numstat, and optional prefix. */
 export const parseSummary = (stdout: string): Summary => {
 	const records = stdout.split("\0");
 	const first = records.indexOf(SEPARATOR);
 	const second = first === -1 ? -1 : records.indexOf(SEPARATOR, first + 1);
+	const third = second === -1 ? -1 : records.indexOf(SEPARATOR, second + 1);
 	const status = first === -1 ? records : records.slice(0, first);
 	const tracked = first === -1 ? [] : records.slice(first + 1, second === -1 ? undefined : second);
-	const counts = new Map([...parseNumstat(tracked), ...parseNumstat(second === -1 ? [] : records.slice(second + 1))]);
+	const untrackedTokens = second === -1 ? [] : records.slice(second + 1, third === -1 ? undefined : third);
+	const rawPrefix = third === -1 ? undefined : (records[third + 1] ?? "");
+	const prefix = rawPrefix === undefined || rawPrefix === "" ? undefined : rawPrefix;
+	const counts = new Map([...parseNumstat(tracked), ...parseNumstat(untrackedTokens)]);
 	let head: string | undefined;
 	let branch: string | undefined;
 	const files: Array<FileStatus> = [];
@@ -203,7 +216,12 @@ export const parseSummary = (stdout: string): Summary => {
 	}
 	files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 	// Left out rather than undefined: the event feed carries JSON, which has no undefined.
-	return { ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), files };
+	return {
+		...(head === undefined ? {} : { head }),
+		...(branch === undefined ? {} : { branch }),
+		...(prefix === undefined ? {} : { prefix }),
+		files,
+	};
 };
 
 // Some remote shells deliver git's message on stdout rather than stderr: both are read.

@@ -1,0 +1,15 @@
+{
+	"duringOutage": {
+		"localOk": true,
+		"ubuntuOk": true,
+		"cwAOk": true,
+		"cwBFailed": true,
+		"cwCFailed": true
+	},
+	"cwCRecovered": true,
+	"cwBStaleSpace": {
+		"ok": false,
+		"error": "unavailable"
+	},
+	"cwBRebornContent": "hello from cw-b-reborn"
+}

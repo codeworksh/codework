@@ -1,0 +1,8 @@
+{
+	"beforeStop": "orb-daytona",
+	"afterExternalStop": {
+		"ok": false,
+		"reason": "detached"
+	},
+	"recovered": "orb-daytona"
+}

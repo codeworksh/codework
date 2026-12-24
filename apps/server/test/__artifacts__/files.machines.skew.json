@@ -1,0 +1,6 @@
+{
+	"futureSkewPositive": true,
+	"pastSkewNegative": true,
+	"futureRead": "future\n",
+	"pastRead": "past\n"
+}
