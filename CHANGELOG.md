@@ -6,6 +6,37 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.10.1] - 2026-12-24
+
+### Fixed
+
+- Added `deleted_at` tracking for mirrored `project` and `space` rows (`5_project_space_deleted` migration), propagated `project` and `space` removal tombstones in `Mirror`, and extended full-sync reconciliation (`Mirror.unseen`) so deleted provisional projects and absorbed spaces no longer leave dangling entries in the sidebar (and existing `app.db` installs self-heal on first reconnect).
+- Suppressed transient sidebar status flashes on wake and token clock skew.
+
+## [@codeworksh/cli@0.14.1] - 2026-12-24
+
+### Fixed
+
+- Made multi-page `Rows.range` index sync chase concurrent store revisions before emitting `Synced`, preventing torn snapshots and foreign-key errors on active hosts.
+
+## [@codeworksh/harness@0.14.1] - 2026-12-24
+
+### Fixed
+
+- Recorded `removed` tombstones when deleting provisional stray projects or absorbing subdirectory spaces, cleared stale tombstones when deterministic project or space ids are recreated, and streamed `project` and `space` removals over `Sync.index`.
+
+## [@codeworksh/schema@0.5.1] - 2026-12-24
+
+### Fixed
+
+- Widened `IndexItem.Removed.kind` in `@codeworksh/schema/host` to include `"project"` and `"space"` alongside `"session"`.
+
+## [@codeworksh/aikit@0.16.2] - 2026-12-24
+
+### Fixed
+
+- Isolated `@codeworksh/aikit`'s declaration build so published `.d.mts` files no longer leak workspace `effect/LogLevel` type references.
+
 ## [@codeworksh/desktop@0.10.0] - 2026-12-23
 
 ### Added
