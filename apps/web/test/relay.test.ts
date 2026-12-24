@@ -4,14 +4,19 @@ import { afterEach, expect, test, vi } from "vite-plus/test";
 import { bindEndpointAtom, meAtom, reachAtom, setSession } from "../src/kernel/relay";
 
 const denied = () => Response.json({ _tag: "Relay.Unauthorized", message: "Rejected" }, { status: 401 });
+const mePayload = {
+	account: { id: "01950000-0000-7000-8000-000000000000", email: "ada@example.com", name: "Ada" },
+	workspaces: [{ id: "01950000-0000-7000-8000-000000000001", slug: "local", name: "Personal", role: "owner" }],
+};
 const fetchRelay = vi.fn<typeof fetch>(async () => denied());
-const setup = (token: () => Promise<string | null>) => {
+const setup = (token: (options?: { readonly skipCache?: boolean }) => Promise<string | null>) => {
 	vi.stubGlobal("fetch", fetchRelay);
 	vi.stubGlobal("localStorage", undefined);
 	setSession(token, "one");
 	return AtomRegistry.make();
 };
 afterEach(() => {
+	vi.useRealTimers();
 	setSession(async () => null, null);
 	vi.unstubAllGlobals();
 	fetchRelay.mockReset();
@@ -66,17 +71,64 @@ test("an unchanged token does not replay a rejected proof or sign out the accoun
 });
 
 test.each([null, "fresh"])("me 401 with refresh result %s", async (fresh) => {
-	const token = vi.fn(async (options?: { skipCache?: boolean }) => (options?.skipCache ? fresh : "cached"));
+	vi.useFakeTimers();
+	const token = vi.fn(async (options?: { readonly skipCache?: boolean }) => (options?.skipCache ? fresh : "cached"));
 	const registry = setup(token);
-	await Effect.runPromiseExit(AtomRegistry.getResult(registry, meAtom));
+	const exit = Effect.runPromiseExit(AtomRegistry.getResult(registry, meAtom));
+	await vi.advanceTimersByTimeAsync(1_000);
+	await exit;
 	expect(token).toHaveBeenLastCalledWith({ skipCache: true });
 	expect(fetchRelay.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"))).toEqual(
-		fresh ? ["Bearer cached", "Bearer fresh"] : ["Bearer cached"],
+		fresh ? ["Bearer cached", "Bearer fresh", "Bearer fresh"] : ["Bearer cached"],
 	);
 	expect(registry.get(reachAtom)).toBe(fresh ? "signedOut" : "unavailable");
 	setSession(token, "one");
 	expect(registry.get(reachAtom)).toBe(fresh ? "signedOut" : "unavailable");
 	setSession(token, "two");
+	expect(registry.get(reachAtom)).toBe("ok");
+	registry.dispose();
+});
+
+test("a transient 401 recovers after the retry delay without reporting signedOut", async () => {
+	vi.useFakeTimers();
+	let refreshed = 0;
+	const token = vi.fn(async (options?: { readonly skipCache?: boolean }) =>
+		options?.skipCache ? `fresh-${++refreshed}` : "cached",
+	);
+	const registry = setup(token);
+	fetchRelay
+		.mockResolvedValueOnce(denied())
+		.mockResolvedValueOnce(denied())
+		.mockResolvedValueOnce(Response.json(mePayload));
+	const exit = Effect.runPromiseExit(AtomRegistry.getResult(registry, meAtom));
+	await vi.advanceTimersByTimeAsync(500);
+	expect(fetchRelay).toHaveBeenCalledTimes(2);
+	expect(registry.get(reachAtom)).toBe("ok");
+	await vi.advanceTimersByTimeAsync(300);
+	const result = await exit;
+	expect(result._tag).toBe("Success");
+	expect(fetchRelay.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization"))).toEqual([
+		"Bearer cached",
+		"Bearer fresh-1",
+		"Bearer fresh-2",
+	]);
+	expect(registry.get(reachAtom)).toBe("ok");
+	registry.dispose();
+});
+
+test("signing out during the 401 retry delay aborts without sending or reporting signedOut", async () => {
+	vi.useFakeTimers();
+	const token = vi.fn(async (options?: { readonly skipCache?: boolean }) => (options?.skipCache ? "fresh" : "cached"));
+	const registry = setup(token);
+	const exit = Effect.runPromiseExit(AtomRegistry.getResult(registry, meAtom));
+	await vi.advanceTimersByTimeAsync(500);
+	expect(fetchRelay).toHaveBeenCalledTimes(2);
+	setSession(async () => null, null);
+	await vi.advanceTimersByTimeAsync(300);
+	const result = await exit;
+	expect(result._tag).toBe("Failure");
+	expect(fetchRelay).toHaveBeenCalledTimes(2);
+	expect(token).toHaveBeenCalledTimes(2);
 	expect(registry.get(reachAtom)).toBe("ok");
 	registry.dispose();
 });

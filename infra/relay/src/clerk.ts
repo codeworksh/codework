@@ -6,6 +6,8 @@ import { Relay } from "@codeworksh/schema/relay";
 /** The desktop app's renderer origins: packaged (`codework://app`) and unpackaged dev (`codeworkdev://app`). */
 export const desktopOrigins = ["codework://app", "codeworkdev://app"] as const;
 
+const TOKEN_CLOCK_SKEW_MS = 15_000;
+
 export interface Profile {
 	readonly email: string;
 	readonly firstName: string | null;
@@ -116,14 +118,26 @@ export class Clerk extends Context.Service<
 								secretKey,
 								authorizedParties,
 								issuer,
+								clockSkewInMs: TOKEN_CLOCK_SKEW_MS,
 								...(apiUrl === undefined ? {} : { apiUrl }),
 							}),
-						catch: (cause) =>
-							cause instanceof TokenVerificationError &&
-							(cause.reason.startsWith("token-") || cause.reason === TokenVerificationErrorReason.JWKKidMismatch)
-								? new Relay.Unauthorized({ message: "Invalid or expired session token" })
-								: new Relay.Unavailable({ message: "CodeWork's sign-in service isn't responding" }),
-					});
+						catch: (cause) => cause,
+					}).pipe(
+						Effect.catch((cause) =>
+							Effect.gen(function* () {
+								if (cause instanceof TokenVerificationError) {
+									yield* Effect.logWarning(`Clerk token verification failed: ${cause.reason}`);
+									if (
+										cause.reason.startsWith("token-") ||
+										cause.reason === TokenVerificationErrorReason.JWKKidMismatch
+									) {
+										return yield* new Relay.Unauthorized({ message: "Invalid or expired session token" });
+									}
+								}
+								return yield* new Relay.Unavailable({ message: "CodeWork's sign-in service isn't responding" });
+							}),
+						),
+					);
 					if (
 						typeof claims !== "object" ||
 						claims === null ||

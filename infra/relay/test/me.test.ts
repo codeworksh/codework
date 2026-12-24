@@ -224,6 +224,23 @@ describe.skipIf(secretKey === undefined)("relay /v1/me", () => {
 		}
 	});
 
+	it("tolerates modest clock skew on session tokens and rejects tokens outside the window", async () => {
+		const skewedToken = await user.token({ iatOffset: 10, nbfOffset: 10 });
+		const futureToken = await user.token({ iatOffset: 30, nbfOffset: 30 });
+		const expiredToken = await user.token({ iatOffset: -90, nbfOffset: -90, expOffset: -30 });
+
+		const [skewed, future, expired] = await Promise.all([me(skewedToken), me(futureToken), me(expiredToken)]);
+		expect(skewed.status).toBe(200);
+		expect({ status: future.status, tag: decodeError(await future.json())._tag }).toEqual({
+			status: 401,
+			tag: "Relay.Unauthorized",
+		});
+		expect({ status: expired.status, tag: decodeError(await expired.json())._tag }).toEqual({
+			status: 401,
+			tag: "Relay.Unauthorized",
+		});
+	});
+
 	it.skipIf(secretKey === undefined || publishableKey === undefined)(
 		"verifies live Clerk Frontend API tokens and rejects Backend API tokens without azp",
 		async () => {

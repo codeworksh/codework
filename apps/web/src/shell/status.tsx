@@ -10,6 +10,9 @@ import { useSignOut } from "./relay-sync";
 
 type Connection = "ok" | "offline" | "unreachable" | "unavailable" | "signedOut";
 
+const STATUS_GRACE_MS = 4_500;
+const SIGNED_OUT_RETRY_MS = 1_500;
+
 const LABELS: Record<Exclude<Connection, "ok">, { readonly label: string; readonly detail: string }> = {
 	offline: { label: "Offline", detail: "This device is offline. Workspaces show Relay’s last status." },
 	unreachable: {
@@ -78,17 +81,32 @@ export function ConnectionStatus() {
 		}
 	};
 	const [reconnecting, setReconnecting] = useState(false);
-	const down = connection !== "ok" && connection !== "signedOut";
+	const degraded = connection !== "ok";
+	const down = degraded && connection !== "signedOut";
+	const [visible, setVisible] = useState(false);
+
+	// Keep the badge hidden during a short grace window while background retries run so transient
+	// wake-from-sleep or timing blips self-heal without flashing in the sidebar.
+	useEffect(() => {
+		if (!degraded) return;
+		const timer = setTimeout(() => setVisible(true), STATUS_GRACE_MS);
+		return () => {
+			clearTimeout(timer);
+			setVisible(false);
+		};
+	}, [degraded]);
 
 	useEffect(() => {
 		if (!down && !(connection === "signedOut" && isSignedIn)) return;
 		window.addEventListener("focus", refreshMe);
 		window.addEventListener("online", refreshMe);
 		const timer = down ? setInterval(refreshMe, 3_000) : undefined;
+		const retry = connection === "signedOut" && isSignedIn ? setTimeout(refreshMe, SIGNED_OUT_RETRY_MS) : undefined;
 		return () => {
 			window.removeEventListener("focus", refreshMe);
 			window.removeEventListener("online", refreshMe);
 			clearInterval(timer);
+			clearTimeout(retry);
 		};
 	}, [connection, down, isSignedIn, refreshMe]);
 
@@ -99,7 +117,7 @@ export function ConnectionStatus() {
 		return () => clearTimeout(timer);
 	}, [reconnecting]);
 
-	if (connection === "ok") return null;
+	if (!degraded || !visible) return null;
 	const { label, detail } = LABELS[connection];
 	return (
 		<div role="status" className="flex min-w-0 items-center gap-1.5 pl-1.5 text-xs" title={detail}>
