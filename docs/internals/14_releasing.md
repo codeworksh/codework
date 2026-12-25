@@ -22,7 +22,7 @@ The desktop app is packaged on canary only. `vp run bump desktop` changes the ba
 
 The first job computes the run's release id once ([version.mjs](../../scripts/version.mjs)) and hands it to every later job as `CODEWORK_RELEASE_ID`. The npm packages, the binary's reported version and the desktop build therefore share one release id, each on its own base version. A canary or dev release id can only be made in CI; locally only `--dry-run` is accepted.
 
-A prerelease carries its channel in its version string, and a version without one is `latest`. Telemetry reads the channel from it (see [telemetry](./12_telemetry.md)), so the version format is load-bearing.
+A prerelease carries its channel in its version string, and a version without one is `latest`.
 
 ## Publishing the Package Chain
 

@@ -159,8 +159,7 @@ aikit prices each response from the catalog at that moment, including context ti
 actually served, and Anthropic's 1h cache writes
 ([pricing.ts](../../packages/aikit/src/llm/pricing.ts), `calculateCost` in
 [model.ts](../../packages/aikit/src/model/model.ts)). Cost is stored on the message, so a later
-price change never rewrites history. aikit's `usage.input` excludes cached tokens; telemetry adds them
-back, as the GenAI conventions count them.
+price change never rewrites history. aikit's `usage.input` excludes cached tokens.
 
 The rollup ([usage.ts](../../packages/harness/src/usage/usage.ts)) counts committed and aborted
 assistant entries, because an aborted request is still billed. Each entry counts once, at the
