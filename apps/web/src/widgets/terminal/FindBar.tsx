@@ -1,3 +1,4 @@
+import { isMac } from "@codeworksh/widget/view";
 import type { VtSearchResult } from "@codeworksh/vt";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -5,6 +6,7 @@ import { useEffect, useRef } from "react";
 export function FindBar({
 	query,
 	result,
+	focusToken,
 	onQueryChange,
 	onNext,
 	onPrev,
@@ -12,6 +14,7 @@ export function FindBar({
 }: {
 	readonly query: string;
 	readonly result: VtSearchResult;
+	readonly focusToken: number;
 	readonly onQueryChange: (next: string) => void;
 	readonly onNext: () => void;
 	readonly onPrev: () => void;
@@ -22,7 +25,7 @@ export function FindBar({
 	useEffect(() => {
 		inputRef.current?.focus();
 		inputRef.current?.select();
-	}, []);
+	}, [focusToken]);
 
 	const countLabel =
 		query.length === 0
@@ -34,7 +37,7 @@ export function FindBar({
 	return (
 		<div
 			data-testid="terminal-find-bar"
-			className="absolute top-2 right-3 z-20 flex items-center gap-1 rounded-md border border-edge bg-[var(--cw-desktop)] px-2 py-1 text-xs shadow-md"
+			className="absolute top-2 right-3 z-20 flex items-center gap-1 rounded-md border border-edge bg-popover px-2 py-1 text-xs shadow-md"
 			onMouseDown={(e) => e.stopPropagation()}
 		>
 			<input
@@ -46,10 +49,18 @@ export function FindBar({
 				className="w-40 bg-transparent text-xs text-ink outline-none placeholder:text-ink-muted"
 				onChange={(e) => onQueryChange(e.target.value)}
 				onKeyDown={(e) => {
+					const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 					if (e.key === "Escape") {
 						e.preventDefault();
 						onClose();
 					} else if (e.key === "Enter") {
+						e.preventDefault();
+						if (e.shiftKey) onPrev();
+						else onNext();
+					} else if (mod && !e.altKey && e.code === "KeyF") {
+						e.preventDefault();
+						inputRef.current?.select();
+					} else if (mod && !e.altKey && e.code === "KeyG") {
 						e.preventDefault();
 						if (e.shiftKey) onPrev();
 						else onNext();

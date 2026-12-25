@@ -1,6 +1,6 @@
 import type { TerminalEvent, TerminalID } from "@codeworksh/contract";
 import type { VtSearchResult } from "@codeworksh/vt";
-import { MessageSquarePlus } from "lucide-react";
+import { ArrowDown, ClipboardPaste, Copy, Eraser, MessageSquarePlus, TextSelect } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -36,6 +36,7 @@ export function TerminalPane({
 	onTerminalError,
 	onLinkActivate,
 	onSendSelectionToChat,
+	onClearTerminal,
 }: {
 	readonly client: TerminalClient;
 	readonly terminalId: TerminalID;
@@ -50,6 +51,7 @@ export function TerminalPane({
 	readonly onTerminalError: (message: string | null) => void;
 	readonly onLinkActivate: (hit: TerminalLinkHit) => void;
 	readonly onSendSelectionToChat?: ((text: string) => void) | undefined;
+	readonly onClearTerminal?: (() => void) | undefined;
 }) {
 	const viewerId = useId();
 	const hostRef = useRef<HTMLDivElement>(null);
@@ -58,9 +60,12 @@ export function TerminalPane({
 	const cursorRef = useRef<{ epoch: number; seq: number } | null>(null);
 
 	const [findOpen, setFindOpen] = useState(false);
+	const [findFocusToken, setFindFocusToken] = useState(0);
 	const [findQuery, setFindQuery] = useState("");
 	const [findResult, setFindResult] = useState<VtSearchResult>({ total: 0, selectedIndex: null });
 	const [selectedText, setSelectedText] = useState("");
+	const [scrolledUp, setScrolledUp] = useState(false);
+	const [contextMenu, setContextMenu] = useState<{ readonly x: number; readonly y: number } | null>(null);
 
 	const callbacksRef = useRef({
 		onTerminalEvent,
@@ -134,14 +139,22 @@ export function TerminalPane({
 			},
 			onSelectionChange: (text) => setSelectedText(text),
 			onLinkActivate: (hit) => callbacksRef.current.onLinkActivate(hit),
-			onFindOpen: () => setFindOpen(true),
+			onFindOpen: () => {
+				setFindOpen(true);
+				setFindFocusToken((n) => n + 1);
+			},
+			onScrolledUpChange: (up) => setScrolledUp(up),
+			onContextMenu: (pos) => setContextMenu(pos),
 		});
 		controllerRef.current = ctrl;
 		registerHandle?.(terminalId, {
 			focus: () => ctrl.focus(),
 			getSize: () => ctrl.getSize(),
 			cancelInput: () => writer.cancel(),
-			openFind: () => setFindOpen(true),
+			openFind: () => {
+				setFindOpen(true);
+				setFindFocusToken((n) => n + 1);
+			},
 		});
 		if (focused) ctrl.focus();
 
@@ -241,6 +254,20 @@ export function TerminalPane({
 		};
 	}, [client, terminalId, viewerId, reconnectCount]);
 
+	useEffect(() => {
+		if (contextMenu === null) return;
+		const dismiss = () => setContextMenu(null);
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") dismiss();
+		};
+		window.addEventListener("mousedown", dismiss);
+		window.addEventListener("keydown", onKey);
+		return () => {
+			window.removeEventListener("mousedown", dismiss);
+			window.removeEventListener("keydown", onKey);
+		};
+	}, [contextMenu]);
+
 	return (
 		<div
 			className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", focused && "ring-1 ring-inset ring-ink/15")}
@@ -263,6 +290,7 @@ export function TerminalPane({
 				<FindBar
 					query={findQuery}
 					result={findResult}
+					focusToken={findFocusToken}
 					onQueryChange={handleFindChange}
 					onNext={handleFindNext}
 					onPrev={handleFindPrev}
@@ -270,24 +298,153 @@ export function TerminalPane({
 				/>
 			)}
 
-			{selectedText.trim().length > 0 && onSendSelectionToChat !== undefined && (
-				<button
-					type="button"
-					data-testid="terminal-add-to-chat"
-					className="absolute right-3 bottom-2 z-20 flex items-center gap-1.5 rounded-md border border-edge bg-[var(--cw-desktop)] px-2 py-1 text-2xs font-medium text-ink shadow-md hover:bg-selection-subtle"
-					onMouseDown={(e) => e.preventDefault()}
-					onClick={() => {
-						const text = controllerRef.current?.getSelectedText() ?? selectedText;
-						if (text.trim().length > 0) {
-							onSendSelectionToChat(text);
-							controllerRef.current?.clearSelection();
-							setSelectedText("");
-						}
+			<div className="pointer-events-none absolute right-3 bottom-2 z-20 flex items-center gap-1.5">
+				{scrolledUp && (
+					<button
+						type="button"
+						data-testid="terminal-jump-bottom"
+						className="pointer-events-auto flex cursor-pointer items-center gap-1 rounded-md border border-edge bg-popover px-2 py-1 text-2xs font-medium text-ink shadow-md hover:bg-selection-subtle"
+						onMouseDown={(e) => e.preventDefault()}
+						onClick={() => {
+							controllerRef.current?.scrollToBottom();
+							controllerRef.current?.focus();
+						}}
+					>
+						<ArrowDown className="size-3" aria-hidden />
+						<span>Jump to latest</span>
+					</button>
+				)}
+				{selectedText.trim().length > 0 && onSendSelectionToChat !== undefined && (
+					<button
+						type="button"
+						data-testid="terminal-add-to-chat"
+						className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-md border border-edge bg-popover px-2 py-1 text-2xs font-medium text-ink shadow-md hover:bg-selection-subtle"
+						onMouseDown={(e) => e.preventDefault()}
+						onClick={() => {
+							const text = controllerRef.current?.getSelectedText() ?? selectedText;
+							if (text.trim().length > 0) {
+								onSendSelectionToChat(text);
+								controllerRef.current?.clearSelection();
+								setSelectedText("");
+							}
+						}}
+					>
+						<MessageSquarePlus className="size-3" aria-hidden />
+						<span>Add to Chat</span>
+					</button>
+				)}
+			</div>
+
+			{contextMenu !== null && (
+				<div
+					role="menu"
+					style={{
+						left: Math.min(contextMenu.x, window.innerWidth - 180),
+						top: Math.min(contextMenu.y, window.innerHeight - 210),
 					}}
+					className="fixed z-50 min-w-40 rounded-md border border-edge bg-popover p-1 text-xs text-ink shadow-lg"
+					onMouseDown={(e) => e.stopPropagation()}
 				>
-					<MessageSquarePlus className="size-3" aria-hidden />
-					<span>Add to Chat</span>
-				</button>
+					{onSendSelectionToChat !== undefined && (
+						<button
+							type="button"
+							role="menuitem"
+							disabled={selectedText.trim().length === 0}
+							className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle disabled:cursor-default disabled:opacity-40"
+							onClick={() => {
+								const text = controllerRef.current?.getSelectedText() ?? selectedText;
+								setContextMenu(null);
+								if (text.trim().length > 0) {
+									onSendSelectionToChat(text);
+									controllerRef.current?.clearSelection();
+									setSelectedText("");
+								}
+							}}
+						>
+							<MessageSquarePlus className="size-3.5 text-ink-muted" aria-hidden />
+							<span>Add to Chat</span>
+						</button>
+					)}
+					<button
+						type="button"
+						role="menuitem"
+						disabled={selectedText.length === 0}
+						className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle disabled:cursor-default disabled:opacity-40"
+						onClick={() => {
+							const text = controllerRef.current?.getSelectedText() ?? selectedText;
+							setContextMenu(null);
+							if (text.length > 0) {
+								void navigator.clipboard?.writeText(text).catch(() => undefined);
+								controllerRef.current?.clearSelection();
+								setSelectedText("");
+							}
+							controllerRef.current?.focus();
+						}}
+					>
+						<Copy className="size-3.5 text-ink-muted" aria-hidden />
+						<span>Copy</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle"
+						onClick={() => {
+							setContextMenu(null);
+							void navigator.clipboard
+								?.readText()
+								.then((text) => {
+									if (text.length > 0) controllerRef.current?.pasteText(text);
+								})
+								.catch(() => undefined);
+							controllerRef.current?.focus();
+						}}
+					>
+						<ClipboardPaste className="size-3.5 text-ink-muted" aria-hidden />
+						<span>Paste</span>
+					</button>
+					<button
+						type="button"
+						role="menuitem"
+						className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle"
+						onClick={() => {
+							setContextMenu(null);
+							controllerRef.current?.selectAll();
+							controllerRef.current?.focus();
+						}}
+					>
+						<TextSelect className="size-3.5 text-ink-muted" aria-hidden />
+						<span>Select All</span>
+					</button>
+					{onClearTerminal !== undefined && (
+						<button
+							type="button"
+							role="menuitem"
+							className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle"
+							onClick={() => {
+								setContextMenu(null);
+								onClearTerminal();
+							}}
+						>
+							<Eraser className="size-3.5 text-ink-muted" aria-hidden />
+							<span>Clear</span>
+						</button>
+					)}
+					{scrolledUp && (
+						<button
+							type="button"
+							role="menuitem"
+							className="flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-selection-subtle"
+							onClick={() => {
+								setContextMenu(null);
+								controllerRef.current?.scrollToBottom();
+								controllerRef.current?.focus();
+							}}
+						>
+							<ArrowDown className="size-3.5 text-ink-muted" aria-hidden />
+							<span>Jump to latest</span>
+						</button>
+					)}
+				</div>
 			)}
 		</div>
 	);

@@ -66,6 +66,8 @@ export interface TerminalCanvasOptions {
 	readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
 	readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
 	readonly onFindOpen?: (() => void) | undefined;
+	readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
+	readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
 }
 
 /**
@@ -86,6 +88,8 @@ export class TerminalCanvasController {
 	private readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
 	private readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
 	private readonly onFindOpen?: (() => void) | undefined;
+	private readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
+	private readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
 	private readonly reducedMotion: MediaQueryList | null;
 
 	private palette: TerminalSkinPalette;
@@ -124,6 +128,8 @@ export class TerminalCanvasController {
 	private anyMouseDown = false;
 	private scrollDragging = false;
 	private scrollDragOffsetY = 0;
+	private lastScrolledUp = false;
+	private dprCleanup: (() => void) | null = null;
 	private hoveredLink: TerminalLinkHit | null = null;
 	private cleanups: Array<() => void> = [];
 
@@ -135,6 +141,8 @@ export class TerminalCanvasController {
 		this.onSelectionChange = options.onSelectionChange;
 		this.onLinkActivate = options.onLinkActivate;
 		this.onFindOpen = options.onFindOpen;
+		this.onScrolledUpChange = options.onScrolledUpChange;
+		this.onContextMenu = options.onContextMenu;
 		this.reducedMotion =
 			typeof window !== "undefined" && typeof window.matchMedia === "function"
 				? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -301,6 +309,26 @@ export class TerminalCanvasController {
 		this.schedulePaint();
 	}
 
+	selectAll(): void {
+		if (this.vt === null) return;
+		if (this.vt.selectAll()) {
+			this.notifySelection(this.vt.getSelectedText());
+			this.forceFullPaint = true;
+			this.schedulePaint();
+		}
+	}
+
+	scrollToBottom(): void {
+		if (this.vt === null) return;
+		this.vt.scrollViewport({ tag: "bottom" });
+		this.forceFullPaint = true;
+		this.schedulePaint();
+	}
+
+	pasteText(text: string): void {
+		this.sendPaste(text);
+	}
+
 	/** Plain text dump for accessibility / E2E inspection without breaking Canvas rendering. */
 	readPlainText(): string {
 		if (this.vt === null) return "";
@@ -312,6 +340,8 @@ export class TerminalCanvasController {
 		this.disposed = true;
 		this.stopBlink();
 		this.stopAutoscroll();
+		this.dprCleanup?.();
+		this.dprCleanup = null;
 		if (this.rafId !== null) {
 			cancelAnimationFrame(this.rafId);
 			this.rafId = null;
@@ -454,6 +484,11 @@ export class TerminalCanvasController {
 		if (this.vt === null) return;
 		const sb = this.vt.getScrollbar();
 		const maxOffset = Math.max(0, sb.total - sb.len);
+		const scrolledUp = maxOffset > 0 && sb.offset < maxOffset;
+		if (scrolledUp !== this.lastScrolledUp) {
+			this.lastScrolledUp = scrolledUp;
+			this.onScrolledUpChange?.(scrolledUp);
+		}
 		if (maxOffset === 0 || sb.len <= 0) {
 			this.scrollTrack.style.display = "none";
 			return;
@@ -465,7 +500,22 @@ export class TerminalCanvasController {
 		const thumbTop = travel * (Math.min(sb.offset, maxOffset) / maxOffset);
 		this.scrollThumb.style.height = `${Math.round(thumbHeight)}px`;
 		this.scrollThumb.style.transform = `translateY(${Math.round(thumbTop)}px)`;
-		this.scrollTrack.style.opacity = sb.offset < maxOffset || this.scrollDragging ? "0.9" : "";
+		this.scrollTrack.style.opacity = scrolledUp || this.scrollDragging ? "0.9" : "";
+	}
+
+	private watchDpr(): void {
+		this.dprCleanup?.();
+		this.dprCleanup = null;
+		if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+		const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+		const onChange = () => {
+			if (this.disposed) return;
+			this.measureFont();
+			this.syncGeometry(true);
+			this.watchDpr();
+		};
+		mq.addEventListener("change", onChange, { once: true });
+		this.dprCleanup = () => mq.removeEventListener("change", onChange);
 	}
 
 	private startAutoscroll(): void {
@@ -539,6 +589,7 @@ export class TerminalCanvasController {
 
 		const stopResize = observeResize(this.container, () => this.syncGeometry(true));
 		this.cleanups.push(stopResize);
+		this.watchDpr();
 
 		const stopIntersect = observeIntersection(
 			this.container,
@@ -702,6 +753,32 @@ export class TerminalCanvasController {
 				return;
 			}
 
+			// Native shell prompt navigation & line-delete shortcuts (disabled in alt-screen apps like vim).
+			if (!this.vt.isAlternateScreen() && !event.shiftKey) {
+				let promptSeq: string | null = null;
+				if (isMac && event.metaKey && !event.ctrlKey && !event.altKey) {
+					if (event.key === "ArrowLeft") promptSeq = "\x01"; // Ctrl+A (line start)
+					else if (event.key === "ArrowRight") promptSeq = "\x05"; // Ctrl+E (line end)
+					else if (event.key === "Backspace") promptSeq = "\x15"; // Ctrl+U (delete to line start)
+				} else if (isMac && event.altKey && !event.ctrlKey && !event.metaKey) {
+					if (event.key === "ArrowLeft") promptSeq = "\x1bb"; // Meta-b (word back)
+					else if (event.key === "ArrowRight") promptSeq = "\x1bf"; // Meta-f (word forward)
+				} else if (!isMac && event.ctrlKey && !event.altKey && !event.metaKey) {
+					if (event.key === "ArrowLeft") promptSeq = "\x1bb";
+					else if (event.key === "ArrowRight") promptSeq = "\x1bf";
+				}
+				if (promptSeq !== null) {
+					event.preventDefault();
+					event.stopPropagation();
+					this.vt.scrollViewport({ tag: "bottom" });
+					this.vt.clearSelection();
+					this.notifySelection("");
+					this.resetBlink();
+					this.onInput(new TextEncoder().encode(promptSeq));
+					return;
+				}
+			}
+
 			// Ignore bare modifier keys and macOS Cmd shortcuts not handled above.
 			if (
 				event.key === "Shift" ||
@@ -756,6 +833,13 @@ export class TerminalCanvasController {
 				this.forceFullPaint = true;
 				this.schedulePaint();
 			}
+		});
+
+		on(this.canvas, "contextmenu", (event) => {
+			if (this.vt === null || this.onContextMenu === undefined) return;
+			if (this.vt.isMouseTracking() && !event.shiftKey) return;
+			event.preventDefault();
+			this.onContextMenu({ x: event.clientX, y: event.clientY });
 		});
 
 		on(this.canvas, "mousedown", (event) => {

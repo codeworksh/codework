@@ -540,6 +540,10 @@ export function Terminal(_props: ViewRenderProps) {
 							onTerminalDetached={setDetachedBanner}
 							onTerminalError={setErrorMessage}
 							onLinkActivate={handleLinkActivate}
+							onClearTerminal={() => {
+								void client.clear(termId);
+								paneHandlesRef.current.get(termId)?.focus();
+							}}
 							onSendSelectionToChat={sessionKey ? (text) => handleSendSelectionToChat(termId, text) : undefined}
 						/>
 					))}
