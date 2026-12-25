@@ -6,6 +6,18 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/cli@0.15.1] - 2026-12-25
+
+### Removed
+
+- Removed Effect OpenTelemetry (OTLP) export, `OTEL_*` / `CODEWORK_TRACE_LEVEL` configuration, and OTEL-specific root span plumbing from the CLI and RPC server to reduce startup, runtime, and bundle overhead.
+
+## [@codeworksh/harness@0.15.1] - 2026-12-25
+
+### Removed
+
+- Removed always-on Effect `Metric` recording and OTEL span annotations from the LLM runner, agent loop, control layer, and sandbox controller while keeping durable SQLite usage rollups intact.
+
 ## [@codeworksh/desktop@0.11.0] - 2026-12-24
 
 ### Added
