@@ -6,7 +6,6 @@
  */
 
 import { type Message, Transcript } from "@codeworksh/aikit";
-import { Actor } from "@codeworksh/schema/actor";
 import { Cause, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import type * as ContextAssembly from "../context/assemble.ts";
 import * as ContextCodec from "../context/codec.ts";
@@ -22,7 +21,6 @@ import * as SessionSchema from "../session/schema.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
 import * as Thread from "../thread/thread.ts";
 import * as State from "../state/state.ts";
-import * as Telemetry from "../telemetry/telemetry.ts";
 import { errorMessage } from "../util/error.ts";
 import * as Hash from "../util/hash.ts";
 import * as LLMEventPublisher from "./event.ts";
@@ -102,22 +100,6 @@ const errorPart = (
 	result: terminalResult(`tool execution failed: ${errorMessage(cause)}`),
 	time: { ...call.time, end: endTime(call, now) },
 });
-
-const observeTool = (
-	snapshot: State.Snapshot,
-	call: Message.ToolCallPendingPart,
-	seconds: number,
-	exit: Exit.Exit<Message.ToolCallTerminalPart, unknown>,
-) => {
-	// The model names the tool; an unregistered name would open a new series per hallucination.
-	const tool = snapshot.tools.defs.some((def) => def.name === call.name) ? call.name : "_OTHER";
-	const labels = Exit.isFailure(exit)
-		? { tool, error: Telemetry.errorType(exit.cause) }
-		: exit.value.status === "completed"
-			? { tool }
-			: { tool, error: exit.value.status };
-	return Telemetry.record(Telemetry.toolDuration, seconds, labels);
-};
 
 /** The `mcpservers` section is the one the run started with: servers that connect mid-run show at the next run. */
 const holdServers = (start: State.Snapshot, next: State.Snapshot): State.Snapshot => {
@@ -279,7 +261,7 @@ export const layer = (options: Options = {}) =>
 				message,
 			});
 
-			const settleTools = Effect.fn("Loop.settleTools", { level: "Info" })(function* (
+			const settleTools = Effect.fn("Loop.settleTools")(function* (
 				snapshot: State.Snapshot,
 				message: Message.AssistantMessage,
 				reason: "stop" | "length" | "toolUse",
@@ -316,14 +298,7 @@ export const layer = (options: Options = {}) =>
 						}
 
 						const settled = new Set<string>();
-						const handle = Effect.fn("Loop.handleTool", { level: "Info" })(function* (
-							call: Message.ToolCallPendingPart,
-						) {
-							yield* Effect.annotateCurrentSpan({
-								"gen_ai.operation.name": "execute_tool",
-								"gen_ai.tool.name": call.name,
-								"gen_ai.tool.call.id": call.callID,
-							});
+						const handle = Effect.fn("Loop.handleTool")(function* (call: Message.ToolCallPendingPart) {
 							yield* events.publish(EventList.ToolStarted, {
 								timestamp: yield* DateTime.now,
 								sessionId: snapshot.sessionId,
@@ -362,9 +337,7 @@ export const layer = (options: Options = {}) =>
 											),
 									),
 								);
-							const handled = yield* Telemetry.timed(execute, (seconds, exit) =>
-								observeTool(snapshot, call, seconds, exit),
-							);
+							const handled = yield* execute;
 							// The durable settlement and the in-memory completion marker form one
 							// protected step. Otherwise an interrupt between them could make the
 							// cleanup publish a second terminal transition for the same call.
@@ -431,7 +404,7 @@ export const layer = (options: Options = {}) =>
 				] satisfies ReadonlyArray<Message.SystemMessage>;
 			});
 
-			const runTurnAttempt = Effect.fn("Loop.runTurnAttempt", { level: "Info" })(function* (
+			const runTurnAttempt = Effect.fn("Loop.runTurnAttempt")(function* (
 				promotion: Promotion,
 				snapshot: State.Snapshot,
 				continuing: boolean,
@@ -589,7 +562,7 @@ export const layer = (options: Options = {}) =>
 			});
 
 			/** `continuing`: earlier work (tool results, a forced resume) needs a reply even when nothing is promoted. */
-			const runTurn = Effect.fn("Loop.runTurn", { level: "Info" })(function* (
+			const runTurn = Effect.fn("Loop.runTurn")(function* (
 				promotion: Promotion,
 				snapshot: State.Snapshot,
 				continuing: boolean,
@@ -598,7 +571,7 @@ export const layer = (options: Options = {}) =>
 				return yield* runTurnAttempt(promotion, snapshot, continuing, carried);
 			});
 
-			const run = Effect.fn("Loop.run", { level: "Info" })(function* (input: {
+			const run = Effect.fn("Loop.run")(function* (input: {
 				readonly threadId: ThreadSchema.ID;
 				readonly force: boolean;
 				readonly recovered?: boolean;
@@ -628,14 +601,6 @@ export const layer = (options: Options = {}) =>
 				const hasSteer = yield* inputs.hasPending(input.threadId, "steer");
 				const hasFollowUp = yield* inputs.hasPending(input.threadId, "followUp");
 				if (!input.force && !hasSteer && !hasFollowUp) return "drained" as const;
-				const actor = yield* Actor.Current;
-				yield* Effect.annotateCurrentSpan({
-					"gen_ai.operation.name": "invoke_agent",
-					"gen_ai.agent.name": "codework",
-					"gen_ai.conversation.id": input.threadId,
-					"codework.actor.id": actor.id,
-					"codework.actor.scope": actor.scope,
-				});
 
 				// A recovered or explicitly resumed run first answers the reply it stopped in (cut off, or ended
 				// after a tool batch), from the same committed messages, before a queued follow-up goes in; steers
@@ -711,9 +676,7 @@ export const layer = (options: Options = {}) =>
 						snapshot = completed === undefined ? next : yield* hooks.prepareNextTurn(completed, next);
 					}
 				});
-				return yield* Telemetry.timed(drain, (seconds, exit) =>
-					Telemetry.record(Telemetry.agentDuration, seconds, Telemetry.withError({}, exit)),
-				);
+				return yield* drain;
 			});
 
 			const abandon = Effect.fn("Loop.abandon")(function* (input: {

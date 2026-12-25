@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { Command } from "effect/cli";
 import type { CommandError } from "../cli/error.ts";
-import * as Otel from "./otel.ts";
 import * as Spec from "./spec.ts";
 
 /**
@@ -73,16 +72,11 @@ export function handlers<const Root extends Spec.Any>(
 }
 
 export function run(root: Spec.Any, handlers: ReadonlyArray<LazyHandler>, options: { readonly version: string }) {
-	return Command.run(provide(root, handlers, { version: options.version, path: [] }), options);
+	return Command.run(provide(root, handlers), options);
 }
 
-function provide(
-	node: Spec.Any,
-	handlers: ReadonlyArray<LazyHandler>,
-	context: { readonly version: string; readonly path: ReadonlyArray<string> },
-): ProvidedCommand {
+function provide(node: Spec.Any, handlers: ReadonlyArray<LazyHandler>): ProvidedCommand {
 	const found = handlers.find((entry) => entry.spec === node.spec);
-	const command = context.path.length === 0 ? node.name : context.path.join(" ");
 	const spec = found
 		? node.spec.pipe(
 				Command.withHandler((input) =>
@@ -95,16 +89,11 @@ function provide(
 								Effect.flatMap((module) => module.reportFailure(error)),
 							),
 						),
-						Effect.provide(Otel.layer({ version: context.version, command })),
 					),
 				),
 			)
 		: node.spec;
 	const children = Object.values(node.commands);
 	if (children.length === 0) return spec as ProvidedCommand;
-	return spec.pipe(
-		Command.withSubcommands(
-			children.map((child) => provide(child, handlers, { ...context, path: [...context.path, child.name] })),
-		),
-	) as ProvidedCommand;
+	return spec.pipe(Command.withSubcommands(children.map((child) => provide(child, handlers)))) as ProvidedCommand;
 }

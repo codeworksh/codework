@@ -18,7 +18,7 @@ Not every operation is a method. Many domains export plain `Effect.fn` functions
 
 ## Naming Effect Functions
 
-Reusable functions use `Effect.fn("Module.operation")` when tracing is useful, and `Effect.fnUntraced` for tight helpers, per-chunk/per-event loops, or RPC handlers that share an enclosing span — avoid arrow functions that only wrap `Effect.gen`. `Module` is the namespace consumers use (`Control.prompt`, `Settings.load`, `Project.rename`), and CLI handlers use `CLI.<command>` (`CLI.thread.list`). The name becomes the span name, so it is telemetry vocabulary; keep it stable. Keep `Effect.gen` for inline programs and layer construction.
+Reusable functions use `Effect.fn("Module.operation")` when tracing is useful, and `Effect.fnUntraced` for tight helpers, per-chunk/per-event loops, or RPC handlers that share an enclosing span — avoid arrow functions that only wrap `Effect.gen`. `Module` is the namespace consumers use (`Control.prompt`, `Settings.load`, `Project.rename`), and CLI handlers use `CLI.<command>` (`CLI.thread.list`). Keep `Effect.gen` for inline programs and layer construction.
 
 ```ts
 export const resolve = Effect.fn("Global.resolve")(function* (input: Partial<Interface> = {}) {
@@ -27,7 +27,7 @@ export const resolve = Effect.fn("Global.resolve")(function* (input: Partial<Int
 });
 ```
 
-RPC handlers use `Effect.fnUntraced`, because the RPC server already opens a span per request. That request span has no level, so it is Debug and drops every Info span beneath it. Work worth exporting from a handler starts its own root span, as `exported` in [handlers.ts](../../packages/codework/src/server/handlers.ts) does for sandbox provisioning. Span levels and export are covered in [telemetry](./12_telemetry.md).
+RPC handlers use `Effect.fnUntraced`, because the RPC server already opens a span per request.
 
 ## Layer Composition
 
