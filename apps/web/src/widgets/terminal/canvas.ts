@@ -18,7 +18,6 @@ const FONT_SIZE = 13;
 const LINE_HEIGHT_MULT = 1.38;
 const PADDING_X = 10;
 const PADDING_Y = 8;
-const PASTE_CHUNK_BYTES = 16 * 1024;
 const CURSOR_BLINK_MS = 530;
 
 let cachedEngine: Promise<VtEngine> | undefined;
@@ -71,6 +70,9 @@ export class TerminalCanvasController {
 	private cols = 80;
 	private rows = 24;
 	private dpr = 1;
+	private targetPixelW = 1;
+	private targetPixelH = 1;
+	private prevCursorRow: number | null = null;
 
 	private visible = true;
 	private focused = false;
@@ -100,7 +102,9 @@ export class TerminalCanvasController {
 		this.canvas.className = "block h-full w-full select-none";
 		this.canvas.setAttribute("aria-hidden", "true");
 
-		const ctx = this.canvas.getContext("2d", { alpha: false });
+		// Keep alpha enabled so resizing never flashes an uninitialized opaque-black backing store;
+		// the container background (`palette.backgroundHex`) fills behind the canvas seamlessly.
+		const ctx = this.canvas.getContext("2d");
 		if (ctx === null) throw new Error("Canvas 2D context unavailable");
 		this.ctx = ctx;
 
@@ -252,10 +256,12 @@ export class TerminalCanvasController {
 
 		const pixelW = Math.max(1, Math.round(width * dpr));
 		const pixelH = Math.max(1, Math.round(height * dpr));
-		if (this.canvas.width !== pixelW || this.canvas.height !== pixelH) {
-			this.canvas.width = pixelW;
-			this.canvas.height = pixelH;
+		let sizeChanged = false;
+		if (this.targetPixelW !== pixelW || this.targetPixelH !== pixelH) {
+			this.targetPixelW = pixelW;
+			this.targetPixelH = pixelH;
 			this.forceFullPaint = true;
+			sizeChanged = true;
 		}
 
 		const usableW = Math.max(this.cellWidth * 2, width - PADDING_X * 2);
@@ -268,6 +274,7 @@ export class TerminalCanvasController {
 			this.rows = nextRows;
 			this.vt?.resize(nextCols, nextRows, this.cellWidth, this.cellHeight);
 			this.forceFullPaint = true;
+			sizeChanged = true;
 			if (notifyHost) {
 				if (this.resizeTimer !== null) clearTimeout(this.resizeTimer);
 				this.resizeTimer = setTimeout(() => {
@@ -276,7 +283,18 @@ export class TerminalCanvasController {
 				}, 60);
 			}
 		}
-		this.schedulePaint();
+
+		// Repaint synchronously inside ResizeObserver so canvas backing-store resize and redraw
+		// happen in the same compositor frame (zero blank/black flash while dragging splits).
+		if (sizeChanged && this.renderState !== null && this.visible && !document.hidden) {
+			if (this.rafId !== null) {
+				cancelAnimationFrame(this.rafId);
+				this.rafId = null;
+			}
+			this.paint();
+		} else {
+			this.schedulePaint();
+		}
 	}
 
 	private cellFromEvent(event: MouseEvent): { col: number; row: number; x: number; y: number } {
@@ -290,14 +308,8 @@ export class TerminalCanvasController {
 
 	private sendPaste(text: string): void {
 		if (this.vt === null || text.length === 0) return;
-		const encoded = this.vt.encodePaste(text);
-		if (encoded.byteLength <= PASTE_CHUNK_BYTES) {
-			this.onInput(encoded);
-			return;
-		}
-		for (let offset = 0; offset < encoded.byteLength; offset += PASTE_CHUNK_BYTES) {
-			this.onInput(encoded.subarray(offset, Math.min(encoded.byteLength, offset + PASTE_CHUNK_BYTES)));
-		}
+		this.resetBlink();
+		this.onInput(this.vt.encodePaste(text));
 	}
 
 	private updateBlink(): void {
@@ -318,6 +330,12 @@ export class TerminalCanvasController {
 			this.forceFullPaint = true;
 			this.schedulePaint();
 		}, CURSOR_BLINK_MS);
+	}
+
+	private resetBlink(): void {
+		this.stopBlink();
+		this.cursorBlinkOn = true;
+		this.updateBlink();
 	}
 
 	private stopBlink(): void {
@@ -386,6 +404,7 @@ export class TerminalCanvasController {
 			const text = event.data;
 			this.input.value = "";
 			if (text.length > 0 && this.vt !== null) {
+				this.resetBlink();
 				this.onInput(new TextEncoder().encode(text));
 			}
 		});
@@ -395,6 +414,7 @@ export class TerminalCanvasController {
 			// Non-IME fallback for mobile/autofill input events.
 			const text = this.input.value;
 			this.input.value = "";
+			this.resetBlink();
 			this.onInput(new TextEncoder().encode(text));
 		});
 
@@ -486,7 +506,7 @@ export class TerminalCanvasController {
 				event.stopPropagation();
 				this.vt.scrollViewport({ tag: "bottom" });
 				this.vt.clearSelection();
-				this.cursorBlinkOn = true;
+				this.resetBlink();
 				this.onInput(encoded);
 			}
 		});
@@ -635,7 +655,13 @@ export class TerminalCanvasController {
 
 	private paint(): void {
 		if (this.disposed || this.renderState === null || !this.visible || document.hidden) return;
-		const frame = this.renderState.update(this.forceFullPaint);
+		const resizingBackingStore = this.canvas.width !== this.targetPixelW || this.canvas.height !== this.targetPixelH;
+		if (resizingBackingStore) {
+			this.canvas.width = this.targetPixelW;
+			this.canvas.height = this.targetPixelH;
+			this.forceFullPaint = true;
+		}
+		const frame = this.renderState.update(this.forceFullPaint, this.prevCursorRow);
 		const full = this.forceFullPaint || frame.dirty === "full";
 		if (!full && frame.dirty === "none") return;
 		this.forceFullPaint = false;
@@ -647,6 +673,7 @@ export class TerminalCanvasController {
 		const family = this.resolvedFontFamily();
 		const bgCss = rgbCss(frame.background);
 		const fgCss = rgbCss(frame.foreground);
+		const cursorRow = frame.cursor.visible && frame.cursor.inViewport ? frame.cursor.y : null;
 
 		ctx.save();
 		ctx.scale(dpr, dpr);
@@ -661,7 +688,7 @@ export class TerminalCanvasController {
 			if (!full && !row.dirty) continue;
 			const yTop = PADDING_Y + row.y * ch;
 			ctx.fillStyle = bgCss;
-			ctx.fillRect(PADDING_X, yTop, this.cols * cw + 2, ch);
+			ctx.fillRect(0, yTop, this.canvas.width / dpr, ch);
 
 			for (const cell of row.cells) {
 				if (cell.wide === CELL_WIDE.SPACER_TAIL) continue;
@@ -711,10 +738,10 @@ export class TerminalCanvasController {
 			}
 		}
 
-		// Cursor
+		// Cursor: blinks at 530ms while focused (unless reduced motion), stays hollow when unfocused.
 		const cursor = frame.cursor;
-		const showCursor =
-			cursor.visible && cursor.inViewport && (!cursor.blinking || !this.focused || this.cursorBlinkOn);
+		const showCursor = cursor.visible && cursor.inViewport && (!this.focused || this.cursorBlinkOn);
+		this.prevCursorRow = cursorRow;
 		if (showCursor) {
 			const cx = PADDING_X + cursor.x * cw;
 			const cy = PADDING_Y + cursor.y * ch;

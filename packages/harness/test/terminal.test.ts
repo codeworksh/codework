@@ -1,12 +1,13 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- tests create throwaway directories for real zigpty shells. */
-import { Effect, Fiber, type Layer, ManagedRuntime, Stream } from "effect";
+import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Stream } from "effect";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { Harness, Sandbox, Session, TerminalManager } from "../src/effect.ts";
+import { buildTerminalEnv, shellArgsFor } from "../src/sandbox/pty/host.ts";
 import * as VercelDriver from "../src/sandboxes/vercel/index.ts";
-import type { TerminalEvent } from "@codeworksh/schema/terminal";
+import { TerminalID, type TerminalEvent } from "@codeworksh/schema/terminal";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -178,4 +179,265 @@ describe("TerminalManager + zigpty + capabilities E2E", () => {
 
 		await runtime.runPromise(Fiber.interrupt(sub1)).catch(() => undefined);
 	}, 20_000);
+
+	it("sanitizes host launcher/AppImage env, sets UTF-8 locale fallback, and computes login shell args", () => {
+		const env = buildTerminalEnv(
+			{
+				PATH: "/tmp/.mount_CW/usr/bin:/tmp/.mount_CW:/usr/local/bin:/usr/bin",
+				LD_LIBRARY_PATH: "/tmp/.mount_CW/usr/lib:/usr/lib",
+				APPIMAGE: "/opt/CodeWork.AppImage",
+				APPDIR: "/tmp/.mount_CW",
+				ARGV0: "/opt/CodeWork.AppImage",
+				OWD: "/home/user",
+				PORT: "5173",
+				VITE_DEV_SERVER_URL: "http://127.0.0.1:5173",
+				CODEWORK_HOME_DIR: "/tmp/scratch-home",
+				ELECTRON_RUN_AS_NODE: "1",
+				TMUX: "/tmp/tmux-1000/default,1,0",
+				TMUX_PANE: "%2",
+				ZELLIJ_SESSION_NAME: "dev",
+				TERM_PROGRAM: "Apple_Terminal",
+				TERM_PROGRAM_VERSION: "453",
+				USER_KEEP: "keep-me",
+			},
+			{ TMUX_PANE: "%override" },
+			"darwin",
+		);
+		expect(env.PORT).toBeUndefined();
+		expect(env.VITE_DEV_SERVER_URL).toBeUndefined();
+		expect(env.CODEWORK_HOME_DIR).toBeUndefined();
+		expect(env.ELECTRON_RUN_AS_NODE).toBeUndefined();
+		expect(env.TMUX).toBeUndefined();
+		expect(env.ZELLIJ_SESSION_NAME).toBeUndefined();
+		expect(env.APPIMAGE).toBeUndefined();
+		expect(env.APPDIR).toBeUndefined();
+		expect(env.PATH).toBe("/usr/local/bin:/usr/bin");
+		expect(env.LD_LIBRARY_PATH).toBe("/usr/lib");
+		expect(env.TERM_PROGRAM).toBe("CodeWork");
+		expect(env.TERM_PROGRAM_VERSION).toBeUndefined();
+		expect(env.LC_CTYPE).toBe("en_US.UTF-8");
+		expect(env.fish_features).toBe("no-query-term");
+		expect(env.USER_KEEP).toBe("keep-me");
+		expect(env.TMUX_PANE).toBe("%override");
+
+		const linuxEnv = buildTerminalEnv({ PATH: "/usr/bin" }, undefined, "linux");
+		expect(linuxEnv.LANG).toBe("C.UTF-8");
+
+		expect(shellArgsFor("/bin/zsh", "darwin")).toEqual(["-l", "-o", "nopromptsp"]);
+		expect(shellArgsFor("/usr/bin/zsh", "linux")).toEqual(["-o", "nopromptsp"]);
+		expect(shellArgsFor("/bin/bash", "darwin")).toEqual(["-l"]);
+		expect(shellArgsFor("powershell.exe", "win32")).toEqual([]);
+	});
+
+	it("handles missing targets, bad cwd, exited terminals, stubborn SIGHUP/SIGTERM processes, clear-during-flood, and stopSpace", async () => {
+		// 1. Missing terminal IDs return typed not_found errors across all operations.
+		const missingId = TerminalID.make("term_missing_00000000000000000000");
+		const missingReasons = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Effect.all([
+					tm.write({ terminalId: missingId, data: enc.encode("hi") }).pipe(
+						Effect.flip,
+						Effect.map((e) => e.reason),
+					),
+					tm.resize({ terminalId: missingId, cols: 80, rows: 24 }).pipe(
+						Effect.flip,
+						Effect.map((e) => e.reason),
+					),
+					tm.clear(missingId).pipe(
+						Effect.flip,
+						Effect.map((e) => e.reason),
+					),
+					tm.restart({ terminalId: missingId }).pipe(
+						Effect.flip,
+						Effect.map((e) => e.reason),
+					),
+					Stream.runHead(tm.attach({ terminalId: missingId })).pipe(
+						Effect.flip,
+						Effect.map((e) => e.reason),
+					),
+					tm.close(missingId),
+				]),
+			),
+		);
+		expect(missingReasons).toEqual(["not_found", "not_found", "not_found", "not_found", "not_found", false]);
+
+		// 2. Non-existent cwd fails cleanly with typed error and leaves zero ghost slots.
+		const badCwd = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm
+					.open({
+						spaceId: localSpaceId,
+						cwd: join(root, "does-not-exist-dir"),
+						cols: 80,
+						rows: 24,
+						shell: "/bin/sh",
+					})
+					.pipe(Effect.exit),
+			),
+		);
+		expect(Exit.isFailure(badCwd)).toBe(true);
+		if (Exit.isFailure(badCwd)) {
+			expect(Cause.squash(badCwd.cause)).toMatchObject({ _tag: "TerminalError", reason: "failed" });
+		}
+		expect(await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.list(localSpaceId)))).toEqual(
+			[],
+		);
+
+		// 3. Exited terminal: late attach delivers Snapshot + Exited without respawning; write fails cleanly.
+		const exiting = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.open({ spaceId: localSpaceId, cols: 80, rows: 24, shell: "/bin/sh" }),
+			),
+		);
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({ terminalId: exiting.id, data: enc.encode("echo EXIT_MARKER_42; exit 7\n") }),
+			),
+		);
+		const exitDeadline = Date.now() + 5000;
+		let exitedInfo = exiting;
+		while (Date.now() < exitDeadline) {
+			const listed = await runtime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.list(localSpaceId)),
+			);
+			const found = listed.find((t) => t.id === exiting.id);
+			if (found?.status === "exited") {
+				exitedInfo = found;
+				break;
+			}
+			await new Promise((r) => setTimeout(r, 30));
+		}
+		expect(exitedInfo.status).toBe("exited");
+		expect(exitedInfo.exitCode).toBe(7);
+
+		const exitedEvents: Array<TerminalEvent> = [];
+		const exitedAttach = runtime.runFork(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Stream.runForEach(tm.attach({ terminalId: exiting.id }), (ev) =>
+					Effect.sync(() => {
+						exitedEvents.push(ev);
+					}),
+				),
+			),
+		);
+		const lateDeadline = Date.now() + 3000;
+		while (Date.now() < lateDeadline && !exitedEvents.some((e) => e._tag === "Exited")) {
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		expect(exitedEvents[0]?._tag).toBe("Snapshot");
+		expect(exitedEvents.some((e) => e._tag === "Exited" && e.exitCode === 7)).toBe(true);
+		const writeExited = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({ terminalId: exiting.id, data: enc.encode("nope\n") }).pipe(
+					Effect.flip,
+					Effect.map((e) => e.reason),
+				),
+			),
+		);
+		expect(writeExited).toBe("unavailable");
+		await runtime.runPromise(Fiber.interrupt(exitedAttach)).catch(() => undefined);
+		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.close(exiting.id)));
+
+		// 4. Stubborn process trapping SIGHUP and SIGTERM is escalated to SIGKILL on close.
+		if (process.platform !== "win32") {
+			const stubborn = await runtime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					tm.open({ spaceId: localSpaceId, cols: 80, rows: 24, shell: "/bin/sh" }),
+				),
+			);
+			const stubEvents: Array<TerminalEvent> = [];
+			const stubSub = runtime.runFork(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					Stream.runForEach(tm.attach({ terminalId: stubborn.id }), (ev) =>
+						Effect.sync(() => {
+							stubEvents.push(ev);
+						}),
+					),
+				),
+			);
+			await runtime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					tm.write({
+						terminalId: stubborn.id,
+						data: enc.encode("trap '' HUP TERM; echo STUBBORN_PID=$$; sleep 30\n"),
+					}),
+				),
+			);
+			const out = await waitForOutput(stubEvents, "STUBBORN_PID=");
+			const pidMatch = /STUBBORN_PID=(\d+)/.exec(out);
+			expect(pidMatch).not.toBeNull();
+			const childPid = Number(pidMatch![1]);
+
+			const closedStubborn = await runtime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.close(stubborn.id)),
+			);
+			expect(closedStubborn).toBe(true);
+			await runtime.runPromise(Fiber.interrupt(stubSub)).catch(() => undefined);
+
+			// Poll briefly for OS process table to reap the SIGKILLed shell.
+			const reapDeadline = Date.now() + 2000;
+			let alive = true;
+			while (Date.now() < reapDeadline) {
+				try {
+					process.kill(childPid, 0);
+					await new Promise((r) => setTimeout(r, 40));
+				} catch {
+					alive = false;
+					break;
+				}
+			}
+			expect(alive).toBe(false);
+		}
+
+		// 5. Clear during flood + stale-epoch resync + stopSpace tears down multiple sibling terminals.
+		const t1 = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.open({ spaceId: localSpaceId, cols: 80, rows: 24, shell: "/bin/sh" }),
+			),
+		);
+		const t2 = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.open({ spaceId: localSpaceId, cols: 80, rows: 24, shell: "/bin/sh" }),
+			),
+		);
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({
+					terminalId: t1.id,
+					data: enc.encode("i=0; while [ $i -lt 50 ]; do echo PRE_CLEAR_$i; i=$((i+1)); done\n"),
+				}),
+			),
+		);
+		await new Promise((r) => setTimeout(r, 150));
+		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.clear(t1.id)));
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({ terminalId: t1.id, data: enc.encode("echo POST_CLEAR_ONLY\n") }),
+			),
+		);
+
+		// Reattach with stale epoch 0 after clear bumped epoch to 1 -> must receive fresh Snapshot.
+		const resyncHead = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Stream.runHead(tm.attach({ terminalId: t1.id, afterEpoch: 0, afterSeq: 0 })),
+			),
+		);
+		expect(resyncHead._tag).toBe("Some");
+		if (resyncHead._tag === "Some") {
+			expect(resyncHead.value._tag).toBe("Snapshot");
+			if (resyncHead.value._tag === "Snapshot") {
+				expect(resyncHead.value.epoch).toBe(1);
+			}
+		}
+
+		// stopSpace tears down both sibling terminals cleanly.
+		expect(
+			(await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.list(localSpaceId)))).length,
+		).toBe(2);
+		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.stopSpace(localSpaceId)));
+		expect(await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.list(localSpaceId)))).toEqual(
+			[],
+		);
+		expect(t2.id).not.toBe(t1.id);
+	}, 25_000);
 });

@@ -2,6 +2,7 @@
 import type { ISandboxPty, PtyExit, PtyHandle, PtyOpenOptions } from "@codeworksh/plugin/sandbox/pty";
 import { ShellError } from "@codeworksh/plugin/sandbox/shell";
 import { type Cause, Deferred, Effect, Queue, Stream } from "effect";
+import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { load } from "../../util/unpacked.ts";
 
@@ -45,6 +46,31 @@ interface ZigPtyModule {
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 const LOGIN_SHELLS = new Set(["bash", "zsh", "fish", "sh"]);
+const KILL_GRACE_MS = 500;
+
+/**
+ * Env vars inherited from the host app/dev/multiplexer launcher that would misdirect or
+ * pollute interactive child shells unless explicitly passed by the caller.
+ */
+const ENV_BLOCKLIST = new Set([
+	"PORT",
+	"ELECTRON_RENDERER_PORT",
+	"ELECTRON_RUN_AS_NODE",
+	"TMUX",
+	"TMUX_PANE",
+	"STY",
+	"WINDOW",
+	"ZELLIJ",
+	"ZELLIJ_SESSION_NAME",
+	"ZELLIJ_PANE_ID",
+	"APPIMAGE",
+	"APPDIR",
+	"ARGV0",
+	"OWD",
+]);
+
+const ENV_BLOCKED_PREFIXES = ["VITE_", "CODEWORK_"] as const;
+const APPIMAGE_PATH_KEYS = ["PATH", "LD_LIBRARY_PATH", "XDG_DATA_DIRS", "GSETTINGS_SCHEMA_DIR"] as const;
 
 export const defaultShell = (override?: string): string =>
 	override?.trim() ||
@@ -52,10 +78,90 @@ export const defaultShell = (override?: string): string =>
 	process.env.SHELL?.trim() ||
 	(process.platform === "win32" ? process.env.COMSPEC || "powershell.exe" : "/bin/sh");
 
-const shellArgsFor = (shellPath: string): ReadonlyArray<string> => {
-	if (process.platform === "win32") return [];
+export const shellArgsFor = (
+	shellPath: string,
+	platform: NodeJS.Platform = process.platform,
+): ReadonlyArray<string> => {
+	if (platform === "win32") return [];
 	const name = basename(shellPath).toLowerCase();
+	if (name === "zsh") {
+		return platform === "darwin" ? ["-l", "-o", "nopromptsp"] : ["-o", "nopromptsp"];
+	}
 	return LOGIN_SHELLS.has(name) ? ["-l"] : [];
+};
+
+const shouldStripEnvKey = (key: string): boolean => {
+	if (ENV_BLOCKLIST.has(key)) return true;
+	for (const prefix of ENV_BLOCKED_PREFIXES) {
+		if (key.startsWith(prefix)) return true;
+	}
+	return false;
+};
+
+const stripAppDirPrefix = (value: string, appDir: string, sep: string): string =>
+	value
+		.split(sep)
+		.filter((entry) => entry.length > 0 && entry !== appDir && !entry.startsWith(`${appDir}/`))
+		.join(sep);
+
+/**
+ * Builds the sanitized environment for a local interactive PTY shell:
+ * strips app/dev/multiplexer/AppImage launcher vars, ensures a UTF-8 locale when launched
+ * under launchd/systemd, disables fish 4.1+ blocking DA1 startup queries, and applies explicit overrides.
+ */
+export const buildTerminalEnv = (
+	baseEnv: Record<string, string | undefined>,
+	overrides?: Record<string, string>,
+	platform: NodeJS.Platform = process.platform,
+): Record<string, string> => {
+	const out: Record<string, string> = {};
+	const appDir = baseEnv.APPDIR;
+	for (const [key, value] of Object.entries(baseEnv)) {
+		if (value === undefined || shouldStripEnvKey(key)) continue;
+		out[key] = value;
+	}
+
+	if (appDir && appDir.length > 0) {
+		const sep = platform === "win32" ? ";" : ":";
+		for (const key of APPIMAGE_PATH_KEYS) {
+			const current = out[key];
+			if (current === undefined) continue;
+			const cleaned = stripAppDirPrefix(current, appDir, sep);
+			if (cleaned.length > 0) out[key] = cleaned;
+			else delete out[key];
+		}
+	}
+
+	// Override launcher identity (e.g. Apple_Terminal / iTerm.app) with CodeWork.
+	out.TERM = "xterm-256color";
+	out.COLORTERM = "truecolor";
+	out.TERM_PROGRAM = "CodeWork";
+	delete out.TERM_PROGRAM_VERSION;
+
+	// launchd / systemd services often start with no locale, causing shells to fall back to ASCII C locale.
+	if (!out.LC_ALL && !out.LC_CTYPE && !out.LANG) {
+		if (platform === "darwin") {
+			out.LC_CTYPE = "en_US.UTF-8";
+		} else if (platform !== "win32") {
+			out.LANG = "C.UTF-8";
+		}
+	}
+
+	// fish 4.1+ can stall startup waiting on a DA1 reply before any client is attached.
+	const fishFeatures = out.fish_features;
+	if (
+		fishFeatures === undefined ||
+		(!fishFeatures.includes("query-term") && !fishFeatures.includes("no-query-term"))
+	) {
+		out.fish_features = fishFeatures ? `${fishFeatures},no-query-term` : "no-query-term";
+	}
+
+	if (overrides !== undefined) {
+		for (const [key, value] of Object.entries(overrides)) {
+			out[key] = value;
+		}
+	}
+	return out;
 };
 
 let loadedModule: ZigPtyModule | null | undefined;
@@ -80,12 +186,27 @@ const loadZigPty = (): Effect.Effect<ZigPtyModule | undefined> =>
 /** Runtime probe: whether `zigpty` native PTY bindings are available on this host. */
 export const probe: Effect.Effect<boolean> = loadZigPty().pipe(Effect.map((mod) => mod !== undefined));
 
-const sanitizedBaseEnv = (): Record<string, string> => {
-	const out: Record<string, string> = {};
-	for (const [k, v] of Object.entries(process.env)) {
-		if (v !== undefined) out[k] = v;
+const signalTree = (proc: ZigPtyInstance, signal: NodeJS.Signals): void => {
+	if (process.platform !== "win32" && proc.pid > 0) {
+		try {
+			process.kill(-proc.pid, signal);
+		} catch {
+			// Process group already exited.
+		}
 	}
-	return out;
+	try {
+		proc.kill(signal);
+	} catch {
+		// Already exited.
+	}
+};
+
+const closeSafe = (proc: ZigPtyInstance): void => {
+	try {
+		proc.close();
+	} catch {
+		// Already closed.
+	}
 };
 
 const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: PtyOpenOptions) {
@@ -97,19 +218,24 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 		});
 	}
 
+	if (options.cwd !== undefined) {
+		yield* Effect.try({
+			try: () => {
+				if (!statSync(options.cwd!).isDirectory()) {
+					throw new Error(`Working directory is not a directory: ${options.cwd}`);
+				}
+			},
+			catch: (cause) => new ShellError({ command: "pty.open", cause }),
+		});
+	}
+
 	const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
 	const exited = yield* Deferred.make<PtyExit>();
 	const shell = defaultShell(options.shell);
 	const args = shellArgsFor(shell);
 	const cols = Math.max(2, Math.floor(options.cols));
 	const rows = Math.max(1, Math.floor(options.rows));
-	const env: Record<string, string> = {
-		...sanitizedBaseEnv(),
-		TERM: "xterm-256color",
-		COLORTERM: "truecolor",
-		TERM_PROGRAM: "CodeWork",
-		...options.env,
-	};
+	const env = buildTerminalEnv(process.env, options.env);
 
 	const instance = yield* Effect.acquireRelease(
 		Effect.try({
@@ -142,24 +268,21 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 			catch: (cause) => new ShellError({ command: `${shell} (pty)`, cause }),
 		}),
 		(proc) =>
-			Effect.sync(() => {
-				if (process.platform !== "win32" && proc.pid > 0) {
-					try {
-						process.kill(-proc.pid, "SIGHUP");
-					} catch {
-						// Process group already exited.
-					}
+			Effect.gen(function* () {
+				// Interactive shells ignore SIGTERM but forward SIGHUP to jobs; send both then escalate to SIGKILL.
+				if (process.platform !== "win32") signalTree(proc, "SIGHUP");
+				signalTree(proc, "SIGTERM");
+				const exitedInTime = yield* Deferred.await(exited).pipe(
+					Effect.as(true),
+					Effect.timeoutOrElse({
+						duration: `${KILL_GRACE_MS} millis`,
+						orElse: () => Effect.succeed(false),
+					}),
+				);
+				if (!exitedInTime) {
+					signalTree(proc, "SIGKILL");
 				}
-				try {
-					proc.kill("SIGHUP");
-				} catch {
-					// Already exited.
-				}
-				try {
-					proc.close();
-				} catch {
-					// Already closed.
-				}
+				closeSafe(proc);
 				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: 129, signal: 1 }));
 			}).pipe(Effect.ensuring(Queue.end(queue))),
 	);

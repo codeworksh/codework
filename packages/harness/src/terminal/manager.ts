@@ -888,6 +888,13 @@ export const layer = (options: Options = {}) =>
 				slots.set(id, slot);
 				const ptyScope = Scope.forkUnsafe(slotScope, "sequential");
 
+				const cleanupFailedOpen = Effect.gen(function* () {
+					yield* Scope.close(ptyScope, Exit.void).pipe(Effect.ignore);
+					if (slots.get(id) === slot) slots.delete(id);
+					yield* Scope.close(slotScope, Exit.void).pipe(Effect.ignore);
+					vt.dispose();
+				});
+
 				const handle = yield* spawnPtyInScope({
 					env: space.env,
 					cwd,
@@ -898,18 +905,15 @@ export const layer = (options: Options = {}) =>
 					ptyScope,
 				}).pipe(
 					Effect.tapError((error) =>
-						Effect.gen(function* () {
-							yield* Scope.close(ptyScope, Exit.void).pipe(Effect.ignore);
-							if (slots.get(id) === slot) slots.delete(id);
-							yield* Scope.close(slotScope, Exit.void).pipe(Effect.ignore);
-							vt.dispose();
-							if (error.reason === "detached" && hold !== undefined) {
-								yield* revokeEnv(space.env, hold);
-							} else {
-								yield* armHoldIdleTimerIfEmpty(space.env);
-							}
-						}),
+						cleanupFailedOpen.pipe(
+							Effect.andThen(
+								error.reason === "detached" && hold !== undefined
+									? revokeEnv(space.env, hold)
+									: armHoldIdleTimerIfEmpty(space.env),
+							),
+						),
 					),
+					Effect.onInterrupt(() => cleanupFailedOpen.pipe(Effect.andThen(armHoldIdleTimerIfEmpty(space.env)))),
 				);
 
 				// Re-check post-await invariants (lifecycle.tla.ts: offlineSandboxHasNoPtyOrHold).
@@ -1225,6 +1229,15 @@ export const layer = (options: Options = {}) =>
 							}
 						}),
 					),
+					Effect.onInterrupt(() =>
+						Effect.gen(function* () {
+							yield* Scope.close(nextPtyScope, Exit.void).pipe(Effect.ignore);
+							if (slots.get(slot.id) === slot && slot.token === token) {
+								slot.phase = "exited";
+								slot.exitCode = 1;
+							}
+						}),
+					),
 				);
 
 				if (
@@ -1264,18 +1277,18 @@ export const layer = (options: Options = {}) =>
 			const stopSpace: Interface["stopSpace"] = Effect.fn("TerminalManager.stopSpace")(function* (spaceId) {
 				const targets = [...slots.values()].filter((slot) => slot.spaceId === spaceId);
 				for (const slot of targets) {
-					yield* destroySlot(slot, 129, 1);
+					yield* destroySlot(slot, 129, 1).pipe(Effect.ignore);
 				}
 			});
 
 			const shutdown: Interface["shutdown"] = Effect.gen(function* () {
 				shuttingDown = true;
 				for (const slot of [...slots.values()]) {
-					yield* destroySlot(slot, 143, 15);
+					yield* destroySlot(slot, 143, 15).pipe(Effect.ignore);
 				}
 				// Unconditionally release all standalone env holds (lifecycle.tla.ts: isShuttingDown).
 				for (const hold of [...envHolds.values()]) {
-					yield* closeEnvHold(hold.env, hold);
+					yield* closeEnvHold(hold.env, hold).pipe(Effect.ignore);
 				}
 			});
 

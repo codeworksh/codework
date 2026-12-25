@@ -368,7 +368,7 @@ export interface GhosttyExports {
 	readonly ghostty_key_event_set_mods: (ev: number, mods: number) => void;
 	readonly ghostty_key_event_set_consumed_mods: (ev: number, mods: number) => void;
 	readonly ghostty_key_event_set_composing: (ev: number, composing: number) => void;
-	readonly ghostty_key_event_set_utf8: (ev: number, ptr: number, len: number) => void;
+	readonly ghostty_key_event_set_utf8: (ev: number, strPtr: number) => void;
 	readonly ghostty_key_event_set_unshifted_codepoint: (ev: number, cp: number) => void;
 	readonly ghostty_key_encoder_new: (allocator: number, out: number) => number;
 	readonly ghostty_key_encoder_free: (enc: number) => void;

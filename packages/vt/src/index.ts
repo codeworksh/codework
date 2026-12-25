@@ -125,7 +125,7 @@ export interface VtCreateOptions {
 }
 
 export interface VtRenderState {
-	readonly update: (forceAll?: boolean) => VtFrame;
+	readonly update: (forceAll?: boolean, extraDirtyRow?: number | null) => VtFrame;
 	readonly clean: () => void;
 	readonly dispose: () => void;
 }
@@ -616,30 +616,36 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 
 			let utf8Ptr = 0;
 			let utf8Len = 0;
-			const printable =
-				input.key !== undefined &&
-				input.key.length > 0 &&
-				![...input.key].some((ch) => ch.length === 0) &&
-				input.key.length <= 4 &&
-				!/^(Shift|Control|Alt|Meta|Enter|Backspace|Tab|Escape|Arrow|Home|End|Page|Insert|Delete|F\d+|CapsLock|NumLock|Dead|Unidentified)/.test(
-					input.key,
-				);
-			if (printable && input.key !== undefined) {
-				const encoded = utf8Encoder.encode(input.key);
-				utf8Len = encoded.byteLength;
-				utf8Ptr = alloc(utf8Len);
-				mem().u8.set(encoded, utf8Ptr);
-				ex.ghostty_key_event_set_utf8(keyEvent, utf8Ptr, utf8Len);
-				ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, input.key.toLowerCase().codePointAt(0) ?? 0);
-			} else {
-				ex.ghostty_key_event_set_utf8(keyEvent, 0, 0);
-				ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, 0);
-			}
-
+			const utf8StrPtr = alloc(STRUCT_SIZE.STRING);
 			const bufLen = 128;
 			const bufPtr = alloc(bufLen);
 			const writtenPtr = alloc(4);
 			try {
+				const printable =
+					input.key !== undefined &&
+					input.key.length > 0 &&
+					input.key.length <= 4 &&
+					!/^(Shift|Control|Alt|Meta|Enter|Backspace|Tab|Escape|Arrow|Home|End|Page|Insert|Delete|F\d+|CapsLock|NumLock|Dead|Unidentified)/.test(
+						input.key,
+					);
+				if (printable && input.key !== undefined) {
+					const encoded = utf8Encoder.encode(input.key);
+					utf8Len = encoded.byteLength;
+					utf8Ptr = alloc(utf8Len);
+					const { u8, dv } = mem();
+					u8.set(encoded, utf8Ptr);
+					dv.setUint32(utf8StrPtr, utf8Ptr, true);
+					dv.setUint32(utf8StrPtr + 4, utf8Len, true);
+					ex.ghostty_key_event_set_utf8(keyEvent, utf8StrPtr);
+					ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, input.key.toLowerCase().codePointAt(0) ?? 0);
+				} else {
+					const { dv } = mem();
+					dv.setUint32(utf8StrPtr, 0, true);
+					dv.setUint32(utf8StrPtr + 4, 0, true);
+					ex.ghostty_key_event_set_utf8(keyEvent, utf8StrPtr);
+					ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, 0);
+				}
+
 				const res = ex.ghostty_key_encoder_encode(keyEncoder, keyEvent, bufPtr, bufLen, writtenPtr);
 				if (res !== RESULT.SUCCESS) return EMPTY_BYTES;
 				const { u8, dv } = mem();
@@ -647,6 +653,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				return n === 0 ? EMPTY_BYTES : u8.slice(bufPtr, bufPtr + n);
 			} finally {
 				if (utf8Ptr !== 0) ex.ghostty_wasm_free(utf8Ptr, utf8Len);
+				ex.ghostty_wasm_free(utf8StrPtr, STRUCT_SIZE.STRING);
 				ex.ghostty_wasm_free(bufPtr, bufLen);
 				ex.ghostty_wasm_free(writtenPtr, 4);
 			}
@@ -763,7 +770,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				b: u8[offset + 2]!,
 			});
 
-			const update = (forceAll = false): VtFrame => {
+			const update = (forceAll = false, extraDirtyRow: number | null = null): VtFrame => {
 				if (rsDisposed || disposed) throw new Error("VtRenderState has been disposed");
 				check(ex.ghostty_render_state_update(rs, term), "render_state_update");
 
@@ -811,7 +818,11 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 							ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.DIRTY, scratchPtr),
 							"row_get(DIRTY)",
 						);
-						const rowDirty = dirty === "full" || mem().u8[scratchPtr] !== 0;
+						const rowDirty =
+							dirty === "full" ||
+							(extraDirtyRow !== null && rowIdx === extraDirtyRow) ||
+							(cursor.visible && cursor.inViewport && rowIdx === cursor.y) ||
+							mem().u8[scratchPtr] !== 0;
 						const cells: Array<VtCell> = [];
 						if (rowDirty) {
 							mem().dv.setUint32(scratchPtr, rowCells, true);

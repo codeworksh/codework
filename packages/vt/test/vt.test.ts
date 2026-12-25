@@ -57,8 +57,13 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 		const frame2 = rs.update();
 		expect(frame2.dirty).toBe("none");
 
-		// Key, mouse, and paste encoding
+		// Key, mouse, and paste encoding (including printable UTF-8 after VT writes & Kitty keyboard mode)
 		expect(dec.decode(term.encodeKey({ code: "ArrowUp" }))).toBe("\x1b[A");
+		expect(dec.decode(term.encodeKey({ code: "KeyA", key: "a" }))).toBe("a");
+		expect(dec.decode(term.encodeKey({ code: "KeyA", key: "A", shiftKey: true }))).toBe("A");
+		term.write(enc.encode("\x1b[?1h"));
+		expect(dec.decode(term.encodeKey({ code: "KeyA", key: "a" }))).toBe("a");
+		expect(dec.decode(term.encodeKey({ code: "ArrowUp" }))).toBe("\x1bOA");
 		term.write(enc.encode("\x1b[?2004h"));
 		expect(term.isBracketedPaste()).toBe(true);
 		expect(dec.decode(term.encodePaste("echo hi"))).toBe("\x1b[200~echo hi\x1b[201~");
@@ -101,5 +106,103 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 
 		client.dispose();
 		host.dispose();
+	});
+
+	it("matches every GhosttyExports declaration against the WASM binary's actual export arity", async () => {
+		const abiSource = readFileSync(fileURLToPath(new URL("../src/abi.ts", import.meta.url)), "utf8");
+		const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+		const exports = instance.exports as Record<string, unknown>;
+		const iface = abiSource.slice(abiSource.indexOf("export interface GhosttyExports"));
+		const re = /readonly\s+(ghostty_\w+):\s*\(([^)]*)\)/g;
+		const mismatches: Array<string> = [];
+		let checked = 0;
+		for (const match of iface.matchAll(re)) {
+			const name = match[1]!;
+			const params = match[2]!.trim();
+			const declaredArity = params === "" ? 0 : params.split(",").filter((p) => p.trim() !== "").length;
+			const fn = exports[name];
+			if (typeof fn !== "function") {
+				mismatches.push(`${name}: missing export`);
+			} else if (fn.length !== declaredArity) {
+				mismatches.push(`${name}: declared ${declaredArity}, wasm ${fn.length}`);
+			}
+			checked += 1;
+		}
+		expect(checked).toBeGreaterThan(30);
+		expect(mismatches).toEqual([]);
+	});
+
+	it("is invariant to arbitrary chunk splits, answers split queries once, and survives malformed escapes", async () => {
+		const engine = await loadVt(wasmBytes);
+		const payload = enc.encode(
+			"\x1b]2;chunk-test\x07Hello 世界 🚀 \x1b[38;2;255;128;0morange\x1b[0m\r\n" +
+				"progress 50%\rprogress 100%\r\n" +
+				"\x1b[1;34mblue\x1b[0m line\r\n",
+		);
+
+		const whole = engine.createTerminal({ cols: 80, rows: 24 });
+		whole.write(payload);
+
+		const chunked = engine.createTerminal({ cols: 80, rows: 24 });
+		for (let i = 0; i < payload.byteLength;) {
+			const step = (i % 3) + 1;
+			chunked.write(payload.subarray(i, Math.min(payload.byteLength, i + step)));
+			i += step;
+		}
+
+		expect(dec.decode(chunked.format("plain", { trim: true }))).toBe(
+			dec.decode(whole.format("plain", { trim: true })),
+		);
+		expect(chunked.getTitle()).toBe("chunk-test");
+
+		// Split DSR query (\x1b[6 + n) answers once; replaying VT snapshot into a 2nd viewer triggers 0 replies.
+		const hostReplies: Array<string> = [];
+		const queryTerm = engine.createTerminal({
+			cols: 80,
+			rows: 24,
+			onPtyWrite: (bytes) => hostReplies.push(dec.decode(bytes)),
+		});
+		queryTerm.write(enc.encode("prompt> \x1b[6"));
+		expect(hostReplies).toEqual([]);
+		queryTerm.write(enc.encode("n"));
+		expect(hostReplies).toEqual(["\x1b[1;9R"]);
+
+		const viewerReplies: Array<string> = [];
+		const viewer = engine.createTerminal({
+			cols: 80,
+			rows: 24,
+			onPtyWrite: (bytes) => viewerReplies.push(dec.decode(bytes)),
+		});
+		viewer.write(queryTerm.format("vt"));
+		expect(viewerReplies).toEqual([]);
+
+		// Kitty keyboard protocol + printable/modifier matrix after VT writes never throws out-of-bounds.
+		queryTerm.write(enc.encode("\x1b[>31u"));
+		expect(queryTerm.encodeKey({ code: "KeyA", key: "a" }).byteLength).toBeGreaterThan(0);
+		expect(queryTerm.encodeKey({ code: "KeyC", key: "c", ctrlKey: true }).byteLength).toBeGreaterThan(0);
+		expect(dec.decode(queryTerm.encodeKey({ code: "Enter", key: "Enter" }))).toContain("13");
+		expect(dec.decode(queryTerm.encodeKey({ code: "Escape", key: "Escape" }))).toContain("27");
+
+		// Unterminated / adversarial OSC does not wedge subsequent output once cancelled by ST/BEL/CAN.
+		const adv = engine.createTerminal({ cols: 80, rows: 24 });
+		adv.write(enc.encode("\x1b]52;c;" + "A".repeat(4096)));
+		adv.write(enc.encode("\x18after-cancel\r\n"));
+		expect(dec.decode(adv.format("plain", { trim: true }))).toContain("after-cancel");
+
+		// Partial render update with extraDirtyRow populates previous cursor row even when VT didn't mark it dirty.
+		const rs = adv.createRenderState();
+		rs.update(true);
+		rs.clean();
+		adv.write(enc.encode("\r\nnext-line"));
+		const partial = rs.update(false, 0);
+		expect(partial.lines[0]?.dirty).toBe(true);
+		expect(partial.lines[0]?.cells.length).toBeGreaterThan(0);
+
+		rs.dispose();
+		adv.dispose();
+		viewer.dispose();
+		queryTerm.dispose();
+		chunked.dispose();
+		whole.dispose();
 	});
 });

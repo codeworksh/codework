@@ -17,6 +17,7 @@ import {
 	terminalSpaceKey,
 	terminalTargetAtom,
 } from "./data";
+import { createTerminalInputWriter, type TerminalInputWriter } from "./input-writer";
 import { terminalPaletteFor } from "./palette";
 import { TerminalTabs } from "./TerminalTabs";
 
@@ -63,6 +64,7 @@ export function Terminal(_props: ViewRenderProps) {
 
 	const canvasHostRef = useRef<HTMLDivElement>(null);
 	const controllerRef = useRef<TerminalCanvasController | null>(null);
+	const inputWriterRef = useRef<TerminalInputWriter | null>(null);
 	const cursorRef = useRef<{ epoch: number; seq: number } | null>(null);
 	const activeIdRef = useRef<TerminalID | null>(null);
 	activeIdRef.current = activeId;
@@ -198,12 +200,18 @@ export function Terminal(_props: ViewRenderProps) {
 	useEffect(() => {
 		const host = canvasHostRef.current;
 		if (host === null || client === null || activeId === null) return;
+		const writer = createTerminalInputWriter(async (bytes) => {
+			const id = activeIdRef.current;
+			if (id === null) return false;
+			const res = await client.write(id, bytes);
+			return res.ok;
+		});
+		inputWriterRef.current = writer;
 		const ctrl = new TerminalCanvasController({
 			container: host,
 			palette,
 			onInput: (bytes) => {
-				const id = activeIdRef.current;
-				if (id !== null) void client.write(id, bytes);
+				void writer.write(bytes);
 			},
 			onResize: (cols, rows) => {
 				const id = activeIdRef.current;
@@ -217,6 +225,8 @@ export function Terminal(_props: ViewRenderProps) {
 		controllerRef.current = ctrl;
 		ctrl.focus();
 		return () => {
+			writer.cancel();
+			if (inputWriterRef.current === writer) inputWriterRef.current = null;
 			ctrl.dispose();
 			if (controllerRef.current === ctrl) controllerRef.current = null;
 		};
@@ -224,6 +234,11 @@ export function Terminal(_props: ViewRenderProps) {
 		// Palette updates go through `setPalette` without tearing down VT state!
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [client, activeId !== null]);
+
+	// Cancel any queued/in-flight split paste when switching tabs or reconnecting/restarting.
+	useEffect(() => {
+		inputWriterRef.current?.cancel();
+	}, [activeId, reconnectCount]);
 
 	useEffect(() => {
 		controllerRef.current?.setPalette(palette);
@@ -346,6 +361,7 @@ export function Terminal(_props: ViewRenderProps) {
 
 	const handleClose = async (id: TerminalID) => {
 		if (client === null) return;
+		if (activeId === id) inputWriterRef.current?.cancel();
 		await client.close(id);
 		const remaining = terminals.filter((t) => t.id !== id);
 		setTerminals(remaining);
@@ -365,6 +381,7 @@ export function Terminal(_props: ViewRenderProps) {
 
 	const handleRestart = async () => {
 		if (client === null) return;
+		inputWriterRef.current?.cancel();
 		if (activeId === null) {
 			await openFreshTerminal();
 			return;
@@ -509,6 +526,7 @@ export function Terminal(_props: ViewRenderProps) {
 					data-terminal-surface="true"
 					data-testid="terminal-surface"
 					className="relative min-h-0 flex-1 overflow-hidden"
+					style={{ backgroundColor: palette.backgroundHex }}
 					onClick={() => controllerRef.current?.focus()}
 				/>
 			)}
