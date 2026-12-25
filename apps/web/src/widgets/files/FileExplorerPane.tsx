@@ -47,7 +47,7 @@ function saveWidth(width: number): void {
 const TREE_UNSAFE_CSS = `
 :host {
 	--trees-bg-override: var(--cw-frame);
-	--trees-bg-muted-override: color-mix(in oklch, var(--cw-ink) 6%, transparent);
+	--trees-bg-muted-override: var(--cw-selection-subtle);
 	--trees-fg-override: var(--cw-ink);
 	--trees-fg-muted-override: var(--cw-ink-muted);
 	--trees-border-color-override: var(--cw-edge);

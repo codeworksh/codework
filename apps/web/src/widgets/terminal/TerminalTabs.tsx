@@ -65,7 +65,7 @@ export function TerminalTabs({
 	}, [activeIndex, terminals]);
 
 	return (
-		<div className="@container/tools flex h-9 shrink-0 items-center border-b border-edge/60 bg-[var(--cw-desktop)] ps-2 pe-1 text-xs select-none">
+		<div className="@container/tools flex h-9 shrink-0 items-center border-b border-edge/60 bg-frame ps-2 pe-1 text-xs select-none">
 			<div
 				ref={strip}
 				role="tablist"
@@ -112,7 +112,7 @@ export function TerminalTabs({
 									{runningCmd && (
 										<span
 											aria-label="Command running"
-											className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-[var(--cw-desktop)]"
+											className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-frame"
 										/>
 									)}
 								</span>

@@ -27,6 +27,7 @@ export function TerminalPane({
 	terminalId,
 	palette,
 	focused,
+	splitMode,
 	reconnectCount,
 	registerHandle,
 	onFocus,
@@ -42,6 +43,7 @@ export function TerminalPane({
 	readonly terminalId: TerminalID;
 	readonly palette: TerminalSkinPalette;
 	readonly focused: boolean;
+	readonly splitMode: boolean;
 	readonly reconnectCount: number;
 	readonly registerHandle?: ((id: TerminalID, handle: TerminalPaneHandle | null) => void) | undefined;
 	readonly onFocus: () => void;
@@ -270,7 +272,10 @@ export function TerminalPane({
 
 	return (
 		<div
-			className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", focused && "ring-1 ring-inset ring-ink/15")}
+			className={cn(
+				"relative min-h-0 min-w-0 flex-1 overflow-hidden",
+				splitMode && focused && "ring-1 ring-inset ring-ring/40",
+			)}
 			style={{ backgroundColor: palette.backgroundHex }}
 			onMouseDown={onFocus}
 		>

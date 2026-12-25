@@ -3,7 +3,7 @@ import type { TerminalCapability, TerminalEvent, TerminalID, TerminalInfo } from
 import { Button } from "@codeworksh/ui";
 import { useMountedSession, useShell, type ViewRenderProps } from "@codeworksh/widget/view";
 import { AlertCircle, Loader2, Play, RotateCw, Terminal as TerminalIcon, X } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
@@ -55,7 +55,14 @@ export function Terminal(_props: ViewRenderProps) {
 		[registry, machineId, spaceId],
 	);
 
-	const palette = useMemo(() => terminalPaletteFor(skin, theme), [skin, theme]);
+	const rootRef = useRef<HTMLDivElement>(null);
+	const [palette, setPalette] = useState(() => terminalPaletteFor(skin, theme));
+
+	// Re-resolve live computed CSS tokens (`--cw-frame`, `--cw-ink`, `--cw-brand`, `--cw-selection-strong`)
+	// after React commits skin/theme attributes to the DOM so Terminal always matches Files & the frame.
+	useLayoutEffect(() => {
+		setPalette(terminalPaletteFor(skin, theme, rootRef.current));
+	}, [skin, theme]);
 
 	const [capability, setCapability] = useState<TerminalCapability | null>(null);
 	const [loadingCap, setLoadingCap] = useState(false);
@@ -429,7 +436,11 @@ export function Terminal(_props: ViewRenderProps) {
 	}
 
 	return (
-		<div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--cw-frame)]" data-testid="terminal-widget">
+		<div
+			ref={rootRef}
+			className="flex h-full min-h-0 flex-col overflow-hidden bg-frame"
+			data-testid="terminal-widget"
+		>
 			<TerminalTabs
 				terminals={terminals}
 				activeId={activeId}
@@ -468,7 +479,7 @@ export function Terminal(_props: ViewRenderProps) {
 			)}
 
 			{restartedBanner && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-[var(--cw-desktop)] px-3 py-2 text-xs">
+				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-frame-top px-3 py-2 text-xs">
 					<span className="flex items-center gap-1.5 text-ink">
 						<AlertCircle className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
 						<span>Server restarted — previous terminal session ended.</span>
@@ -502,7 +513,7 @@ export function Terminal(_props: ViewRenderProps) {
 			)}
 
 			{activeTerminal !== null && activeTerminal.status === "exited" && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-[var(--cw-desktop)] px-3 py-1.5 text-xs">
+				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-frame-top px-3 py-1.5 text-xs">
 					<span className="text-ink-muted">Process exited with code {activeTerminal.exitCode ?? 0}.</span>
 					<span className="flex shrink-0 items-center gap-1.5">
 						<Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleRestart()}>
@@ -532,6 +543,7 @@ export function Terminal(_props: ViewRenderProps) {
 							terminalId={termId}
 							palette={palette}
 							focused={termId === activeId}
+							splitMode={visiblePaneIds.length > 1}
 							reconnectCount={reconnectCount}
 							registerHandle={registerPaneHandle}
 							onFocus={() => setActiveId(termId)}

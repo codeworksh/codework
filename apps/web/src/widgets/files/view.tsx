@@ -615,7 +615,7 @@ function TextViewer(props: TextFile) {
 				ref={scroller}
 				role="region"
 				aria-label={`${basenamePosix(props.path)} (read-only)`}
-				className="relative min-h-0 flex-1 overflow-auto bg-[var(--cw-code,var(--cw-frame))] [scrollbar-color:var(--cw-scrollbar)_transparent]"
+				className="relative min-h-0 flex-1 overflow-auto bg-frame [scrollbar-color:var(--cw-scrollbar)_transparent]"
 			>
 				<RenderedTextFile {...props} />
 			</div>

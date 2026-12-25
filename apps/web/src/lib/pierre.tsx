@@ -36,8 +36,11 @@ export const PIERRE_METRICS: VirtualFileMetrics = {
 
 export const PIERRE_UNSAFE_CSS = `
 :host {
-	--diffs-light-bg: var(--cw-code, var(--cw-frame));
-	--diffs-dark-bg: var(--cw-code, var(--cw-frame));
+	--diffs-light-bg: var(--cw-frame);
+	--diffs-dark-bg: var(--cw-frame);
+	--diffs-bg: var(--cw-frame);
+	--diffs-fg-number-override: var(--cw-ink-muted);
+	--diffs-selection-base: var(--cw-brand);
 	--diffs-font-family: var(--font-mono);
 	--diffs-header-font-family: var(--font-sans);
 	--diffs-font-size: 12px;
