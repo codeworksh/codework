@@ -35,7 +35,7 @@ import { resolvedThemeAtom, SKIN_CODE_THEMES, skinAtom } from "../../theme";
 import { spaceAtom, statusAtom } from "../changes/data";
 import { threadKey } from "../session/schema";
 import { filesRef } from "./address";
-import { createFilesClient, filesFocusSearchAtom, filesTargetAtom, formatBytes } from "./data";
+import { createFilesClient, filesFocusSearchAtom, filesOpenPathAtom, filesTargetAtom, formatBytes } from "./data";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileTabs, toolButton } from "./FileTabs";
@@ -122,6 +122,7 @@ function FilesBrowser({
 	const where = Option.getOrNull(AsyncResult.value(useAtomValue(spaceAtom(spaceKey))));
 	const status = Option.getOrUndefined(AsyncResult.value(useAtomValue(statusAtom(spaceKey)))) ?? undefined;
 	const focusSignal = useAtomValue(filesFocusSearchAtom);
+	const openPathSignal = useAtomValue(filesOpenPathAtom);
 	const spaceRoot = normalizePosix(where?.location ?? initialDirectory ?? "/");
 	const sessionCwd = normalizePosix(initialDirectory ?? where?.location ?? "/");
 	const isRemote = where?.env != null;
@@ -161,6 +162,13 @@ function FilesBrowser({
 
 	const { snapshot, load, refreshLoaded, markWoken, loadAncestorsOf, persistedExpanded, saveExpanded } =
 		useDirectoryEntries({ machineId, spaceId, rootPath: nav.rootPath, client });
+
+	useEffect(() => {
+		if (openPathSignal === null || openPathSignal.spaceKey !== spaceKey) return;
+		const resolved = normalizePosix(openPathSignal.path);
+		setNav((prev) => selectFileInNav(prev, resolved));
+		void loadAncestorsOf(resolved);
+	}, [openPathSignal, spaceKey, loadAncestorsOf]);
 	const [waking, setWaking] = useState(false);
 	const [wakeError, setWakeError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);

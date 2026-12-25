@@ -1,12 +1,15 @@
 import {
 	CELL_DATA,
 	CELL_WIDE,
+	FOCUS_EVENT,
 	FORMATTER_EXTRAS_REATTACH,
 	FORMATTER_FORMAT,
 	FORMATTER_OPT,
 	type GhosttyExports,
 	KEY_ACTION,
+	MODE_APP_CURSOR,
 	MODE_BRACKETED_PASTE,
+	MODE_FOCUS_REPORTING,
 	MODS,
 	MOUSE_ACTION,
 	MOUSE_BUTTON,
@@ -16,14 +19,17 @@ import {
 	RENDER_STATE_ROW_CELLS_DATA,
 	RENDER_STATE_ROW_DATA,
 	RESULT,
+	ROW_DATA,
 	SCROLL_VIEWPORT_TAG,
+	SEARCH_DATA,
+	SEARCH_OPT,
 	STRUCT_SIZE,
 	STYLE_FLAG,
 	TERMINAL_DATA,
 	TERMINAL_OPT,
-	W3C_CODE_TO_KEY,
 	WRITE_PTY_TRAMPOLINE_WASM,
 } from "./abi.ts";
+import { computeConsumedMods, computeUnshiftedCodepoint, resolveGhosttyKey } from "./keycodes.ts";
 
 export { CELL_WIDE, STYLE_FLAG };
 
@@ -74,6 +80,8 @@ export interface VtCell {
 export interface VtRow {
 	readonly y: number;
 	readonly dirty: boolean;
+	readonly wrapsToNext: boolean;
+	readonly isWrapContinuation: boolean;
 	readonly cells: ReadonlyArray<VtCell>;
 }
 
@@ -97,6 +105,9 @@ export interface VtKeyInput {
 	readonly altKey?: boolean | undefined;
 	readonly metaKey?: boolean | undefined;
 	readonly composing?: boolean | undefined;
+	readonly isMac?: boolean | undefined;
+	/** Unshifted key reported by `navigator.keyboard.getLayoutMap().get(code)` when available. */
+	readonly layoutKey?: string | undefined;
 }
 
 export interface VtMouseInput {
@@ -124,6 +135,11 @@ export interface VtCreateOptions {
 	readonly onPtyWrite?: ((bytes: Uint8Array) => void) | undefined;
 }
 
+export interface VtSearchResult {
+	readonly total: number;
+	readonly selectedIndex: number | null;
+}
+
 export interface VtRenderState {
 	readonly update: (forceAll?: boolean, extraDirtyRow?: number | null) => VtFrame;
 	readonly clean: () => void;
@@ -148,6 +164,7 @@ export interface VtTerminal {
 	readonly getPwd: () => string;
 	readonly getScrollbar: () => VtScrollbar;
 	readonly isAlternateScreen: () => boolean;
+	readonly isApplicationCursor: () => boolean;
 	readonly isMouseTracking: () => boolean;
 	readonly isBracketedPaste: () => boolean;
 	readonly scrollViewport: (
@@ -159,8 +176,15 @@ export interface VtTerminal {
 	) => void;
 	readonly setColors: (colors: VtPaletteConfig) => void;
 	readonly selectRange: (startCol: number, startRow: number, endCol: number, endRow: number) => boolean;
+	readonly selectWord: (col: number, row: number) => boolean;
+	readonly selectLine: (col: number, row: number) => boolean;
+	readonly selectAll: () => boolean;
 	readonly clearSelection: () => void;
 	readonly getSelectedText: () => string;
+	readonly hyperlinkAt: (col: number, row: number) => string | null;
+	readonly search: (needle: string, direction?: "next" | "prev") => VtSearchResult;
+	readonly clearSearch: () => void;
+	readonly encodeFocus: (focused: boolean) => Uint8Array;
 	readonly encodeKey: (input: VtKeyInput) => Uint8Array;
 	readonly encodeMouse: (input: VtMouseInput) => Uint8Array;
 	readonly encodePaste: (text: string) => Uint8Array;
@@ -231,10 +255,7 @@ type WasmBytes = Uint8Array | ArrayBuffer;
 interface WasmNamespace {
 	readonly Module: new (bytes: WasmBytes) => WasmModule;
 	readonly Instance: new (module: WasmModule, imports?: Record<string, Record<string, unknown>>) => WasmInstance;
-	readonly instantiate: (
-		bytes: WasmBytes,
-		imports?: Record<string, Record<string, unknown>>,
-	) => Promise<{ readonly instance: WasmInstance }>;
+	readonly compile: (bytes: WasmBytes) => Promise<WasmModule>;
 }
 
 const getWasm = (): WasmNamespace => (globalThis as unknown as { readonly WebAssembly: WasmNamespace }).WebAssembly;
@@ -242,70 +263,42 @@ const getWasm = (): WasmNamespace => (globalThis as unknown as { readonly WebAss
 let cachedTrampolineModule: WasmModule | undefined;
 
 /**
- * Instantiate a `libghostty-vt` 1.1.0 WASM engine from raw bytes.
- * Works identically in Node.js (host/harness/SEA) and browsers/Electron (`apps/web`).
+ * Compile `libghostty-vt` 1.1.0 WASM once and return an engine that gives every terminal its own
+ * isolated `WebAssembly.Instance`. Because WASM linear memory never shrinks, per-terminal
+ * instances ensure closing a terminal allows GC to reclaim 100% of its scrollback memory.
  */
 export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEngine> {
 	const wasm = getWasm();
 	const buffer = wasmBytes instanceof ArrayBuffer ? wasmBytes : wasmBytes.slice().buffer;
-	const { instance } = await wasm.instantiate(buffer, {});
-	const ex = instance.exports as unknown as GhosttyExports;
-
-	let cachedBuf: ArrayBuffer | null = null;
-	let cachedLen = 0;
-	let cachedU8 = new Uint8Array(0);
-	let cachedDv = new DataView(new ArrayBuffer(0));
-
-	const mem = () => {
-		const b = ex.memory.buffer;
-		if (b !== cachedBuf || b.byteLength !== cachedLen) {
-			cachedBuf = b;
-			cachedLen = b.byteLength;
-			cachedU8 = new Uint8Array(b);
-			cachedDv = new DataView(b);
-		}
-		return { u8: cachedU8, dv: cachedDv };
-	};
-
-	const alloc = (len: number): number => {
-		const ptr = ex.ghostty_wasm_alloc(len);
-		if (ptr === 0 && len > 0) throw new Error(`libghostty-vt out of memory (${len} bytes)`);
-		return ptr;
-	};
-
-	// One shared callback dispatcher table entry for all terminals in this WASM instance,
-	// routed by `termHandle` so `__indirect_function_table` grows at most once!
-	const writePtyHandlers = new Map<number, (bytes: Uint8Array) => void>();
+	const compiledModule = await wasm.compile(buffer);
 	cachedTrampolineModule ??= new wasm.Module(WRITE_PTY_TRAMPOLINE_WASM);
-	const trampoline = new wasm.Instance(cachedTrampolineModule, {
-		env: {
-			cb(termHandle: number, _userdata: number, ptr: number, len: number) {
-				const handler = writePtyHandlers.get(termHandle);
-				if (handler === undefined || len === 0) return;
-				const copy = mem().u8.slice(ptr, ptr + len);
-				handler(copy);
-			},
-		},
-	});
-	const writePtyFnIdx = ex.__indirect_function_table.grow(1);
-	ex.__indirect_function_table.set(writePtyFnIdx, trampoline.exports.f as CallableFunction);
-
-	const readString = (term: number, dataKey: number): string => {
-		const out = alloc(STRUCT_SIZE.STRING);
-		try {
-			const res = ex.ghostty_terminal_get(term, dataKey, out);
-			if (res === RESULT.NO_VALUE) return "";
-			check(res, `terminal_get(${dataKey})`);
-			const { u8, dv } = mem();
-			const ptr = dv.getUint32(out, true);
-			const len = dv.getUint32(out + 4, true);
-			return len === 0 ? "" : utf8Decoder.decode(u8.subarray(ptr, ptr + len));
-		} finally {
-			ex.ghostty_wasm_free(out, STRUCT_SIZE.STRING);
-		}
-	};
 
 	const createTerminal = (options: VtCreateOptions): VtTerminal => {
+		const instance = new wasm.Instance(compiledModule, {});
+		const ex = instance.exports as unknown as GhosttyExports;
+
+		let cachedBuf: ArrayBuffer | null = null;
+		let cachedLen = 0;
+		let cachedU8 = new Uint8Array(0);
+		let cachedDv = new DataView(new ArrayBuffer(0));
+
+		const mem = () => {
+			const b = ex.memory.buffer;
+			if (b !== cachedBuf || b.byteLength !== cachedLen) {
+				cachedBuf = b;
+				cachedLen = b.byteLength;
+				cachedU8 = new Uint8Array(b);
+				cachedDv = new DataView(b);
+			}
+			return { u8: cachedU8, dv: cachedDv };
+		};
+
+		const alloc = (len: number): number => {
+			const ptr = ex.ghostty_wasm_alloc(len);
+			if (ptr === 0 && len > 0) throw new Error(`libghostty-vt out of memory (${len} bytes)`);
+			return ptr;
+		};
+
 		let curCols = Math.max(2, Math.min(65535, Math.floor(options.cols)));
 		let curRows = Math.max(1, Math.min(65535, Math.floor(options.rows)));
 		let disposed = false;
@@ -318,6 +311,8 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 		let keyEvent = 0;
 		let mouseEncoder = 0;
 		let mouseEvent = 0;
+		let searchHandle = 0;
+		let lastSearchNeedle = "";
 
 		try {
 			check(ex.ghostty_terminal_new(0, slot, curCols, curRows), "terminal_new");
@@ -333,7 +328,17 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			}
 
 			if (options.onPtyWrite !== undefined) {
-				writePtyHandlers.set(term, options.onPtyWrite);
+				const onPtyWrite = options.onPtyWrite;
+				const trampoline = new wasm.Instance(cachedTrampolineModule!, {
+					env: {
+						cb(_termHandle: number, _userdata: number, ptr: number, len: number) {
+							if (disposed || len === 0) return;
+							onPtyWrite(mem().u8.slice(ptr, ptr + len));
+						},
+					},
+				});
+				const writePtyFnIdx = ex.__indirect_function_table.grow(1);
+				ex.__indirect_function_table.set(writePtyFnIdx, trampoline.exports.f as CallableFunction);
 				check(ex.ghostty_terminal_set(term, TERMINAL_OPT.WRITE_PTY, writePtyFnIdx), "terminal_set(WRITE_PTY)");
 			}
 
@@ -354,7 +359,6 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				ex.ghostty_wasm_free(boolPtr, 1);
 			}
 		} catch (error) {
-			writePtyHandlers.delete(term);
 			if (mouseEvent !== 0) ex.ghostty_mouse_event_free(mouseEvent);
 			if (mouseEncoder !== 0) ex.ghostty_mouse_encoder_free(mouseEncoder);
 			if (keyEvent !== 0) ex.ghostty_key_event_free(keyEvent);
@@ -366,6 +370,36 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 
 		const assertLive = () => {
 			if (disposed) throw new Error("VtTerminal has been disposed");
+		};
+
+		const readString = (dataKey: number): string => {
+			const out = alloc(STRUCT_SIZE.STRING);
+			try {
+				const res = ex.ghostty_terminal_get(term, dataKey, out);
+				if (res === RESULT.NO_VALUE) return "";
+				check(res, `terminal_get(${dataKey})`);
+				const { u8, dv } = mem();
+				const ptr = dv.getUint32(out, true);
+				const len = dv.getUint32(out + 4, true);
+				return len === 0 ? "" : utf8Decoder.decode(u8.subarray(ptr, ptr + len));
+			} finally {
+				ex.ghostty_wasm_free(out, STRUCT_SIZE.STRING);
+			}
+		};
+
+		const isModeEnabled = (mode: number): boolean => {
+			assertLive();
+			const cfg = alloc(STRUCT_SIZE.MODE_CONFIG);
+			try {
+				const { dv, u8 } = mem();
+				dv.setUint16(cfg, mode, true);
+				u8[cfg + 2] = 0;
+				const res = ex.ghostty_terminal_get(term, TERMINAL_DATA.MODE, cfg);
+				if (res !== RESULT.SUCCESS) return false;
+				return mem().u8[cfg + 2] !== 0;
+			} finally {
+				ex.ghostty_wasm_free(cfg, STRUCT_SIZE.MODE_CONFIG);
+			}
 		};
 
 		const write = (bytes: Uint8Array) => {
@@ -461,21 +495,6 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			}
 		};
 
-		const isBracketedPaste = (): boolean => {
-			assertLive();
-			const cfg = alloc(STRUCT_SIZE.MODE_CONFIG);
-			try {
-				const { dv, u8 } = mem();
-				dv.setUint16(cfg, MODE_BRACKETED_PASTE, true);
-				u8[cfg + 2] = 0;
-				const res = ex.ghostty_terminal_get(term, TERMINAL_DATA.MODE, cfg);
-				if (res !== RESULT.SUCCESS) return false;
-				return mem().u8[cfg + 2] !== 0;
-			} finally {
-				ex.ghostty_wasm_free(cfg, STRUCT_SIZE.MODE_CONFIG);
-			}
-		};
-
 		const getScrollbar = (): VtScrollbar => {
 			assertLive();
 			const out = alloc(STRUCT_SIZE.SCROLLBAR);
@@ -538,7 +557,6 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			if (colors.palette !== undefined && colors.palette.length > 0) {
 				const palPtr = alloc(256 * 3);
 				try {
-					// Read existing 256-entry palette first so indices 16..255 stay intact when overriding 0..15.
 					check(ex.ghostty_terminal_get(term, 21 /* COLOR_PALETTE */, palPtr), "terminal_get(COLOR_PALETTE)");
 					const { u8 } = mem();
 					const limit = Math.min(256, colors.palette.length);
@@ -555,27 +573,77 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			}
 		};
 
+		const fillViewportPoint = (ptPtr: number, col: number, row: number) => {
+			const { u8, dv } = mem();
+			u8.fill(0, ptPtr, ptPtr + STRUCT_SIZE.POINT);
+			dv.setInt32(ptPtr, POINT_TAG.VIEWPORT, true);
+			dv.setUint16(ptPtr + 8, Math.max(0, Math.min(curCols - 1, col)), true);
+			dv.setUint32(ptPtr + 12, Math.max(0, Math.min(curRows - 1, row)), true);
+		};
+
 		const selectRange = (startCol: number, startRow: number, endCol: number, endRow: number): boolean => {
 			assertLive();
 			const ptPtr = alloc(STRUCT_SIZE.POINT);
 			const selPtr = alloc(STRUCT_SIZE.SELECTION);
 			try {
-				const fillPoint = (col: number, row: number) => {
-					const { u8, dv } = mem();
-					u8.fill(0, ptPtr, ptPtr + STRUCT_SIZE.POINT);
-					dv.setInt32(ptPtr, POINT_TAG.VIEWPORT, true);
-					dv.setUint16(ptPtr + 8, Math.max(0, Math.min(curCols - 1, col)), true);
-					dv.setUint32(ptPtr + 12, Math.max(0, Math.min(curRows - 1, row)), true);
-				};
-				fillPoint(startCol, startRow);
+				fillViewportPoint(ptPtr, startCol, startRow);
 				if (ex.ghostty_terminal_grid_ref(term, ptPtr, selPtr) !== RESULT.SUCCESS) return false;
-				fillPoint(endCol, endRow);
+				fillViewportPoint(ptPtr, endCol, endRow);
 				if (ex.ghostty_terminal_grid_ref(term, ptPtr, selPtr + STRUCT_SIZE.GRID_REF) !== RESULT.SUCCESS)
 					return false;
 				mem().u8[selPtr + 16] = 0;
 				return ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr) === RESULT.SUCCESS;
 			} finally {
 				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
+			}
+		};
+
+		const selectWord = (col: number, row: number): boolean => {
+			assertLive();
+			const ptPtr = alloc(STRUCT_SIZE.POINT);
+			const optsPtr = alloc(STRUCT_SIZE.SELECT_WORD_OPTIONS);
+			const selPtr = alloc(STRUCT_SIZE.SELECTION);
+			try {
+				mem().u8.fill(0, optsPtr, optsPtr + STRUCT_SIZE.SELECT_WORD_OPTIONS);
+				ex.ghostty_sized_init(optsPtr, STRUCT_SIZE.SELECT_WORD_OPTIONS);
+				fillViewportPoint(ptPtr, col, row);
+				if (ex.ghostty_terminal_grid_ref(term, ptPtr, optsPtr + 4) !== RESULT.SUCCESS) return false;
+				if (ex.ghostty_terminal_select_word(term, optsPtr, selPtr) !== RESULT.SUCCESS) return false;
+				return ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr) === RESULT.SUCCESS;
+			} finally {
+				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+				ex.ghostty_wasm_free(optsPtr, STRUCT_SIZE.SELECT_WORD_OPTIONS);
+				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
+			}
+		};
+
+		const selectLine = (col: number, row: number): boolean => {
+			assertLive();
+			const ptPtr = alloc(STRUCT_SIZE.POINT);
+			const optsPtr = alloc(STRUCT_SIZE.SELECT_LINE_OPTIONS);
+			const selPtr = alloc(STRUCT_SIZE.SELECTION);
+			try {
+				mem().u8.fill(0, optsPtr, optsPtr + STRUCT_SIZE.SELECT_LINE_OPTIONS);
+				ex.ghostty_sized_init(optsPtr, STRUCT_SIZE.SELECT_LINE_OPTIONS);
+				fillViewportPoint(ptPtr, col, row);
+				if (ex.ghostty_terminal_grid_ref(term, ptPtr, optsPtr + 4) !== RESULT.SUCCESS) return false;
+				if (ex.ghostty_terminal_select_line(term, optsPtr, selPtr) !== RESULT.SUCCESS) return false;
+				return ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr) === RESULT.SUCCESS;
+			} finally {
+				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+				ex.ghostty_wasm_free(optsPtr, STRUCT_SIZE.SELECT_LINE_OPTIONS);
+				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
+			}
+		};
+
+		const selectAll = (): boolean => {
+			assertLive();
+			const selPtr = alloc(STRUCT_SIZE.SELECTION);
+			try {
+				if (ex.ghostty_terminal_select_all(term, selPtr) !== RESULT.SUCCESS) return false;
+				return ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr) === RESULT.SUCCESS;
+			} finally {
 				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
 			}
 		};
@@ -598,6 +666,133 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			}
 		};
 
+		const hyperlinkAt = (col: number, row: number): string | null => {
+			assertLive();
+			const ptPtr = alloc(STRUCT_SIZE.POINT);
+			const refPtr = alloc(STRUCT_SIZE.GRID_REF);
+			const writtenPtr = alloc(4);
+			try {
+				fillViewportPoint(ptPtr, col, row);
+				if (ex.ghostty_terminal_grid_ref(term, ptPtr, refPtr) !== RESULT.SUCCESS) return null;
+				const sizeRes = ex.ghostty_grid_ref_hyperlink_uri(refPtr, 0, 0, writtenPtr);
+				const needed = mem().dv.getUint32(writtenPtr, true);
+				if (sizeRes !== RESULT.OUT_OF_SPACE || needed === 0) return null;
+				const bufPtr = alloc(needed);
+				try {
+					if (ex.ghostty_grid_ref_hyperlink_uri(refPtr, bufPtr, needed, writtenPtr) !== RESULT.SUCCESS) {
+						return null;
+					}
+					const { u8, dv } = mem();
+					const len = dv.getUint32(writtenPtr, true);
+					return len === 0 ? null : utf8Decoder.decode(u8.subarray(bufPtr, bufPtr + len));
+				} finally {
+					ex.ghostty_wasm_free(bufPtr, needed);
+				}
+			} finally {
+				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+				ex.ghostty_wasm_free(refPtr, STRUCT_SIZE.GRID_REF);
+				ex.ghostty_wasm_free(writtenPtr, 4);
+			}
+		};
+
+		const clearSearch = () => {
+			assertLive();
+			if (searchHandle !== 0) {
+				ex.ghostty_search_free(searchHandle);
+				searchHandle = 0;
+			}
+			lastSearchNeedle = "";
+			clearSelection();
+		};
+
+		const search = (needle: string, direction: "next" | "prev" = "next"): VtSearchResult => {
+			assertLive();
+			if (needle.length === 0) {
+				clearSearch();
+				return { total: 0, selectedIndex: null };
+			}
+			const needReinit = searchHandle === 0 || needle !== lastSearchNeedle;
+			if (needReinit) {
+				if (searchHandle !== 0) {
+					ex.ghostty_search_free(searchHandle);
+					searchHandle = 0;
+				}
+				check(ex.ghostty_search_new(0, slot, term), "search_new");
+				searchHandle = ex.ghostty_wasm_take_opaque(slot);
+				const encoded = utf8Encoder.encode(needle);
+				const strData = alloc(encoded.byteLength);
+				const strStruct = alloc(STRUCT_SIZE.STRING);
+				try {
+					const { u8, dv } = mem();
+					u8.set(encoded, strData);
+					dv.setUint32(strStruct, strData, true);
+					dv.setUint32(strStruct + 4, encoded.byteLength, true);
+					check(ex.ghostty_search_set(searchHandle, SEARCH_OPT.NEEDLE, strStruct), "search_set(NEEDLE)");
+				} finally {
+					ex.ghostty_wasm_free(strData, encoded.byteLength);
+					ex.ghostty_wasm_free(strStruct, STRUCT_SIZE.STRING);
+				}
+				ex.ghostty_search_run(searchHandle);
+				lastSearchNeedle = needle;
+			}
+
+			const outU32 = alloc(4);
+			const selPtr = alloc(STRUCT_SIZE.SELECTION);
+			const ptPtr = alloc(STRUCT_SIZE.POINT);
+			try {
+				const totalRes = ex.ghostty_search_get(searchHandle, SEARCH_DATA.TOTAL_MATCHES, outU32);
+				const total = totalRes === RESULT.SUCCESS ? mem().dv.getUint32(outU32, true) : 0;
+				if (total === 0) {
+					clearSelection();
+					return { total: 0, selectedIndex: null };
+				}
+				if (direction === "prev") {
+					ex.ghostty_search_select_prev(searchHandle);
+				} else {
+					ex.ghostty_search_select_next(searchHandle);
+				}
+				const idxRes = ex.ghostty_search_get(searchHandle, SEARCH_DATA.SELECTED_INDEX, outU32);
+				const selectedIndex = idxRes === RESULT.SUCCESS ? mem().dv.getUint32(outU32, true) : 0;
+
+				// Scroll viewport to the selected match and highlight it using Ghostty's native selection.
+				if (ex.ghostty_search_get(searchHandle, SEARCH_DATA.SELECTED_MATCH, selPtr) === RESULT.SUCCESS) {
+					ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr);
+					if (ex.ghostty_terminal_point_from_grid_ref(term, selPtr, POINT_TAG.SCREEN, ptPtr) === RESULT.SUCCESS) {
+						const screenRow = mem().dv.getUint32(ptPtr + 12, true);
+						const targetRow = Math.max(0, screenRow - Math.floor(curRows / 3));
+						scrollViewport({ tag: "row", row: targetRow });
+					}
+				}
+				return { total, selectedIndex };
+			} finally {
+				ex.ghostty_wasm_free(outU32, 4);
+				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
+				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+			}
+		};
+
+		const encodeFocus = (focused: boolean): Uint8Array => {
+			assertLive();
+			if (!isModeEnabled(MODE_FOCUS_REPORTING)) return EMPTY_BYTES;
+			const bufPtr = alloc(16);
+			const writtenPtr = alloc(4);
+			try {
+				const res = ex.ghostty_focus_encode(
+					focused ? FOCUS_EVENT.GAINED : FOCUS_EVENT.LOST,
+					bufPtr,
+					16,
+					writtenPtr,
+				);
+				if (res !== RESULT.SUCCESS) return EMPTY_BYTES;
+				const { u8, dv } = mem();
+				const n = dv.getUint32(writtenPtr, true);
+				return n === 0 ? EMPTY_BYTES : u8.slice(bufPtr, bufPtr + n);
+			} finally {
+				ex.ghostty_wasm_free(bufPtr, 16);
+				ex.ghostty_wasm_free(writtenPtr, 4);
+			}
+		};
+
 		const encodeKey = (input: VtKeyInput): Uint8Array => {
 			assertLive();
 			ex.ghostty_key_encoder_set_from_terminal(keyEncoder, term);
@@ -608,10 +803,9 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 						? KEY_ACTION.REPEAT
 						: KEY_ACTION.PRESS;
 			ex.ghostty_key_event_set_action(keyEvent, action);
-			ex.ghostty_key_event_set_key(keyEvent, W3C_CODE_TO_KEY[input.code] ?? 0);
-			const mods = modsFrom(input);
-			ex.ghostty_key_event_set_mods(keyEvent, mods);
-			ex.ghostty_key_event_set_consumed_mods(keyEvent, input.shiftKey && input.key?.length === 1 ? MODS.SHIFT : 0);
+			ex.ghostty_key_event_set_key(keyEvent, resolveGhosttyKey(input.code, input.key));
+			ex.ghostty_key_event_set_mods(keyEvent, modsFrom(input));
+			ex.ghostty_key_event_set_consumed_mods(keyEvent, computeConsumedMods(input));
 			ex.ghostty_key_event_set_composing(keyEvent, input.composing ? 1 : 0);
 
 			let utf8Ptr = 0;
@@ -637,7 +831,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 					dv.setUint32(utf8StrPtr, utf8Ptr, true);
 					dv.setUint32(utf8StrPtr + 4, utf8Len, true);
 					ex.ghostty_key_event_set_utf8(keyEvent, utf8StrPtr);
-					ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, input.key.toLowerCase().codePointAt(0) ?? 0);
+					ex.ghostty_key_event_set_unshifted_codepoint(keyEvent, computeUnshiftedCodepoint(input));
 				} else {
 					const { dv } = mem();
 					dv.setUint32(utf8StrPtr, 0, true);
@@ -700,9 +894,9 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 
 				const res = ex.ghostty_mouse_encoder_encode(mouseEncoder, mouseEvent, bufPtr, bufLen, writtenPtr);
 				if (res !== RESULT.SUCCESS) return EMPTY_BYTES;
-				const m2 = mem();
-				const n = m2.dv.getUint32(writtenPtr, true);
-				return n === 0 ? EMPTY_BYTES : m2.u8.slice(bufPtr, bufPtr + n);
+				const m = mem();
+				const n = m.dv.getUint32(writtenPtr, true);
+				return n === 0 ? EMPTY_BYTES : m.u8.slice(bufPtr, bufPtr + n);
 			} finally {
 				ex.ghostty_wasm_free(sizePtr, STRUCT_SIZE.MOUSE_ENCODER_SIZE);
 				ex.ghostty_wasm_free(posPtr, STRUCT_SIZE.MOUSE_POSITION);
@@ -716,14 +910,13 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			assertLive();
 			if (text.length === 0) return EMPTY_BYTES;
 			const src = utf8Encoder.encode(text);
-			const bracketed = isBracketedPaste() ? 1 : 0;
+			const bracketed = isModeEnabled(MODE_BRACKETED_PASTE) ? 1 : 0;
 			const dataPtr = alloc(src.byteLength);
 			const writtenPtr = alloc(4);
 			try {
 				mem().u8.set(src, dataPtr);
-				const probe = ex.ghostty_paste_encode(dataPtr, src.byteLength, bracketed, 0, 0, writtenPtr);
-				if (probe === RESULT.SUCCESS) return EMPTY_BYTES;
-				if (probe !== RESULT.OUT_OF_SPACE) return src;
+				const probeRes = ex.ghostty_paste_encode(dataPtr, src.byteLength, bracketed, 0, 0, writtenPtr);
+				if (probeRes !== RESULT.OUT_OF_SPACE && probeRes !== RESULT.SUCCESS) return src;
 				const needed = mem().dv.getUint32(writtenPtr, true);
 				if (needed === 0) return EMPTY_BYTES;
 				const outPtr = alloc(needed);
@@ -761,7 +954,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			const bufStructPtr = alloc(STRUCT_SIZE.BUFFER);
 			const utf8ScratchLen = 64;
 			const utf8ScratchPtr = alloc(utf8ScratchLen);
-			const scratchPtr = alloc(8);
+			const scratchPtr = alloc(16);
 			let rsDisposed = false;
 
 			const readRgbAt = (u8: Uint8Array, offset: number): RgbColor => ({
@@ -769,6 +962,92 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				g: u8[offset + 1]!,
 				b: u8[offset + 2]!,
 			});
+
+			const readCellFromIterator = (col: number): VtCell => {
+				check(
+					ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.RAW, cellRawPtr),
+					"cells_get(RAW)",
+				);
+				const cellRaw = mem().dv.getBigUint64(cellRawPtr, true);
+				ex.ghostty_cell_get(cellRaw, CELL_DATA.WIDE, scratchPtr);
+				const wide = mem().dv.getInt32(scratchPtr, true) as 0 | 1 | 2 | 3;
+
+				check(
+					ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.STYLE, stylePtr),
+					"cells_get(STYLE)",
+				);
+				const flags = mem().dv.getUint16(stylePtr + 12, true);
+				const underline = (flags & STYLE_FLAG.UNDERLINE_MASK) >> STYLE_FLAG.UNDERLINE_SHIFT;
+
+				const fgRes = ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.FG_COLOR, rgbPtr);
+				const fg = fgRes === RESULT.SUCCESS ? readRgbAt(mem().u8, rgbPtr) : null;
+
+				const bgRes = ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.BG_COLOR, rgbPtr);
+				const bg = bgRes === RESULT.SUCCESS ? readRgbAt(mem().u8, rgbPtr) : null;
+
+				ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.SELECTED, scratchPtr);
+				const selected = mem().u8[scratchPtr] !== 0;
+
+				let text = "";
+				if (wide !== CELL_WIDE.SPACER_TAIL) {
+					const mBuf = mem();
+					mBuf.dv.setUint32(bufStructPtr, utf8ScratchPtr, true);
+					mBuf.dv.setUint32(bufStructPtr + 4, utf8ScratchLen, true);
+					mBuf.dv.setUint32(bufStructPtr + 8, 0, true);
+					const gRes = ex.ghostty_render_state_row_cells_get(
+						rowCells,
+						RENDER_STATE_ROW_CELLS_DATA.GRAPHEMES_UTF8,
+						bufStructPtr,
+					);
+					if (gRes === RESULT.SUCCESS) {
+						const mAfter = mem();
+						const gLen = mAfter.dv.getUint32(bufStructPtr + 8, true);
+						if (gLen > 0) {
+							text = utf8Decoder.decode(mAfter.u8.subarray(utf8ScratchPtr, utf8ScratchPtr + gLen));
+						}
+					} else if (gRes === RESULT.OUT_OF_SPACE) {
+						const needed = mem().dv.getUint32(bufStructPtr + 8, true);
+						const bigPtr = alloc(needed);
+						try {
+							const mBig = mem();
+							mBig.dv.setUint32(bufStructPtr, bigPtr, true);
+							mBig.dv.setUint32(bufStructPtr + 4, needed, true);
+							mBig.dv.setUint32(bufStructPtr + 8, 0, true);
+							if (
+								ex.ghostty_render_state_row_cells_get(
+									rowCells,
+									RENDER_STATE_ROW_CELLS_DATA.GRAPHEMES_UTF8,
+									bufStructPtr,
+								) === RESULT.SUCCESS
+							) {
+								const mRead = mem();
+								const gLen = mRead.dv.getUint32(bufStructPtr + 8, true);
+								text = utf8Decoder.decode(mRead.u8.subarray(bigPtr, bigPtr + gLen));
+							}
+						} finally {
+							ex.ghostty_wasm_free(bigPtr, needed);
+						}
+					}
+				}
+				return { col, text, wide, fg, bg, flags, underline, selected };
+			};
+
+			const rawRowCellsPtr = (cols: number): number => {
+				// Rows with active selection must go through the iterator so `selected` flags are read.
+				mem().dv.setUint32(scratchPtr, STRUCT_SIZE.RENDER_ROW_SELECTION, true);
+				if (
+					ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.SELECTION, scratchPtr) !== RESULT.NO_VALUE
+				) {
+					return 0;
+				}
+				if (
+					ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.CELLS_RAW, scratchPtr) !== RESULT.SUCCESS
+				) {
+					return 0;
+				}
+				const dv = mem().dv;
+				return dv.getUint32(scratchPtr + 4, true) === cols ? dv.getUint32(scratchPtr, true) : 0;
+			};
 
 			const update = (forceAll = false, extraDirtyRow: number | null = null): VtFrame => {
 				if (rsDisposed || disposed) throw new Error("VtRenderState has been disposed");
@@ -823,98 +1102,99 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 							(extraDirtyRow !== null && rowIdx === extraDirtyRow) ||
 							(cursor.visible && cursor.inViewport && rowIdx === cursor.y) ||
 							mem().u8[scratchPtr] !== 0;
+
+						let wrapsToNext = false;
+						let isWrapContinuation = false;
 						const cells: Array<VtCell> = [];
 						if (rowDirty) {
-							mem().dv.setUint32(scratchPtr, rowCells, true);
-							check(
-								ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.CELLS, scratchPtr),
-								"row_get(CELLS)",
-							);
-							let col = 0;
-							while (ex.ghostty_render_state_row_cells_next(rowCells) !== 0) {
-								check(
-									ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.RAW, cellRawPtr),
-									"cells_get(RAW)",
-								);
-								const cellRaw = mem().dv.getBigUint64(cellRawPtr, true);
-								ex.ghostty_cell_get(cellRaw, CELL_DATA.WIDE, scratchPtr);
-								const wide = mem().dv.getInt32(scratchPtr, true) as 0 | 1 | 2 | 3;
-
-								check(
-									ex.ghostty_render_state_row_cells_get(rowCells, RENDER_STATE_ROW_CELLS_DATA.STYLE, stylePtr),
-									"cells_get(STYLE)",
-								);
-								const flags = mem().dv.getUint16(stylePtr + 12, true);
-								const underline = (flags & STYLE_FLAG.UNDERLINE_MASK) >> STYLE_FLAG.UNDERLINE_SHIFT;
-
-								const fgRes = ex.ghostty_render_state_row_cells_get(
-									rowCells,
-									RENDER_STATE_ROW_CELLS_DATA.FG_COLOR,
-									rgbPtr,
-								);
-								const fg = fgRes === RESULT.SUCCESS ? readRgbAt(mem().u8, rgbPtr) : null;
-
-								const bgRes = ex.ghostty_render_state_row_cells_get(
-									rowCells,
-									RENDER_STATE_ROW_CELLS_DATA.BG_COLOR,
-									rgbPtr,
-								);
-								const bg = bgRes === RESULT.SUCCESS ? readRgbAt(mem().u8, rgbPtr) : null;
-
-								ex.ghostty_render_state_row_cells_get(
-									rowCells,
-									RENDER_STATE_ROW_CELLS_DATA.SELECTED,
-									scratchPtr,
-								);
-								const selected = mem().u8[scratchPtr] !== 0;
-
-								let text = "";
-								if (wide !== CELL_WIDE.SPACER_TAIL) {
-									const mBuf = mem();
-									mBuf.dv.setUint32(bufStructPtr, utf8ScratchPtr, true);
-									mBuf.dv.setUint32(bufStructPtr + 4, utf8ScratchLen, true);
-									mBuf.dv.setUint32(bufStructPtr + 8, 0, true);
-									const gRes = ex.ghostty_render_state_row_cells_get(
-										rowCells,
-										RENDER_STATE_ROW_CELLS_DATA.GRAPHEMES_UTF8,
-										bufStructPtr,
-									);
-									if (gRes === RESULT.SUCCESS) {
-										const mAfter = mem();
-										const gLen = mAfter.dv.getUint32(bufStructPtr + 8, true);
-										if (gLen > 0) {
-											text = utf8Decoder.decode(mAfter.u8.subarray(utf8ScratchPtr, utf8ScratchPtr + gLen));
-										}
-									} else if (gRes === RESULT.OUT_OF_SPACE) {
-										const needed = mem().dv.getUint32(bufStructPtr + 8, true);
-										const bigPtr = alloc(needed);
-										try {
-											const mBig = mem();
-											mBig.dv.setUint32(bufStructPtr, bigPtr, true);
-											mBig.dv.setUint32(bufStructPtr + 4, needed, true);
-											mBig.dv.setUint32(bufStructPtr + 8, 0, true);
-											if (
-												ex.ghostty_render_state_row_cells_get(
-													rowCells,
-													RENDER_STATE_ROW_CELLS_DATA.GRAPHEMES_UTF8,
-													bufStructPtr,
-												) === RESULT.SUCCESS
-											) {
-												const mRead = mem();
-												const gLen = mRead.dv.getUint32(bufStructPtr + 8, true);
-												text = utf8Decoder.decode(mRead.u8.subarray(bigPtr, bigPtr + gLen));
-											}
-										} finally {
-											ex.ghostty_wasm_free(bigPtr, needed);
-										}
-									}
+							if (
+								ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.RAW, scratchPtr) ===
+								RESULT.SUCCESS
+							) {
+								const rawRow = mem().dv.getBigUint64(scratchPtr, true);
+								mem().u8[scratchPtr + 8] = 0;
+								if (ex.ghostty_row_get(rawRow, ROW_DATA.WRAP, scratchPtr + 8) === RESULT.SUCCESS) {
+									wrapsToNext = mem().u8[scratchPtr + 8] !== 0;
 								}
+								mem().u8[scratchPtr + 8] = 0;
+								if (ex.ghostty_row_get(rawRow, ROW_DATA.WRAP_CONTINUATION, scratchPtr + 8) === RESULT.SUCCESS) {
+									isWrapContinuation = mem().u8[scratchPtr + 8] !== 0;
+								}
+							}
 
-								cells.push({ col, text, wide, fg, bg, flags, underline, selected });
-								col += 1;
+							// Fast path: bulk-decode packed GhosttyCell u64s directly from WASM memory.
+							const rawPtr = rawRowCellsPtr(cols);
+							if (rawPtr !== 0) {
+								let iterReady = false;
+								const ensureIter = () => {
+									if (iterReady) return;
+									mem().dv.setUint32(scratchPtr, rowCells, true);
+									check(
+										ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.CELLS, scratchPtr),
+										"row_get(CELLS)",
+									);
+									iterReady = true;
+								};
+								let runLow = 0;
+								let runHigh = 0;
+								let runCell: VtCell | null = null;
+								for (let col = 0; col < cols; col++) {
+									const dv = mem().dv;
+									const low = dv.getUint32(rawPtr + col * 8, true);
+									const high = dv.getUint32(rawPtr + col * 8 + 4, true);
+									const tag = low & 3;
+									const codepoint = tag === 0 ? (low >>> 2) & 0xffffff : 0;
+									const asciiPrintable = codepoint >= 0x20 && codepoint < 0x7f;
+									// Narrow cell with no extra metadata above style_id (high >>> 10 === 0).
+									if (high >>> 10 === 0 && (tag === 0 ? asciiPrintable || codepoint === 0 : tag !== 1)) {
+										if (tag === 0 && low >>> 26 === 0 && high === 0) {
+											runCell = null;
+											cells.push({
+												col,
+												text: codepoint === 0 ? "" : String.fromCharCode(codepoint),
+												wide: CELL_WIDE.NARROW,
+												fg: null,
+												bg: null,
+												flags: 0,
+												underline: 0,
+												selected: false,
+											});
+											continue;
+										}
+										const keyLow = tag === 0 ? low & 0xfc000003 : low;
+										const text = asciiPrintable ? String.fromCharCode(codepoint) : "";
+										if (runCell !== null && keyLow === runLow && high === runHigh) {
+											cells.push({ ...runCell, col, text });
+											continue;
+										}
+										ensureIter();
+										check(ex.ghostty_render_state_row_cells_select(rowCells, col), "cells_select");
+										const decoded = readCellFromIterator(col);
+										cells.push(decoded);
+										runLow = keyLow;
+										runHigh = high;
+										runCell = decoded;
+										continue;
+									}
+									runCell = null;
+									ensureIter();
+									check(ex.ghostty_render_state_row_cells_select(rowCells, col), "cells_select");
+									cells.push(readCellFromIterator(col));
+								}
+							} else {
+								mem().dv.setUint32(scratchPtr, rowCells, true);
+								check(
+									ex.ghostty_render_state_row_get(rowIter, RENDER_STATE_ROW_DATA.CELLS, scratchPtr),
+									"row_get(CELLS)",
+								);
+								let col = 0;
+								while (ex.ghostty_render_state_row_cells_next(rowCells) !== 0) {
+									cells.push(readCellFromIterator(col));
+									col += 1;
+								}
 							}
 						}
-						lines.push({ y: rowIdx, dirty: rowDirty, cells });
+						lines.push({ y: rowIdx, dirty: rowDirty, wrapsToNext, isWrapContinuation, cells });
 						rowIdx += 1;
 					}
 				}
@@ -936,7 +1216,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				ex.ghostty_wasm_free(cellRawPtr, 8);
 				ex.ghostty_wasm_free(bufStructPtr, STRUCT_SIZE.BUFFER);
 				ex.ghostty_wasm_free(utf8ScratchPtr, utf8ScratchLen);
-				ex.ghostty_wasm_free(scratchPtr, 8);
+				ex.ghostty_wasm_free(scratchPtr, 16);
 				ex.ghostty_render_state_row_cells_free(rowCells);
 				ex.ghostty_render_state_row_iterator_free(rowIter);
 				ex.ghostty_render_state_free(rs);
@@ -962,21 +1242,29 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			format: (emit, opts) => format(emit, opts),
 			getTitle: () => {
 				assertLive();
-				return readString(term, TERMINAL_DATA.TITLE);
+				return readString(TERMINAL_DATA.TITLE);
 			},
 			getPwd: () => {
 				assertLive();
-				return readString(term, TERMINAL_DATA.PWD);
+				return readString(TERMINAL_DATA.PWD);
 			},
 			getScrollbar,
 			isAlternateScreen: () => getBool(TERMINAL_DATA.ACTIVE_SCREEN),
+			isApplicationCursor: () => isModeEnabled(MODE_APP_CURSOR),
 			isMouseTracking: () => getBool(TERMINAL_DATA.MOUSE_TRACKING),
-			isBracketedPaste,
+			isBracketedPaste: () => isModeEnabled(MODE_BRACKETED_PASTE),
 			scrollViewport,
 			setColors,
 			selectRange,
+			selectWord,
+			selectLine,
+			selectAll,
 			clearSelection,
 			getSelectedText,
+			hyperlinkAt,
+			search,
+			clearSearch,
+			encodeFocus,
 			encodeKey,
 			encodeMouse,
 			encodePaste,
@@ -984,7 +1272,10 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			dispose: () => {
 				if (disposed) return;
 				disposed = true;
-				writePtyHandlers.delete(term);
+				if (searchHandle !== 0) {
+					ex.ghostty_search_free(searchHandle);
+					searchHandle = 0;
+				}
 				ex.ghostty_mouse_event_free(mouseEvent);
 				ex.ghostty_mouse_encoder_free(mouseEncoder);
 				ex.ghostty_key_event_free(keyEvent);

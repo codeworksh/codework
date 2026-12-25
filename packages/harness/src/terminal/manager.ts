@@ -25,6 +25,9 @@ export interface AttachInput {
 	readonly terminalId: TerminalID;
 	readonly afterEpoch?: number | undefined;
 	readonly afterSeq?: number | undefined;
+	readonly viewerId?: string | undefined;
+	readonly cols?: number | undefined;
+	readonly rows?: number | undefined;
 }
 
 export interface WriteInput {
@@ -36,6 +39,7 @@ export interface ResizeInput {
 	readonly terminalId: TerminalID;
 	readonly cols: number;
 	readonly rows: number;
+	readonly viewerId?: string | undefined;
 }
 
 export interface RestartInput {
@@ -124,6 +128,7 @@ interface Slot {
 	readonly scope: Scope.Closeable;
 	readonly vt: VtTerminal;
 	readonly subscribers: Map<number, Subscriber>;
+	readonly viewerSizes: Map<string, { readonly cols: number; readonly rows: number }>;
 	cols: number;
 	rows: number;
 	phase: SlotPhase;
@@ -134,6 +139,7 @@ interface Slot {
 	handle: PtyHandle | undefined;
 	readerFiber: Fiber.Fiber<void> | undefined;
 	exitFiber: Fiber.Fiber<void> | undefined;
+	procFiber: Fiber.Fiber<void> | undefined;
 	discardPending: (() => void) | undefined;
 	orphanTimer: Fiber.Fiber<void> | undefined;
 	clearEpoch: number;
@@ -143,6 +149,8 @@ interface Slot {
 	tailFloor: number;
 	title: string | undefined;
 	liveCwd: string | undefined;
+	busy: boolean;
+	processName: string | undefined;
 	exitCode: number | undefined;
 	exitSignal: number | undefined;
 }
@@ -286,10 +294,45 @@ export const layer = (options: Options = {}) =>
 				rows: slot.rows,
 				status: slot.phase === "exited" ? "exited" : "running",
 				...(slot.title === undefined ? {} : { title: slot.title }),
+				...(slot.phase === "running" ? { busy: slot.busy } : { busy: false }),
+				...(slot.phase === "running" && slot.processName !== undefined ? { process: slot.processName } : {}),
 				...(slot.phase === "exited" && slot.exitCode !== undefined ? { exitCode: slot.exitCode } : {}),
 				clearEpoch: slot.clearEpoch,
 				createdAt: slot.createdAt,
 			});
+
+			const applySlotSize = (slot: Slot, cols: number, rows: number): Effect.Effect<void, TerminalError> =>
+				Effect.gen(function* () {
+					if (slot.cols === cols && slot.rows === rows) return;
+					slot.cols = cols;
+					slot.rows = rows;
+					slot.vt.resize(cols, rows);
+					const handle = slot.handle;
+					if (slot.phase === "running" && handle !== undefined) {
+						yield* handle.resize(cols, rows).pipe(
+							Effect.mapError((error) => {
+								if (slot.env !== SandboxInstance.ID.local && isDeadRemoteTransport(error)) {
+									return new TerminalError({ reason: "detached", message: "Sandbox disconnected" });
+								}
+								return new TerminalError({ reason: "failed", message: formatMessage(error) });
+							}),
+							Effect.tapError((error) => (error.reason === "detached" ? revokeEnv(slot.env) : Effect.void)),
+						);
+					}
+					broadcast(slot, { _tag: "Resized", cols, rows });
+				});
+
+			/** Sizes a shared PTY to the smallest attached viewer so narrow devices never clip TUIs. */
+			const reconcileViewerSize = (slot: Slot): Effect.Effect<void, TerminalError> => {
+				if (slot.viewerSizes.size === 0) return Effect.void;
+				let minCols = MAX_COLS;
+				let minRows = MAX_ROWS;
+				for (const size of slot.viewerSizes.values()) {
+					if (size.cols < minCols) minCols = size.cols;
+					if (size.rows < minRows) minRows = size.rows;
+				}
+				return applySlotSize(slot, minCols, minRows);
+			};
 
 			const countSlotsForEnv = (env: SandboxInstance.ID): number => {
 				let n = 0;
@@ -423,8 +466,12 @@ export const layer = (options: Options = {}) =>
 					slot.readerFiber = undefined;
 					const exitF = slot.exitFiber;
 					slot.exitFiber = undefined;
+					const procF = slot.procFiber;
+					slot.procFiber = undefined;
 					if (slot.phase !== "exited") {
 						slot.phase = "exited";
+						slot.busy = false;
+						slot.processName = undefined;
 						slot.exitCode = exitCode;
 						slot.exitSignal = signal;
 					}
@@ -432,6 +479,7 @@ export const layer = (options: Options = {}) =>
 					if (activeHandle !== undefined) {
 						yield* activeHandle.kill("SIGHUP").pipe(Effect.ignore);
 					}
+					if (procF !== undefined) yield* Fiber.interrupt(procF).pipe(Effect.ignore);
 					if (reader !== undefined) yield* Fiber.interrupt(reader).pipe(Effect.ignore);
 					if (exitF !== undefined) yield* Fiber.interrupt(exitF).pipe(Effect.ignore);
 					const ptyScope = slot.ptyScope;
@@ -728,8 +776,15 @@ export const layer = (options: Options = {}) =>
 								if (slots.get(slot.id) !== slot || slot.token !== token) return;
 								slot.handle = undefined;
 								slot.phase = "exited";
+								slot.busy = false;
+								slot.processName = undefined;
 								slot.exitCode = exited.exitCode;
 								slot.exitSignal = exited.signal;
+								if (slot.procFiber !== undefined) {
+									const pf = slot.procFiber;
+									slot.procFiber = undefined;
+									yield* Fiber.interrupt(pf).pipe(Effect.ignore);
+								}
 								broadcast(slot, {
 									_tag: "Exited",
 									epoch: slot.clearEpoch,
@@ -751,6 +806,29 @@ export const layer = (options: Options = {}) =>
 
 					slot.readerFiber = yield* Effect.forkIn(reader, ptyScope);
 					slot.exitFiber = yield* Effect.forkIn(exitWatcher, ptyScope);
+
+					if (handle.foregroundProcess !== undefined) {
+						const probeProc = handle.foregroundProcess;
+						const watcher = Effect.forever(
+							Effect.gen(function* () {
+								yield* Effect.sleep("1200 millis");
+								if (slots.get(slot.id) !== slot || slot.token !== token || slot.phase !== "running") return;
+								const info = yield* probeProc().pipe(
+									Effect.catchCause(() => Effect.succeed({ busy: false, name: undefined })),
+								);
+								if (info.busy !== slot.busy || info.name !== slot.processName) {
+									slot.busy = info.busy;
+									slot.processName = info.name;
+									broadcast(slot, {
+										_tag: "Meta",
+										busy: info.busy,
+										...(info.name === undefined ? {} : { process: info.name }),
+									});
+								}
+							}),
+						).pipe(Effect.catchCause(() => Effect.void));
+						slot.procFiber = yield* Effect.forkIn(watcher, ptyScope);
+					}
 				});
 
 			const spawnPtyInScope = (input: {
@@ -861,6 +939,7 @@ export const layer = (options: Options = {}) =>
 					scope: slotScope,
 					vt,
 					subscribers: new Map(),
+					viewerSizes: new Map(),
 					cols,
 					rows,
 					phase: "opening",
@@ -871,6 +950,7 @@ export const layer = (options: Options = {}) =>
 					handle: undefined,
 					readerFiber: undefined,
 					exitFiber: undefined,
+					procFiber: undefined,
 					discardPending: undefined,
 					orphanTimer: undefined,
 					clearEpoch: 0,
@@ -880,6 +960,8 @@ export const layer = (options: Options = {}) =>
 					tailFloor: 0,
 					title: undefined,
 					liveCwd: undefined,
+					busy: false,
+					processName: undefined,
 					exitCode: undefined,
 					exitSignal: undefined,
 				};
@@ -976,6 +1058,12 @@ export const layer = (options: Options = {}) =>
 						// Atomically register subscriber and seed its initial replay from current VT/tail state.
 						slot.subscribers.set(sub.id, sub);
 
+						const viewerId = input.viewerId;
+						if (viewerId !== undefined && input.cols !== undefined && input.rows !== undefined) {
+							slot.viewerSizes.set(viewerId, { cols: clampCols(input.cols), rows: clampRows(input.rows) });
+							yield* reconcileViewerSize(slot).pipe(Effect.ignore);
+						}
+
 						const canDelta =
 							input.afterEpoch !== undefined &&
 							input.afterSeq !== undefined &&
@@ -1005,11 +1093,18 @@ export const layer = (options: Options = {}) =>
 							});
 						}
 
-						if (slot.title !== undefined || slot.liveCwd !== undefined) {
+						if (
+							slot.title !== undefined ||
+							slot.liveCwd !== undefined ||
+							slot.busy ||
+							slot.processName !== undefined
+						) {
 							sub.buffer.push({
 								_tag: "Meta",
 								...(slot.title === undefined ? {} : { title: slot.title }),
 								...(slot.liveCwd === undefined ? {} : { cwd: slot.liveCwd }),
+								busy: slot.busy,
+								...(slot.processName === undefined ? {} : { process: slot.processName }),
 							});
 						}
 
@@ -1063,6 +1158,13 @@ export const layer = (options: Options = {}) =>
 									sub.closed = true;
 									wakeSubscriber(sub);
 									slot.subscribers.delete(sub.id);
+									if (
+										viewerId !== undefined &&
+										slot.viewerSizes.delete(viewerId) &&
+										slots.get(slot.id) === slot
+									) {
+										yield* reconcileViewerSize(slot).pipe(Effect.ignore);
+									}
 									if (slots.get(slot.id) === slot && slot.subscribers.size === 0) {
 										yield* armOrphanTimer(slot);
 									}
@@ -1108,23 +1210,12 @@ export const layer = (options: Options = {}) =>
 				}
 				const cols = clampCols(input.cols);
 				const rows = clampRows(input.rows);
-				if (slot.cols === cols && slot.rows === rows) return;
-				slot.cols = cols;
-				slot.rows = rows;
-				slot.vt.resize(cols, rows);
-				const handle = slot.handle;
-				if (slot.phase === "running" && handle !== undefined) {
-					yield* handle.resize(cols, rows).pipe(
-						Effect.mapError((error) => {
-							if (slot.env !== SandboxInstance.ID.local && isDeadRemoteTransport(error)) {
-								return new TerminalError({ reason: "detached", message: "Sandbox disconnected" });
-							}
-							return new TerminalError({ reason: "failed", message: formatMessage(error) });
-						}),
-						Effect.tapError((error) => (error.reason === "detached" ? revokeEnv(slot.env) : Effect.void)),
-					);
+				if (input.viewerId !== undefined) {
+					slot.viewerSizes.set(input.viewerId, { cols, rows });
+					yield* reconcileViewerSize(slot);
+					return;
 				}
-				broadcast(slot, { _tag: "Resized", cols, rows });
+				yield* applySlotSize(slot, cols, rows);
 			});
 
 			const clear: Interface["clear"] = Effect.fn("TerminalManager.clear")(function* (terminalId) {
@@ -1180,16 +1271,21 @@ export const layer = (options: Options = {}) =>
 				slot.readerFiber = undefined;
 				const prevExit = slot.exitFiber;
 				slot.exitFiber = undefined;
+				const prevProc = slot.procFiber;
+				slot.procFiber = undefined;
 				const prevPtyScope = slot.ptyScope;
 				slot.ptyScope = undefined;
 
 				slot.phase = "restarting";
+				slot.busy = false;
+				slot.processName = undefined;
 				slot.holdGen = hold?.gen ?? 0;
 				const token = Symbol("restart");
 				slot.token = token;
 				slot.abort = new AbortController();
 
 				if (prevHandle !== undefined) yield* prevHandle.kill("SIGHUP").pipe(Effect.ignore);
+				if (prevProc !== undefined) yield* Fiber.interrupt(prevProc).pipe(Effect.ignore);
 				if (prevReader !== undefined) yield* Fiber.interrupt(prevReader).pipe(Effect.ignore);
 				if (prevExit !== undefined) yield* Fiber.interrupt(prevExit).pipe(Effect.ignore);
 				if (prevPtyScope !== undefined) {

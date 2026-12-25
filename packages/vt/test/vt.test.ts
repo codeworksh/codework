@@ -205,4 +205,65 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 		chunked.dispose();
 		whole.dispose();
 	});
+
+	it("supports word/line/all selection, OSC 8 hyperlinks, DEC 1004 focus encoding, native scrollback search, and OS key remaps", async () => {
+		const engine = await loadVt(wasmBytes);
+		const term = engine.createTerminal({ cols: 80, rows: 10, scrollbackLines: 200 });
+
+		// Word / line / all selection
+		term.write(enc.encode("alpha beta_gamma delta\r\nsecond line\r\n"));
+		expect(term.selectWord(7, 0)).toBe(true);
+		expect(term.getSelectedText()).toBe("beta_gamma");
+		expect(term.selectLine(0, 1)).toBe(true);
+		expect(term.getSelectedText()).toBe("second line");
+		expect(term.selectAll()).toBe(true);
+		expect(term.getSelectedText()).toContain("alpha beta_gamma delta");
+		term.clearSelection();
+
+		// OSC 8 hyperlink
+		term.write(enc.encode("\x1b]8;;https://codework.sh\x07ClickHere\x1b]8;;\x07\r\n"));
+		expect(term.hyperlinkAt(2, 2)).toBe("https://codework.sh");
+		expect(term.hyperlinkAt(2, 0)).toBeNull();
+
+		// DEC 1004 focus reporting
+		expect(term.encodeFocus(true).byteLength).toBe(0);
+		term.write(enc.encode("\x1b[?1004h"));
+		expect(dec.decode(term.encodeFocus(true))).toBe("\x1b[I");
+		expect(dec.decode(term.encodeFocus(false))).toBe("\x1b[O");
+
+		// OS key remap (CapsLock -> Escape) + Numpad nav + application cursor check
+		expect(dec.decode(term.encodeKey({ code: "CapsLock", key: "Escape" }))).toBe("\x1b");
+		expect(term.isApplicationCursor()).toBe(false);
+		term.write(enc.encode("\x1b[?1h"));
+		expect(term.isApplicationCursor()).toBe(true);
+		expect(dec.decode(term.encodeKey({ code: "Numpad8", key: "ArrowUp" }))).toBe("\x1bOA");
+
+		// Native scrollback search
+		for (let i = 0; i < 20; i++) term.write(enc.encode(`row-${i} ${i % 5 === 0 ? "NEEDLE_HIT" : "filler"}\r\n`));
+		const first = term.search("NEEDLE_HIT", "next");
+		expect(first.total).toBe(4);
+		expect(first.selectedIndex).toBe(0);
+		const second = term.search("NEEDLE_HIT", "next");
+		expect(second.selectedIndex).toBe(1);
+		const back = term.search("NEEDLE_HIT", "prev");
+		expect(back.selectedIndex).toBe(0);
+		term.clearSearch();
+
+		// Verify rawRowCells fast path matches colored + plain text accurately
+		const rs = term.createRenderState();
+		const frame = rs.update(true);
+		expect(frame.lines.length).toBe(10);
+		const rendered = frame.lines
+			.map((r) =>
+				r.cells
+					.map((c) => c.text || " ")
+					.join("")
+					.trimEnd(),
+			)
+			.join("\n");
+		expect(rendered).toContain("row-19");
+
+		rs.dispose();
+		term.dispose();
+	});
 });

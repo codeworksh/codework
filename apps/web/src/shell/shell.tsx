@@ -318,6 +318,31 @@ export function Shell() {
 					},
 				},
 				{
+					id: "terminal.close-dock",
+					title: "Close Terminal Panel",
+					group: "Layout",
+					risk: "ui",
+					run: () => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab === undefined) return;
+						const pane = findPane(tab.layout, tab.focused);
+						if (pane === undefined) return;
+						for (const side of ["bp", "rp"] as const) {
+							const dock = pane[side];
+							for (let idx = 0; idx < dock.panes.length; idx++) {
+								const match = dock.panes[idx]!.tabs.find(
+									(k) => k === "terminal:main" || k.startsWith("terminal:main#"),
+								);
+								if (match !== undefined) {
+									ctrl.closeDockTab(tab.id, tab.focused, side, idx, match);
+									return;
+								}
+							}
+						}
+					},
+				},
+				{
 					id: "pane.zoom",
 					title: "Toggle Zoom / Maximize",
 					group: "Layout",

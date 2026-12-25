@@ -1,15 +1,18 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { TerminalCapability, TerminalID, TerminalInfo } from "@codeworksh/contract";
+import type { TerminalCapability, TerminalEvent, TerminalID, TerminalInfo } from "@codeworksh/contract";
 import { Button } from "@codeworksh/ui";
-import { useMountedSession, type ViewRenderProps } from "@codeworksh/widget/view";
+import { useMountedSession, useShell, type ViewRenderProps } from "@codeworksh/widget/view";
 import { AlertCircle, Loader2, Play, RotateCw, Terminal as TerminalIcon, X } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { cn } from "../../lib/utils";
+import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import { resolvedThemeAtom, skinAtom } from "../../theme";
+import { filesOpenPathAtom } from "../files/data";
+import { joinPosix } from "../files/navigation";
 import { threadKey } from "../session/schema";
-import { TerminalCanvasController } from "./canvas";
+import { addTerminalContext } from "./context";
 import {
-	type AttachSubscription,
 	createTerminalClient,
 	rememberedTerminalIds,
 	terminalCapabilityAtom,
@@ -17,14 +20,17 @@ import {
 	terminalSpaceKey,
 	terminalTargetAtom,
 } from "./data";
-import { createTerminalInputWriter, type TerminalInputWriter } from "./input-writer";
+import type { TerminalLinkHit } from "./links";
 import { terminalPaletteFor } from "./palette";
+import { TerminalPane, type TerminalPaneHandle } from "./TerminalPane";
 import { TerminalTabs } from "./TerminalTabs";
 
-const RECONNECT_DELAYS_MS = [350, 750, 1500, 3000, 5000] as const;
+const MAX_SPLIT_PANES = 4;
+let openFileSeq = 0;
 
 export function Terminal(_props: ViewRenderProps) {
 	const mounted = useMountedSession();
+	const shell = useShell();
 	const registry = useContext(RegistryContext);
 	const skin = useAtomValue(skinAtom);
 	const theme = useAtomValue(resolvedThemeAtom);
@@ -55,6 +61,9 @@ export function Terminal(_props: ViewRenderProps) {
 	const [loadingCap, setLoadingCap] = useState(false);
 	const [terminals, setTerminals] = useState<ReadonlyArray<TerminalInfo>>([]);
 	const [activeId, setActiveId] = useState<TerminalID | null>(null);
+	const [splitIds, setSplitIds] = useState<ReadonlyArray<TerminalID>>([]);
+	const [splitDir, setSplitDir] = useState<"horizontal" | "vertical">("horizontal");
+	const [confirmCloseId, setConfirmCloseId] = useState<TerminalID | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [waking, setWaking] = useState(false);
 	const [detachedBanner, setDetachedBanner] = useState<string | null>(null);
@@ -62,47 +71,62 @@ export function Terminal(_props: ViewRenderProps) {
 	const [errorMessage, setErrorMessage] = useState<string | null>(null);
 	const [reconnectCount, setReconnectCount] = useState(0);
 
-	const canvasHostRef = useRef<HTMLDivElement>(null);
-	const controllerRef = useRef<TerminalCanvasController | null>(null);
-	const inputWriterRef = useRef<TerminalInputWriter | null>(null);
-	const cursorRef = useRef<{ epoch: number; seq: number } | null>(null);
-	const activeIdRef = useRef<TerminalID | null>(null);
-	activeIdRef.current = activeId;
+	const paneHandlesRef = useRef<Map<TerminalID, TerminalPaneHandle>>(new Map());
 
-	// Track active terminal per space so closing/reopening BP reattaches cleanly.
+	const registerPaneHandle = useCallback((id: TerminalID, handle: TerminalPaneHandle | null) => {
+		if (handle === null) paneHandlesRef.current.delete(id);
+		else paneHandlesRef.current.set(id, handle);
+	}, []);
+
+	// Track active terminal per space so closing/reopening the bottom pane reattaches cleanly.
 	useEffect(() => {
 		if (spaceKey && activeId !== null) {
 			rememberedTerminalIds.set(spaceKey, activeId);
 		}
 	}, [spaceKey, activeId]);
 
-	const openFreshTerminal = useCallback(async () => {
-		if (client === null) return;
-		setBusy(true);
-		setErrorMessage(null);
-		setDetachedBanner(null);
-		setRestartedBanner(false);
-		const size = controllerRef.current?.getSize() ?? { cols: 80, rows: 24 };
-		const opened = await client.open({
-			...(directory === undefined ? {} : { cwd: directory }),
-			cols: size.cols,
-			rows: size.rows,
-		});
-		setBusy(false);
-		if (!opened.ok) {
-			if (opened.reason === "detached") {
-				setDetachedBanner(opened.message);
-			} else {
-				setErrorMessage(opened.message);
+	const openFreshTerminal = useCallback(
+		async (mode: "tab" | "split-horizontal" | "split-vertical" = "tab") => {
+			if (client === null) return;
+			setBusy(true);
+			setErrorMessage(null);
+			setDetachedBanner(null);
+			setRestartedBanner(false);
+			setConfirmCloseId(null);
+			const activeHandle = activeId !== null ? paneHandlesRef.current.get(activeId) : undefined;
+			const size = activeHandle?.getSize() ?? { cols: 80, rows: 24 };
+			const opened = await client.open({
+				...(directory === undefined ? {} : { cwd: directory }),
+				cols: size.cols,
+				rows: size.rows,
+			});
+			setBusy(false);
+			if (!opened.ok) {
+				if (opened.reason === "detached") {
+					setDetachedBanner(opened.message);
+				} else {
+					setErrorMessage(opened.message);
+				}
+				return;
 			}
-			return;
-		}
-		cursorRef.current = null;
-		setTerminals((prev) => [...prev.filter((t) => t.id !== opened.data.id), opened.data]);
-		setActiveId(opened.data.id);
-		if (spaceKey) rememberedTerminalIds.set(spaceKey, opened.data.id);
-		requestAnimationFrame(() => controllerRef.current?.focus());
-	}, [client, directory, spaceKey]);
+			const nextId = opened.data.id;
+			setTerminals((prev) => [...prev.filter((t) => t.id !== nextId), opened.data]);
+			if (mode === "split-horizontal" || mode === "split-vertical") {
+				setSplitDir(mode === "split-horizontal" ? "horizontal" : "vertical");
+				setSplitIds((prev) => {
+					const base = prev.length > 0 ? prev : activeId !== null ? [activeId] : [];
+					if (base.includes(nextId)) return base;
+					return [...base, nextId].slice(-MAX_SPLIT_PANES);
+				});
+			} else {
+				setSplitIds([nextId]);
+			}
+			setActiveId(nextId);
+			if (spaceKey) rememberedTerminalIds.set(spaceKey, nextId);
+			requestAnimationFrame(() => paneHandlesRef.current.get(nextId)?.focus());
+		},
+		[activeId, client, directory, spaceKey],
+	);
 
 	const wakeAndOpen = useCallback(async () => {
 		if (client === null) return;
@@ -120,7 +144,7 @@ export function Terminal(_props: ViewRenderProps) {
 			if (spaceKey) registry.set(terminalCapabilityAtom(spaceKey), cap.data);
 		}
 		setWaking(false);
-		await openFreshTerminal();
+		await openFreshTerminal("tab");
 	}, [client, openFreshTerminal, registry, spaceKey]);
 
 	// Probe capability + load live terminals whenever the target space changes.
@@ -129,6 +153,8 @@ export function Terminal(_props: ViewRenderProps) {
 			setCapability(null);
 			setTerminals([]);
 			setActiveId(null);
+			setSplitIds([]);
+			setConfirmCloseId(null);
 			setDetachedBanner(null);
 			setRestartedBanner(false);
 			setErrorMessage(null);
@@ -139,6 +165,7 @@ export function Terminal(_props: ViewRenderProps) {
 		setErrorMessage(null);
 		setDetachedBanner(null);
 		setRestartedBanner(false);
+		setConfirmCloseId(null);
 
 		void (async () => {
 			const capRes = await client.capability();
@@ -153,13 +180,14 @@ export function Terminal(_props: ViewRenderProps) {
 			if (!capRes.data.supported) {
 				setTerminals([]);
 				setActiveId(null);
+				setSplitIds([]);
 				return;
 			}
 
-			// Remote sandbox stopped: show Wake gate rather than auto-waking.
 			if (capRes.data.sandboxDriver !== undefined && capRes.data.sandboxStatus !== "online") {
 				setTerminals([]);
 				setActiveId(null);
+				setSplitIds([]);
 				setDetachedBanner("Sandbox is stopped. Wake it to start an interactive terminal.");
 				return;
 			}
@@ -177,223 +205,129 @@ export function Terminal(_props: ViewRenderProps) {
 					remembered !== undefined && listRes.data.some((t) => t.id === remembered)
 						? remembered
 						: listRes.data[0]!.id;
-				cursorRef.current = null;
 				setActiveId(pick);
+				setSplitIds([pick]);
 				return;
 			}
-			// Remembered terminal vanished (host restarted): show explicit recovery banner instead of auto-spawning.
 			if (remembered !== undefined) {
 				setActiveId(null);
+				setSplitIds([]);
 				setRestartedBanner(true);
 				return;
 			}
-			// First open on a fresh space: open the first shell automatically.
-			await openFreshTerminal();
+			await openFreshTerminal("tab");
 		})();
 
 		return () => {
 			cancelled = true;
 		};
-	}, [client, openFreshTerminal, registry, spaceKey]);
-
-	// Mount / update the imperative Canvas 2D surface whenever we have an active terminal.
-	useEffect(() => {
-		const host = canvasHostRef.current;
-		if (host === null || client === null || activeId === null) return;
-		const writer = createTerminalInputWriter(async (bytes) => {
-			const id = activeIdRef.current;
-			if (id === null) return false;
-			const res = await client.write(id, bytes);
-			return res.ok;
-		});
-		inputWriterRef.current = writer;
-		const ctrl = new TerminalCanvasController({
-			container: host,
-			palette,
-			onInput: (bytes) => {
-				void writer.write(bytes);
-			},
-			onResize: (cols, rows) => {
-				const id = activeIdRef.current;
-				if (id !== null) void client.resize(id, cols, rows);
-			},
-			onReady: (size) => {
-				const id = activeIdRef.current;
-				if (id !== null) void client.resize(id, size.cols, size.rows);
-			},
-		});
-		controllerRef.current = ctrl;
-		ctrl.focus();
-		return () => {
-			writer.cancel();
-			if (inputWriterRef.current === writer) inputWriterRef.current = null;
-			ctrl.dispose();
-			if (controllerRef.current === ctrl) controllerRef.current = null;
-		};
-		// Re-create canvas only when switching machine/space or mounting from empty.
-		// Palette updates go through `setPalette` without tearing down VT state!
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [client, activeId !== null]);
-
-	// Cancel any queued/in-flight split paste when switching tabs or reconnecting/restarting.
-	useEffect(() => {
-		inputWriterRef.current?.cancel();
-	}, [activeId, reconnectCount]);
+	}, [client, registry, spaceKey]);
 
 	useEffect(() => {
-		controllerRef.current?.setPalette(palette);
-	}, [palette]);
+		if (focusSignal > 0 && activeId !== null) {
+			paneHandlesRef.current.get(activeId)?.focus();
+		}
+	}, [focusSignal, activeId]);
 
-	useEffect(() => {
-		if (focusSignal > 0) controllerRef.current?.focus();
-	}, [focusSignal]);
+	const handleTerminalEvent = useCallback((id: TerminalID, event: TerminalEvent) => {
+		switch (event._tag) {
+			case "Meta":
+				setTerminals((prev) =>
+					prev.map((t) =>
+						t.id === id
+							? {
+									...t,
+									...(event.title === undefined ? {} : { title: event.title }),
+									...(event.busy === undefined ? {} : { busy: event.busy }),
+									...(event.process === undefined ? {} : { process: event.process }),
+								}
+							: t,
+					),
+				);
+				break;
+			case "Resized":
+				setTerminals((prev) => prev.map((t) => (t.id === id ? { ...t, cols: event.cols, rows: event.rows } : t)));
+				break;
+			case "Exited":
+				setTerminals((prev) =>
+					prev.map((t) => (t.id === id ? { ...t, status: "exited", busy: false, exitCode: event.exitCode } : t)),
+				);
+				break;
+		}
+	}, []);
 
-	// Attach live stream for `activeId` with automatic delta/snapshot reconnect.
-	useEffect(() => {
-		if (client === null || activeId === null) return;
-		let cancelled = false;
-		let attempt = 0;
-		let retryTimer: ReturnType<typeof setTimeout> | null = null;
-		let sub: AttachSubscription | null = null;
-
-		const connect = () => {
-			if (cancelled) return;
-			const cursor = cursorRef.current;
-			sub = client.attach(
-				{
-					terminalId: activeId,
-					...(cursor === null ? {} : { afterEpoch: cursor.epoch, afterSeq: cursor.seq }),
-				},
-				{
-					onEvent: (event) => {
-						attempt = 0;
-						setErrorMessage(null);
-						switch (event._tag) {
-							case "Snapshot":
-								cursorRef.current = { epoch: event.epoch, seq: event.seq };
-								controllerRef.current?.applySnapshot(event.data, event.cols, event.rows);
-								break;
-							case "Output":
-								cursorRef.current = { epoch: event.epoch, seq: event.seq };
-								controllerRef.current?.write(event.data);
-								break;
-							case "Cleared":
-								cursorRef.current = { epoch: event.epoch, seq: event.seq };
-								controllerRef.current?.clear();
-								break;
-							case "Meta":
-								setTerminals((prev) =>
-									prev.map((t) =>
-										t.id === activeId
-											? {
-													...t,
-													...(event.title === undefined ? {} : { title: event.title }),
-												}
-											: t,
-									),
-								);
-								break;
-							case "Resized":
-								setTerminals((prev) =>
-									prev.map((t) => (t.id === activeId ? { ...t, cols: event.cols, rows: event.rows } : t)),
-								);
-								break;
-							case "Exited":
-								cursorRef.current = { epoch: event.epoch, seq: event.seq };
-								setTerminals((prev) =>
-									prev.map((t) =>
-										t.id === activeId ? { ...t, status: "exited", exitCode: event.exitCode } : t,
-									),
-								);
-								break;
-						}
-					},
-					onEnd: () => {
-						// Stream ended cleanly (terminal closed or sandbox revoked).
-					},
-					onError: (err) => {
-						if (cancelled) return;
-						if (err.reason === "not_found") {
-							setTerminals((prev) => prev.filter((t) => t.id !== activeId));
-							setActiveId(null);
-							setRestartedBanner(true);
-							return;
-						}
-						if (err.reason === "detached") {
-							setDetachedBanner(err.message);
-							return;
-						}
-						if (err.reason === "unsupported") {
-							setErrorMessage(err.message);
-							return;
-						}
-						// Transient network/unavailable drop: reconnect with backoff using last cursor.
-						const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
-						attempt += 1;
-						setErrorMessage("Reconnecting to terminal…");
-						retryTimer = setTimeout(() => {
-							retryTimer = null;
-							connect();
-						}, delay);
-					},
-				},
-			);
-		};
-
-		connect();
-
-		return () => {
-			cancelled = true;
-			if (retryTimer !== null) clearTimeout(retryTimer);
-			sub?.close();
-		};
-	}, [client, activeId, reconnectCount]);
+	const handleTerminalNotFound = useCallback((id: TerminalID) => {
+		setTerminals((prev) => prev.filter((t) => t.id !== id));
+		setSplitIds((prev) => prev.filter((x) => x !== id));
+		setActiveId((prev) => (prev === id ? null : prev));
+		setRestartedBanner(true);
+	}, []);
 
 	const handleSelect = (id: TerminalID) => {
-		if (id === activeId) {
-			controllerRef.current?.focus();
+		setConfirmCloseId(null);
+		setRestartedBanner(false);
+		if (splitIds.includes(id)) {
+			setActiveId(id);
+			requestAnimationFrame(() => paneHandlesRef.current.get(id)?.focus());
 			return;
 		}
-		cursorRef.current = null;
-		setRestartedBanner(false);
+		setSplitIds([id]);
 		setActiveId(id);
+		requestAnimationFrame(() => paneHandlesRef.current.get(id)?.focus());
 	};
 
-	const handleClose = async (id: TerminalID) => {
+	const executeClose = async (id: TerminalID) => {
 		if (client === null) return;
-		if (activeId === id) inputWriterRef.current?.cancel();
+		setConfirmCloseId(null);
+		paneHandlesRef.current.get(id)?.cancelInput();
 		await client.close(id);
 		const remaining = terminals.filter((t) => t.id !== id);
 		setTerminals(remaining);
-		if (activeId === id) {
-			cursorRef.current = null;
+		const nextSplits = splitIds.filter((x) => x !== id);
+		if (nextSplits.length > 0) {
+			setSplitIds(nextSplits);
+			if (activeId === id) setActiveId(nextSplits[0]!);
+		} else {
 			const next = remaining[0]?.id ?? null;
 			setActiveId(next);
-			if (next === null && spaceKey) rememberedTerminalIds.delete(spaceKey);
+			setSplitIds(next === null ? [] : [next]);
+			if (next === null) {
+				if (spaceKey) rememberedTerminalIds.delete(spaceKey);
+				shell.queue("terminal.close-dock");
+			}
 		}
+	};
+
+	const handleRequestClose = (id: TerminalID) => {
+		const targetTerm = terminals.find((t) => t.id === id);
+		if (targetTerm !== undefined && targetTerm.status === "running" && targetTerm.busy === true) {
+			setConfirmCloseId(id);
+			return;
+		}
+		void executeClose(id);
 	};
 
 	const handleClear = async () => {
 		if (client === null || activeId === null) return;
 		await client.clear(activeId);
-		controllerRef.current?.focus();
+		paneHandlesRef.current.get(activeId)?.focus();
 	};
 
 	const handleRestart = async () => {
 		if (client === null) return;
-		inputWriterRef.current?.cancel();
 		if (activeId === null) {
-			await openFreshTerminal();
+			await openFreshTerminal("tab");
 			return;
 		}
+		paneHandlesRef.current.get(activeId)?.cancelInput();
 		setBusy(true);
-		const size = controllerRef.current?.getSize();
+		const size = paneHandlesRef.current.get(activeId)?.getSize();
 		const res = await client.restart(activeId, size);
 		setBusy(false);
 		if (!res.ok) {
 			if (res.reason === "not_found") {
-				setActiveId(null);
-				setRestartedBanner(true);
+				handleTerminalNotFound(activeId);
 			} else if (res.reason === "detached") {
 				setDetachedBanner(res.message);
 			} else {
@@ -403,10 +337,53 @@ export function Terminal(_props: ViewRenderProps) {
 		}
 		setTerminals((prev) => prev.map((t) => (t.id === res.data.id ? res.data : t)));
 		setReconnectCount((c) => c + 1);
-		controllerRef.current?.focus();
+		paneHandlesRef.current.get(activeId)?.focus();
 	};
 
+	const handleLinkActivate = useCallback(
+		(hit: TerminalLinkHit) => {
+			if (hit.kind === "url") {
+				window.open(hit.target, "_blank", "noopener,noreferrer");
+				return;
+			}
+			if (!spaceKey) return;
+			const activeTerm = terminals.find((t) => t.id === activeId);
+			const baseCwd = activeTerm?.cwd ?? directory ?? "/";
+			const resolved = joinPosix(baseCwd, hit.target);
+			openFileSeq += 1;
+			registry.set(filesOpenPathAtom, { seq: openFileSeq, spaceKey, path: resolved });
+		},
+		[activeId, directory, registry, spaceKey, terminals],
+	);
+
+	const handleSendSelectionToChat = useCallback(
+		(terminalId: TerminalID, selectedText: string) => {
+			if (!sessionKey) return;
+			const info = terminals.find((t) => t.id === terminalId);
+			const label =
+				info?.title?.trim() ||
+				(info?.busy && info.process ? info.process : info?.shell.split(/[/\\]/).pop()) ||
+				"terminal";
+			const chip = addTerminalContext(registry, sessionKey, {
+				terminalId,
+				terminalLabel: label,
+				text: selectedText,
+			});
+			if (chip !== null) {
+				window.dispatchEvent(
+					new CustomEvent(DRAFT_SYNC_EVENT, {
+						detail: { key: sessionKey, focus: true },
+					}),
+				);
+			}
+		},
+		[registry, sessionKey, terminals],
+	);
+
 	const activeTerminal = terminals.find((t) => t.id === activeId) ?? null;
+	const confirmCloseTerm = confirmCloseId !== null ? (terminals.find((t) => t.id === confirmCloseId) ?? null) : null;
+	const visiblePaneIds = splitIds.length > 0 ? splitIds : activeId !== null ? [activeId] : [];
+	const canSplit = activeId !== null && visiblePaneIds.length < MAX_SPLIT_PANES;
 
 	if (mounted === undefined || client === null) {
 		return (
@@ -456,13 +433,39 @@ export function Terminal(_props: ViewRenderProps) {
 			<TerminalTabs
 				terminals={terminals}
 				activeId={activeId}
+				splitIds={visiblePaneIds}
 				busy={busy}
+				canSplit={canSplit}
 				onSelect={handleSelect}
-				onNew={() => void openFreshTerminal()}
-				onClose={(id) => void handleClose(id)}
+				onNew={() => void openFreshTerminal("tab")}
+				onSplitHorizontal={() => void openFreshTerminal("split-horizontal")}
+				onSplitVertical={() => void openFreshTerminal("split-vertical")}
+				onFind={() => {
+					if (activeId !== null) paneHandlesRef.current.get(activeId)?.openFind();
+				}}
+				onClose={handleRequestClose}
 				onClear={() => void handleClear()}
 				onRestart={() => void handleRestart()}
 			/>
+
+			{confirmCloseTerm !== null && (
+				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-destructive/10 px-3 py-1.5 text-xs">
+					<span className="flex items-center gap-1.5 text-ink">
+						<AlertCircle className="size-3.5 shrink-0 text-destructive-foreground" aria-hidden />
+						<span>
+							Process <strong>{confirmCloseTerm.process ?? "command"}</strong> is still running. Kill terminal?
+						</span>
+					</span>
+					<span className="flex shrink-0 items-center gap-1.5">
+						<Button size="sm" variant="destructive" onClick={() => void executeClose(confirmCloseTerm.id)}>
+							Kill
+						</Button>
+						<Button size="sm" variant="ghost" onClick={() => setConfirmCloseId(null)}>
+							Cancel
+						</Button>
+					</span>
+				</div>
+			)}
 
 			{restartedBanner && (
 				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-[var(--cw-desktop)] px-3 py-2 text-xs">
@@ -471,7 +474,7 @@ export function Terminal(_props: ViewRenderProps) {
 						<span>Server restarted — previous terminal session ended.</span>
 					</span>
 					<span className="flex shrink-0 items-center gap-1.5">
-						<Button size="sm" variant="secondary" disabled={busy} onClick={() => void openFreshTerminal()}>
+						<Button size="sm" variant="secondary" disabled={busy} onClick={() => void openFreshTerminal("tab")}>
 							<RotateCw className="mr-1 size-3" />
 							Restart Terminal
 						</Button>
@@ -481,6 +484,7 @@ export function Terminal(_props: ViewRenderProps) {
 							onClick={() => {
 								setRestartedBanner(false);
 								if (spaceKey) rememberedTerminalIds.delete(spaceKey);
+								shell.queue("terminal.close-dock");
 							}}
 						>
 							<X className="size-3.5" />
@@ -505,30 +509,41 @@ export function Terminal(_props: ViewRenderProps) {
 							<RotateCw className="mr-1 size-3" />
 							Restart
 						</Button>
-						<Button size="sm" variant="ghost" onClick={() => void handleClose(activeTerminal.id)}>
+						<Button size="sm" variant="ghost" onClick={() => void executeClose(activeTerminal.id)}>
 							Close
 						</Button>
 					</span>
 				</div>
 			)}
 
-			{activeId === null ? (
-				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-ink-muted select-none">
-					<TerminalIcon className="size-5" aria-hidden />
-					<span>No open terminals in this workspace.</span>
-					<Button size="sm" variant="secondary" disabled={busy} onClick={() => void openFreshTerminal()}>
-						New Terminal
-					</Button>
-				</div>
+			{visiblePaneIds.length === 0 ? (
+				<div className="min-h-0 flex-1" style={{ backgroundColor: palette.backgroundHex }} />
 			) : (
 				<div
-					ref={canvasHostRef}
-					data-terminal-surface="true"
-					data-testid="terminal-surface"
-					className="relative min-h-0 flex-1 overflow-hidden"
-					style={{ backgroundColor: palette.backgroundHex }}
-					onClick={() => controllerRef.current?.focus()}
-				/>
+					className={cn(
+						"flex min-h-0 flex-1 divide-edge/60 overflow-hidden",
+						splitDir === "horizontal" ? "flex-row divide-x" : "flex-col divide-y",
+					)}
+				>
+					{visiblePaneIds.map((termId) => (
+						<TerminalPane
+							key={termId}
+							client={client}
+							terminalId={termId}
+							palette={palette}
+							focused={termId === activeId}
+							reconnectCount={reconnectCount}
+							registerHandle={registerPaneHandle}
+							onFocus={() => setActiveId(termId)}
+							onTerminalEvent={handleTerminalEvent}
+							onTerminalNotFound={handleTerminalNotFound}
+							onTerminalDetached={setDetachedBanner}
+							onTerminalError={setErrorMessage}
+							onLinkActivate={handleLinkActivate}
+							onSendSelectionToChat={sessionKey ? (text) => handleSendSelectionToChat(termId, text) : undefined}
+						/>
+					))}
+				</div>
 			)}
 		</div>
 	);

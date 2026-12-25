@@ -119,8 +119,21 @@ export function createTerminalClient(registry: AtomRegistry.AtomRegistry, machin
 		write: (terminalId: TerminalID, data: Uint8Array): Promise<TerminalCallOutcome<void>> =>
 			runServerEffect(registry, (client) => client("terminal.write", { machineId, terminalId, data })),
 
-		resize: (terminalId: TerminalID, cols: number, rows: number): Promise<TerminalCallOutcome<void>> =>
-			runServerEffect(registry, (client) => client("terminal.resize", { machineId, terminalId, cols, rows })),
+		resize: (
+			terminalId: TerminalID,
+			cols: number,
+			rows: number,
+			viewerId?: string,
+		): Promise<TerminalCallOutcome<void>> =>
+			runServerEffect(registry, (client) =>
+				client("terminal.resize", {
+					machineId,
+					terminalId,
+					cols,
+					rows,
+					...(viewerId === undefined ? {} : { viewerId }),
+				}),
+			),
 
 		clear: (terminalId: TerminalID): Promise<TerminalCallOutcome<void>> =>
 			runServerEffect(registry, (client) => client("terminal.clear", { machineId, terminalId })),
@@ -145,6 +158,9 @@ export function createTerminalClient(registry: AtomRegistry.AtomRegistry, machin
 				readonly terminalId: TerminalID;
 				readonly afterEpoch?: number | undefined;
 				readonly afterSeq?: number | undefined;
+				readonly viewerId?: string | undefined;
+				readonly cols?: number | undefined;
+				readonly rows?: number | undefined;
 			},
 			handlers: {
 				readonly onEvent: (event: TerminalEvent) => void;
@@ -165,6 +181,9 @@ export function createTerminalClient(registry: AtomRegistry.AtomRegistry, machin
 									terminalId: input.terminalId,
 									...(input.afterEpoch === undefined ? {} : { afterEpoch: input.afterEpoch }),
 									...(input.afterSeq === undefined ? {} : { afterSeq: input.afterSeq }),
+									...(input.viewerId === undefined ? {} : { viewerId: input.viewerId }),
+									...(input.cols === undefined ? {} : { cols: input.cols }),
+									...(input.rows === undefined ? {} : { rows: input.rows }),
 								}),
 								(event) =>
 									Effect.sync(() => {

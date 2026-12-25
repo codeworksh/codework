@@ -24,6 +24,8 @@ export interface PtyHandle {
 	/** Optional kernel-level flow control for flood backpressure. */
 	readonly pause?: () => Effect.Effect<void>;
 	readonly resume?: () => Effect.Effect<void>;
+	/** Optional live foreground process probe (whether a non-shell command is running in the PTY). */
+	readonly foregroundProcess?: () => Effect.Effect<{ readonly busy: boolean; readonly name?: string | undefined }>;
 	/** Best-effort termination; closing the owning Scope also guarantees termination. */
 	readonly kill: (signal?: string) => Effect.Effect<void>;
 }

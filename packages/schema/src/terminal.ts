@@ -40,6 +40,8 @@ export const TerminalInfo = Schema.Struct({
 	rows: Schema.Int,
 	status: TerminalStatus,
 	title: optional(Schema.String),
+	busy: optional(Schema.Boolean),
+	process: optional(Schema.String),
 	exitCode: optional(Schema.Int),
 	clearEpoch: Schema.Int,
 	createdAt: Schema.Finite,
@@ -70,6 +72,8 @@ export const TerminalEvent = Schema.Union([
 		_tag: Schema.Literal("Meta"),
 		title: optional(Schema.String),
 		cwd: optional(Schema.String),
+		busy: optional(Schema.Boolean),
+		process: optional(Schema.String),
 	}),
 	Schema.Struct({
 		_tag: Schema.Literal("Resized"),

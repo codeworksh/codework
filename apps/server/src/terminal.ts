@@ -197,6 +197,9 @@ export const attach = (
 		readonly terminalId: TerminalID;
 		readonly afterEpoch?: number | undefined;
 		readonly afterSeq?: number | undefined;
+		readonly viewerId?: string | undefined;
+		readonly cols?: number | undefined;
+		readonly rows?: number | undefined;
 	},
 	machine: Effect.Effect<typeof Client.Service, CodeworkUnavailable>,
 ): Stream.Stream<TerminalEvent, CodeworkUnavailable | TerminalError, SqlClient.SqlClient> =>
@@ -209,6 +212,9 @@ export const attach = (
 					terminalId: input.terminalId,
 					...(input.afterEpoch === undefined ? {} : { afterEpoch: input.afterEpoch }),
 					...(input.afterSeq === undefined ? {} : { afterSeq: input.afterSeq }),
+					...(input.viewerId === undefined ? {} : { viewerId: input.viewerId }),
+					...(input.cols === undefined ? {} : { cols: input.cols }),
+					...(input.rows === undefined ? {} : { rows: input.rows }),
 				}).pipe(
 					Stream.map((event) => ({ event })),
 					Stream.catch((error) => Stream.succeed({ failed: mapHostError(error) })),
@@ -233,12 +239,24 @@ export const write = Effect.fn("Terminal.write")(function* (
 });
 
 export const resize = Effect.fn("Terminal.resize")(function* (
-	input: { readonly machineId: string; readonly terminalId: TerminalID; readonly cols: number; readonly rows: number },
+	input: {
+		readonly machineId: string;
+		readonly terminalId: TerminalID;
+		readonly cols: number;
+		readonly rows: number;
+		readonly viewerId?: string | undefined;
+	},
 	machine: Effect.Effect<typeof Client.Service, CodeworkUnavailable>,
 ) {
 	return yield* callTerminal(
 		input.machineId,
-		(rpc) => rpc("terminal.resize", { terminalId: input.terminalId, cols: input.cols, rows: input.rows }),
+		(rpc) =>
+			rpc("terminal.resize", {
+				terminalId: input.terminalId,
+				cols: input.cols,
+				rows: input.rows,
+				...(input.viewerId === undefined ? {} : { viewerId: input.viewerId }),
+			}),
 		machine,
 		{ timeout: "15 seconds" },
 	);

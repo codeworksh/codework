@@ -1,17 +1,18 @@
 import { isMac } from "@codeworksh/widget/view";
 import {
-	CELL_WIDE,
 	loadVt,
-	STYLE_FLAG,
-	type RgbColor,
 	type VtEngine,
+	type VtFrame,
 	type VtRenderState,
+	type VtSearchResult,
 	type VtTerminal,
 } from "@codeworksh/vt";
 import wasmUrl from "@codeworksh/vt/wasm?url";
 
 import { observeIntersection, observeResize } from "../../lib/observers";
+import { findTerminalLinkAt, type TerminalLinkHit } from "./links";
 import type { TerminalSkinPalette } from "./palette";
+import { type CellRange, ensureNerdFontLoaded, renderVtFrame, withNerdFontFallback } from "./renderer";
 
 const FONT_FAMILY = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
 const FONT_SIZE = 13;
@@ -19,8 +20,16 @@ const LINE_HEIGHT_MULT = 1.38;
 const PADDING_X = 10;
 const PADDING_Y = 8;
 const CURSOR_BLINK_MS = 530;
+const MULTI_CLICK_MS = 420;
+const MULTI_CLICK_DIST_PX = 6;
+const SCROLLBAR_MIN_THUMB_PX = 24;
+const AUTOSCROLL_INTERVAL_MS = 45;
+const AUTOSCROLL_RAMP_PX = 50;
+const AUTOSCROLL_MAX_ROWS = 15;
+const MAX_PRESERVED_SELECTION_CHARS = 8_000;
 
 let cachedEngine: Promise<VtEngine> | undefined;
+let cachedLayoutMap: ReadonlyMap<string, string> | undefined;
 
 function loadWebVt(): Promise<VtEngine> {
 	if (cachedEngine === undefined) {
@@ -34,7 +43,19 @@ function loadWebVt(): Promise<VtEngine> {
 	return cachedEngine;
 }
 
-const rgbCss = (c: RgbColor): string => `rgb(${c.r},${c.g},${c.b})`;
+function loadKeyboardLayoutMap(): void {
+	if (cachedLayoutMap !== undefined || typeof navigator === "undefined") return;
+	const kb = (
+		navigator as unknown as { readonly keyboard?: { readonly getLayoutMap?: () => Promise<Map<string, string>> } }
+	).keyboard;
+	if (typeof kb?.getLayoutMap !== "function") return;
+	void kb
+		.getLayoutMap()
+		.then((map) => {
+			cachedLayoutMap = map;
+		})
+		.catch(() => undefined);
+}
 
 export interface TerminalCanvasOptions {
 	readonly container: HTMLElement;
@@ -42,26 +63,35 @@ export interface TerminalCanvasOptions {
 	readonly onInput: (bytes: Uint8Array) => void;
 	readonly onResize: (cols: number, rows: number) => void;
 	readonly onReady?: ((size: { readonly cols: number; readonly rows: number }) => void) | undefined;
+	readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
+	readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
+	readonly onFindOpen?: (() => void) | undefined;
 }
 
 /**
- * Imperative Canvas 2D terminal surface backed by client-side `libghostty-vt` WASM.
+ * Imperative Canvas 2D terminal surface backed by an isolated per-terminal `libghostty-vt` WASM instance.
  *
- * Keeps all per-frame VT rendering, dirty-row repaints, focus/IME, selection, and resize math
- * outside React state so high-throughput output never triggers React re-renders.
+ * Keeps all per-frame VT rendering, dirty-row repaints, scrollbar, wheel accumulation, multi-click
+ * selection, edge autoscroll, link hovering, focus reporting, and resize math outside React state.
  */
 export class TerminalCanvasController {
 	private readonly container: HTMLElement;
 	private readonly canvas: HTMLCanvasElement;
 	private readonly ctx: CanvasRenderingContext2D;
 	private readonly input: HTMLTextAreaElement;
+	private readonly scrollTrack: HTMLDivElement;
+	private readonly scrollThumb: HTMLDivElement;
 	private readonly onInput: (bytes: Uint8Array) => void;
 	private readonly onResize: (cols: number, rows: number) => void;
+	private readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
+	private readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
+	private readonly onFindOpen?: (() => void) | undefined;
 	private readonly reducedMotion: MediaQueryList | null;
 
 	private palette: TerminalSkinPalette;
 	private vt: VtTerminal | null = null;
 	private renderState: VtRenderState | null = null;
+	private lastFrame: VtFrame | null = null;
 	private disposed = false;
 
 	private cellWidth = 8;
@@ -83,9 +113,18 @@ export class TerminalCanvasController {
 	private forceFullPaint = true;
 
 	private pendingChunks: Array<Uint8Array> = [];
+	private wheelRemainder = 0;
 	private selecting = false;
 	private selAnchor: { col: number; row: number } | null = null;
+	private lastClick: { count: number; time: number; x: number; y: number } | null = null;
+	private lastSelectedText = "";
+	private autoscrollTimer: ReturnType<typeof setInterval> | null = null;
+	private dragClientX = 0;
+	private dragClientY = 0;
 	private anyMouseDown = false;
+	private scrollDragging = false;
+	private scrollDragOffsetY = 0;
+	private hoveredLink: TerminalLinkHit | null = null;
 	private cleanups: Array<() => void> = [];
 
 	constructor(options: TerminalCanvasOptions) {
@@ -93,6 +132,9 @@ export class TerminalCanvasController {
 		this.palette = options.palette;
 		this.onInput = options.onInput;
 		this.onResize = options.onResize;
+		this.onSelectionChange = options.onSelectionChange;
+		this.onLinkActivate = options.onLinkActivate;
+		this.onFindOpen = options.onFindOpen;
 		this.reducedMotion =
 			typeof window !== "undefined" && typeof window.matchMedia === "function"
 				? window.matchMedia("(prefers-reduced-motion: reduce)")
@@ -118,12 +160,31 @@ export class TerminalCanvasController {
 		this.input.className =
 			"pointer-events-none absolute top-0 left-0 h-px w-px resize-none border-0 bg-transparent p-0 opacity-0 outline-none";
 
-		this.container.replaceChildren(this.canvas, this.input);
+		// Thin overlay scrollbar driven directly by `vt.getScrollbar()` (zero React re-renders).
+		this.scrollTrack = document.createElement("div");
+		this.scrollTrack.className =
+			"absolute top-1 right-1 bottom-1 z-10 w-2.5 cursor-pointer select-none opacity-0 transition-opacity hover:opacity-100";
+		this.scrollTrack.style.display = "none";
+
+		this.scrollThumb = document.createElement("div");
+		this.scrollThumb.className = "w-1.5 ml-auto rounded-full bg-ink/35 hover:bg-ink/55";
+		this.scrollThumb.style.position = "absolute";
+		this.scrollThumb.style.right = "0";
+		this.scrollTrack.appendChild(this.scrollThumb);
+
+		this.container.replaceChildren(this.canvas, this.input, this.scrollTrack);
 		this.container.style.backgroundColor = this.palette.backgroundHex;
 
+		loadKeyboardLayoutMap();
 		this.measureFont();
 		this.syncGeometry(false);
 		this.bindEvents();
+
+		void ensureNerdFontLoaded().then((loaded) => {
+			if (!loaded || this.disposed) return;
+			this.forceFullPaint = true;
+			this.schedulePaint();
+		});
 
 		void loadWebVt().then((engine) => {
 			if (this.disposed) return;
@@ -168,7 +229,16 @@ export class TerminalCanvasController {
 			this.pendingChunks.push(bytes);
 			return;
 		}
+		// Preserve user selection across output unless incoming output actually mutates it.
+		const priorSel =
+			this.lastSelectedText.length > 0 && this.lastSelectedText.length <= MAX_PRESERVED_SELECTION_CHARS
+				? this.vt.getSelectedText()
+				: "";
 		this.vt.write(bytes);
+		if (priorSel.length > 0 && this.vt.getSelectedText() !== priorSel) {
+			this.vt.clearSelection();
+			this.notifySelection("");
+		}
 		this.schedulePaint();
 	}
 
@@ -186,11 +256,11 @@ export class TerminalCanvasController {
 			this.vt.resize(targetCols, targetRows, this.cellWidth, this.cellHeight);
 		}
 		if (bytes.byteLength > 0) this.vt.write(bytes);
-		// Re-align to local viewport size if different from host snapshot dimensions.
 		if (this.cols !== this.vt.cols || this.rows !== this.vt.rows) {
 			this.vt.resize(this.cols, this.rows, this.cellWidth, this.cellHeight);
 			this.onResize(this.cols, this.rows);
 		}
+		this.notifySelection("");
 		this.forceFullPaint = true;
 		this.schedulePaint();
 	}
@@ -199,6 +269,34 @@ export class TerminalCanvasController {
 		if (this.disposed) return;
 		this.pendingChunks = [];
 		this.vt?.clear();
+		this.notifySelection("");
+		this.forceFullPaint = true;
+		this.schedulePaint();
+	}
+
+	search(needle: string, direction: "next" | "prev" = "next"): VtSearchResult {
+		if (this.disposed || this.vt === null) return { total: 0, selectedIndex: null };
+		const result = this.vt.search(needle, direction);
+		this.forceFullPaint = true;
+		this.schedulePaint();
+		return result;
+	}
+
+	clearSearch(): void {
+		if (this.disposed || this.vt === null) return;
+		this.vt.clearSearch();
+		this.forceFullPaint = true;
+		this.schedulePaint();
+	}
+
+	getSelectedText(): string {
+		return this.vt?.getSelectedText() ?? "";
+	}
+
+	clearSelection(): void {
+		if (this.vt === null) return;
+		this.vt.clearSelection();
+		this.notifySelection("");
 		this.forceFullPaint = true;
 		this.schedulePaint();
 	}
@@ -213,6 +311,7 @@ export class TerminalCanvasController {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.stopBlink();
+		this.stopAutoscroll();
 		if (this.rafId !== null) {
 			cancelAnimationFrame(this.rafId);
 			this.rafId = null;
@@ -227,12 +326,20 @@ export class TerminalCanvasController {
 		this.renderState = null;
 		this.vt?.dispose();
 		this.vt = null;
+		this.lastFrame = null;
 		this.container.replaceChildren();
+	}
+
+	private notifySelection(next: string): void {
+		if (next === this.lastSelectedText) return;
+		this.lastSelectedText = next;
+		this.onSelectionChange?.(next);
 	}
 
 	private resolvedFontFamily(): string {
 		const computed = getComputedStyle(this.container).getPropertyValue("--font-mono").trim();
-		return computed.length > 0 && !computed.includes("var(") ? computed : FONT_FAMILY;
+		const base = computed.length > 0 && !computed.includes("var(") ? computed : FONT_FAMILY;
+		return withNerdFontFallback(base);
 	}
 
 	private measureFont(): void {
@@ -284,8 +391,6 @@ export class TerminalCanvasController {
 			}
 		}
 
-		// Repaint synchronously inside ResizeObserver so canvas backing-store resize and redraw
-		// happen in the same compositor frame (zero blank/black flash while dragging splits).
 		if (sizeChanged && this.renderState !== null && this.visible && !document.hidden) {
 			if (this.rafId !== null) {
 				cancelAnimationFrame(this.rafId);
@@ -297,10 +402,10 @@ export class TerminalCanvasController {
 		}
 	}
 
-	private cellFromEvent(event: MouseEvent): { col: number; row: number; x: number; y: number } {
+	private cellFromClient(clientX: number, clientY: number): { col: number; row: number; x: number; y: number } {
 		const rect = this.canvas.getBoundingClientRect();
-		const x = Math.max(0, event.clientX - rect.left - PADDING_X);
-		const y = Math.max(0, event.clientY - rect.top - PADDING_Y);
+		const x = Math.max(0, clientX - rect.left - PADDING_X);
+		const y = Math.max(0, clientY - rect.top - PADDING_Y);
 		const col = Math.max(0, Math.min(this.cols - 1, Math.floor(x / this.cellWidth)));
 		const row = Math.max(0, Math.min(this.rows - 1, Math.floor(y / this.cellHeight)));
 		return { col, row, x, y };
@@ -343,6 +448,82 @@ export class TerminalCanvasController {
 			clearInterval(this.blinkTimer);
 			this.blinkTimer = null;
 		}
+	}
+
+	private updateScrollbar(): void {
+		if (this.vt === null) return;
+		const sb = this.vt.getScrollbar();
+		const maxOffset = Math.max(0, sb.total - sb.len);
+		if (maxOffset === 0 || sb.len <= 0) {
+			this.scrollTrack.style.display = "none";
+			return;
+		}
+		this.scrollTrack.style.display = "block";
+		const trackHeight = this.scrollTrack.clientHeight || Math.max(1, this.container.clientHeight - 8);
+		const thumbHeight = Math.min(trackHeight, Math.max(SCROLLBAR_MIN_THUMB_PX, (trackHeight * sb.len) / sb.total));
+		const travel = Math.max(0, trackHeight - thumbHeight);
+		const thumbTop = travel * (Math.min(sb.offset, maxOffset) / maxOffset);
+		this.scrollThumb.style.height = `${Math.round(thumbHeight)}px`;
+		this.scrollThumb.style.transform = `translateY(${Math.round(thumbTop)}px)`;
+		this.scrollTrack.style.opacity = sb.offset < maxOffset || this.scrollDragging ? "0.9" : "";
+	}
+
+	private startAutoscroll(): void {
+		if (this.autoscrollTimer !== null) return;
+		this.autoscrollTimer = setInterval(() => {
+			if (!this.selecting || this.selAnchor === null || this.vt === null) {
+				this.stopAutoscroll();
+				return;
+			}
+			const rect = this.canvas.getBoundingClientRect();
+			const dist =
+				this.dragClientY < rect.top
+					? this.dragClientY - rect.top
+					: this.dragClientY > rect.bottom
+						? this.dragClientY - rect.bottom
+						: 0;
+			if (dist === 0) return;
+			const ramp = Math.max(-1, Math.min(1, dist / AUTOSCROLL_RAMP_PX));
+			const rows = Math.sign(ramp) + Math.round(ramp * (AUTOSCROLL_MAX_ROWS - 1));
+			this.vt.scrollViewport({ tag: "delta", delta: rows });
+			const pos = this.cellFromClient(this.dragClientX, this.dragClientY);
+			this.vt.selectRange(this.selAnchor.col, this.selAnchor.row, pos.col, pos.row);
+			this.notifySelection(this.vt.getSelectedText());
+			this.forceFullPaint = true;
+			this.schedulePaint();
+		}, AUTOSCROLL_INTERVAL_MS);
+	}
+
+	private stopAutoscroll(): void {
+		if (this.autoscrollTimer !== null) {
+			clearInterval(this.autoscrollTimer);
+			this.autoscrollTimer = null;
+		}
+	}
+
+	private updateHoveredLink(event: MouseEvent): void {
+		const modHeld = isMac ? event.metaKey : event.ctrlKey;
+		if (!modHeld || this.vt === null || this.lastFrame === null) {
+			if (this.hoveredLink !== null) {
+				this.hoveredLink = null;
+				this.canvas.style.cursor = "";
+				this.forceFullPaint = true;
+				this.schedulePaint();
+			}
+			return;
+		}
+		const pos = this.cellFromClient(event.clientX, event.clientY);
+		const osc8 = this.vt.hyperlinkAt(pos.col, pos.row);
+		const hit = findTerminalLinkAt(this.lastFrame.lines, pos.col, pos.row, osc8);
+		const same =
+			hit?.target === this.hoveredLink?.target &&
+			hit?.range.start.row === this.hoveredLink?.range.start.row &&
+			hit?.range.start.col === this.hoveredLink?.range.start.col;
+		if (same) return;
+		this.hoveredLink = hit;
+		this.canvas.style.cursor = hit !== null ? "pointer" : "";
+		this.forceFullPaint = true;
+		this.schedulePaint();
 	}
 
 	private bindEvents(): void {
@@ -389,6 +570,10 @@ export class TerminalCanvasController {
 			this.focused = true;
 			this.cursorBlinkOn = true;
 			this.updateBlink();
+			if (this.vt !== null) {
+				const report = this.vt.encodeFocus(true);
+				if (report.byteLength > 0) this.onInput(report);
+			}
 			this.forceFullPaint = true;
 			this.schedulePaint();
 		});
@@ -396,6 +581,10 @@ export class TerminalCanvasController {
 			this.focused = false;
 			this.stopBlink();
 			this.cursorBlinkOn = true;
+			if (this.vt !== null) {
+				const report = this.vt.encodeFocus(false);
+				if (report.byteLength > 0) this.onInput(report);
+			}
 			this.forceFullPaint = true;
 			this.schedulePaint();
 		});
@@ -411,7 +600,6 @@ export class TerminalCanvasController {
 
 		on(this.input, "input", () => {
 			if (this.input.value.length === 0) return;
-			// Non-IME fallback for mobile/autofill input events.
 			const text = this.input.value;
 			this.input.value = "";
 			this.resetBlink();
@@ -425,7 +613,18 @@ export class TerminalCanvasController {
 		});
 
 		on(this.input, "keydown", (event) => {
-			if (event.isComposing || event.keyCode === 229 || this.vt === null) return;
+			if (event.isComposing || event.keyCode === 229 || event.key === "Process" || this.vt === null) return;
+
+			// Find shortcut: Cmd+F on macOS, Ctrl+Shift+F on Linux/Windows.
+			const isFind = isMac
+				? event.metaKey && !event.ctrlKey && !event.altKey && event.code === "KeyF"
+				: event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && event.code === "KeyF";
+			if (isFind && this.onFindOpen !== undefined) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.onFindOpen();
+				return;
+			}
 
 			// Copy shortcut: Cmd+C on macOS, Ctrl+Shift+C on Linux/Windows.
 			const isCopy = isMac
@@ -437,6 +636,7 @@ export class TerminalCanvasController {
 					event.preventDefault();
 					void navigator.clipboard?.writeText(selected).catch(() => undefined);
 					this.vt.clearSelection();
+					this.notifySelection("");
 					this.forceFullPaint = true;
 					this.schedulePaint();
 				}
@@ -448,6 +648,17 @@ export class TerminalCanvasController {
 				? event.metaKey && !event.ctrlKey && !event.altKey && event.code === "KeyV"
 				: event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && event.code === "KeyV";
 			if (isPaste) return;
+
+			// Select all: Cmd+A on macOS
+			if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === "KeyA") {
+				event.preventDefault();
+				if (this.vt.selectAll()) {
+					this.notifySelection(this.vt.getSelectedText());
+					this.forceFullPaint = true;
+					this.schedulePaint();
+				}
+				return;
+			}
 
 			// Local scrollback navigation via Shift+PageUp/PageDown/Home/End.
 			if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -481,6 +692,16 @@ export class TerminalCanvasController {
 				}
 			}
 
+			// AltGraph international text (European keyboards): send UTF-8 text directly.
+			if (event.getModifierState("AltGraph") && event.key.length === 1) {
+				event.preventDefault();
+				event.stopPropagation();
+				this.vt.scrollViewport({ tag: "bottom" });
+				this.resetBlink();
+				this.onInput(new TextEncoder().encode(event.key));
+				return;
+			}
+
 			// Ignore bare modifier keys and macOS Cmd shortcuts not handled above.
 			if (
 				event.key === "Shift" ||
@@ -500,22 +721,63 @@ export class TerminalCanvasController {
 				shiftKey: event.shiftKey,
 				altKey: event.altKey,
 				metaKey: event.metaKey,
+				isMac,
+				layoutKey: cachedLayoutMap?.get(event.code),
 			});
 			if (encoded.byteLength > 0) {
 				event.preventDefault();
 				event.stopPropagation();
 				this.vt.scrollViewport({ tag: "bottom" });
 				this.vt.clearSelection();
+				this.notifySelection("");
 				this.resetBlink();
 				this.onInput(encoded);
+			}
+		});
+
+		// Scrollbar click & drag
+		on(this.scrollTrack, "mousedown", (event) => {
+			if (this.vt === null || event.button !== 0) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const sb = this.vt.getScrollbar();
+			const maxOffset = Math.max(0, sb.total - sb.len);
+			if (maxOffset === 0) return;
+			const trackRect = this.scrollTrack.getBoundingClientRect();
+			const thumbRect = this.scrollThumb.getBoundingClientRect();
+			this.scrollDragging = true;
+			if (event.clientY >= thumbRect.top && event.clientY <= thumbRect.bottom) {
+				this.scrollDragOffsetY = event.clientY - thumbRect.top;
+			} else {
+				this.scrollDragOffsetY = thumbRect.height / 2;
+				const travel = Math.max(1, trackRect.height - thumbRect.height);
+				const top = Math.max(0, Math.min(event.clientY - trackRect.top - this.scrollDragOffsetY, travel));
+				this.vt.scrollViewport({ tag: "row", row: Math.round((top / travel) * maxOffset) });
+				this.forceFullPaint = true;
+				this.schedulePaint();
 			}
 		});
 
 		on(this.canvas, "mousedown", (event) => {
 			this.focus();
 			if (this.vt === null) return;
-			const pos = this.cellFromEvent(event);
-			if (this.vt.isMouseTracking() && !event.shiftKey) {
+			// Ignore macOS Ctrl-click (context menu).
+			if (event.button === 0 && isMac && event.ctrlKey) return;
+			const pos = this.cellFromClient(event.clientX, event.clientY);
+
+			// Cmd/Ctrl-click link activation
+			if (event.button === 0 && (isMac ? event.metaKey : event.ctrlKey) && this.onLinkActivate !== undefined) {
+				const osc8 = this.vt.hyperlinkAt(pos.col, pos.row);
+				const hit =
+					this.lastFrame !== null ? findTerminalLinkAt(this.lastFrame.lines, pos.col, pos.row, osc8) : null;
+				if (hit !== null) {
+					event.preventDefault();
+					this.onLinkActivate(hit);
+					return;
+				}
+			}
+
+			if (this.vt.isMouseTracking() && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
 				event.preventDefault();
 				this.anyMouseDown = true;
 				const button =
@@ -538,10 +800,43 @@ export class TerminalCanvasController {
 				if (bytes.byteLength > 0) this.onInput(bytes);
 				return;
 			}
+
 			if (event.button === 0) {
+				event.preventDefault();
+				const now = event.timeStamp;
+				const prev = this.lastClick;
+				const repeats =
+					prev !== null &&
+					now - prev.time <= MULTI_CLICK_MS &&
+					Math.hypot(event.clientX - prev.x, event.clientY - prev.y) <= MULTI_CLICK_DIST_PX;
+				const count = repeats ? (prev.count >= 3 ? 1 : prev.count + 1) : 1;
+				this.lastClick = { count, time: now, x: event.clientX, y: event.clientY };
+
+				if (count === 2) {
+					this.selecting = false;
+					this.selAnchor = null;
+					this.vt.selectWord(pos.col, pos.row);
+					this.notifySelection(this.vt.getSelectedText());
+					this.forceFullPaint = true;
+					this.schedulePaint();
+					return;
+				}
+				if (count === 3) {
+					this.selecting = false;
+					this.selAnchor = null;
+					this.vt.selectLine(pos.col, pos.row);
+					this.notifySelection(this.vt.getSelectedText());
+					this.forceFullPaint = true;
+					this.schedulePaint();
+					return;
+				}
+
 				this.selecting = true;
 				this.selAnchor = { col: pos.col, row: pos.row };
+				this.dragClientX = event.clientX;
+				this.dragClientY = event.clientY;
 				this.vt.clearSelection();
+				this.notifySelection("");
 				this.forceFullPaint = true;
 				this.schedulePaint();
 			}
@@ -549,11 +844,41 @@ export class TerminalCanvasController {
 
 		const onMouseMove = (event: MouseEvent) => {
 			if (this.vt === null) return;
-			const pos = this.cellFromEvent(event);
-			if (this.anyMouseDown && this.vt.isMouseTracking() && !event.shiftKey) {
+			if (this.scrollDragging) {
+				const sb = this.vt.getScrollbar();
+				const maxOffset = Math.max(0, sb.total - sb.len);
+				if (maxOffset > 0) {
+					const trackRect = this.scrollTrack.getBoundingClientRect();
+					const thumbHeight = this.scrollThumb.getBoundingClientRect().height;
+					const travel = Math.max(1, trackRect.height - thumbHeight);
+					const top = Math.max(0, Math.min(event.clientY - trackRect.top - this.scrollDragOffsetY, travel));
+					this.vt.scrollViewport({ tag: "row", row: Math.round((top / travel) * maxOffset) });
+					this.forceFullPaint = true;
+					this.schedulePaint();
+				}
+				return;
+			}
+			if (this.selecting && this.selAnchor !== null) {
+				this.dragClientX = event.clientX;
+				this.dragClientY = event.clientY;
+				const rect = this.canvas.getBoundingClientRect();
+				if (event.clientY < rect.top || event.clientY > rect.bottom) {
+					this.startAutoscroll();
+				} else {
+					this.stopAutoscroll();
+				}
+				const pos = this.cellFromClient(event.clientX, event.clientY);
+				this.vt.selectRange(this.selAnchor.col, this.selAnchor.row, pos.col, pos.row);
+				this.notifySelection(this.vt.getSelectedText());
+				this.forceFullPaint = true;
+				this.schedulePaint();
+				return;
+			}
+			if (this.vt.isMouseTracking() && !event.shiftKey) {
+				const pos = this.cellFromClient(event.clientX, event.clientY);
 				const bytes = this.vt.encodeMouse({
 					action: "motion",
-					button: "left",
+					button: this.anyMouseDown ? "left" : "none",
 					x: pos.x,
 					y: pos.y,
 					screenWidth: this.cols * this.cellWidth,
@@ -564,51 +889,56 @@ export class TerminalCanvasController {
 					shiftKey: event.shiftKey,
 					altKey: event.altKey,
 					metaKey: event.metaKey,
-					anyButtonPressed: true,
+					anyButtonPressed: this.anyMouseDown,
 				});
 				if (bytes.byteLength > 0) this.onInput(bytes);
 				return;
 			}
-			if (this.selecting && this.selAnchor !== null) {
-				this.vt.selectRange(this.selAnchor.col, this.selAnchor.row, pos.col, pos.row);
-				this.forceFullPaint = true;
-				this.schedulePaint();
-			}
+			this.updateHoveredLink(event);
 		};
+		window.addEventListener("mousemove", onMouseMove);
+		this.cleanups.push(() => window.removeEventListener("mousemove", onMouseMove));
 
 		const onMouseUp = (event: MouseEvent) => {
-			if (this.vt === null) return;
-			if (this.anyMouseDown) {
-				this.anyMouseDown = false;
-				const pos = this.cellFromEvent(event);
-				const button =
-					event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : "none";
-				const bytes = this.vt.encodeMouse({
-					action: "release",
-					button,
-					x: pos.x,
-					y: pos.y,
-					screenWidth: this.cols * this.cellWidth,
-					screenHeight: this.rows * this.cellHeight,
-					cellWidth: this.cellWidth,
-					cellHeight: this.cellHeight,
-					ctrlKey: event.ctrlKey,
-					shiftKey: event.shiftKey,
-					altKey: event.altKey,
-					metaKey: event.metaKey,
-					anyButtonPressed: false,
-				});
-				if (bytes.byteLength > 0) this.onInput(bytes);
+			if (this.scrollDragging) {
+				this.scrollDragging = false;
+				this.updateScrollbar();
+				return;
 			}
-			this.selecting = false;
+			if (this.selecting) {
+				this.selecting = false;
+				this.selAnchor = null;
+				this.stopAutoscroll();
+				if (this.vt !== null) this.notifySelection(this.vt.getSelectedText());
+				return;
+			}
+			if (this.anyMouseDown && this.vt !== null) {
+				this.anyMouseDown = false;
+				if (this.vt.isMouseTracking()) {
+					const pos = this.cellFromClient(event.clientX, event.clientY);
+					const button =
+						event.button === 0 ? "left" : event.button === 1 ? "middle" : event.button === 2 ? "right" : "none";
+					const bytes = this.vt.encodeMouse({
+						action: "release",
+						button,
+						x: pos.x,
+						y: pos.y,
+						screenWidth: this.cols * this.cellWidth,
+						screenHeight: this.rows * this.cellHeight,
+						cellWidth: this.cellWidth,
+						cellHeight: this.cellHeight,
+						ctrlKey: event.ctrlKey,
+						shiftKey: event.shiftKey,
+						altKey: event.altKey,
+						metaKey: event.metaKey,
+						anyButtonPressed: false,
+					});
+					if (bytes.byteLength > 0) this.onInput(bytes);
+				}
+			}
 		};
-
-		window.addEventListener("mousemove", onMouseMove);
 		window.addEventListener("mouseup", onMouseUp);
-		this.cleanups.push(() => {
-			window.removeEventListener("mousemove", onMouseMove);
-			window.removeEventListener("mouseup", onMouseUp);
-		});
+		this.cleanups.push(() => window.removeEventListener("mouseup", onMouseUp));
 
 		on(
 			this.canvas,
@@ -616,12 +946,11 @@ export class TerminalCanvasController {
 			(event) => {
 				if (this.vt === null) return;
 				event.preventDefault();
-				const lines = Math.sign(event.deltaY) * Math.max(1, Math.round(Math.abs(event.deltaY) / 40));
 				if (this.vt.isMouseTracking() && !event.shiftKey) {
-					const pos = this.cellFromEvent(event);
+					const pos = this.cellFromClient(event.clientX, event.clientY);
 					const bytes = this.vt.encodeMouse({
 						action: "press",
-						button: lines < 0 ? "wheelUp" : "wheelDown",
+						button: event.deltaY < 0 ? "wheelUp" : "wheelDown",
 						x: pos.x,
 						y: pos.y,
 						screenWidth: this.cols * this.cellWidth,
@@ -636,7 +965,28 @@ export class TerminalCanvasController {
 					if (bytes.byteLength > 0) this.onInput(bytes);
 					return;
 				}
-				this.vt.scrollViewport({ tag: "delta", delta: lines });
+
+				// Accumulate fractional trackpad wheel pixels for buttery scrolling.
+				const pixels =
+					event.deltaMode === 1
+						? event.deltaY * this.cellHeight
+						: event.deltaMode === 2
+							? event.deltaY * this.rows * this.cellHeight
+							: event.deltaY;
+				const total = this.wheelRemainder + pixels / this.cellHeight;
+				const deltaRows = Math.trunc(total);
+				this.wheelRemainder = total - deltaRows;
+				if (deltaRows === 0) return;
+
+				// Alternate screen without mouse tracking (less, man, htop, vim): translate wheel into Up/Down arrows.
+				if (this.vt.isAlternateScreen()) {
+					const appCursor = this.vt.isApplicationCursor();
+					const seq = deltaRows < 0 ? (appCursor ? "\x1bOA" : "\x1b[A") : appCursor ? "\x1bOB" : "\x1b[B";
+					this.onInput(new TextEncoder().encode(seq.repeat(Math.min(10, Math.abs(deltaRows)))));
+					return;
+				}
+
+				this.vt.scrollViewport({ tag: "delta", delta: deltaRows });
 				this.forceFullPaint = true;
 				this.schedulePaint();
 			},
@@ -645,8 +995,7 @@ export class TerminalCanvasController {
 	}
 
 	private schedulePaint(): void {
-		if (this.disposed || !this.visible || document.hidden) return;
-		if (this.rafId !== null) return;
+		if (this.disposed || this.rafId !== null || !this.visible || document.hidden) return;
 		this.rafId = requestAnimationFrame(() => {
 			this.rafId = null;
 			this.paint();
@@ -665,104 +1014,31 @@ export class TerminalCanvasController {
 		const full = this.forceFullPaint || frame.dirty === "full";
 		if (!full && frame.dirty === "none") return;
 		this.forceFullPaint = false;
+		this.lastFrame = frame;
 
-		const ctx = this.ctx;
-		const dpr = this.dpr;
-		const cw = this.cellWidth;
-		const ch = this.cellHeight;
-		const family = this.resolvedFontFamily();
-		const bgCss = rgbCss(frame.background);
-		const fgCss = rgbCss(frame.foreground);
 		const cursorRow = frame.cursor.visible && frame.cursor.inViewport ? frame.cursor.y : null;
-
-		ctx.save();
-		ctx.scale(dpr, dpr);
-		ctx.textBaseline = "alphabetic";
-
-		if (full) {
-			ctx.fillStyle = bgCss;
-			ctx.fillRect(0, 0, this.canvas.width / dpr, this.canvas.height / dpr);
-		}
-
-		for (const row of frame.lines) {
-			if (!full && !row.dirty) continue;
-			const yTop = PADDING_Y + row.y * ch;
-			ctx.fillStyle = bgCss;
-			ctx.fillRect(0, yTop, this.canvas.width / dpr, ch);
-
-			for (const cell of row.cells) {
-				if (cell.wide === CELL_WIDE.SPACER_TAIL) continue;
-				const span = cell.wide === CELL_WIDE.WIDE ? 2 : 1;
-				const xLeft = PADDING_X + cell.col * cw;
-				const width = span * cw;
-				const inverse = (cell.flags & STYLE_FLAG.INVERSE) !== 0;
-
-				let fg = cell.fg !== null ? rgbCss(cell.fg) : fgCss;
-				let bg = cell.bg !== null ? rgbCss(cell.bg) : null;
-				if (inverse) {
-					const origFg = fg;
-					fg = bg ?? bgCss;
-					bg = origFg;
-				}
-
-				if (bg !== null) {
-					ctx.fillStyle = bg;
-					ctx.fillRect(xLeft, yTop, Math.ceil(width), ch);
-				}
-
-				if (cell.selected) {
-					ctx.fillStyle = this.palette.selectionRgba;
-					ctx.fillRect(xLeft, yTop, Math.ceil(width), ch);
-				}
-
-				const invisible = (cell.flags & STYLE_FLAG.INVISIBLE) !== 0;
-				if (!invisible && cell.text.length > 0 && cell.text !== " ") {
-					const bold = (cell.flags & STYLE_FLAG.BOLD) !== 0;
-					const italic = (cell.flags & STYLE_FLAG.ITALIC) !== 0;
-					const faint = (cell.flags & STYLE_FLAG.FAINT) !== 0;
-					ctx.font = `${italic ? "italic " : ""}${bold ? "600 " : ""}${FONT_SIZE}px ${family}`;
-					ctx.fillStyle = fg;
-					if (faint) ctx.globalAlpha = 0.55;
-					ctx.fillText(cell.text, xLeft, yTop + this.baselineOffset);
-					if (faint) ctx.globalAlpha = 1;
-				}
-
-				if (cell.underline > 0) {
-					ctx.fillStyle = fg;
-					ctx.fillRect(xLeft, yTop + ch - 2, width, 1);
-				}
-				if ((cell.flags & STYLE_FLAG.STRIKETHROUGH) !== 0) {
-					ctx.fillStyle = fg;
-					ctx.fillRect(xLeft, yTop + Math.round(ch * 0.52), width, 1);
-				}
-			}
-		}
-
-		// Cursor: blinks at 530ms while focused (unless reduced motion), stays hollow when unfocused.
-		const cursor = frame.cursor;
-		const showCursor = cursor.visible && cursor.inViewport && (!this.focused || this.cursorBlinkOn);
 		this.prevCursorRow = cursorRow;
-		if (showCursor) {
-			const cx = PADDING_X + cursor.x * cw;
-			const cy = PADDING_Y + cursor.y * ch;
-			const cursorCss = frame.cursorColor !== null ? rgbCss(frame.cursorColor) : fgCss;
-			ctx.fillStyle = cursorCss;
-			ctx.strokeStyle = cursorCss;
-			if (!this.focused || cursor.style === "hollow") {
-				ctx.lineWidth = 1;
-				ctx.strokeRect(cx + 0.5, cy + 0.5, cw - 1, ch - 1);
-			} else if (cursor.style === "bar") {
-				ctx.fillRect(cx, cy + 1, 2, ch - 2);
-			} else if (cursor.style === "underline") {
-				ctx.fillRect(cx, cy + ch - 2, cw, 2);
-			} else {
-				ctx.globalAlpha = 0.72;
-				ctx.fillRect(cx, cy, cw, ch);
-				ctx.globalAlpha = 1;
-			}
-		}
 
-		ctx.restore();
+		const hoveredRange: CellRange | null = this.hoveredLink?.range ?? null;
+		renderVtFrame({
+			ctx: this.ctx,
+			frame,
+			dpr: this.dpr,
+			cellWidth: this.cellWidth,
+			cellHeight: this.cellHeight,
+			baselineOffset: this.baselineOffset,
+			paddingX: PADDING_X,
+			paddingY: PADDING_Y,
+			fontSize: FONT_SIZE,
+			fontFamily: this.resolvedFontFamily(),
+			selectionRgba: this.palette.selectionRgba,
+			full,
+			focused: this.focused,
+			cursorBlinkOn: this.cursorBlinkOn,
+			hoveredLinkRange: hoveredRange,
+		});
+
 		this.renderState.clean();
+		this.updateScrollbar();
 	}
 }

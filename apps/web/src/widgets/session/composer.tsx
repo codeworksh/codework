@@ -1,7 +1,9 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Square } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { Copy, Square, Terminal as TerminalIcon, X } from "lucide-react";
+import { memo, useContext, useEffect, useRef, useState } from "react";
 
 import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
@@ -9,6 +11,13 @@ import { draftFromPrompt, extractPrompt, isDraftEmpty, type SkillOption } from "
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
 import { registerPaneComposer } from "../../shell/store";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
+import {
+	formatPromptWithTerminalContexts,
+	formatTerminalChipLabel,
+	removeTerminalContext,
+	setTerminalContexts,
+	terminalContextsAtom,
+} from "../terminal/context";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -88,10 +97,12 @@ export const SessionComposer = memo(function SessionComposer({
 	readonly skills: ReadonlyArray<SkillOption>;
 }) {
 	const input = useRef<ComposerHandle>(null);
+	const registry = useContext(RegistryContext);
 	const bus = useBus();
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
+	const terminalContexts = useAtomValue(terminalContextsAtom(key));
 	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
 	const latestRef = useRef({ kv, key, text, loaded });
@@ -126,10 +137,18 @@ export const SessionComposer = memo(function SessionComposer({
 
 	useEffect(() => {
 		const onDraftSync = (event: Event) => {
-			const detail = (event as CustomEvent<{ readonly key?: string; readonly text?: string }>).detail;
-			if (detail?.key === key && typeof detail.text === "string") {
+			const detail = (
+				event as CustomEvent<{
+					readonly key?: string;
+					readonly text?: string;
+					readonly focus?: boolean;
+				}>
+			).detail;
+			if (detail?.key !== key) return;
+			if (typeof detail.text === "string") {
 				setText(detail.text);
 			}
+			if (detail.focus) input.current?.focus();
 		};
 		window.addEventListener(DRAFT_SYNC_EVENT, onDraftSync);
 		return () => window.removeEventListener(DRAFT_SYNC_EVENT, onDraftSync);
@@ -187,7 +206,9 @@ export const SessionComposer = memo(function SessionComposer({
 
 	const send = async (submit: Submit) => {
 		const rawDraft = text;
-		const { text: prompt, skills: attachedSkills } = extractPrompt(rawDraft);
+		const attachedContexts = terminalContexts;
+		const { text: basePrompt, skills: attachedSkills } = extractPrompt(rawDraft);
+		const prompt = formatPromptWithTerminalContexts(attachedContexts, basePrompt);
 		if (prompt === "" || sending.has(prompt)) return;
 		const delivery = deliveryFor(running, submit);
 		const messageId = crypto.randomUUID();
@@ -202,6 +223,9 @@ export const SessionComposer = memo(function SessionComposer({
 				createdAt: Date.now(),
 			});
 			setText("");
+			if (attachedContexts.length > 0) {
+				setTerminalContexts(registry, key, []);
+			}
 		}
 		setSending((current) => new Set(current).add(prompt));
 		inFlight.prompt(key, messageId);
@@ -222,7 +246,17 @@ export const SessionComposer = memo(function SessionComposer({
 		});
 		if (sent) {
 			// Only what was sent leaves: anything typed while it was on its way stays.
-			if (!immediate) setText((current) => (extractPrompt(current).text === prompt ? "" : current));
+			if (!immediate) {
+				setText((current) => (extractPrompt(current).text === basePrompt ? "" : current));
+				if (attachedContexts.length > 0) {
+					const sentIds = new Set(attachedContexts.map((c) => c.id));
+					setTerminalContexts(
+						registry,
+						key,
+						registry.get(terminalContextsAtom(key)).filter((c) => !sentIds.has(c.id)),
+					);
+				}
+			}
 			return;
 		}
 		// Refused: never pending again.
@@ -230,6 +264,10 @@ export const SessionComposer = memo(function SessionComposer({
 		if (immediate) {
 			onUnsent(messageId);
 			setText((current) => (current.trim() === "" ? rawDraft : `${rawDraft}\n\n${current}`));
+			if (attachedContexts.length > 0) {
+				const current = registry.get(terminalContextsAtom(key));
+				setTerminalContexts(registry, key, [...attachedContexts, ...current]);
+			}
 		}
 	};
 
@@ -268,8 +306,11 @@ export const SessionComposer = memo(function SessionComposer({
 		[paneId],
 	);
 
-	const empty = isDraftEmpty(text);
-	const currentPromptText = empty ? "" : extractPrompt(text).text;
+	const empty = isDraftEmpty(text) && terminalContexts.length === 0;
+	const currentPromptText = empty
+		? ""
+		: formatPromptWithTerminalContexts(terminalContexts, isDraftEmpty(text) ? "" : extractPrompt(text).text);
+
 	return (
 		<Composer
 			inputRef={input}
@@ -279,6 +320,71 @@ export const SessionComposer = memo(function SessionComposer({
 			onSubmit={(submit) => void send(submit)}
 			placeholder={
 				running ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"
+			}
+			header={
+				terminalContexts.length === 0 ? undefined : (
+					<div className="flex flex-wrap items-center gap-1.5 border-b border-edge/50 px-3 py-2">
+						{terminalContexts.map((chip) => {
+							const label = formatTerminalChipLabel(chip);
+							return (
+								<div
+									key={chip.id}
+									data-testid="terminal-context-chip"
+									className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-edge/70 bg-[var(--cw-desktop)] text-2xs text-ink"
+								>
+									<Popover>
+										<PopoverTrigger
+											type="button"
+											title="Preview captured terminal output"
+											className="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 ps-2 pe-1 hover:text-ink"
+										>
+											<TerminalIcon className="size-3 shrink-0 text-success-foreground" aria-hidden />
+											<span className="max-w-48 truncate font-medium">{label}</span>
+										</PopoverTrigger>
+										<PopoverContent
+											side="top"
+											align="start"
+											className="w-[min(32rem,90vw)] overflow-hidden p-0"
+										>
+											<div className="flex items-center gap-2 border-b border-edge/60 px-3 py-2 text-xs">
+												<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
+												<span className="min-w-0 truncate font-medium text-ink">{chip.terminalLabel}</span>
+												<span className="ml-auto shrink-0 text-2xs text-ink-muted">
+													{chip.lineCount === 1 ? "1 line" : `${chip.lineCount} lines`}
+												</span>
+												<button
+													type="button"
+													aria-label="Copy terminal excerpt"
+													title="Copy excerpt"
+													className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-selection-subtle hover:text-ink"
+													onClick={() =>
+														void navigator.clipboard?.writeText(chip.text).catch(() => undefined)
+													}
+												>
+													<Copy className="size-3" aria-hidden />
+												</button>
+											</div>
+											<pre
+												className="max-h-72 overflow-auto whitespace-pre bg-[var(--cw-frame)] p-3 font-mono text-2xs leading-relaxed text-ink outline-none [tab-size:4]"
+												tabIndex={0}
+											>
+												{chip.text}
+											</pre>
+										</PopoverContent>
+									</Popover>
+									<button
+										type="button"
+										aria-label={`Remove ${label}`}
+										className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-e-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
+										onClick={() => removeTerminalContext(registry, key, chip.id)}
+									>
+										<X className="size-3" aria-hidden />
+									</button>
+								</div>
+							);
+						})}
+					</div>
+				)
 			}
 			tray={<SessionPlace thread={thread} info={info} />}
 			controls={

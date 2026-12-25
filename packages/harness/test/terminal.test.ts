@@ -440,4 +440,65 @@ describe("TerminalManager + zigpty + capabilities E2E", () => {
 		);
 		expect(t2.id).not.toBe(t1.id);
 	}, 25_000);
+
+	it("arbitrates multi-viewer minimum PTY size (restoring on detach) and reports active foreground processes", async () => {
+		const info = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.open({ spaceId: localSpaceId, cols: 120, rows: 35, shell: "/bin/sh" }),
+			),
+		);
+
+		const wideEvents: Array<TerminalEvent> = [];
+		const wideSub = runtime.runFork(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Stream.runForEach(tm.attach({ terminalId: info.id, viewerId: "wide", cols: 120, rows: 35 }), (ev) =>
+					Effect.sync(() => {
+						wideEvents.push(ev);
+					}),
+				),
+			),
+		);
+		await new Promise((r) => setTimeout(r, 80));
+
+		// Narrow viewer attaches -> shared PTY shrinks to min(120, 60) x min(35, 20) = 60x20.
+		const narrowSub = runtime.runFork(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Stream.runDrain(tm.attach({ terminalId: info.id, viewerId: "narrow", cols: 60, rows: 20 })),
+			),
+		);
+		const shrinkDeadline = Date.now() + 3000;
+		while (
+			Date.now() < shrinkDeadline &&
+			!wideEvents.some((e) => e._tag === "Resized" && e.cols === 60 && e.rows === 20)
+		) {
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		expect(wideEvents.some((e) => e._tag === "Resized" && e.cols === 60 && e.rows === 20)).toBe(true);
+
+		// Narrow viewer detaches -> shared PTY automatically restores to wide viewer's 120x35!
+		await runtime.runPromise(Fiber.interrupt(narrowSub)).catch(() => undefined);
+		const restoreDeadline = Date.now() + 3000;
+		while (
+			Date.now() < restoreDeadline &&
+			!wideEvents.some((e) => e._tag === "Resized" && e.cols === 120 && e.rows === 35)
+		) {
+			await new Promise((r) => setTimeout(r, 25));
+		}
+		expect(wideEvents.some((e) => e._tag === "Resized" && e.cols === 120 && e.rows === 35)).toBe(true);
+
+		// Foreground subprocess probe detects active non-shell command (`sleep`) and broadcasts Meta { busy: true }.
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({ terminalId: info.id, data: enc.encode("sleep 3\n") }),
+			),
+		);
+		const busyDeadline = Date.now() + 4000;
+		while (Date.now() < busyDeadline && !wideEvents.some((e) => e._tag === "Meta" && e.busy === true)) {
+			await new Promise((r) => setTimeout(r, 50));
+		}
+		expect(wideEvents.some((e) => e._tag === "Meta" && e.busy === true)).toBe(true);
+
+		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.close(info.id)));
+		await runtime.runPromise(Fiber.interrupt(wideSub)).catch(() => undefined);
+	}, 20_000);
 });

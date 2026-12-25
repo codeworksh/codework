@@ -287,6 +287,9 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 			}).pipe(Effect.ensuring(Queue.end(queue))),
 	);
 
+	const shellBase = basename(shell).replace(/^-/, "").toLowerCase();
+	const idleShellNames = new Set([shellBase, "sh", "bash", "zsh", "fish", "dash", "ash", "ksh"]);
+
 	const handle: PtyHandle = {
 		output: Stream.fromQueue(queue),
 		exit: Deferred.await(exited),
@@ -320,6 +323,18 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 					instance.resume();
 				} catch {
 					// Ignore if exited.
+				}
+			}),
+		foregroundProcess: () =>
+			Effect.sync(() => {
+				try {
+					const raw = instance.process?.trim() ?? "";
+					if (raw.length === 0) return { busy: false };
+					const name = basename(raw).replace(/^-/, "").toLowerCase();
+					const busy = name.length > 0 && !idleShellNames.has(name);
+					return busy ? { busy: true, name } : { busy: false, name };
+				} catch {
+					return { busy: false };
 				}
 			}),
 		kill: (signal) =>

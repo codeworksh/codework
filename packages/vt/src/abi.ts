@@ -85,9 +85,33 @@ export const RENDER_STATE_DATA = {
 
 export const RENDER_STATE_ROW_DATA = {
 	DIRTY: 1,
+	RAW: 2,
 	CELLS: 3,
 	SELECTION: 4,
+	CELLS_RAW: 5,
 	VIEWPORT_Y: 6,
+} as const;
+
+export const ROW_DATA = {
+	WRAP: 1,
+	WRAP_CONTINUATION: 2,
+} as const;
+
+export const SEARCH_OPT = {
+	NEEDLE: 1,
+	SELECT_SCROLL: 4,
+} as const;
+
+export const SEARCH_DATA = {
+	STATUS: 1,
+	TOTAL_MATCHES: 3,
+	SELECTED_INDEX: 4,
+	SELECTED_MATCH: 5,
+} as const;
+
+export const FOCUS_EVENT = {
+	GAINED: 0,
+	LOST: 1,
 } as const;
 
 export const RENDER_STATE_ROW_CELLS_DATA = {
@@ -168,7 +192,9 @@ export const POINT_TAG = {
 	HISTORY: 3,
 } as const;
 
-/** DEC private mode 2004 (bracketed paste): `value | (ansi ? 0x8000 : 0)`. */
+/** DEC private modes (`value | (ansi ? 0x8000 : 0)`). */
+export const MODE_APP_CURSOR = 1;
+export const MODE_FOCUS_REPORTING = 1004;
 export const MODE_BRACKETED_PASTE = 2004;
 
 export const STRUCT_SIZE = {
@@ -177,6 +203,8 @@ export const STRUCT_SIZE = {
 	GRID_REF: 8,
 	POINT: 24,
 	SELECTION: 20,
+	SELECT_WORD_OPTIONS: 20,
+	SELECT_LINE_OPTIONS: 24,
 	SCROLLBAR: 24,
 	SCROLL_VIEWPORT: 24,
 	RENDER_CURSOR: 20,
@@ -187,117 +215,6 @@ export const STRUCT_SIZE = {
 	MOUSE_ENCODER_SIZE: 36,
 	MODE_CONFIG: 4,
 } as const;
-
-/** W3C `KeyboardEvent.code` -> `GhosttyKey` enum value. */
-export const W3C_CODE_TO_KEY: Readonly<Record<string, number>> = {
-	Backquote: 1,
-	Backslash: 2,
-	BracketLeft: 3,
-	BracketRight: 4,
-	Comma: 5,
-	Digit0: 6,
-	Digit1: 7,
-	Digit2: 8,
-	Digit3: 9,
-	Digit4: 10,
-	Digit5: 11,
-	Digit6: 12,
-	Digit7: 13,
-	Digit8: 14,
-	Digit9: 15,
-	Equal: 16,
-	IntlBackslash: 17,
-	IntlRo: 18,
-	IntlYen: 19,
-	KeyA: 20,
-	KeyB: 21,
-	KeyC: 22,
-	KeyD: 23,
-	KeyE: 24,
-	KeyF: 25,
-	KeyG: 26,
-	KeyH: 27,
-	KeyI: 28,
-	KeyJ: 29,
-	KeyK: 30,
-	KeyL: 31,
-	KeyM: 32,
-	KeyN: 33,
-	KeyO: 34,
-	KeyP: 35,
-	KeyQ: 36,
-	KeyR: 37,
-	KeyS: 38,
-	KeyT: 39,
-	KeyU: 40,
-	KeyV: 41,
-	KeyW: 42,
-	KeyX: 43,
-	KeyY: 44,
-	KeyZ: 45,
-	Minus: 46,
-	Period: 47,
-	Quote: 48,
-	Semicolon: 49,
-	Slash: 50,
-	AltLeft: 51,
-	AltRight: 52,
-	Backspace: 53,
-	CapsLock: 54,
-	ContextMenu: 55,
-	ControlLeft: 56,
-	ControlRight: 57,
-	Enter: 58,
-	MetaLeft: 59,
-	MetaRight: 60,
-	ShiftLeft: 61,
-	ShiftRight: 62,
-	Space: 63,
-	Tab: 64,
-	Delete: 68,
-	End: 69,
-	Help: 70,
-	Home: 71,
-	Insert: 72,
-	PageDown: 73,
-	PageUp: 74,
-	ArrowDown: 75,
-	ArrowLeft: 76,
-	ArrowRight: 77,
-	ArrowUp: 78,
-	NumLock: 79,
-	Numpad0: 80,
-	Numpad1: 81,
-	Numpad2: 82,
-	Numpad3: 83,
-	Numpad4: 84,
-	Numpad5: 85,
-	Numpad6: 86,
-	Numpad7: 87,
-	Numpad8: 88,
-	Numpad9: 89,
-	NumpadAdd: 90,
-	NumpadComma: 94,
-	NumpadDecimal: 95,
-	NumpadDivide: 96,
-	NumpadEnter: 97,
-	NumpadEqual: 98,
-	NumpadMultiply: 104,
-	NumpadSubtract: 107,
-	Escape: 120,
-	F1: 121,
-	F2: 122,
-	F3: 123,
-	F4: 124,
-	F5: 125,
-	F6: 126,
-	F7: 127,
-	F8: 128,
-	F9: 129,
-	F10: 130,
-	F11: 131,
-	F12: 132,
-};
 
 /**
  * Minimal standard WebAssembly 1.0 module that imports `env.cb(i32, i32, i32, i32) -> void`
@@ -338,8 +255,26 @@ export interface GhosttyExports {
 	readonly ghostty_terminal_vt_write: (term: number, data: number, len: number) => void;
 	readonly ghostty_terminal_scroll_viewport: (term: number, behaviorPtr: number) => number;
 	readonly ghostty_terminal_grid_ref: (term: number, pointPtr: number, outRefPtr: number) => number;
+	readonly ghostty_terminal_point_from_grid_ref: (
+		term: number,
+		refPtr: number,
+		tag: number,
+		outPointPtr: number,
+	) => number;
 	readonly ghostty_terminal_select_word: (term: number, optsPtr: number, outSelPtr: number) => number;
 	readonly ghostty_terminal_select_line: (term: number, optsPtr: number, outSelPtr: number) => number;
+	readonly ghostty_terminal_select_all: (term: number, outSelPtr: number) => number;
+	readonly ghostty_grid_ref_hyperlink_uri: (refPtr: number, buf: number, len: number, outWritten: number) => number;
+	readonly ghostty_focus_encode: (ev: number, buf: number, len: number, outWritten: number) => number;
+	readonly ghostty_row_get: (rawRow: bigint, data: number, out: number) => number;
+
+	readonly ghostty_search_new: (allocator: number, out: number, term: number) => number;
+	readonly ghostty_search_free: (search: number) => void;
+	readonly ghostty_search_run: (search: number) => number;
+	readonly ghostty_search_select_next: (search: number) => number;
+	readonly ghostty_search_select_prev: (search: number) => number;
+	readonly ghostty_search_set: (search: number, opt: number, val: number) => number;
+	readonly ghostty_search_get: (search: number, data: number, out: number) => number;
 
 	readonly ghostty_formatter_terminal_new: (allocator: number, out: number, term: number) => number;
 	readonly ghostty_formatter_set: (fmt: number, opt: number, val: number) => number;
@@ -358,6 +293,7 @@ export interface GhosttyExports {
 	readonly ghostty_render_state_row_cells_new: (allocator: number, out: number) => number;
 	readonly ghostty_render_state_row_cells_free: (cells: number) => void;
 	readonly ghostty_render_state_row_cells_next: (cells: number) => number;
+	readonly ghostty_render_state_row_cells_select: (cells: number, x: number) => number;
 	readonly ghostty_render_state_row_cells_get: (cells: number, data: number, out: number) => number;
 	readonly ghostty_cell_get: (cellLo: bigint, data: number, out: number) => number;
 
