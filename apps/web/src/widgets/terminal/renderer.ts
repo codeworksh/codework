@@ -1,4 +1,5 @@
 import { CELL_WIDE, STYLE_FLAG, type RgbColor, type VtCell, type VtFrame } from "@codeworksh/vt";
+import type { TerminalSkinPalette } from "./palette";
 import nerdFontUrl from "./fonts/SymbolsNerdFontMono-Regular.woff2?url";
 
 export interface CellRange {
@@ -17,7 +18,7 @@ export interface RenderFrameOptions {
 	readonly paddingY: number;
 	readonly fontSize: number;
 	readonly fontFamily: string;
-	readonly selectionRgba: string;
+	readonly palette: TerminalSkinPalette;
 	readonly full: boolean;
 	readonly focused: boolean;
 	readonly cursorBlinkOn: boolean;
@@ -253,17 +254,20 @@ const rgbEqual = (a: RgbColor | null, b: RgbColor | null): boolean =>
 
 const effectiveColors = (
 	cell: VtCell,
-	defaultFg: RgbColor,
-	defaultBg: RgbColor,
+	frame: VtFrame,
+	palette: TerminalSkinPalette,
 ): { readonly fg: RgbColor; readonly bg: RgbColor | null } => {
-	const inverse = (cell.flags & STYLE_FLAG.INVERSE) !== 0;
-	if (!inverse) {
-		return { fg: cell.fg ?? defaultFg, bg: cell.bg };
+	if (cell.selected) return { fg: frame.foreground, bg: palette.selection };
+	if (cell.searchMatch === "active") return { fg: palette.searchMatchActiveFg, bg: palette.searchMatchActiveBg };
+	if (cell.searchMatch === "match") return { fg: palette.searchMatchFg, bg: palette.searchMatchBg };
+	if ((cell.flags & STYLE_FLAG.INVERSE) !== 0) {
+		return { fg: cell.bg ?? frame.background, bg: cell.fg ?? frame.foreground };
 	}
-	return {
-		fg: cell.bg ?? defaultBg,
-		bg: cell.fg ?? defaultFg,
-	};
+	// Keep ANSI black as a background, but lift black text on a dark default canvas.
+	if (cell.bg === null && cell.fg && rgbEqual(cell.fg, palette.palette[0]!)) {
+		return { fg: palette.blackText, bg: null };
+	}
+	return { fg: cell.fg ?? frame.foreground, bg: cell.bg };
 };
 
 const boxGlyphOf = (text: string): BoxGlyph | undefined => {
@@ -462,7 +466,7 @@ export function renderVtFrame(options: RenderFrameOptions): void {
 		paddingY,
 		fontSize,
 		fontFamily,
-		selectionRgba,
+		palette,
 		full,
 		focused,
 		cursorBlinkOn,
@@ -508,25 +512,17 @@ export function renderVtFrame(options: RenderFrameOptions): void {
 		let bgStart = 0;
 		while (bgStart < len) {
 			const first = cells[bgStart]!;
-			const firstEff = effectiveColors(first, frame.foreground, frame.background);
+			const firstEff = effectiveColors(first, frame, palette);
 			let bgEnd = bgStart + 1;
 			while (bgEnd < len) {
 				const next = cells[bgEnd]!;
-				const nextEff = effectiveColors(next, frame.foreground, frame.background);
-				if (next.selected !== first.selected || !rgbEqual(nextEff.bg, firstEff.bg)) break;
+				const nextEff = effectiveColors(next, frame, palette);
+				if (!rgbEqual(nextEff.bg, firstEff.bg)) break;
 				bgEnd += 1;
 			}
-			if (first.selected || (firstEff.bg !== null && !rgbEqual(firstEff.bg, frame.background))) {
-				const left = paddingX + bgStart * cw;
-				const width = (bgEnd - bgStart) * cw;
-				if (firstEff.bg !== null && !rgbEqual(firstEff.bg, frame.background)) {
-					ctx.fillStyle = rgbCss(firstEff.bg);
-					ctx.fillRect(left, top, width + 0.5, height);
-				}
-				if (first.selected) {
-					ctx.fillStyle = selectionRgba;
-					ctx.fillRect(left, top, width + 0.5, height);
-				}
+			if (firstEff.bg !== null && !rgbEqual(firstEff.bg, frame.background)) {
+				ctx.fillStyle = rgbCss(firstEff.bg);
+				ctx.fillRect(paddingX + bgStart * cw, top, (bgEnd - bgStart) * cw + 0.5, height);
 			}
 			bgStart = bgEnd;
 		}
@@ -539,7 +535,7 @@ export function renderVtFrame(options: RenderFrameOptions): void {
 				runStart += 1;
 				continue;
 			}
-			const firstEff = effectiveColors(first, frame.foreground, frame.background);
+			const firstEff = effectiveColors(first, frame, palette);
 			const invisible = (first.flags & STYLE_FLAG.INVISIBLE) !== 0;
 
 			const powerline = POWERLINE_SHAPES.get(first.text);
@@ -560,13 +556,13 @@ export function renderVtFrame(options: RenderFrameOptions): void {
 					continue;
 				}
 				if (next.text.length === 0 || POWERLINE_SHAPES.has(next.text)) break;
-				const nextEff = effectiveColors(next, frame.foreground, frame.background);
+				const nextEff = effectiveColors(next, frame, palette);
 				if ((next.flags & TEXT_STYLE_MASK) !== firstStyle || !rgbEqual(nextEff.fg, firstEff.fg)) break;
 				runEnd += 1;
 			}
 
 			if (!invisible) {
-				const faint = (first.flags & STYLE_FLAG.FAINT) !== 0;
+				const faint = !first.searchMatch && !first.selected && (first.flags & STYLE_FLAG.FAINT) !== 0;
 				const fgColor = rgbCss(firstEff.fg);
 				ctx.save();
 				ctx.beginPath();
@@ -610,7 +606,7 @@ export function renderVtFrame(options: RenderFrameOptions): void {
 			const hasStrike = (cell.flags & STYLE_FLAG.STRIKETHROUGH) !== 0;
 			const hasOver = (cell.flags & STYLE_FLAG.OVERLINE) !== 0;
 			if (!hasUnderline && !hasStrike && !hasOver) continue;
-			const eff = effectiveColors(cell, frame.foreground, frame.background);
+			const eff = effectiveColors(cell, frame, palette);
 			ctx.fillStyle = rgbCss(eff.fg);
 			fillDecorations(ctx, cell, hasUnderline, paddingX + col * cw, top, cw, height);
 		}

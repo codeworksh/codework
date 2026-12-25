@@ -206,6 +206,29 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 		whole.dispose();
 	});
 
+	it("keeps wrapped search highlights independent of manual selection", async () => {
+		const engine = await loadVt(wasmBytes);
+		const term = engine.createTerminal({ cols: 10, rows: 5 });
+		const rs = term.createRenderState();
+		term.write(enc.encode("pick Hit\r\n012345678HIT"));
+		term.selectRange(0, 0, 3, 0);
+		const highlights = () =>
+			rs
+				.update(true)
+				.lines.map((row) =>
+					row.cells.map((cell) => (cell.searchMatch === "active" ? "A" : cell.searchMatch ? "M" : ".")).join(""),
+				);
+		expect(term.search("hit").total).toBe(2);
+		expect(highlights().slice(0, 3)).toEqual([".....MMM..", ".........A", "AA........"]);
+		term.search("hit");
+		expect(highlights().slice(0, 3)).toEqual([".....AAA..", ".........M", "MM........"]);
+		term.clearSearch();
+		expect(highlights().join("")).toMatch(/^\.+$/);
+		expect(term.getSelectedText()).toBe("pick");
+		rs.dispose();
+		term.dispose();
+	});
+
 	it("supports word/line/all selection, OSC 8 hyperlinks, DEC 1004 focus encoding, native scrollback search, and OS key remaps", async () => {
 		const engine = await loadVt(wasmBytes);
 		const term = engine.createTerminal({ cols: 80, rows: 10, scrollbackLines: 200 });

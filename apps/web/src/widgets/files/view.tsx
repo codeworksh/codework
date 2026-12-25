@@ -318,7 +318,7 @@ function FilesBrowser({
 				}
 			}}
 		>
-			<header className="@container/tools flex shrink-0 items-center border-b border-edge/60 px-1">
+			<header className="@container/tools flex shrink-0 items-center pane-divider px-1">
 				<FileBreadcrumbs
 					sessionCwd={nav.sessionCwd}
 					rootPath={nav.rootPath}
@@ -389,7 +389,7 @@ function FilesBrowser({
 			{(detached || wakeError) && (
 				<div
 					role="status"
-					className="flex shrink-0 items-center gap-2 border-b border-edge bg-warning/8 px-3 py-1 text-xs text-warning-foreground"
+					className="flex shrink-0 items-center gap-2 pane-divider bg-warning/6 px-3 py-1 text-xs text-warning-foreground"
 				>
 					<AlertCircle className="size-3.5 shrink-0" aria-hidden />
 					<span>{wakeError ?? "Sandbox detached. Showing the last loaded view."}</span>
@@ -580,7 +580,7 @@ const FileViewerBody = memo(function FileViewerBody({ result }: Pick<ReturnType<
 			{data.truncated && (
 				<div
 					role="status"
-					className="flex shrink-0 items-center gap-1.5 bg-warning/8 px-3 py-1 text-xs text-warning-foreground tabular-nums"
+					className="flex shrink-0 items-center gap-1.5 pane-divider bg-warning/6 px-3 py-1 text-xs text-warning-foreground tabular-nums"
 				>
 					<AlertCircle className="size-3.5" aria-hidden />
 					Preview truncated to {formatBytes(new TextEncoder().encode(data.content).length)}

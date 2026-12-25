@@ -1,6 +1,7 @@
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
 import { Check, Copy, FolderGit2, GitFork } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 
 const messageAction =
 	"grid size-7 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 data-open:bg-ink/8 data-open:text-ink motion-safe:enabled:active:scale-[0.97]";
@@ -35,7 +36,12 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
 			type="button"
 			title={copied ? "Copied" : label}
 			aria-label={copied ? "Copied" : label}
-			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+			onClick={() =>
+				void navigator.clipboard.writeText(text).then(
+					() => setCopied(true),
+					() => toast.error("Could not copy text"),
+				)
+			}
 			className={messageAction}
 		>
 			<Copy

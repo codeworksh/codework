@@ -13,16 +13,10 @@ import { useLayoutEffect, useRef } from "react";
 
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
-import { toolButton } from "../files/FileTabs";
+import { tabBar, tabButton, tabClose, tabGroup, toolButton } from "../toolbar";
+import { terminalDisplayLabel, terminalSource } from "./context";
 
-const labelFor = (info: TerminalInfo, index: number): string => {
-	const title = info.title?.trim();
-	if (title !== undefined && title.length > 0) return title;
-	if (info.busy && info.process !== undefined && info.process.length > 0) return info.process;
-	const parts = info.shell.split(/[/\\]/);
-	const base = parts[parts.length - 1]?.trim();
-	return base && base.length > 0 ? base : `shell ${index + 1}`;
-};
+const action = `${toolButton} @max-[540px]/tools:pointer-fine:mx-0.5 @max-[540px]/tools:pointer-fine:before:-inset-x-0.5`;
 
 export function TerminalTabs({
 	terminals,
@@ -65,29 +59,31 @@ export function TerminalTabs({
 	}, [activeIndex, terminals]);
 
 	return (
-		<div className="@container/tools flex h-9 shrink-0 items-center border-b border-edge/60 bg-frame ps-2 pe-1 text-xs select-none">
+		<div className={cn(tabBar, "flex-wrap bg-frame")}>
 			<div
 				ref={strip}
 				role="tablist"
 				aria-label="Open terminals"
-				className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+				className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] @max-[340px]/tools:basis-full"
 			>
 				{terminals.map((term, index) => {
 					const current = term.id === activeId;
 					const inSplit = splitIds.length > 1 && splitIds.includes(term.id);
-					const label = labelFor(term, index);
+					const source = terminalSource(term);
+					const label = terminalDisplayLabel(source);
+					const suffix = terminals.length > 1 ? ` ${index + 1}` : "";
 					const exited = term.status === "exited";
 					const runningCmd = !exited && term.busy === true;
 					return (
 						<div
 							key={term.id}
 							className={cn(
-								"group relative isolate flex h-9 max-w-full shrink-0 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-1.5 pointer-fine:before:end-3.5 pointer-fine:hover:before:end-0 pointer-fine:focus-within:before:end-0 before:-z-10 before:rounded-md",
+								tabGroup,
 								current
 									? "text-ink before:bg-selection-strong"
 									: inSplit
-										? "text-ink before:bg-selection-subtle"
-										: "text-ink-muted hover:text-ink hover:before:bg-selection-subtle",
+										? "text-ink before:bg-selection-subtle hover:before:bg-selection"
+										: "text-ink-muted hover:text-ink hover:before:bg-selection",
 							)}
 							onMouseDown={(event) => {
 								if (event.button === 1) event.preventDefault();
@@ -100,11 +96,11 @@ export function TerminalTabs({
 								type="button"
 								role="tab"
 								aria-selected={current}
-								title={`${label}${term.process ? ` (${term.process})` : ""} — ${term.cwd}`}
-								className="flex h-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md ps-2 pe-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary"
+								title={source.tooltip}
+								className={tabButton}
 								onClick={() => onSelect(term.id)}
 							>
-								<span className="relative flex items-center">
+								<span className="relative flex shrink-0 items-center">
 									<TerminalIcon
 										className={cn("size-3.5 shrink-0", exited ? "text-warning-foreground" : "text-ink-muted")}
 										aria-hidden
@@ -112,43 +108,44 @@ export function TerminalTabs({
 									{runningCmd && (
 										<span
 											aria-label="Command running"
-											className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-frame"
+											className="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-frame"
 										/>
 									)}
 								</span>
-								<span className="max-w-40 truncate font-medium">{label}</span>
-								{exited && <span className="text-2xs text-ink-muted">(exited)</span>}
+								<span className="max-w-44 truncate">{label}</span>
+								{suffix && <span className="shrink-0 font-normal text-ink-muted">{suffix}</span>}
+								{exited && <span className="shrink-0 text-2xs font-normal text-ink-muted">(exited)</span>}
 							</button>
 							<button
 								type="button"
-								aria-label={`Kill ${label}`}
-								title="Kill terminal"
-								className="grid h-full w-6 shrink-0 cursor-pointer place-items-center rounded-md text-ink-muted group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary pointer-fine:opacity-0"
+								aria-label={`${exited ? "Close" : "Kill"} ${label}${suffix}`}
+								title={exited ? "Close terminal" : "Kill terminal"}
+								className={tabClose}
 								onClick={() => onClose(term.id)}
 							>
-								<X className="size-3.5" aria-hidden />
+								<X className="size-5 p-0.5" aria-hidden />
 							</button>
 						</div>
 					);
 				})}
+			</div>
+			<div className="ms-auto flex max-w-full items-center overflow-x-auto [scrollbar-width:none]">
 				<button
 					type="button"
 					aria-label="New terminal"
 					title="New terminal"
 					disabled={busy}
-					className={toolButton}
+					className={action}
 					onClick={onNew}
 				>
 					<Plus className="size-3.5" aria-hidden />
 				</button>
-			</div>
-			<div className="flex shrink-0 items-center">
 				<button
 					type="button"
 					aria-label="Split terminal right"
 					title="Split terminal right"
 					disabled={!canSplit || busy}
-					className={toolButton}
+					className={action}
 					onClick={onSplitHorizontal}
 				>
 					<SquareSplitHorizontal className="size-3.5" aria-hidden />
@@ -158,17 +155,18 @@ export function TerminalTabs({
 					aria-label="Split terminal down"
 					title="Split terminal down"
 					disabled={!canSplit || busy}
-					className={toolButton}
+					className={action}
 					onClick={onSplitVertical}
 				>
 					<SquareSplitVertical className="size-3.5" aria-hidden />
 				</button>
+				<span aria-hidden className="mx-1 h-4 w-px bg-edge" />
 				<button
 					type="button"
 					aria-label="Find in terminal"
 					title="Find in terminal (⌘F)"
 					disabled={activeId === null || busy}
-					className={toolButton}
+					className={action}
 					onClick={onFind}
 				>
 					<Search className="size-3.5" aria-hidden />
@@ -178,7 +176,7 @@ export function TerminalTabs({
 					aria-label="Clear terminal"
 					title="Clear terminal"
 					disabled={activeId === null || busy}
-					className={toolButton}
+					className={action}
 					onClick={onClear}
 				>
 					<Eraser className="size-3.5" aria-hidden />
@@ -188,7 +186,7 @@ export function TerminalTabs({
 					aria-label="Restart terminal"
 					title="Restart terminal"
 					disabled={activeId === null || busy}
-					className={toolButton}
+					className={action}
 					onClick={onRestart}
 				>
 					<RotateCw className="size-3.5" aria-hidden />

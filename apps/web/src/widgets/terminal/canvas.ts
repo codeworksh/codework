@@ -65,6 +65,7 @@ export interface TerminalCanvasOptions {
 	readonly onReady?: ((size: { readonly cols: number; readonly rows: number }) => void) | undefined;
 	readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
 	readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
+	readonly onSearchResult?: ((result: VtSearchResult) => void) | undefined;
 	readonly onFindOpen?: (() => void) | undefined;
 	readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
 	readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
@@ -87,6 +88,7 @@ export class TerminalCanvasController {
 	private readonly onResize: (cols: number, rows: number) => void;
 	private readonly onSelectionChange?: ((selectedText: string) => void) | undefined;
 	private readonly onLinkActivate?: ((hit: TerminalLinkHit) => void) | undefined;
+	private readonly onSearchResult?: ((result: VtSearchResult) => void) | undefined;
 	private readonly onFindOpen?: (() => void) | undefined;
 	private readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
 	private readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
@@ -96,6 +98,7 @@ export class TerminalCanvasController {
 	private vt: VtTerminal | null = null;
 	private renderState: VtRenderState | null = null;
 	private lastFrame: VtFrame | null = null;
+	private searchResult: VtSearchResult | undefined;
 	private disposed = false;
 
 	private cellWidth = 8;
@@ -141,6 +144,7 @@ export class TerminalCanvasController {
 		this.onSelectionChange = options.onSelectionChange;
 		this.onLinkActivate = options.onLinkActivate;
 		this.onFindOpen = options.onFindOpen;
+		this.onSearchResult = options.onSearchResult;
 		this.onScrolledUpChange = options.onScrolledUpChange;
 		this.onContextMenu = options.onContextMenu;
 		this.reducedMotion =
@@ -175,7 +179,7 @@ export class TerminalCanvasController {
 		this.scrollTrack.style.display = "none";
 
 		this.scrollThumb = document.createElement("div");
-		this.scrollThumb.className = "w-1.5 ml-auto rounded-full bg-ink/35 hover:bg-ink/55";
+		this.scrollThumb.className = "w-1.5 ml-auto rounded-full bg-terminal-scrollbar hover:bg-terminal-scrollbar-hover";
 		this.scrollThumb.style.position = "absolute";
 		this.scrollThumb.style.right = "0";
 		this.scrollTrack.appendChild(this.scrollThumb);
@@ -282,17 +286,23 @@ export class TerminalCanvasController {
 		this.schedulePaint();
 	}
 
-	search(needle: string, direction: "next" | "prev" = "next"): VtSearchResult {
-		if (this.disposed || this.vt === null) return { total: 0, selectedIndex: null };
-		const result = this.vt.search(needle, direction);
+	private reportSearch(result: VtSearchResult): void {
+		if (result.total === this.searchResult?.total && result.selectedIndex === this.searchResult.selectedIndex) return;
+		this.searchResult = result;
+		this.onSearchResult?.(result);
+	}
+
+	search(needle: string, direction: "next" | "prev" = "next"): void {
+		if (this.disposed || this.vt === null) return;
+		this.reportSearch(this.vt.search(needle, direction));
 		this.forceFullPaint = true;
 		this.schedulePaint();
-		return result;
 	}
 
 	clearSearch(): void {
 		if (this.disposed || this.vt === null) return;
 		this.vt.clearSearch();
+		this.searchResult = undefined;
 		this.forceFullPaint = true;
 		this.schedulePaint();
 	}
@@ -1098,6 +1108,7 @@ export class TerminalCanvasController {
 		const full = this.forceFullPaint || frame.dirty === "full";
 		if (!full && frame.dirty === "none") return;
 		this.forceFullPaint = false;
+		if (frame.searchResult) this.reportSearch(frame.searchResult);
 		this.lastFrame = frame;
 
 		const cursorRow = frame.cursor.visible && frame.cursor.inViewport ? frame.cursor.y : null;
@@ -1115,7 +1126,7 @@ export class TerminalCanvasController {
 			paddingY: PADDING_Y,
 			fontSize: FONT_SIZE,
 			fontFamily: this.resolvedFontFamily(),
-			selectionRgba: this.palette.selectionRgba,
+			palette: this.palette,
 			full,
 			focused: this.focused,
 			cursorBlinkOn: this.cursorBlinkOn,

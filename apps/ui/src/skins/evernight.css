@@ -6,7 +6,7 @@
 	--ui-background: oklch(0.985 0.006 340);
 	--ui-foreground: oklch(0.23 0.02 335);
 	--ui-muted: color-mix(in oklab, var(--ui-foreground) 4.5%, transparent);
-	--ui-muted-foreground: oklch(0.49 0.022 340);
+	--ui-muted-foreground: oklch(0.48 0.022 340);
 	--ui-border: color-mix(in oklab, var(--ui-foreground) 10%, transparent);
 	--ui-input: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
 	--ui-primary: oklch(0.58 0.185 358);
@@ -33,6 +33,12 @@
 	--cw-selection: color-mix(in oklab, var(--ui-foreground) 6%, transparent);
 	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 7.5%, transparent);
 	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 11%, transparent);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
+	--cw-terminal-cursor: var(--ui-primary);
+	--cw-terminal-selection: color-mix(in oklab, var(--ui-ring) 21%, var(--cw-frame));
+	--cw-terminal-scrollbar: color-mix(in oklab, var(--cw-ink) 33%, transparent);
+	--cw-terminal-scrollbar-hover: color-mix(in oklab, var(--cw-ink) 52%, transparent);
 	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
 }
 
@@ -69,5 +75,11 @@
 	--cw-selection: color-mix(in oklab, var(--ui-foreground) 7%, transparent);
 	--cw-selection-hover: color-mix(in oklab, var(--ui-foreground) 8.5%, transparent);
 	--cw-selection-strong: color-mix(in oklab, var(--ui-foreground) 12%, transparent);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
+	--cw-terminal-cursor: var(--ui-primary);
+	--cw-terminal-selection: color-mix(in oklab, var(--ui-ring) 30%, var(--cw-frame));
+	--cw-terminal-scrollbar: color-mix(in oklab, var(--cw-ink) 33%, transparent);
+	--cw-terminal-scrollbar-hover: color-mix(in oklab, var(--cw-ink) 52%, transparent);
 	--cw-menu-border: color-mix(in oklab, var(--ui-foreground) 13%, transparent);
 }

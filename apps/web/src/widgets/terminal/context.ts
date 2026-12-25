@@ -1,13 +1,39 @@
-import type { TerminalID } from "@codeworksh/contract";
+import type { TerminalID, TerminalInfo } from "@codeworksh/contract";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
 export interface TerminalContextChip {
 	readonly id: string;
 	readonly terminalId: TerminalID;
 	readonly terminalLabel: string;
+	readonly tooltip?: string;
+	readonly command?: string;
 	readonly lineCount: number;
 	readonly text: string;
 }
+
+export function terminalSource(info: TerminalInfo) {
+	const shell = info.shell.split(/[/\\]/).pop()?.trim() || "terminal";
+	const process = info.process?.trim();
+	const command = info.busy && process ? process : undefined;
+	const terminalLabel = info.title?.trim() || command || shell;
+	return {
+		terminalLabel,
+		tooltip: [terminalLabel, process !== terminalLabel && process, info.cwd].filter(Boolean).join("\n"),
+		...(command && { command }),
+	};
+}
+
+export function terminalDisplayLabel({
+	terminalLabel,
+	command,
+}: Pick<TerminalContextChip, "terminalLabel" | "command">) {
+	const title = command || terminalLabel.trim();
+	const path = title.replace(/^[^@\s/]+@[^:\s]+:\s*/, "");
+	if (!/^(?:~|[a-z]:)?[/\\]/i.test(path)) return path || "terminal";
+	return path.split(/[/\\]/).filter(Boolean).at(-1) ?? "/";
+}
+
+export const terminalLineCount = (count: number) => (count === 1 ? "1 line" : `${count} lines`);
 
 const storageKey = (sessionKey: string) => `codework:termctx:${sessionKey}`;
 
@@ -25,6 +51,8 @@ function readPersistedContexts(sessionKey: string): ReadonlyArray<TerminalContex
 				typeof (item as Record<string, unknown>).id === "string" &&
 				typeof (item as Record<string, unknown>).terminalId === "string" &&
 				typeof (item as Record<string, unknown>).terminalLabel === "string" &&
+				(!("command" in item) || typeof item.command === "string") &&
+				(!("tooltip" in item) || typeof item.tooltip === "string") &&
 				typeof (item as Record<string, unknown>).lineCount === "number" &&
 				typeof (item as Record<string, unknown>).text === "string" &&
 				((item as Record<string, unknown>).text as string).length > 0,
@@ -52,7 +80,7 @@ export const terminalContextsAtom = Atom.family((sessionKey: string) =>
 const normalizeExcerpt = (raw: string): string => raw.replace(/\r\n/g, "\n").replace(/^\n+|\n+$/g, "");
 
 export const formatTerminalChipLabel = (chip: Pick<TerminalContextChip, "terminalLabel" | "lineCount">): string =>
-	`${chip.terminalLabel} · ${chip.lineCount === 1 ? "1 line" : `${chip.lineCount} lines`}`;
+	`${chip.terminalLabel} · ${terminalLineCount(chip.lineCount)}`;
 
 export function setTerminalContexts(
 	registry: AtomRegistry.AtomRegistry,
@@ -66,7 +94,7 @@ export function setTerminalContexts(
 export function addTerminalContext(
 	registry: AtomRegistry.AtomRegistry,
 	sessionKey: string,
-	input: { readonly terminalId: TerminalID; readonly terminalLabel: string; readonly text: string },
+	input: Omit<TerminalContextChip, "id" | "lineCount">,
 ): TerminalContextChip | null {
 	const text = normalizeExcerpt(input.text);
 	if (text.length === 0) return null;
@@ -76,8 +104,7 @@ export function addTerminalContext(
 	if (dup !== undefined) return dup;
 	const chip: TerminalContextChip = {
 		id: crypto.randomUUID(),
-		terminalId: input.terminalId,
-		terminalLabel: input.terminalLabel,
+		...input,
 		lineCount,
 		text,
 	};

@@ -107,6 +107,7 @@ export const SEARCH_DATA = {
 	TOTAL_MATCHES: 3,
 	SELECTED_INDEX: 4,
 	SELECTED_MATCH: 5,
+	VIEWPORT_MATCHES: 7,
 } as const;
 
 export const FOCUS_EVENT = {
@@ -270,6 +271,7 @@ export interface GhosttyExports {
 
 	readonly ghostty_search_new: (allocator: number, out: number, term: number) => number;
 	readonly ghostty_search_free: (search: number) => void;
+	readonly ghostty_search_feed: (search: number) => number;
 	readonly ghostty_search_run: (search: number) => number;
 	readonly ghostty_search_select_next: (search: number) => number;
 	readonly ghostty_search_select_prev: (search: number) => number;

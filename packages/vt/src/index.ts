@@ -75,6 +75,7 @@ export interface VtCell {
 	readonly flags: number;
 	readonly underline: number;
 	readonly selected: boolean;
+	readonly searchMatch?: "match" | "active";
 }
 
 export interface VtRow {
@@ -94,6 +95,7 @@ export interface VtFrame {
 	readonly cursorColor: RgbColor | null;
 	readonly cursor: VtCursor;
 	readonly lines: ReadonlyArray<VtRow>;
+	readonly searchResult?: VtSearchResult | undefined;
 }
 
 export interface VtKeyInput {
@@ -313,6 +315,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 		let mouseEvent = 0;
 		let searchHandle = 0;
 		let lastSearchNeedle = "";
+		let highlights: { marks: Uint8Array; result: VtSearchResult } | undefined;
 
 		try {
 			check(ex.ghostty_terminal_new(0, slot, curCols, curRows), "terminal_new");
@@ -409,6 +412,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			try {
 				mem().u8.set(bytes, ptr);
 				ex.ghostty_terminal_vt_write(term, ptr, bytes.byteLength);
+				highlights = undefined;
 			} finally {
 				ex.ghostty_wasm_free(ptr, bytes.byteLength);
 			}
@@ -430,6 +434,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			);
 			curCols = nextCols;
 			curRows = nextRows;
+			highlights = undefined;
 		};
 
 		const format = (
@@ -529,6 +534,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 					dv.setUint32(ptr + 8, Math.max(0, Math.trunc(target.row)), true);
 				}
 				ex.ghostty_terminal_scroll_viewport(term, ptr);
+				highlights = undefined;
 			} finally {
 				ex.ghostty_wasm_free(ptr, STRUCT_SIZE.SCROLL_VIEWPORT);
 			}
@@ -702,8 +708,11 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				searchHandle = 0;
 			}
 			lastSearchNeedle = "";
-			clearSelection();
+			highlights = undefined;
 		};
+
+		const searchNumber = (key: number, ptr: number) =>
+			ex.ghostty_search_get(searchHandle, key, ptr) === RESULT.SUCCESS ? mem().dv.getUint32(ptr, true) : null;
 
 		const search = (needle: string, direction: "next" | "prev" = "next"): VtSearchResult => {
 			assertLive();
@@ -711,6 +720,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				clearSearch();
 				return { total: 0, selectedIndex: null };
 			}
+			highlights = undefined;
 			const needReinit = searchHandle === 0 || needle !== lastSearchNeedle;
 			if (needReinit) {
 				if (searchHandle !== 0) {
@@ -740,10 +750,8 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			const selPtr = alloc(STRUCT_SIZE.SELECTION);
 			const ptPtr = alloc(STRUCT_SIZE.POINT);
 			try {
-				const totalRes = ex.ghostty_search_get(searchHandle, SEARCH_DATA.TOTAL_MATCHES, outU32);
-				const total = totalRes === RESULT.SUCCESS ? mem().dv.getUint32(outU32, true) : 0;
+				const total = searchNumber(SEARCH_DATA.TOTAL_MATCHES, outU32) ?? 0;
 				if (total === 0) {
-					clearSelection();
 					return { total: 0, selectedIndex: null };
 				}
 				if (direction === "prev") {
@@ -751,14 +759,12 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				} else {
 					ex.ghostty_search_select_next(searchHandle);
 				}
-				const idxRes = ex.ghostty_search_get(searchHandle, SEARCH_DATA.SELECTED_INDEX, outU32);
-				const selectedIndex = idxRes === RESULT.SUCCESS ? mem().dv.getUint32(outU32, true) : 0;
+				const selectedIndex = searchNumber(SEARCH_DATA.SELECTED_INDEX, outU32);
 
-				// Scroll viewport to the selected match and highlight it using Ghostty's native selection.
+				// Keep the active match in view without overwriting a user selection.
 				if (ex.ghostty_search_get(searchHandle, SEARCH_DATA.SELECTED_MATCH, selPtr) === RESULT.SUCCESS) {
-					ex.ghostty_terminal_set(term, TERMINAL_OPT.SELECTION, selPtr);
 					if (ex.ghostty_terminal_point_from_grid_ref(term, selPtr, POINT_TAG.SCREEN, ptPtr) === RESULT.SUCCESS) {
-						const screenRow = mem().dv.getUint32(ptPtr + 12, true);
+						const screenRow = mem().dv.getUint32(ptPtr + 4, true);
 						const targetRow = Math.max(0, screenRow - Math.floor(curRows / 3));
 						scrollViewport({ tag: "row", row: targetRow });
 					}
@@ -768,6 +774,56 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				ex.ghostty_wasm_free(outU32, 4);
 				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
 				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
+			}
+		};
+
+		// Viewport results include neighboring rows from the same scrollback page.
+		// Clip in screen coordinates so a wrapped hit can straddle either viewport edge.
+		const readHighlights = () => {
+			const marks = new Uint8Array(curCols * curRows);
+			check(ex.ghostty_search_feed(searchHandle), "search_feed");
+			const top = getScrollbar().offset;
+			const buffer = alloc(STRUCT_SIZE.BUFFER);
+			const point = alloc(STRUCT_SIZE.POINT);
+			const active = alloc(STRUCT_SIZE.SELECTION);
+			let data = 0;
+			let size = 0;
+			try {
+				const offset = (ref: number) => {
+					if (ex.ghostty_terminal_point_from_grid_ref(term, ref, POINT_TAG.SCREEN, point) !== RESULT.SUCCESS)
+						return null;
+					const { dv } = mem();
+					return (dv.getUint32(point + 4, true) - top) * curCols + dv.getUint16(point, true);
+				};
+				const mark = (ptr: number, value: number) => {
+					const start = offset(ptr);
+					const end = offset(ptr + STRUCT_SIZE.GRID_REF);
+					if (start !== null && end !== null && end >= 0 && start < marks.length) {
+						marks.fill(value, Math.max(0, start), end + 1);
+					}
+				};
+				mem().u8.fill(0, buffer, buffer + STRUCT_SIZE.BUFFER);
+				const read = () => ex.ghostty_search_get(searchHandle, SEARCH_DATA.VIEWPORT_MATCHES, buffer);
+				const result = read();
+				if (result === RESULT.OUT_OF_SPACE) {
+					const count = mem().dv.getUint32(buffer + 8, true);
+					size = count * STRUCT_SIZE.SELECTION;
+					data = alloc(size);
+					mem().dv.setUint32(buffer, data, true);
+					mem().dv.setUint32(buffer + 4, count, true);
+					check(read(), "search_get(VIEWPORT_MATCHES)");
+					for (let i = 0; i < count; i++) mark(data + i * STRUCT_SIZE.SELECTION, 1);
+				} else check(result, "search_get(VIEWPORT_MATCHES)");
+				if (ex.ghostty_search_get(searchHandle, SEARCH_DATA.SELECTED_MATCH, active) === RESULT.SUCCESS)
+					mark(active, 2);
+				const total = searchNumber(SEARCH_DATA.TOTAL_MATCHES, point) ?? 0;
+				const selectedIndex = searchNumber(SEARCH_DATA.SELECTED_INDEX, point);
+				return { marks, result: { total, selectedIndex } };
+			} finally {
+				if (data) ex.ghostty_wasm_free(data, size);
+				ex.ghostty_wasm_free(active, STRUCT_SIZE.SELECTION);
+				ex.ghostty_wasm_free(point, STRUCT_SIZE.POINT);
+				ex.ghostty_wasm_free(buffer, STRUCT_SIZE.BUFFER);
 			}
 		};
 
@@ -956,6 +1012,14 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			const utf8ScratchPtr = alloc(utf8ScratchLen);
 			const scratchPtr = alloc(16);
 			let rsDisposed = false;
+			let lastHighlights: typeof highlights;
+			const highlightsChanged = (row: number, cols: number) => {
+				if (lastHighlights === highlights) return false;
+				for (let i = row * cols; i < (row + 1) * cols; i++) {
+					if (lastHighlights?.marks[i] !== highlights?.marks[i]) return true;
+				}
+				return false;
+			};
 
 			const readRgbAt = (u8: Uint8Array, offset: number): RgbColor => ({
 				r: u8[offset]!,
@@ -1055,7 +1119,13 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 
 				check(ex.ghostty_render_state_get(rs, RENDER_STATE_DATA.DIRTY, scratchPtr), "render_state_get(DIRTY)");
 				const dirtyRaw = mem().dv.getInt32(scratchPtr, true);
-				const dirty: VtFrame["dirty"] = forceAll || dirtyRaw === 2 ? "full" : dirtyRaw === 1 ? "partial" : "none";
+				if (searchHandle !== 0) highlights ??= readHighlights();
+				const dirty: VtFrame["dirty"] =
+					forceAll || dirtyRaw === 2
+						? "full"
+						: dirtyRaw === 1 || highlights !== lastHighlights
+							? "partial"
+							: "none";
 
 				check(ex.ghostty_render_state_get(rs, RENDER_STATE_DATA.COLS, scratchPtr), "render_state_get(COLS)");
 				const cols = mem().dv.getUint16(scratchPtr, true);
@@ -1101,7 +1171,8 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 							dirty === "full" ||
 							(extraDirtyRow !== null && rowIdx === extraDirtyRow) ||
 							(cursor.visible && cursor.inViewport && rowIdx === cursor.y) ||
-							mem().u8[scratchPtr] !== 0;
+							mem().u8[scratchPtr] !== 0 ||
+							highlightsChanged(rowIdx, cols);
 
 						let wrapsToNext = false;
 						let isWrapContinuation = false;
@@ -1194,12 +1265,30 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 								}
 							}
 						}
+						if (highlights && rowDirty) {
+							for (let col = 0; col < cells.length; col++) {
+								const offset = rowIdx * cols + col;
+								const mark = highlights.marks[cells[col]!.wide === CELL_WIDE.SPACER_TAIL ? offset - 1 : offset];
+								if (mark) cells[col] = { ...cells[col]!, searchMatch: mark === 2 ? "active" : "match" };
+							}
+						}
 						lines.push({ y: rowIdx, dirty: rowDirty, wrapsToNext, isWrapContinuation, cells });
 						rowIdx += 1;
 					}
 				}
 
-				return { dirty, cols, rows, background, foreground, cursorColor, cursor, lines };
+				lastHighlights = highlights;
+				return {
+					dirty,
+					cols,
+					rows,
+					background,
+					foreground,
+					cursorColor,
+					cursor,
+					lines,
+					searchResult: highlights?.result,
+				};
 			};
 
 			const clean = () => {
@@ -1238,6 +1327,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			reset: () => {
 				assertLive();
 				ex.ghostty_terminal_reset(term);
+				highlights = undefined;
 			},
 			format: (emit, opts) => format(emit, opts),
 			getTitle: () => {

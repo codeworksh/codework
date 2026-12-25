@@ -4,6 +4,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
+import { tabBar, tabButton, tabClose, tabGroup, toolButton } from "../toolbar";
 import { basenamePosix, parentPosix } from "./navigation";
 
 const { resolveIcon } = createFileTreeIconResolver();
@@ -33,8 +34,7 @@ export const FileGlyph = memo(function FileGlyph({ path }: { path: string }) {
 	);
 });
 
-export const toolButton =
-	"relative m-1.5 inline-flex size-7 shrink-0 touch-manipulation cursor-pointer items-center justify-center rounded-md text-ink-muted before:absolute before:-inset-1.5 hover:bg-selection hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink-secondary aria-pressed:bg-selection aria-pressed:text-ink disabled:cursor-default disabled:bg-transparent disabled:text-ink-muted/40 motion-safe:transition-[scale,background-color,color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.96] pointer-coarse:size-8 @max-[264px]/tools:pointer-fine:mx-0.5 @max-[264px]/tools:pointer-fine:before:-inset-x-0.5";
+export { toolButton } from "../toolbar";
 
 export function FileTabs({
 	tabs,
@@ -86,7 +86,7 @@ export function FileTabs({
 	};
 
 	return (
-		<div className="@container/tools flex shrink-0 items-center border-b border-edge/60 ps-2 pe-1 text-xs select-none">
+		<div className={tabBar}>
 			<div
 				ref={strip}
 				role="group"
@@ -101,10 +101,10 @@ export function FileTabs({
 						<div
 							key={path}
 							className={cn(
-								"group relative isolate flex h-10 max-w-full shrink-0 items-center before:pointer-events-none before:absolute before:inset-x-0 before:inset-y-2 pointer-fine:before:end-3.5 pointer-fine:hover:before:end-0 pointer-fine:focus-within:before:end-0 before:-z-10 before:rounded-md pointer-coarse:h-11",
+								tabGroup,
 								current
 									? "text-ink before:bg-selection-strong"
-									: "text-ink-muted hover:text-ink hover:before:bg-selection-subtle",
+									: "text-ink-muted hover:text-ink hover:before:bg-selection",
 							)}
 							onMouseDown={(event) => {
 								if (event.button === 1) event.preventDefault();
@@ -118,7 +118,7 @@ export function FileTabs({
 								aria-pressed={current}
 								aria-description={temporary ? "Preview. Double-click or press Enter to pin." : undefined}
 								title={temporary ? `${path}\nDouble-click to pin` : path}
-								className="flex h-full min-w-0 touch-manipulation cursor-pointer items-center gap-1 rounded-md ps-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary"
+								className={tabButton}
 								onClick={(event) => onSelect(path, event.detail === 0)}
 								onDoubleClick={() => onSelect(path, true)}
 								onKeyDown={(event) => {
@@ -153,10 +153,10 @@ export function FileTabs({
 								type="button"
 								aria-label={`Close ${name}${parent ? ` in ${parent}` : ""}`}
 								title="Close file"
-								className="grid h-full w-6 shrink-0 touch-manipulation cursor-pointer place-items-center rounded-md text-ink-muted group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-secondary pointer-coarse:w-11 pointer-fine:opacity-0"
+								className={tabClose}
 								onClick={() => close(path)}
 							>
-								<X className="size-3.5" aria-hidden />
+								<X className="size-5 p-0.5" aria-hidden />
 							</button>
 						</div>
 					);

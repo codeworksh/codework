@@ -3,6 +3,10 @@ import type { VtSearchResult } from "@codeworksh/vt";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
+import { pressable } from "../toolbar";
+
+const findButton = `${pressable} grid size-6 shrink-0 place-items-center rounded-sm text-ink-muted enabled:hover:bg-selection enabled:hover:text-ink disabled:cursor-default disabled:opacity-40 pointer-coarse:size-11`;
+
 export function FindBar({
 	query,
 	result,
@@ -32,28 +36,34 @@ export function FindBar({
 			? ""
 			: result.total === 0
 				? "No matches"
-				: `${(result.selectedIndex ?? 0) + 1} / ${result.total}`;
+				: result.selectedIndex === null
+					? `${result.total} found`
+					: `${result.selectedIndex + 1} / ${result.total}`;
 
 	return (
 		<div
 			data-testid="terminal-find-bar"
-			className="absolute top-2 right-3 z-20 flex items-center gap-1 rounded-md border border-edge bg-popover px-2 py-1 text-xs shadow-md"
+			data-escape-scope=""
+			className="@container/find absolute top-2 end-3 z-20 flex w-60 max-w-[calc(100%-1.5rem)] flex-wrap items-center rounded-lg bg-popover p-1 text-xs shadow-floating"
 			onMouseDown={(e) => e.stopPropagation()}
+			onKeyDown={(e) => {
+				if (e.key === "Escape") {
+					e.preventDefault();
+					onClose();
+				}
+			}}
 		>
 			<input
 				ref={inputRef}
 				type="text"
 				value={query}
-				placeholder="Find in terminal…"
+				placeholder="Find…"
 				aria-label="Find in terminal"
-				className="w-40 bg-transparent text-xs text-ink outline-none placeholder:text-ink-muted"
+				className="h-6 min-w-0 flex-1 rounded-sm bg-transparent px-1.5 text-xs text-ink outline-none placeholder:text-ink-muted hover:bg-selection-subtle focus-visible:inset-ring focus-visible:inset-ring-ink-muted @max-[200px]/find:flex-[1_0_100%] pointer-coarse:flex-[1_0_100%] pointer-coarse:h-11"
 				onChange={(e) => onQueryChange(e.target.value)}
 				onKeyDown={(e) => {
 					const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-					if (e.key === "Escape") {
-						e.preventDefault();
-						onClose();
-					} else if (e.key === "Enter") {
+					if (e.key === "Enter") {
 						e.preventDefault();
 						if (e.shiftKey) onPrev();
 						else onNext();
@@ -67,12 +77,19 @@ export function FindBar({
 					}
 				}}
 			/>
-			{countLabel.length > 0 && <span className="shrink-0 tabular-nums text-2xs text-ink-muted">{countLabel}</span>}
+			<span
+				role="status"
+				title={countLabel}
+				className="ms-auto h-4 w-20 truncate px-0.5 text-center text-xs tabular-nums text-ink-secondary"
+			>
+				{countLabel}
+			</span>
 			<button
 				type="button"
 				aria-label="Previous match"
+				title="Previous match"
 				disabled={result.total === 0}
-				className="grid size-5 place-items-center rounded text-ink-muted hover:bg-selection-subtle hover:text-ink disabled:opacity-40"
+				className={findButton}
 				onClick={onPrev}
 			>
 				<ChevronUp className="size-3.5" aria-hidden />
@@ -80,8 +97,9 @@ export function FindBar({
 			<button
 				type="button"
 				aria-label="Next match"
+				title="Next match"
 				disabled={result.total === 0}
-				className="grid size-5 place-items-center rounded text-ink-muted hover:bg-selection-subtle hover:text-ink disabled:opacity-40"
+				className={findButton}
 				onClick={onNext}
 			>
 				<ChevronDown className="size-3.5" aria-hidden />
@@ -89,7 +107,8 @@ export function FindBar({
 			<button
 				type="button"
 				aria-label="Close find bar"
-				className="grid size-5 place-items-center rounded text-ink-muted hover:bg-selection-subtle hover:text-ink"
+				title="Close find bar"
+				className={findButton}
 				onClick={onClose}
 			>
 				<X className="size-3.5" aria-hidden />

@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Copy, Square, Terminal as TerminalIcon, X } from "lucide-react";
+import { Square, Terminal as TerminalIcon, X } from "lucide-react";
 import { memo, useContext, useEffect, useRef, useState } from "react";
 
 import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
@@ -13,11 +13,14 @@ import { registerPaneComposer } from "../../shell/store";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import {
 	formatPromptWithTerminalContexts,
-	formatTerminalChipLabel,
+	terminalDisplayLabel,
+	terminalLineCount,
 	removeTerminalContext,
 	setTerminalContexts,
 	terminalContextsAtom,
 } from "../terminal/context";
+import { pressable } from "../toolbar";
+import { CopyButton } from "./message";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -102,6 +105,7 @@ export const SessionComposer = memo(function SessionComposer({
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
+	const [chipRow, setChipRow] = useState<HTMLDivElement | null>(null);
 	const terminalContexts = useAtomValue(terminalContextsAtom(key));
 	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
@@ -323,49 +327,48 @@ export const SessionComposer = memo(function SessionComposer({
 			}
 			header={
 				terminalContexts.length === 0 ? undefined : (
-					<div className="flex flex-wrap items-center gap-1.5 border-b border-edge/50 px-3 py-2">
+					<div ref={setChipRow} className="flex flex-wrap items-center gap-2 pane-divider mx-3 py-2">
 						{terminalContexts.map((chip) => {
-							const label = formatTerminalChipLabel(chip);
+							const label = terminalDisplayLabel(chip);
+							const count = terminalLineCount(chip.lineCount);
+							const title = chip.tooltip ?? chip.terminalLabel;
 							return (
 								<div
 									key={chip.id}
 									data-testid="terminal-context-chip"
-									className="inline-flex max-w-full items-center gap-0.5 rounded-md border border-edge/70 bg-[var(--cw-desktop)] text-2xs text-ink"
+									className="inline-flex h-7 min-w-0 max-w-full items-stretch rounded-md bg-terminal text-xs text-terminal-ink shadow-floating select-none pointer-coarse:h-11"
 								>
 									<Popover>
 										<PopoverTrigger
 											type="button"
-											title="Preview captured terminal output"
-											className="flex min-w-0 cursor-pointer items-center gap-1.5 py-1 ps-2 pe-1 hover:text-ink"
+											title={title}
+											aria-label={`Preview terminal output, ${label}, ${count}`}
+											className={`${pressable} flex min-w-0 items-center gap-1.5 rounded-s-md rounded-e-none ps-2 pe-1 text-xs hover:bg-selection data-open:bg-selection`}
 										>
-											<TerminalIcon className="size-3 shrink-0 text-success-foreground" aria-hidden />
-											<span className="max-w-48 truncate font-medium">{label}</span>
+											<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
+											<span className="min-w-0 max-w-40 truncate font-medium">{label}</span>
+											<span className="shrink-0 tabular-nums text-ink-muted">{count}</span>
 										</PopoverTrigger>
 										<PopoverContent
 											side="top"
 											align="start"
-											className="w-[min(32rem,90vw)] overflow-hidden p-0"
+											anchor={chipRow}
+											sideOffset={6}
+											aria-label={`Terminal output, ${label}`}
+											className="flex max-h-(--available-height) w-[min(32rem,var(--anchor-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating"
 										>
-											<div className="flex items-center gap-2 border-b border-edge/60 px-3 py-2 text-xs">
+											<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
 												<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
-												<span className="min-w-0 truncate font-medium text-ink">{chip.terminalLabel}</span>
-												<span className="ml-auto shrink-0 text-2xs text-ink-muted">
-													{chip.lineCount === 1 ? "1 line" : `${chip.lineCount} lines`}
+												<span title={title} className="min-w-0 truncate font-medium text-ink">
+													{label}
 												</span>
-												<button
-													type="button"
-													aria-label="Copy terminal excerpt"
-													title="Copy excerpt"
-													className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-ink-muted hover:bg-selection-subtle hover:text-ink"
-													onClick={() =>
-														void navigator.clipboard?.writeText(chip.text).catch(() => undefined)
-													}
-												>
-													<Copy className="size-3" aria-hidden />
-												</button>
+												<span className="ms-auto shrink-0 text-xs tabular-nums text-ink-muted">
+													{count}
+												</span>
+												<CopyButton label="Copy terminal excerpt" text={chip.text} />
 											</div>
 											<pre
-												className="max-h-72 overflow-auto whitespace-pre bg-[var(--cw-frame)] p-3 font-mono text-2xs leading-relaxed text-ink outline-none [tab-size:4]"
+												className="min-h-0 max-h-72 overflow-auto overscroll-contain whitespace-pre bg-terminal px-3 py-2.5 font-mono text-xs leading-relaxed tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
 												tabIndex={0}
 											>
 												{chip.text}
@@ -374,11 +377,12 @@ export const SessionComposer = memo(function SessionComposer({
 									</Popover>
 									<button
 										type="button"
-										aria-label={`Remove ${label}`}
-										className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-e-md text-ink-muted hover:bg-selection-subtle hover:text-ink"
+										title="Remove terminal excerpt"
+										aria-label={`Remove ${label}, ${count}`}
+										className={`${pressable} relative grid w-7 shrink-0 place-items-center rounded-e-md text-ink-muted before:absolute before:-inset-y-1 before:inset-x-0 hover:bg-selection-subtle hover:text-ink pointer-coarse:w-11`}
 										onClick={() => removeTerminalContext(registry, key, chip.id)}
 									>
-										<X className="size-3" aria-hidden />
+										<X className="size-3.5" aria-hidden />
 									</button>
 								</div>
 							);

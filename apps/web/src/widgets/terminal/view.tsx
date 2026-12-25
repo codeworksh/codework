@@ -2,7 +2,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { TerminalCapability, TerminalEvent, TerminalID, TerminalInfo } from "@codeworksh/contract";
 import { Button } from "@codeworksh/ui";
 import { useMountedSession, useShell, type ViewRenderProps } from "@codeworksh/widget/view";
-import { AlertCircle, Loader2, Play, RotateCw, Terminal as TerminalIcon, X } from "lucide-react";
+import { AlertCircle, Play, RotateCw, Terminal as TerminalIcon } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -11,7 +11,7 @@ import { resolvedThemeAtom, skinAtom } from "../../theme";
 import { filesOpenPathAtom } from "../files/data";
 import { joinPosix } from "../files/navigation";
 import { threadKey } from "../session/schema";
-import { addTerminalContext } from "./context";
+import { addTerminalContext, terminalSource } from "./context";
 import {
 	createTerminalClient,
 	rememberedTerminalIds,
@@ -24,6 +24,12 @@ import type { TerminalLinkHit } from "./links";
 import { terminalPaletteFor } from "./palette";
 import { TerminalPane, type TerminalPaneHandle } from "./TerminalPane";
 import { TerminalTabs } from "./TerminalTabs";
+
+const emptyState =
+	"flex h-full flex-col items-center justify-center-safe gap-2 overflow-y-auto p-4 text-center text-xs text-pretty text-ink-muted select-none";
+const banner = "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 pane-divider px-3 py-1.5 text-xs leading-snug";
+const bannerText = "flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-pretty text-ink";
+const bannerActions = "ms-auto flex shrink-0 items-center gap-2";
 
 const MAX_SPLIT_PANES = 4;
 let openFileSeq = 0;
@@ -58,8 +64,6 @@ export function Terminal(_props: ViewRenderProps) {
 	const rootRef = useRef<HTMLDivElement>(null);
 	const [palette, setPalette] = useState(() => terminalPaletteFor(skin, theme));
 
-	// Re-resolve live computed CSS tokens (`--cw-frame`, `--cw-ink`, `--cw-brand`, `--cw-selection-strong`)
-	// after React commits skin/theme attributes to the DOM so Terminal always matches Files & the frame.
 	useLayoutEffect(() => {
 		setPalette(terminalPaletteFor(skin, theme, rootRef.current));
 	}, [skin, theme]);
@@ -195,7 +199,7 @@ export function Terminal(_props: ViewRenderProps) {
 				setTerminals([]);
 				setActiveId(null);
 				setSplitIds([]);
-				setDetachedBanner("Sandbox is stopped. Wake it to start an interactive terminal.");
+				setDetachedBanner("Wake the sandbox to start an interactive terminal.");
 				return;
 			}
 
@@ -367,13 +371,9 @@ export function Terminal(_props: ViewRenderProps) {
 		(terminalId: TerminalID, selectedText: string) => {
 			if (!sessionKey) return;
 			const info = terminals.find((t) => t.id === terminalId);
-			const label =
-				info?.title?.trim() ||
-				(info?.busy && info.process ? info.process : info?.shell.split(/[/\\]/).pop()) ||
-				"terminal";
 			const chip = addTerminalContext(registry, sessionKey, {
 				terminalId,
-				terminalLabel: label,
+				...(info ? terminalSource(info) : { terminalLabel: "terminal" }),
 				text: selectedText,
 			});
 			if (chip !== null) {
@@ -394,7 +394,8 @@ export function Terminal(_props: ViewRenderProps) {
 
 	if (mounted === undefined || client === null) {
 		return (
-			<div className="flex h-full items-center justify-center p-6 text-xs text-ink-muted select-none">
+			<div className={emptyState}>
+				<TerminalIcon className="size-5" aria-hidden />
 				Open a session to use the integrated terminal.
 			</div>
 		);
@@ -402,8 +403,8 @@ export function Terminal(_props: ViewRenderProps) {
 
 	if (loadingCap && capability === null) {
 		return (
-			<div className="flex h-full items-center justify-center gap-2 p-6 text-xs text-ink-muted select-none">
-				<Loader2 className="size-4 animate-spin" aria-hidden />
+			<div role="status" className={emptyState}>
+				<TerminalIcon className="size-5" aria-hidden />
 				<span>Checking terminal support…</span>
 			</div>
 		);
@@ -411,10 +412,10 @@ export function Terminal(_props: ViewRenderProps) {
 
 	if (capability !== null && !capability.supported) {
 		return (
-			<div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center select-none">
+			<div className={emptyState}>
 				<TerminalIcon className="size-5 text-ink-muted" aria-hidden />
 				<p className="text-xs font-medium text-ink">Terminal unavailable</p>
-				<p className="max-w-sm text-xs text-ink-muted">
+				<p className="max-w-sm leading-relaxed wrap-anywhere">
 					{capability.reason ?? "Interactive terminals are not supported in this environment."}
 				</p>
 			</div>
@@ -423,13 +424,19 @@ export function Terminal(_props: ViewRenderProps) {
 
 	if (detachedBanner !== null) {
 		return (
-			<div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center select-none">
+			<div className={emptyState}>
 				<TerminalIcon className="size-5 text-ink-muted" aria-hidden />
 				<p className="text-xs font-medium text-ink">Sandbox is stopped</p>
-				<p className="max-w-sm text-xs text-ink-muted">{detachedBanner}</p>
-				<Button size="sm" disabled={waking} onClick={() => void wakeAndOpen()}>
-					{waking ? <Loader2 className="mr-1.5 size-3.5 animate-spin" /> : <Play className="mr-1.5 size-3.5" />}
-					{waking ? "Waking sandbox…" : "Wake Sandbox & Open Terminal"}
+				<p className="max-w-sm leading-relaxed wrap-anywhere">{detachedBanner}</p>
+				<Button
+					size="sm"
+					variant="primary"
+					className="mt-1 min-w-36"
+					disabled={waking}
+					onClick={() => void wakeAndOpen()}
+				>
+					<Play className="size-3.5" aria-hidden />
+					{waking ? "Waking sandbox…" : "Wake sandbox"}
 				</Button>
 			</div>
 		);
@@ -460,34 +467,35 @@ export function Terminal(_props: ViewRenderProps) {
 			/>
 
 			{confirmCloseTerm !== null && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-destructive/10 px-3 py-1.5 text-xs">
-					<span className="flex items-center gap-1.5 text-ink">
+				<div className={cn(banner, "bg-destructive/6")}>
+					<span className={bannerText}>
 						<AlertCircle className="size-3.5 shrink-0 text-destructive-foreground" aria-hidden />
-						<span>
-							Process <strong>{confirmCloseTerm.process ?? "command"}</strong> is still running. Kill terminal?
+						<span className="min-w-0 truncate font-mono" title={confirmCloseTerm.process}>
+							{confirmCloseTerm.process || "Command"}
 						</span>
+						<span className="shrink-0">is still running.</span>
 					</span>
-					<span className="flex shrink-0 items-center gap-1.5">
-						<Button size="sm" variant="destructive" onClick={() => void executeClose(confirmCloseTerm.id)}>
-							Kill
-						</Button>
+					<span className={bannerActions}>
 						<Button size="sm" variant="ghost" onClick={() => setConfirmCloseId(null)}>
 							Cancel
+						</Button>
+						<Button size="sm" variant="destructive" onClick={() => void executeClose(confirmCloseTerm.id)}>
+							Kill terminal
 						</Button>
 					</span>
 				</div>
 			)}
 
 			{restartedBanner && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-frame-top px-3 py-2 text-xs">
-					<span className="flex items-center gap-1.5 text-ink">
+				<div className={cn(banner, "bg-warning/6")}>
+					<span className={bannerText}>
 						<AlertCircle className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
-						<span>Server restarted — previous terminal session ended.</span>
+						<span>The server restarted and ended this terminal.</span>
 					</span>
-					<span className="flex shrink-0 items-center gap-1.5">
+					<span className={bannerActions}>
 						<Button size="sm" variant="secondary" disabled={busy} onClick={() => void openFreshTerminal("tab")}>
-							<RotateCw className="mr-1 size-3" />
-							Restart Terminal
+							<RotateCw className="size-3.5" aria-hidden />
+							Restart
 						</Button>
 						<Button
 							size="sm"
@@ -498,7 +506,6 @@ export function Terminal(_props: ViewRenderProps) {
 								shell.queue("terminal.close-dock");
 							}}
 						>
-							<X className="size-3.5" />
 							Close
 						</Button>
 					</span>
@@ -506,18 +513,25 @@ export function Terminal(_props: ViewRenderProps) {
 			)}
 
 			{errorMessage !== null && (
-				<div className="flex shrink-0 items-center gap-1.5 border-b border-edge/60 bg-destructive/10 px-3 py-1.5 text-xs text-destructive-foreground">
+				<div
+					role="alert"
+					className="flex shrink-0 items-center gap-2 pane-divider bg-destructive/6 px-3 py-2 text-xs text-destructive-foreground"
+				>
 					<AlertCircle className="size-3.5 shrink-0" aria-hidden />
-					<span className="truncate">{errorMessage}</span>
+					<span className="line-clamp-2 min-w-0 wrap-anywhere" title={errorMessage}>
+						{errorMessage}
+					</span>
 				</div>
 			)}
 
 			{activeTerminal !== null && activeTerminal.status === "exited" && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge/60 bg-frame-top px-3 py-1.5 text-xs">
-					<span className="text-ink-muted">Process exited with code {activeTerminal.exitCode ?? 0}.</span>
-					<span className="flex shrink-0 items-center gap-1.5">
+				<div className={cn(banner, "bg-selection-subtle")}>
+					<span className="text-ink-muted tabular-nums">
+						Process exited with code {activeTerminal.exitCode ?? 0}.
+					</span>
+					<span className={bannerActions}>
 						<Button size="sm" variant="secondary" disabled={busy} onClick={() => void handleRestart()}>
-							<RotateCw className="mr-1 size-3" />
+							<RotateCw className="size-3.5" aria-hidden />
 							Restart
 						</Button>
 						<Button size="sm" variant="ghost" onClick={() => void executeClose(activeTerminal.id)}>
@@ -533,7 +547,9 @@ export function Terminal(_props: ViewRenderProps) {
 				<div
 					className={cn(
 						"flex min-h-0 flex-1 divide-edge/60 overflow-hidden",
-						splitDir === "horizontal" ? "flex-row divide-x" : "flex-col divide-y",
+						splitDir === "horizontal"
+							? "flex-row divide-x-(length:--cw-hairline)"
+							: "flex-col divide-y-(length:--cw-hairline)",
 					)}
 				>
 					{visiblePaneIds.map((termId) => (
