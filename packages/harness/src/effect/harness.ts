@@ -34,6 +34,7 @@ import * as SessionRuntime from "../session/runtime.ts";
 import type { Info as SettingsInfo } from "../settings/schema.ts";
 import * as Settings from "../settings/settings.ts";
 import * as State from "../state/state.ts";
+import * as TerminalManager from "../terminal/manager.ts";
 import { expandTilde } from "../util/home.ts";
 
 export interface Options {
@@ -274,6 +275,7 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(RunnerExecute.layer.pipe(Layer.provide(loop))),
 				Layer.provideMerge(State.layer({}, pool, references, followStore, rebuild, viewOf)),
 				Layer.provideMerge(DaemonHost.layer({ ...options.daemons, daemons: Daemons.daemons })),
+				Layer.provideMerge(TerminalManager.layer()),
 				Layer.provideMerge(
 					Mcp.layer({
 						hostCwd,

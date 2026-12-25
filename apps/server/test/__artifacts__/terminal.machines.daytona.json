@@ -1,0 +1,6 @@
+{
+	"capabilitySupported": true,
+	"sandboxDriver": "daytona",
+	"afterExternalStopOk": false,
+	"reopenedStatus": "running"
+}

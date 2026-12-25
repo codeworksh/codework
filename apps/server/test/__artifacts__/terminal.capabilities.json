@@ -1,0 +1,10 @@
+{
+	"localSupported": true,
+	"memorySupported": false,
+	"memoryDriver": "memory",
+	"memberSupported": false,
+	"memberOpenRefusal": {
+		"ok": false,
+		"reason": "unsupported"
+	}
+}

@@ -18,6 +18,7 @@
 		"@codeworksh/contract": "workspace:*",
 		"@codeworksh/schema": "workspace:*",
 		"@codeworksh/ui": "workspace:*",
+		"@codeworksh/vt": "workspace:*",
 		"@codeworksh/widget": "workspace:*",
 		"@effect/atom-react": "catalog:",
 		"@legendapp/list": "3.3.5",

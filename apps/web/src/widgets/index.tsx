@@ -6,6 +6,7 @@ import { openInShell } from "../shell/shell";
 import { changesWidget } from "./changes";
 import { filesWidget } from "./files";
 import { sessionWidget } from "./session";
+import { terminalWidget } from "./terminal";
 import { threadsWidget } from "./threads";
 
 const LazyMetricsPage = lazy(() => import("../metrics/page").then((m) => ({ default: m.MetricsPage })));
@@ -100,6 +101,7 @@ export function registerBuiltins(registry: Registry): void {
 	registry.register(sessionWidget);
 	registry.register(changesWidget);
 	registry.register(filesWidget);
+	registry.register(terminalWidget);
 	registry.register(threadsWidget);
 	registry.register(metricsWidget);
 	registry.register(settingsCommandsWidget);

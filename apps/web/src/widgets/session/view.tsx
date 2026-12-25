@@ -37,6 +37,7 @@ import { Markdown } from "./markdown";
 import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
 import { filesTargetAtom } from "../files/data";
+import { createTerminalClient, terminalCapabilityAtom, terminalSpaceKey, terminalTargetAtom } from "../terminal/data";
 import { Message } from "./message";
 import { Queue } from "./queue";
 import { buildWorktreeRecoveryAlert } from "./recovery";
@@ -723,20 +724,38 @@ function Conversation({
 	const spaceId = run?.info.spaceId;
 	const skills = useSpaceSkills(machineId, projectId, spaceId);
 	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
+	const atomRegistry = use(RegistryContext);
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
 	const setFilesTarget = useAtomSet(filesTargetAtom(threadKey(thread)));
+	const setTerminalTarget = useAtomSet(terminalTargetAtom(threadKey(thread)));
 	const setInspectedSkill = useAtomSet(inspectedSkillAtom(threadKey(thread)));
 	const directory = run?.info.directory;
 	useEffect(() => {
 		if (machineId !== undefined && spaceId !== undefined) {
 			setChanges(changesAddress(machineId, spaceId));
-			setFilesTarget({
+			const target = {
 				machineId,
 				spaceId,
 				...(directory === undefined ? {} : { directory }),
-			});
+			};
+			setFilesTarget(target);
+			setTerminalTarget(target);
 		}
-	}, [machineId, spaceId, directory, setChanges, setFilesTarget]);
+	}, [machineId, spaceId, directory, setChanges, setFilesTarget, setTerminalTarget]);
+	useEffect(() => {
+		if (machineId === undefined || spaceId === undefined) return;
+		const key = terminalSpaceKey(machineId, spaceId);
+		if (atomRegistry.get(terminalCapabilityAtom(key)) !== undefined) return;
+		let cancelled = false;
+		void createTerminalClient(atomRegistry, machineId, spaceId)
+			.capability()
+			.then((res) => {
+				if (!cancelled && res.ok) atomRegistry.set(terminalCapabilityAtom(key), res.data);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [machineId, spaceId, atomRegistry]);
 	const outcome = `${run?.info.runState}|${failure?.kind ?? ""}|${failure?.message ?? ""}`;
 	const [seenOutcome, setSeenOutcome] = useState(outcome);
 	if (outcome !== seenOutcome) {

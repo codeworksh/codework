@@ -28,6 +28,7 @@ import {
 	SquarePen,
 	SquareSplitHorizontal,
 	SquareSplitVertical,
+	Terminal,
 	X,
 } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
@@ -40,6 +41,7 @@ import { SetupGate } from "../setup-gate";
 import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
 import { registerBuiltins } from "../widgets";
 import { filesFocusSearchAtom } from "../widgets/files/data";
+import { terminalFocusAtom } from "../widgets/terminal/data";
 import { projectsAtom } from "../widgets/session/projects";
 import { createInteract } from "./interact";
 import { ImperativeMenuHost } from "./menus";
@@ -464,6 +466,22 @@ export function Shell() {
 					},
 				},
 				{
+					id: "terminal.open",
+					title: "Open Terminal",
+					group: "Workspace",
+					icon: Terminal,
+					shortcut: "ctrl+`",
+					risk: "ui",
+					run: (args) => {
+						const tabs = atomRegistry.get(tabsListAtom);
+						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						if (tab === undefined) return;
+						const side = args?.side === "right" ? "right" : "bottom";
+						ctrl.openExtraInPane(tab.id, tab.focused, "terminal:main", side);
+						atomRegistry.set(terminalFocusAtom, atomRegistry.get(terminalFocusAtom) + 1);
+					},
+				},
+				{
 					id: "settings.worktrees",
 					title: "Open Worktree Settings",
 					group: "Settings",
@@ -541,9 +559,24 @@ export function Shell() {
 				},
 			}),
 			dispatcher.register({
+				id: "terminal.open",
+				combo: "ctrl+`",
+				allowInEditable: true,
+				allowInTerminal: true,
+				when: { sessionActive: true },
+				run: () => {
+					const tabs = atomRegistry.get(tabsListAtom);
+					const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+					if (tab === undefined) return;
+					controller.openExtraInPane(tab.id, tab.focused, "terminal:main", "bottom");
+					atomRegistry.set(terminalFocusAtom, atomRegistry.get(terminalFocusAtom) + 1);
+				},
+			}),
+			dispatcher.register({
 				id: "palette.toggle",
 				combo: "mod+k",
 				allowInEditable: true,
+				allowInTerminal: true,
 				allowInModal: true,
 				run: () => {
 					const current = atomRegistry.get(paletteAtom);
@@ -554,6 +587,7 @@ export function Shell() {
 				id: "tab.new",
 				combo: "mod+t",
 				allowInEditable: true,
+				allowInTerminal: true,
 				run: () => controller.newTab(NEWTAB_ADDRESS),
 			}),
 			dispatcher.register({
@@ -566,6 +600,7 @@ export function Shell() {
 				id: "tab.close",
 				combo: "mod+w",
 				allowInEditable: true,
+				allowInTerminal: true,
 				run: () => controller.closeActive(),
 			}),
 			dispatcher.register({
@@ -640,6 +675,7 @@ export function Shell() {
 				id: "shell.toggle-bp",
 				combo: "mod+j",
 				allowInEditable: true,
+				allowInTerminal: true,
 				run: () => {
 					const tabs = atomRegistry.get(tabsListAtom);
 					const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];

@@ -1,9 +1,11 @@
+import type { ISandboxPty } from "@codeworksh/plugin/sandbox/pty";
 import type { VirtualFileSystem } from "@platformatic/vfs";
 import { Effect, Layer, Option, Schema } from "effect";
 import { SandboxDriver } from "../driver.ts";
 import { providerError, type SandboxProviderError } from "../errors.ts";
 import * as EnvInMemory from "../fs/inmemory.ts";
 import type { SandboxInstance } from "../instance.ts";
+import { Shell } from "../shell/shell.ts";
 import { transport } from "../virtual.ts";
 
 export interface CreateConfig {
@@ -50,8 +52,14 @@ export interface State {
  * transport invalidation, and a fresh control plane all reattach to the same
  * in-memory filesystem. Every lifecycle operation can fail once on demand.
  */
+export interface MakeOptions {
+	readonly kind?: "remote" | "virtual";
+	readonly pty?: ISandboxPty;
+}
+
 export const make = (
 	name: SandboxDriver.Name = SandboxDriver.Name.make("fake"),
+	options?: MakeOptions,
 ): {
 	readonly driver: SandboxDriver.Driver<CreateConfig, RuntimeConfig> & SandboxDriver.Registration;
 	readonly state: State;
@@ -118,7 +126,7 @@ export const make = (
 
 	const driver = SandboxDriver.driver<CreateConfig, RuntimeConfig>({
 		name,
-		kind: "virtual",
+		kind: options?.kind ?? "virtual",
 		capabilities: {
 			inspect: true,
 			reattach: true,
@@ -126,6 +134,7 @@ export const make = (
 			stop: true,
 			destroy: true,
 			cancels: true,
+			pty: options?.pty !== undefined,
 		},
 		createConfigCodec: CreateConfig,
 		runtimeConfigCodec: RuntimeConfig,
@@ -185,7 +194,18 @@ export const make = (
 								}),
 							);
 						resource.status = "online";
-						return Effect.succeed(transport(resource.vfs));
+						const base = transport(resource.vfs);
+						const pty = options?.pty;
+						if (pty === undefined) return Effect.succeed(base);
+						return Effect.succeed(
+							Layer.provideMerge(
+								Layer.effect(
+									Shell,
+									Effect.map(Shell, (shell) => ({ ...shell, pty })),
+								),
+								base,
+							),
+						);
 					}),
 				),
 			),

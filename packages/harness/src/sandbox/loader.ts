@@ -103,6 +103,7 @@ const isRegistration = (value: unknown): value is SandboxDriver.Registration => 
 		["inspect", "reattach", "wake", "stop", "destroy", "cancels"].every(
 			(capability) => typeof capabilities[capability] === "boolean",
 		) &&
+		(capabilities.pty === undefined || typeof capabilities.pty === "boolean") &&
 		Schema.isSchema(registered.createConfigCodec) &&
 		Schema.isSchema(registered.runtimeConfigCodec) &&
 		typeof registered.create === "function" &&

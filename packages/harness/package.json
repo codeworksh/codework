@@ -100,6 +100,7 @@
 		"yaml": "2.9.1"
 	},
 	"devDependencies": {
+		"@codeworksh/vt": "workspace:*",
 		"@daytona/sdk": "^0.211.2",
 		"@modelcontextprotocol/server": "2.3.1",
 		"@types/node": "catalog:",
@@ -122,6 +123,9 @@
 		"@vercel/sandbox": {
 			"optional": true
 		}
+	},
+	"optionalDependencies": {
+		"zigpty": "^0.2.1"
 	},
 	"engines": {
 		"node": ">=24.14.1"

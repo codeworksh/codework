@@ -30,6 +30,8 @@ export interface Capabilities {
 	readonly stop: boolean;
 	readonly destroy: boolean;
 	readonly cancels: boolean;
+	/** Whether `attach` provides `SandboxIO.Shell.pty` for interactive terminal sessions. Defaults to `false`. */
+	readonly pty?: boolean | undefined;
 }
 
 export interface Observed {

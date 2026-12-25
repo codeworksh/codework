@@ -53,6 +53,7 @@ const assets = root();
 if (isSea()) unpack(assets);
 process.env["CODEWORK_PACKAGES"] = assets;
 process.env["CODEWORK_IMAGE_WORKER"] = path.join(assets, "worker.mjs");
+process.env["CODEWORK_VT_WASM"] = path.join(assets, "ghostty-vt.wasm");
 
 const [{ Plugin }, { default: shared }] = await Promise.all([
 	import("@codeworksh/harness/effect"),

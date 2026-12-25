@@ -1,5 +1,6 @@
 import { Context, type Effect, Schema, type Stream } from "effect";
 import { posix as path } from "../posix.ts";
+import { type ISandboxPty, withCwd as ptyWithCwd } from "./pty.ts";
 
 /**
  * The pluggable execution contract. Local sandboxes usually get a Shell through
@@ -63,6 +64,11 @@ export interface ISandboxExe {
 	 * bridges it to `ToolShell.stream` so the bash tool streams over them too.
 	 */
 	readonly stream?: (command: string, options?: ShellOptions) => Stream.Stream<ExecChunk, ShellError>;
+	/**
+	 * Optional interactive PTY capability. Drivers declaring `Capabilities.pty = true`
+	 * expose this so the harness can run interactive terminal sessions in the sandbox.
+	 */
+	readonly pty?: ISandboxPty;
 }
 
 type MountFactory = (cwd: string) => ISandboxExe;
@@ -138,10 +144,12 @@ export const withCwd = (backend: ISandboxExe, cwd: string): ISandboxExe => {
 		return { ...options, ...(resolvedCwd === undefined ? {} : { cwd: resolvedCwd }) };
 	};
 	const stream = mounted.stream;
+	const pty = mounted.pty;
 	return {
 		exec: (command, options) => mounted.exec(command, at(options)),
 		execArgv: (argv, options) => mounted.execArgv(argv, at(options)),
 		...(stream === undefined ? {} : { stream: (command, options) => stream(command, at(options)) }),
+		...(pty === undefined ? {} : { pty: ptyWithCwd(pty, cwd) }),
 	};
 };
 

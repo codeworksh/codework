@@ -203,6 +203,12 @@
 			"import": "./dist/pack/space.mjs",
 			"default": "./dist/pack/space.mjs"
 		},
+		"./terminal": {
+			"development": "./src/terminal.ts",
+			"types": "./dist/pack/terminal.d.mts",
+			"import": "./dist/pack/terminal.mjs",
+			"default": "./dist/pack/terminal.mjs"
+		},
 		"./thread": {
 			"development": "./src/thread.ts",
 			"types": "./dist/pack/thread.d.mts",

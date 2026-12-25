@@ -1,4 +1,4 @@
-import { Control, Global, Harness, Sandbox, Settings } from "@codeworksh/harness/effect";
+import { Control, Global, Harness, Sandbox, Settings, TerminalManager } from "@codeworksh/harness/effect";
 import { NodeHttpServer, NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
@@ -28,12 +28,14 @@ import * as Registration from "./registration.ts";
 const managedShutdown = Layer.unwrap(
 	Effect.gen(function* () {
 		const control = yield* Control.Service;
+		const terminals = yield* TerminalManager.Service;
 		yield* Effect.addFinalizer(() =>
 			Effect.gen(function* () {
-				// Release drain leases before stopping the server's managed sandboxes.
+				// Release drain leases and close interactive terminals before stopping managed sandboxes.
 				// Both phases are best effort and bounded so a provider cannot prevent
 				// process shutdown; an interrupted stop is persisted as faulted and can
 				// recover the next time that sandbox is mounted.
+				yield* terminals.shutdown.pipe(Effect.timeout("5 seconds"), Effect.ignore);
 				yield* Effect.forEach(
 					yield* control.active,
 					(id) =>

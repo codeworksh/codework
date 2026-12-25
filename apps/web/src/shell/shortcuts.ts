@@ -1,5 +1,5 @@
 import { isMac, type CommandWhen, type Region } from "@codeworksh/widget/view";
-import { isEditableFocused, isImeComposing, isModalOrMenuOpen } from "../lib/focus";
+import { isEditableFocused, isImeComposing, isModalOrMenuOpen, isTerminalFocused } from "../lib/focus";
 
 export interface ShortcutBinding {
 	readonly id: string;
@@ -8,6 +8,8 @@ export interface ShortcutBinding {
 	readonly altCombo?: string | undefined;
 	readonly when?: CommandWhen;
 	readonly allowInEditable?: boolean;
+	/** Allow firing when focus is inside an interactive terminal surface (only explicit shell chords). */
+	readonly allowInTerminal?: boolean;
 	/** Allow firing even when a modal dialog/palette is open (e.g. Escape / palette toggle). */
 	readonly allowInModal?: boolean;
 	readonly run: (event: KeyboardEvent) => unknown;
@@ -56,6 +58,7 @@ function parseCombo(combo: string): ParsedCombo {
 
 const CODE_FALLBACKS: Readonly<Record<string, string>> = {
 	"\\": "Backslash",
+	"`": "Backquote",
 	",": "Comma",
 	"[": "BracketLeft",
 	"]": "BracketRight",
@@ -127,6 +130,7 @@ export class ShortcutDispatcher {
 		if (!hasModifier && event.key !== "Escape" && event.key !== "F6") return false;
 
 		let modalOpen: boolean | undefined;
+		let terminalFocused: boolean | undefined;
 		let ctx: ShortcutContext | undefined;
 
 		// LIFO order so the most specific / recently pushed scope wins.
@@ -141,6 +145,11 @@ export class ShortcutDispatcher {
 					overrides[binding.id] === undefined &&
 					matchesParsed(event, parseCombo(binding.altCombo)));
 			if (!matched) continue;
+
+			if (!binding.allowInTerminal) {
+				terminalFocused ??= isTerminalFocused(event.target);
+				if (terminalFocused) continue;
+			}
 
 			if (!binding.allowInModal) {
 				modalOpen ??= isModalOrMenuOpen();
@@ -175,6 +184,7 @@ export function formatShortcut(combo: string): string {
 		arrowdown: "↓",
 		backspace: isMac ? "⌫" : "Backspace",
 		"\\": "\\",
+		"`": "`",
 		",": ",",
 		"[": "[",
 		"]": "]",

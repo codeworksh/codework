@@ -3,6 +3,16 @@ import { AbsolutePath, optional } from "../common.ts";
 import { SessionID, ThreadID } from "../ids.ts";
 import { ThinkingLevel } from "../model.ts";
 import { SandboxInstance } from "../sandbox/instance.ts";
+import {
+	HostCapabilities,
+	SandboxCapabilities,
+	TerminalError,
+	TerminalErrorReason,
+	TerminalEvent,
+	TerminalID,
+	TerminalInfo,
+	TerminalStatus,
+} from "../terminal.ts";
 import { Delivery } from "../session.ts";
 import { RunError, RunOutcome, RunState } from "../thread.ts";
 import { edges, tallyKinds } from "../usage.ts";
@@ -47,10 +57,22 @@ export const SandboxInfo = Schema.Struct({
 	status: SandboxInstance.Status,
 	usage: SandboxInstance.Usage,
 	refCount: Schema.Int,
+	capabilities: optional(SandboxCapabilities),
 	createdAt: Schema.DateFromString,
 	updatedAt: Schema.DateFromString,
 });
 export type SandboxInfo = typeof SandboxInfo.Type;
+
+export {
+	HostCapabilities,
+	SandboxCapabilities,
+	TerminalError,
+	TerminalErrorReason,
+	TerminalEvent,
+	TerminalID,
+	TerminalInfo,
+	TerminalStatus,
+};
 
 /** One logical codebase, whatever env it is checked out in. */
 export const ProjectInfo = Schema.Struct({

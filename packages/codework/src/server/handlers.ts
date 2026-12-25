@@ -23,6 +23,7 @@ import {
 	State,
 	Store,
 	Sync,
+	TerminalManager,
 	ThreadSchema,
 	ThreadStore,
 	Worktree,
@@ -74,6 +75,7 @@ const toSandboxInfo = (info: Sandbox.Info): SandboxInfo => ({
 	status: info.status,
 	usage: info.usage,
 	refCount: info.refCount,
+	...(info.capabilities === undefined ? {} : { capabilities: info.capabilities }),
 	createdAt: info.createdAt,
 	updatedAt: info.updatedAt,
 });
@@ -307,6 +309,7 @@ export const layer = Contract.Api.toLayer(
 		const control = yield* Control.Service;
 		const feed = yield* EventFeed.Service;
 		const daemons = yield* DaemonHost.Service;
+		const terminals = yield* TerminalManager.Service;
 		const sessions = yield* SessionStore.Service;
 		const threads = yield* ThreadStore.Service;
 		const resolve = (ref: Control.ThreadRef) =>
@@ -420,6 +423,7 @@ export const layer = Contract.Api.toLayer(
 					storeId: head.id,
 					rev: head.rev,
 					...(Option.isSome(machine) ? { machineId: machine.value.id } : {}),
+					capabilities: { pty: yield* Sandbox.supportsPty() },
 				};
 			}),
 			"index.sync": ({ after, boot }) =>
@@ -1032,7 +1036,11 @@ export const layer = Contract.Api.toLayer(
 			"github.lookup": ({ repository }) => host.lookup(repository),
 			"sandbox.drivers": Effect.fnUntraced(function* () {
 				const drivers = yield* Sandbox.drivers();
-				return drivers.map(({ name, kind }) => ({ name, kind }));
+				return drivers.map(({ name, kind, capabilities }) => ({
+					name,
+					kind,
+					capabilities: { pty: capabilities.pty === true },
+				}));
 			}),
 			"sandbox.list": Effect.fnUntraced(function* () {
 				return (yield* Sandbox.list()).map(toSandboxInfo);
@@ -1085,6 +1093,15 @@ export const layer = Contract.Api.toLayer(
 			"connections.oauth.devicePoll": ({ state }) => connectors.devicePoll(state),
 			"daemon.call": (input) => daemons.call(input),
 			"daemon.wake": ({ spaceId }) => daemons.wake(spaceId),
+			"terminal.wake": ({ spaceId }) => terminals.wake(spaceId),
+			"terminal.open": (input) => terminals.open(input),
+			"terminal.list": ({ spaceId }) => terminals.list(spaceId),
+			"terminal.attach": (input) => terminals.attach(input),
+			"terminal.write": (input) => terminals.write(input),
+			"terminal.resize": (input) => terminals.resize(input),
+			"terminal.clear": ({ terminalId }) => terminals.clear(terminalId),
+			"terminal.restart": (input) => terminals.restart(input),
+			"terminal.close": ({ terminalId }) => terminals.close(terminalId).pipe(Effect.map((closed) => ({ closed }))),
 		});
 	}),
 );

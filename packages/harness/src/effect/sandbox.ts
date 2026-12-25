@@ -143,4 +143,9 @@ export const destroy = Effect.fn("Sandbox.destroy")(function* (id: SandboxInstan
 	yield* controller.destroy(id);
 });
 
+export const supportsPty = Effect.fn("Sandbox.supportsPty")(function* (id?: SandboxInstance.ID) {
+	const controller = yield* SandboxController.Controller;
+	return yield* controller.supportsPty(id);
+});
+
 export { SandboxInstance };

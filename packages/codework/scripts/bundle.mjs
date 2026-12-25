@@ -26,6 +26,7 @@ const harness = join(root, "../harness/node_modules");
 const unpacked = [
 	{ name: "just-bash", from: harness, optional: false },
 	{ name: "@silvia-odwyer/photon-node", from: harness, optional: false },
+	{ name: "zigpty", from: harness, optional: true },
 	{ name: "@number0/iroh", from: join(root, "node_modules"), optional: true },
 ];
 // Only run at install, where @mongodb-js/zstd fetches its prebuilt addon.
@@ -40,6 +41,9 @@ const ships = {
 	"just-bash": (file) => !file.startsWith("vendor") && !file.startsWith("dist/bin"),
 	// The Node WASM build; the rest are asm.js, debug, browser and web worker builds.
 	"sql.js": (file) => file === "dist" || !file.startsWith("dist/") || /^dist\/sql-wasm\.(js|wasm)$/.test(file),
+	// Keep only the target platform's native PTY prebuild.
+	zigpty: (file) =>
+		!file.startsWith("prebuilds/") || file.startsWith(`prebuilds/zigpty.${process.platform}-${process.arch}`),
 };
 
 /** Bundle `entry` and everything it imports into the single file `out/name`. */
@@ -72,6 +76,7 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(assets, { recursive: true });
 
 await bundle(join(root, "../harness/src/tool/image/worker.ts"), assets, "worker.mjs");
+cpSync(join(root, "../vt/vendor/ghostty-vt.wasm"), join(assets, "ghostty-vt.wasm"));
 
 /** Every package `specs` needs at runtime, by name, with its directory in pnpm's store. */
 function closure(specs) {

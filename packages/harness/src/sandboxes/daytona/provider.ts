@@ -1,6 +1,8 @@
 /* oxlint-disable effecttsgo/async-function -- Daytona's SDK boundary is Promise-based. */
-import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import type { ISandboxPty, PtyExit, PtyHandle } from "@codeworksh/plugin/sandbox/pty";
+import { type Cause, Context, DateTime, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { Buffer } from "node:buffer";
+import { uuidv7 } from "uuidv7";
 import { posix } from "../../util/posix.ts";
 import { sanitizeError } from "../../sandbox/errors.ts";
 import { SandboxFileSystem } from "../../sandbox/fs/filesystem.ts";
@@ -312,6 +314,82 @@ const execArgv =
 	(argv, opts) =>
 		runCommand(sandbox, options, quoteArgv(argv), opts);
 
+const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
+	open: Effect.fn("DaytonaPty.open")(function* (opts) {
+		const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+		const exited = yield* Deferred.make<PtyExit>();
+		const id = `cw_pty_${uuidv7()}`;
+		const cwd = resolveCwd(options.cwd, opts.cwd);
+		const cols = Math.max(2, Math.floor(opts.cols));
+		const rows = Math.max(1, Math.floor(opts.rows));
+		const handle = yield* Effect.acquireRelease(
+			Effect.tryPromise({
+				try: async () => {
+					const h = await sandbox.process.createPty({
+						id,
+						cols,
+						rows,
+						...(cwd === undefined ? {} : { cwd }),
+						envs: {
+							TERM: "xterm-256color",
+							COLORTERM: "truecolor",
+							TERM_PROGRAM: "CodeWork",
+							...opts.env,
+						},
+						onData: (bytes) => {
+							if (bytes.byteLength === 0) return;
+							Queue.offerUnsafe(queue, bytes.slice());
+						},
+					});
+					await h.waitForConnection();
+					return h;
+				},
+				catch: (cause) => new ShellError({ command: "daytona.pty.open", cause }),
+			}),
+			(h) =>
+				Effect.promise(async () => {
+					await h.kill().catch(() => {});
+					await h.disconnect().catch(() => {});
+				}).pipe(
+					Effect.ensuring(
+						Effect.sync(() => {
+							Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: h.exitCode ?? 137 }));
+						}),
+					),
+					Effect.ensuring(Queue.end(queue)),
+				),
+		);
+
+		yield* Effect.promise(async () => {
+			try {
+				const res = await handle.wait();
+				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: res.exitCode ?? 0 }));
+			} catch {
+				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: handle.exitCode ?? 1 }));
+			}
+		}).pipe(Effect.ensuring(Queue.end(queue)), Effect.forkScoped);
+
+		const ptyHandle: PtyHandle = {
+			output: Stream.fromQueue(queue),
+			exit: Deferred.await(exited),
+			write: (data) =>
+				Effect.tryPromise({
+					try: () => handle.sendInput(data),
+					catch: (cause) => new ShellError({ command: "daytona.pty.write", cause }),
+				}),
+			resize: (nextCols, nextRows) =>
+				Effect.tryPromise({
+					try: async () => {
+						await handle.resize(Math.max(2, Math.floor(nextCols)), Math.max(1, Math.floor(nextRows)));
+					},
+					catch: (cause) => new ShellError({ command: "daytona.pty.resize", cause }),
+				}),
+			kill: () => Effect.promise(() => handle.kill().catch(() => {})),
+		};
+		return ptyHandle;
+	}),
+});
+
 const filesystemLayer = (options: Options) =>
 	Layer.effect(
 		SandboxFileSystem.Service,
@@ -326,7 +404,11 @@ const shellLayer = (options: Options) =>
 		Shell,
 		Effect.map(Remote, ({ sandbox, cwd }) => {
 			const mounted = { ...options, cwd };
-			return Shell.of({ exec: exec(sandbox, mounted), execArgv: execArgv(sandbox, mounted) });
+			return Shell.of({
+				exec: exec(sandbox, mounted),
+				execArgv: execArgv(sandbox, mounted),
+				pty: ptyOf(sandbox, mounted),
+			});
 		}),
 	);
 
@@ -352,6 +434,7 @@ export const transport = (
 			Shell.of({
 				exec: exec(sandbox, options),
 				execArgv: execArgv(sandbox, options),
+				pty: ptyOf(sandbox, options),
 			}),
 		),
 	);

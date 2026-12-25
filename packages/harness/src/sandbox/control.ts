@@ -48,6 +48,7 @@ import * as EnvNodeJSDefault from "./fs/nodejs.ts";
 import * as Local from "./fs/vfs.ts";
 import { SandboxInstance } from "./instance.ts";
 import { SandboxIO } from "./io.ts";
+import * as HostPty from "./pty/host.ts";
 import * as SandboxDriverRegistry from "./registry.ts";
 import * as HostExe from "./shell/host.ts";
 import { type ISandboxExe, withCwd as shellWithCwd } from "./shell/shell.ts";
@@ -125,6 +126,8 @@ export interface Interface {
 	) => SandboxIO.Layer<SandboxMountError | SandboxNotHeldError>;
 	/** Whether `borrow` is allowed right now: always for the host. */
 	readonly held: (id: SandboxInstance.ID) => Effect.Effect<boolean>;
+	/** Whether this sandbox's driver supports interactive PTYs. Never wakes a sandbox. */
+	readonly supportsPty: (id?: SandboxInstance.ID) => Effect.Effect<boolean>;
 	/**
 	 * Keep the sandbox borrowable for the calling scope after its drain lets go: taken only while a
 	 * drain still holds it, and pins the attached transport. Not a lease: `stop` ends it.
@@ -178,6 +181,7 @@ const timedShell = (shell: ISandboxExe, driver: SandboxDriver.Name): ISandboxExe
 			Telemetry.record(Telemetry.sandboxExecDuration, seconds, Telemetry.withError({ driver }, exit)),
 		);
 	const stream = shell.stream;
+	const pty = shell.pty;
 	return {
 		exec: (command, options) => time(shell.exec(command, options)),
 		execArgv: (argv, options) => time(shell.execArgv(argv, options)),
@@ -202,6 +206,7 @@ const timedShell = (shell: ISandboxExe, driver: SandboxDriver.Name): ISandboxExe
 							}),
 						),
 				}),
+		...(pty === undefined ? {} : { pty }),
 	};
 };
 
@@ -224,6 +229,12 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 	};
 	const hostDefaultCwd = SandboxIO.resolveMountCwd(options.hostCwd);
 	const hostCreatedAt = asDate(yield* DateTime.now);
+	const hostPtySupported = yield* HostPty.probe;
+
+	const driverSupportsPty = (driverName: SandboxDriver.Name): boolean => {
+		const found = registry.find(driverName);
+		return Option.isSome(found) && found.value.capabilities.pty === true;
+	};
 
 	const refCount = (id: SandboxInstance.ID) => refs.get(id) ?? 0;
 	const usage = (id: SandboxInstance.ID, count = refCount(id)): SandboxInstance.Usage =>
@@ -277,15 +288,17 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 
 	const toInfo = (row: SandboxInstanceRow): SandboxInstance.Info => {
 		const count = refCount(row.id);
+		const driver = SandboxDriver.Name.make(row.driver);
 		return {
 			id: row.id,
-			driver: SandboxDriver.Name.make(row.driver),
+			driver,
 			kind: row.kind,
 			providerResourceId: row.providerResourceId,
 			ownership: row.ownership,
 			status: row.status,
 			usage: usage(row.id, count),
 			refCount: count,
+			capabilities: { pty: driverSupportsPty(driver) },
 			providerStatus: row.providerStatus,
 			metadata: Option.getOrElse(row.metadata, () => ({})),
 			lastError: row.lastError,
@@ -308,6 +321,7 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 		status: "online",
 		usage: "pinned",
 		refCount: 0,
+		capabilities: { pty: hostPtySupported },
 		providerStatus: Option.none(),
 		metadata: {},
 		lastError: Option.none(),
@@ -821,6 +835,16 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 
 	const isHeld: Interface["held"] = (id) => Effect.sync(() => id === SandboxInstance.ID.local || held(id));
 
+	const supportsPty: Interface["supportsPty"] = (id = SandboxInstance.ID.local) =>
+		id === SandboxInstance.ID.local
+			? Effect.succeed(hostPtySupported)
+			: findRow(id).pipe(
+					Effect.map(
+						(found) => Option.isSome(found) && driverSupportsPty(SandboxDriver.Name.make(found.value.driver)),
+					),
+					Effect.orElseSucceed(() => false),
+				);
+
 	const hold: Interface["hold"] = (id, holdOptions) =>
 		Effect.gen(function* () {
 			if (id === SandboxInstance.ID.local) return;
@@ -1088,6 +1112,7 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 		withMount,
 		borrow,
 		held: isHeld,
+		supportsPty,
 		hold,
 		wake,
 		stop,

@@ -99,7 +99,11 @@ Durable catch-up goes through the sync RPCs (`index.sync`, `thread.sync`, `usage
 
 ## Shutdown
 
-The order is fixed in [server.ts](../../packages/codework/src/server/server.ts). Before the listener opens, every execution the last process left open gets a durable interrupt, so a client never sees a dead execution as live. The runs it cut off then resume in the background. On shutdown, active runs are interrupted with reason `shutdown`, then managed sandboxes are stopped. External sandboxes are left running. Both steps are bounded so a provider cannot hold the process open. A stop that is cut short is persisted as faulted and recovers on the next mount. The registration is removed after that, and only if it still names this server.
+The order is fixed in [server.ts](../../packages/codework/src/server/server.ts). Before the listener opens, every execution the last process left open gets a durable interrupt, so a client never sees a dead execution as live. The runs it cut off then resume in the background. On shutdown, interactive terminals (`TerminalManager.shutdown`) close first and release standalone sandbox holds, active runs are interrupted with reason `shutdown`, and then managed sandboxes are stopped. External sandboxes are left running. Both steps are bounded so a provider cannot hold the process open. A stop that is cut short is persisted as faulted and recovers on the next mount. The registration is removed after that, and only if it still names this server.
+
+## Interactive Terminals
+
+`terminal.*` RPCs (`terminal.wake`, `open`, `list`, `attach`, `write`, `resize`, `clear`, `restart`, `close`) delegate to [TerminalManager](../../packages/harness/src/terminal/manager.ts), which owns PTY processes and an authoritative host VT instance (`@codeworksh/vt`, private workspace package bundling `libghostty-vt` WASM) per terminal so reattaching or multi-device clients receive exact state snapshots and detached DSR/DA queries are answered on the host. `terminal.*` is excluded from `actorAllowlist`, so read-only `actor` callers are refused at the door with `Forbidden`. Opening a terminal never wakes a stopped remote sandbox (`terminal.wake` does so explicitly); revoking a sandbox hold (`SandboxController.stop`) synchronously evicts in-flight and running terminals on that sandbox.
 
 ## Reverse MCP Bridge
 

@@ -107,6 +107,12 @@
 			"import": "./dist/pack/sandbox/filesystem.mjs",
 			"default": "./dist/pack/sandbox/filesystem.mjs"
 		},
+		"./sandbox/pty": {
+			"development": "./src/sandbox/pty.ts",
+			"types": "./dist/pack/sandbox/pty.d.mts",
+			"import": "./dist/pack/sandbox/pty.mjs",
+			"default": "./dist/pack/sandbox/pty.mjs"
+		},
 		"./sandbox/shell": {
 			"development": "./src/sandbox/shell.ts",
 			"types": "./dist/pack/sandbox/shell.d.mts",
