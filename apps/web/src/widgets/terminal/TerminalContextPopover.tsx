@@ -48,24 +48,29 @@ export function TerminalContextPopover({
 			<PopoverContent
 				side="top"
 				align="start"
-				sideOffset={8}
+				sideOffset={6}
 				collisionPadding={8}
 				initialFocus="content"
 				{...(inEditor ? { finalFocus: "none" as const } : {})}
 				aria-label={`Terminal output, ${item.terminalLabel}`}
 				onKeyDown={(event) => event.stopPropagation()}
-				className="flex max-h-(--available-height) w-[min(32rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 text-left shadow-floating outline-none backdrop-blur-none"
+				className="flex max-h-(--available-height) w-max min-w-52 max-w-[min(24rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 text-left shadow-floating outline-none backdrop-blur-none"
 			>
-				<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
-					<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
+				<div className="flex shrink-0 items-center gap-1.5 pane-divider py-0.5 ps-2.5 pe-0.5 text-2xs">
+					<TerminalIcon className="size-3 shrink-0 text-success-foreground" aria-hidden />
 					<span title={tooltip} className="min-w-0 truncate font-medium text-ink">
 						{item.terminalLabel}
 					</span>
-					<span className="ms-auto shrink-0 text-xs tabular-nums text-ink-muted">{rangeLabel}</span>
-					<CopyButton label="Copy terminal excerpt" text={item.text} />
+					<span className="ms-auto shrink-0 pl-3 text-2xs tabular-nums text-ink-muted">{rangeLabel}</span>
+					<CopyButton
+						label="Copy terminal excerpt"
+						text={item.text}
+						className="size-6 rounded-sm pointer-coarse:size-9"
+						iconClassName="size-3"
+					/>
 				</div>
 				<pre
-					className="min-h-0 max-h-72 overflow-auto overscroll-contain whitespace-pre bg-terminal px-3 py-2.5 font-mono text-xs leading-relaxed tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
+					className="min-h-0 max-h-60 overflow-auto overscroll-contain whitespace-pre bg-terminal px-2.5 py-2 font-mono text-2xs leading-snug tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
 					tabIndex={0}
 				>
 					{item.text}
