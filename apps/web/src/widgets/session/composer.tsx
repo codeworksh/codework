@@ -68,14 +68,14 @@ function buildOutgoingPrompt(
 	};
 }
 
-function TerminalContextToken({
+const TerminalContextToken = memo(function TerminalContextToken({
 	token,
 	item,
 	onEscapeClose,
 }: {
 	readonly token: Token;
 	readonly item: TerminalContextItem | undefined;
-	readonly onEscapeClose: () => void;
+	readonly onEscapeClose: (tokenId: string | undefined) => void;
 }) {
 	if (item === undefined) {
 		return (
@@ -89,6 +89,7 @@ function TerminalContextToken({
 				<span className="inline-flex max-w-full items-center gap-[0.2em]">
 					<TerminalIcon className="size-[1em] shrink-0 self-center" aria-hidden />
 					<span className="block min-w-0 self-baseline truncate">{token.label}</span>
+					<span className="sr-only">, expired: remove and re-add</span>
 				</span>
 			</TokenInputToken>
 		);
@@ -102,7 +103,7 @@ function TerminalContextToken({
 		<TokenInputToken variant="inline" data-testid="terminal-context-chip" className="text-success-foreground">
 			<Popover
 				onOpenChange={(open, details) => {
-					if (!open && details.reason === "escape-key") onEscapeClose();
+					if (!open && details.reason === "escape-key") onEscapeClose(token.id);
 				}}
 			>
 				<PopoverTrigger
@@ -122,9 +123,11 @@ function TerminalContextToken({
 					align="start"
 					sideOffset={8}
 					collisionPadding={8}
+					initialFocus="content"
 					finalFocus="none"
 					aria-label={`Terminal output, ${item.terminalLabel}`}
-					className="flex max-h-(--available-height) w-[min(32rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating"
+					onKeyDown={(event) => event.stopPropagation()}
+					className="flex max-h-(--available-height) w-[min(32rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating outline-none backdrop-blur-none"
 				>
 					<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
 						<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
@@ -144,7 +147,7 @@ function TerminalContextToken({
 			</Popover>
 		</TokenInputToken>
 	);
-}
+});
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
 const deliveryFor = (running: boolean, submit: Submit): Delivery | undefined =>
@@ -422,8 +425,8 @@ export const SessionComposer = memo(function SessionComposer({
 		[paneId],
 	);
 
-	const focusComposer = useCallback(() => {
-		input.current?.focus();
+	const focusAfterToken = useCallback((tokenId: string | undefined) => {
+		input.current?.focusAfterToken(tokenId);
 	}, []);
 
 	const renderToken = useCallback(
@@ -433,12 +436,39 @@ export const SessionComposer = memo(function SessionComposer({
 				<TerminalContextToken
 					token={token}
 					item={terminalContextById.get(token.value)}
-					onEscapeClose={focusComposer}
+					onEscapeClose={focusAfterToken}
 				/>
 			);
 		},
-		[focusComposer, terminalContextById],
+		[focusAfterToken, terminalContextById],
 	);
+
+	const configureRef = useRef(configure);
+	useEffect(() => {
+		configureRef.current = configure;
+	});
+	// Same elements across keystrokes, so typing doesn't re-render the pickers or the tray.
+	const controls = useMemo(
+		() => (
+			<>
+				<ModelPicker
+					hostDir={info.hostDir}
+					machineId={info.machineId}
+					value={model}
+					onChange={(next) => configureRef.current({ model: next })}
+				/>
+				<ThinkingPicker
+					hostDir={info.hostDir}
+					machineId={info.machineId}
+					model={model}
+					value={thinkingLevel}
+					onChange={(level) => configureRef.current({ thinkingLevel: level })}
+				/>
+			</>
+		),
+		[info.hostDir, info.machineId, model, thinkingLevel],
+	);
+	const tray = useMemo(() => <SessionPlace thread={thread} info={info} />, [thread, info]);
 
 	const empty = isDraftEmpty(text);
 	const currentPromptText = empty ? "" : buildOutgoingPrompt(text, terminalContexts).prompt;
@@ -454,24 +484,8 @@ export const SessionComposer = memo(function SessionComposer({
 			placeholder={
 				running ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"
 			}
-			tray={<SessionPlace thread={thread} info={info} />}
-			controls={
-				<>
-					<ModelPicker
-						hostDir={info.hostDir}
-						machineId={info.machineId}
-						value={model}
-						onChange={(next) => configure({ model: next })}
-					/>
-					<ThinkingPicker
-						hostDir={info.hostDir}
-						machineId={info.machineId}
-						model={model}
-						value={thinkingLevel}
-						onChange={(level) => configure({ thinkingLevel: level })}
-					/>
-				</>
-			}
+			tray={tray}
+			controls={controls}
 			actions={
 				running && empty ? (
 					<ComposerButton label={stopping ? "Stopping" : "Stop"} disabled={stopping} onClick={() => void stop()}>

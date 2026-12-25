@@ -83,7 +83,7 @@ export function TokenInputTokenRemove({
 		<SdkTokenInputTokenRemove
 			{...props}
 			className={cn(
-				"-mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground",
+				"relative -mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs text-muted-foreground transition-colors duration-150 before:absolute before:-inset-1.5 hover:bg-accent hover:text-foreground pointer-coarse:before:-inset-3.5",
 				className,
 			)}
 		/>

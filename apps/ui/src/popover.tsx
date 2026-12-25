@@ -43,7 +43,7 @@ export function PopoverContent({
 			{...props}
 			className={cn(
 				menuSurfaceClass,
-				"p-4 will-change-[scale] transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-100 data-instant:transition-none motion-reduce:transition-none",
+				"p-4 will-change-[scale] transition-[opacity,scale] duration-150 ease-out data-starting-style:scale-[0.98] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-100 data-[modality=keyboard]:transition-none data-instant:transition-none motion-reduce:transition-none",
 				className,
 			)}
 		/>

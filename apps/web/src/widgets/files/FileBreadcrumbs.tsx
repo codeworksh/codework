@@ -1,4 +1,4 @@
-import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
 import { ArrowLeft, ChevronRight, CornerUpLeft, Folder, Link2 } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -8,6 +8,9 @@ import { FileGlyph } from "./FileTabs";
 import type { FilesClient } from "./data";
 import type { FileDirEntry } from "./directory";
 import { basenamePosix, breadcrumbSegments, joinPosix, normalizePosix, parentPosix } from "./navigation";
+
+const MAX_DROPDOWN_ENTRIES = 500;
+const dropdownItem = `${pressable} flex h-8 w-full min-w-0 items-center gap-2 rounded-sm px-2 text-start text-xs data-highlighted:bg-selection data-highlighted:text-ink pointer-coarse:h-11`;
 
 export interface FileBreadcrumbsProps {
 	readonly sessionCwd: string;
@@ -79,6 +82,13 @@ export function FileBreadcrumbs({
 
 	const onBarKeyDown = useCallback(
 		(event: KeyboardEvent<HTMLElement>) => {
+			// Keys inside a crumb's dropdown menu belong to the menu.
+			if (
+				event.defaultPrevented ||
+				!(event.target instanceof Element) ||
+				event.target.closest('[role="menu"]') !== null
+			)
+				return;
 			if (event.key === "ArrowLeft" && !event.metaKey && !event.ctrlKey && !event.altKey && parent !== null) {
 				const target = event.target;
 				if (target instanceof HTMLElement && target.closest("input, textarea") !== null) return;
@@ -194,8 +204,8 @@ function BreadcrumbDropdown({
 	}, [open, dirPath, client]);
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger
+		<Menu open={open} onOpenChange={setOpen}>
+			<MenuTrigger
 				title={dirPath}
 				aria-current={isCurrentRoot ? "location" : undefined}
 				className={`${pressable} relative h-7 min-w-0 max-w-[min(9rem,100cqw)] rounded-md px-1.5 text-start text-xs hover:bg-selection data-open:bg-selection pointer-coarse:h-11 ${
@@ -213,45 +223,47 @@ function BreadcrumbDropdown({
 				>
 					…
 				</span>
-			</PopoverTrigger>
-			<PopoverContent
+			</MenuTrigger>
+			<MenuContent
 				align="start"
-				className="max-h-[min(18rem,var(--available-height))] w-64 overflow-y-auto overscroll-contain [scrollbar-color:var(--cw-scrollbar)_transparent] border-0 bg-popover p-1 shadow-floating"
+				aria-label={dirPath}
+				className="max-h-[min(18rem,var(--available-height))] w-64 overflow-y-auto overscroll-contain [scrollbar-color:var(--cw-scrollbar)_transparent] border-0 bg-popover p-1 shadow-floating backdrop-blur-none"
 				onMouseDown={(event) => event.stopPropagation()}
 			>
-				<button
-					type="button"
-					onClick={() => {
-						setOpen(false);
-						onJumpRoot(dirPath);
-					}}
+				<MenuItem
+					onSelect={() => onJumpRoot(dirPath)}
 					title={dirPath}
-					className={`${pressable} flex h-8 w-full items-center pointer-coarse:h-11 gap-2 rounded-sm pane-divider px-2 text-start text-xs font-medium text-ink hover:bg-selection`}
+					className={`${dropdownItem} pane-divider font-medium text-ink`}
 				>
 					<Folder className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
 					<span className="truncate">Open {dirPath}</span>
-				</button>
-				{loading && entries === null && <p className="px-2 py-2 text-xs text-ink-muted">Loading…</p>}
-				{error !== null && <p className="px-2 py-2 text-xs text-destructive-foreground">{error}</p>}
+				</MenuItem>
+				{loading && entries === null && (
+					<p role="status" className="px-2 py-2 text-xs text-ink-muted">
+						Loading…
+					</p>
+				)}
+				{error !== null && (
+					<p role="alert" className="px-2 py-2 text-xs text-destructive-foreground">
+						{error}
+					</p>
+				)}
 				{entries !== null && entries.length === 0 && (
 					<p className="px-2 py-2 text-xs text-ink-muted">Empty directory</p>
 				)}
-				{entries?.map((entry) => {
+				{entries?.slice(0, MAX_DROPDOWN_ENTRIES).map((entry) => {
 					const childPath = joinPosix(dirPath, entry.name);
 					const isDir = entry.kind === "directory";
 					return (
-						<button
+						<MenuItem
 							key={entry.name}
-							type="button"
-							onClick={() => {
-								setOpen(false);
+							label={entry.name}
+							onSelect={() => {
 								if (isDir) onJumpRoot(childPath);
 								else onSelectFile(childPath);
 							}}
 							title={childPath}
-							className={`${pressable} flex h-8 w-full min-w-0 items-center pointer-coarse:h-11 gap-2 rounded-sm px-2 text-start text-xs hover:bg-selection ${
-								entry.ignored ? "text-ink-muted/70" : "text-ink"
-							}`}
+							className={`${dropdownItem} ${entry.ignored ? "text-ink-muted/70" : "text-ink"}`}
 						>
 							{isDir ? (
 								<Folder className="size-3.5 shrink-0 text-ink-muted" aria-hidden />
@@ -261,10 +273,17 @@ function BreadcrumbDropdown({
 								<FileGlyph path={childPath} />
 							)}
 							<span className="truncate">{entry.name}</span>
-						</button>
+						</MenuItem>
 					);
 				})}
-			</PopoverContent>
-		</Popover>
+				{entries !== null && entries.length > MAX_DROPDOWN_ENTRIES && (
+					<MenuItem onSelect={() => onJumpRoot(dirPath)} className={`${dropdownItem} text-ink-muted`}>
+						<span className="truncate tabular-nums">
+							{entries.length - MAX_DROPDOWN_ENTRIES} more: open folder to see all
+						</span>
+					</MenuItem>
+				)}
+			</MenuContent>
+		</Menu>
 	);
 }

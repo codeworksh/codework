@@ -21,6 +21,7 @@ const LINE_HEIGHT_MULT = 1.38;
 const PADDING_X = 10;
 const PADDING_Y = 8;
 const CURSOR_BLINK_MS = 530;
+const CURSOR_IDLE_MS = 10_000;
 const MULTI_CLICK_MS = 420;
 const MULTI_CLICK_DIST_PX = 6;
 const SCROLLBAR_MIN_THUMB_PX = 24;
@@ -69,7 +70,9 @@ export interface TerminalCanvasOptions {
 	readonly onSearchResult?: ((result: VtSearchResult) => void) | undefined;
 	readonly onFindOpen?: (() => void) | undefined;
 	readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
-	readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
+	readonly onContextMenu?:
+		| ((pos: { readonly x: number; readonly y: number }, fromKeyboard: boolean) => void)
+		| undefined;
 }
 
 /**
@@ -92,7 +95,9 @@ export class TerminalCanvasController {
 	private readonly onSearchResult?: ((result: VtSearchResult) => void) | undefined;
 	private readonly onFindOpen?: (() => void) | undefined;
 	private readonly onScrolledUpChange?: ((scrolledUp: boolean) => void) | undefined;
-	private readonly onContextMenu?: ((pos: { readonly x: number; readonly y: number }) => void) | undefined;
+	private readonly onContextMenu?:
+		| ((pos: { readonly x: number; readonly y: number }, fromKeyboard: boolean) => void)
+		| undefined;
 	private readonly reducedMotion: MediaQueryList | null;
 
 	private palette: TerminalSkinPalette;
@@ -105,6 +110,7 @@ export class TerminalCanvasController {
 	private cellWidth = 8;
 	private cellHeight = 18;
 	private baselineOffset = 14;
+	private fontFamily = withNerdFontFallback(FONT_FAMILY);
 	private cols = 80;
 	private rows = 24;
 	private dpr = 1;
@@ -115,6 +121,8 @@ export class TerminalCanvasController {
 	private visible = true;
 	private focused = false;
 	private cursorBlinkOn = true;
+	private cursorDirty = false;
+	private lastActivity = 0;
 	private blinkTimer: ReturnType<typeof setInterval> | null = null;
 	private rafId: number | null = null;
 	private resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -176,7 +184,7 @@ export class TerminalCanvasController {
 		// Thin overlay scrollbar driven directly by `vt.getScrollbar()` (zero React re-renders).
 		this.scrollTrack = document.createElement("div");
 		this.scrollTrack.className =
-			"absolute top-1 right-1 bottom-1 z-10 w-2.5 cursor-pointer select-none opacity-0 transition-opacity hover:opacity-100";
+			"absolute top-1 right-1 bottom-1 z-10 w-2.5 cursor-pointer select-none opacity-0 transition-opacity duration-150 ease-out hover:opacity-100 motion-reduce:transition-none";
 		this.scrollTrack.style.display = "none";
 
 		this.scrollThumb = document.createElement("div");
@@ -232,6 +240,10 @@ export class TerminalCanvasController {
 		this.palette = palette;
 		this.container.style.backgroundColor = palette.backgroundHex;
 		this.vt?.setColors(palette);
+		if (this.resolvedFontFamily() !== this.fontFamily) {
+			this.measureFont();
+			this.syncGeometry(true);
+		}
 		this.forceFullPaint = true;
 		this.schedulePaint();
 	}
@@ -252,6 +264,7 @@ export class TerminalCanvasController {
 			this.vt.clearSelection();
 			this.notifySelection("");
 		}
+		this.wakeBlink();
 		this.schedulePaint();
 	}
 
@@ -392,6 +405,7 @@ export class TerminalCanvasController {
 
 	private measureFont(): void {
 		const family = this.resolvedFontFamily();
+		this.fontFamily = family;
 		this.ctx.font = `${FONT_SIZE}px ${family}`;
 		const metrics = this.ctx.measureText("MMMMMMMMMM");
 		this.cellWidth = Math.max(6, metrics.width / 10);
@@ -479,15 +493,28 @@ export class TerminalCanvasController {
 				this.stopBlink();
 				return;
 			}
-			this.cursorBlinkOn = !this.cursorBlinkOn;
-			this.forceFullPaint = true;
+			// An idle cursor settles solid so a focused, quiet terminal stops repainting.
+			if (performance.now() - this.lastActivity > CURSOR_IDLE_MS) {
+				this.stopBlink();
+				if (this.cursorBlinkOn) return;
+				this.cursorBlinkOn = true;
+			} else {
+				this.cursorBlinkOn = !this.cursorBlinkOn;
+			}
+			this.cursorDirty = true;
 			this.schedulePaint();
 		}, CURSOR_BLINK_MS);
+	}
+
+	private wakeBlink(): void {
+		this.lastActivity = performance.now();
+		if (this.blinkTimer === null) this.updateBlink();
 	}
 
 	private resetBlink(): void {
 		this.stopBlink();
 		this.cursorBlinkOn = true;
+		this.lastActivity = performance.now();
 		this.updateBlink();
 	}
 
@@ -635,9 +662,21 @@ export class TerminalCanvasController {
 		document.addEventListener("visibilitychange", onVisibility);
 		this.cleanups.push(() => document.removeEventListener("visibilitychange", onVisibility));
 
+		const motion = this.reducedMotion;
+		if (motion !== null) {
+			const onMotion = () => {
+				this.updateBlink();
+				this.cursorDirty = true;
+				this.schedulePaint();
+			};
+			motion.addEventListener("change", onMotion);
+			this.cleanups.push(() => motion.removeEventListener("change", onMotion));
+		}
+
 		on(this.input, "focus", () => {
 			this.focused = true;
 			this.cursorBlinkOn = true;
+			this.lastActivity = performance.now();
 			this.updateBlink();
 			if (this.vt !== null) {
 				const report = this.vt.encodeFocus(true);
@@ -717,6 +756,20 @@ export class TerminalCanvasController {
 				? event.metaKey && !event.ctrlKey && !event.altKey && event.code === "KeyV"
 				: event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && event.code === "KeyV";
 			if (isPaste) return;
+
+			// Keyboard context menu: the Menu key, or Shift+F10 outside full-screen apps that may bind it.
+			if (
+				!event.ctrlKey &&
+				!event.metaKey &&
+				!event.altKey &&
+				(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10" && !this.vt.isAlternateScreen()))
+			) {
+				if (this.openKeyboardContextMenu()) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
+			}
 
 			// Select all: Cmd+A on macOS
 			if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.code === "KeyA") {
@@ -857,7 +910,12 @@ export class TerminalCanvasController {
 			if (this.vt === null || this.onContextMenu === undefined) return;
 			if (this.vt.isMouseTracking() && !event.shiftKey) return;
 			event.preventDefault();
-			this.onContextMenu({ x: event.clientX, y: event.clientY });
+			this.onContextMenu({ x: event.clientX, y: event.clientY }, false);
+		});
+
+		// Platforms that turn the Menu key into a `contextmenu` on the focused element.
+		on(this.input, "contextmenu", (event) => {
+			if (this.openKeyboardContextMenu()) event.preventDefault();
 		});
 
 		on(this.canvas, "mousedown", (event) => {
@@ -1096,6 +1154,22 @@ export class TerminalCanvasController {
 		);
 	}
 
+	private openKeyboardContextMenu(): boolean {
+		if (this.vt === null || this.onContextMenu === undefined) return false;
+		const rect = this.canvas.getBoundingClientRect();
+		const cursor = this.lastFrame?.cursor;
+		const col = cursor?.inViewport ? cursor.x : 0;
+		const row = cursor?.inViewport ? cursor.y + 1 : 0;
+		this.onContextMenu(
+			{
+				x: Math.min(rect.right, rect.left + PADDING_X + col * this.cellWidth),
+				y: Math.min(rect.bottom, rect.top + PADDING_Y + row * this.cellHeight),
+			},
+			true,
+		);
+		return true;
+	}
+
 	private schedulePaint(): void {
 		if (this.disposed || this.rafId !== null || !this.visible || document.hidden) return;
 		this.rafId = requestAnimationFrame(() => {
@@ -1112,12 +1186,18 @@ export class TerminalCanvasController {
 			this.canvas.height = this.targetPixelH;
 			this.forceFullPaint = true;
 		}
-		const frame = this.renderState.update(this.forceFullPaint, this.prevCursorRow);
+		const frame = this.renderState.update(this.forceFullPaint, this.prevCursorRow, this.cursorDirty);
+		this.cursorDirty = false;
 		const full = this.forceFullPaint || frame.dirty === "full";
 		if (!full && frame.dirty === "none") return;
 		this.forceFullPaint = false;
 		if (frame.searchResult) this.reportSearch(frame.searchResult);
-		this.lastFrame = frame;
+		// Partial frames only carry dirty rows; keep the rest from the last frame for link hit-testing.
+		const previous = this.lastFrame;
+		this.lastFrame =
+			full || previous === null || previous.lines.length !== frame.lines.length
+				? frame
+				: { ...frame, lines: frame.lines.map((line, i) => (line.dirty ? line : (previous.lines[i] ?? line))) };
 
 		const cursorRow = frame.cursor.visible && frame.cursor.inViewport ? frame.cursor.y : null;
 		this.prevCursorRow = cursorRow;
@@ -1133,7 +1213,7 @@ export class TerminalCanvasController {
 			paddingX: PADDING_X,
 			paddingY: PADDING_Y,
 			fontSize: FONT_SIZE,
-			fontFamily: this.resolvedFontFamily(),
+			fontFamily: this.fontFamily,
 			palette: this.palette,
 			full,
 			focused: this.focused,

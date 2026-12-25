@@ -4,7 +4,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from "react";
 
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
-import { tabBar, tabButton, tabClose, tabGroup, toolButton } from "../toolbar";
+import { focusTab, handOffTabFocus, tabBar, tabButton, tabClose, tabGroup, tabStripKey, toolButton } from "../toolbar";
 import { basenamePosix, parentPosix } from "./navigation";
 
 const { resolveIcon } = createFileTreeIconResolver();
@@ -73,15 +73,10 @@ export function FileTabs({
 		const path = tabs[index];
 		if (!path) return;
 		onSelect(path);
-		if (focus) strip.current?.children[index]?.querySelector("button")?.focus({ preventScroll: true });
+		if (focus) focusTab(strip.current, index);
 	};
 	const close = (path: string) => {
-		const index = tabs.indexOf(path);
-		const el = strip.current;
-		if (el?.children[index]?.contains(document.activeElement)) {
-			const next = el.children[index + 1] ?? el.children[index - 1];
-			next?.querySelector("button")?.focus({ preventScroll: true });
-		}
+		handOffTabFocus(strip.current, tabs.indexOf(path));
 		onClose(path);
 	};
 
@@ -122,27 +117,11 @@ export function FileTabs({
 								onClick={(event) => onSelect(path, event.detail === 0)}
 								onDoubleClick={() => onSelect(path, true)}
 								onKeyDown={(event) => {
-									if (event.altKey || event.ctrlKey || event.metaKey) return;
-									switch (event.key) {
-										case "ArrowLeft":
-											move(index - 1, true);
-											break;
-										case "ArrowRight":
-											move(index + 1, true);
-											break;
-										case "Home":
-											move(0, true);
-											break;
-										case "End":
-											move(tabs.length - 1, true);
-											break;
-										case "Delete":
-											close(path);
-											break;
-										default:
-											return;
-									}
+									const target = tabStripKey(event, index, tabs.length);
+									if (target === null) return;
 									event.preventDefault();
+									if (target === "close") close(path);
+									else move(target, true);
 								}}
 							>
 								<FileGlyph path={path} />

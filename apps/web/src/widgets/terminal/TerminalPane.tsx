@@ -15,7 +15,7 @@ import type { TerminalLinkHit } from "./links";
 import type { TerminalSkinPalette } from "./palette";
 
 const pill = `${pressable} pointer-events-auto flex h-7 items-center gap-1.5 rounded-full bg-popover px-2.5 text-xs font-medium whitespace-nowrap text-ink shadow-floating hover:bg-popover-hover pointer-coarse:h-11`;
-const menuItem = `${pressable} min-h-8 sm:min-h-8 text-xs text-ink data-disabled:opacity-40 data-highlighted:bg-selection data-highlighted:text-ink motion-safe:active:scale-[0.96] pointer-coarse:min-h-11`;
+const menuItem = `${pressable} min-h-8 sm:min-h-8 text-xs text-ink data-disabled:opacity-40 data-highlighted:bg-selection data-highlighted:text-ink pointer-coarse:min-h-11`;
 
 const RECONNECT_DELAYS_MS = [350, 750, 1500, 3000, 5000] as const;
 
@@ -150,7 +150,7 @@ export function TerminalPane({
 				setFindFocusToken((n) => n + 1);
 			},
 			onScrolledUpChange: (up) => setScrolledUp(up),
-			onContextMenu: (anchor) => void menu.open({ anchor, focus: "popup" }),
+			onContextMenu: (anchor, fromKeyboard) => void menu.open({ anchor, focus: fromKeyboard ? "first" : "popup" }),
 		});
 		controllerRef.current = ctrl;
 		registerHandle?.(terminalId, {
@@ -348,7 +348,7 @@ export function TerminalPane({
 					sideOffset={2}
 					collisionPadding={8}
 					aria-label="Terminal actions"
-					className="min-w-40 max-h-(--available-height) overflow-y-auto border-0 bg-popover shadow-floating"
+					className="min-w-40 max-h-(--available-height) overflow-y-auto border-0 bg-popover shadow-floating backdrop-blur-none"
 				>
 					{onSendSelectionToChat !== undefined && (
 						<MenuItem disabled={selectedText.trim().length === 0} className={menuItem} onSelect={addToChat}>

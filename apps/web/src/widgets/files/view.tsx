@@ -21,6 +21,7 @@ import {
 
 import { CopyPathButton } from "../../components/worktree";
 import { observeIntersection, observeResize } from "../../lib/observers";
+import { pressable } from "../toolbar";
 import {
 	getPlainPierrePool,
 	PIERRE_LARGE,
@@ -339,7 +340,7 @@ function FilesBrowser({
 						type="button"
 						disabled={waking}
 						onClick={() => void wake()}
-						className="inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2 text-xs font-medium text-frame hover:opacity-90 disabled:bg-ink-muted"
+						className={`${pressable} inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2 text-xs font-medium text-frame hover:opacity-90 disabled:bg-ink-muted pointer-coarse:h-11`}
 					>
 						<Power className="size-3.5" aria-hidden />
 						{waking ? "Waking…" : "Wake"}

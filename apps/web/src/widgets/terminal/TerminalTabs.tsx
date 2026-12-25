@@ -13,7 +13,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
-import { tabBar, tabButton, tabClose, tabGroup, toolButton } from "../toolbar";
+import { focusTab, handOffTabFocus, tabBar, tabButton, tabClose, tabGroup, tabStripKey, toolButton } from "../toolbar";
 import { terminalTabLabel, terminalTooltip } from "./context";
 
 const action = `${toolButton} @max-[540px]/tools:pointer-fine:mx-0.5 @max-[540px]/tools:pointer-fine:before:-inset-x-0.5`;
@@ -58,11 +58,17 @@ export function TerminalTabs({
 		return observeResize(el, reveal);
 	}, [activeIndex, terminals]);
 
+	const close = (term: TerminalInfo, index: number) => {
+		// A busy terminal asks for confirmation first, so focus stays on its tab until then.
+		if (!(term.status === "running" && term.busy === true)) handOffTabFocus(strip.current, index);
+		onClose(term.id);
+	};
+
 	return (
 		<div className={cn(tabBar, "flex-wrap bg-frame")}>
 			<div
 				ref={strip}
-				role="tablist"
+				role="group"
 				aria-label="Open terminals"
 				className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] @max-[340px]/tools:basis-full"
 			>
@@ -88,16 +94,24 @@ export function TerminalTabs({
 								if (event.button === 1) event.preventDefault();
 							}}
 							onAuxClick={(event) => {
-								if (event.button === 1) onClose(term.id);
+								if (event.button === 1) close(term, index);
 							}}
 						>
 							<button
 								type="button"
-								role="tab"
-								aria-selected={current}
+								aria-pressed={current}
+								tabIndex={current || (activeIndex < 0 && index === 0) ? 0 : -1}
 								title={tooltip}
 								className={tabButton}
 								onClick={() => onSelect(term.id)}
+								onKeyDown={(event) => {
+									const target = tabStripKey(event, index, terminals.length);
+									if (target === null) return;
+									event.preventDefault();
+									// Arrows only move focus: selecting remounts the pane and pulls focus into it.
+									if (target === "close") close(term, index);
+									else focusTab(strip.current, target);
+								}}
 							>
 								<span className="relative flex shrink-0 items-center">
 									<TerminalIcon
@@ -106,20 +120,22 @@ export function TerminalTabs({
 									/>
 									{runningCmd && (
 										<span
-											aria-label="Command running"
+											aria-hidden
 											className="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full bg-success ring-1 ring-frame"
 										/>
 									)}
 								</span>
 								<span className="max-w-44 truncate">{label}</span>
+								{runningCmd && <span className="sr-only">, command running</span>}
 								{exited && <span className="shrink-0 text-2xs font-normal text-ink-muted">(exited)</span>}
 							</button>
 							<button
 								type="button"
 								aria-label={`${exited ? "Close" : "Kill"} ${label}`}
 								title={exited ? "Close terminal" : "Kill terminal"}
+								tabIndex={current ? 0 : -1}
 								className={tabClose}
-								onClick={() => onClose(term.id)}
+								onClick={() => close(term, index)}
 							>
 								<X className="size-5 p-0.5" aria-hidden />
 							</button>

@@ -59,7 +59,7 @@ export function FindBar({
 				value={query}
 				placeholder="Find…"
 				aria-label="Find in terminal"
-				className="h-6 min-w-0 flex-1 rounded-sm bg-transparent px-1.5 text-xs text-ink outline-none placeholder:text-ink-muted hover:bg-selection-subtle focus-visible:inset-ring focus-visible:inset-ring-ink-muted @max-[200px]/find:flex-[1_0_100%] pointer-coarse:flex-[1_0_100%] pointer-coarse:h-11"
+				className="h-6 min-w-0 flex-1 rounded-sm bg-transparent px-1.5 text-xs text-ink outline-none placeholder:text-ink-muted hover:bg-selection-subtle focus-visible:inset-ring focus-visible:inset-ring-ink-muted @max-[200px]/find:flex-[1_0_100%] pointer-coarse:flex-[1_0_100%] pointer-coarse:h-11 pointer-coarse:text-base"
 				onChange={(e) => onQueryChange(e.target.value)}
 				onKeyDown={(e) => {
 					const mod = isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;

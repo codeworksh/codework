@@ -143,7 +143,8 @@ export interface VtSearchResult {
 }
 
 export interface VtRenderState {
-	readonly update: (forceAll?: boolean, extraDirtyRow?: number | null) => VtFrame;
+	/** `cursorDirty` repaints the cursor row (e.g. a blink) without forcing a full frame. */
+	readonly update: (forceAll?: boolean, extraDirtyRow?: number | null, cursorDirty?: boolean) => VtFrame;
 	readonly clean: () => void;
 	readonly dispose: () => void;
 }
@@ -1162,7 +1163,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				return dv.getUint32(scratchPtr + 4, true) === cols ? dv.getUint32(scratchPtr, true) : 0;
 			};
 
-			const update = (forceAll = false, extraDirtyRow: number | null = null): VtFrame => {
+			const update = (forceAll = false, extraDirtyRow: number | null = null, cursorDirty = false): VtFrame => {
 				if (rsDisposed || disposed) throw new Error("VtRenderState has been disposed");
 				check(ex.ghostty_render_state_update(rs, term), "render_state_update");
 
@@ -1172,7 +1173,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				const dirty: VtFrame["dirty"] =
 					forceAll || dirtyRaw === 2
 						? "full"
-						: dirtyRaw === 1 || highlights !== lastHighlights
+						: dirtyRaw === 1 || highlights !== lastHighlights || cursorDirty
 							? "partial"
 							: "none";
 

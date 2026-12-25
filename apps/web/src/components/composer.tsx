@@ -43,10 +43,15 @@ export interface Submit {
 
 export interface ComposerHandle {
 	readonly focus: () => void;
+	/** Focuses the editor with the caret just after token `id`, or at the end when it is gone. */
+	readonly focusAfterToken: (id: string | undefined) => void;
 	readonly insertToken: (token: TokenInsert) => void;
 }
 
 const emptySkills: ReadonlyArray<SkillOption> = [];
+
+/** Leading blank lines and blank-only drafts carry nothing, so they're neither shown nor persisted. */
+const normalizeDraft = (text: string) => (text.trim() === "" ? "" : text.replace(/^\n+/, ""));
 
 /**
  * The prompt card: an inline token editor that grows with its text, a full-width command rail
@@ -90,7 +95,7 @@ export function Composer({
 	const [controller] = useState(createTokenInputController);
 	const [menuController] = useState(createTriggerMenuController);
 	const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
-	const [initialValue] = useState<TokenInputValue>(() => fromText(value));
+	const [initialValue] = useState<TokenInputValue>(() => fromText(normalizeDraft(value)));
 	const [query, setQuery] = useState("");
 	const lastTextRef = useRef(value);
 	const lastSelectionRef = useRef<{ readonly start: number; readonly end: number } | null>(null);
@@ -104,10 +109,24 @@ export function Composer({
 		[controller],
 	);
 
-	useImperativeHandle(
-		inputRef,
-		() => ({
+	useImperativeHandle(inputRef, () => {
+		const focusAfterToken = (id: string | undefined) => {
+			const el = controller.editor.element;
+			const host = el && id !== undefined ? el.querySelector(`[data-token-id="${CSS.escape(id)}"]`) : null;
+			if (!el || host?.nextSibling?.nodeType !== Node.TEXT_NODE) {
+				controller.focus({ at: "end" });
+				return;
+			}
+			el.focus({ preventScroll: true });
+			const textNode = host.nextSibling as Text;
+			const data = textNode.data;
+			let offset = data.startsWith("\u200B") ? 1 : 0;
+			if (data[offset] === " ") offset += 1;
+			el.ownerDocument.getSelection()?.setBaseAndExtent(textNode, offset, textNode, offset);
+		};
+		return {
 			focus: () => controller.focus({ at: "end" }),
+			focusAfterToken,
 			insertToken: (token) => {
 				const el = controller.editor.element;
 				const alreadyFocused = el != null && el.ownerDocument.activeElement === el;
@@ -143,24 +162,10 @@ export function Composer({
 					return;
 				}
 				const inserted = next[idx];
-				const host =
-					typeof inserted === "object" && inserted.id !== undefined
-						? el.querySelector(`[data-token-id="${CSS.escape(inserted.id)}"]`)
-						: null;
-				el.focus({ preventScroll: true });
-				if (host?.nextSibling?.nodeType === Node.TEXT_NODE) {
-					const textNode = host.nextSibling as Text;
-					const data = textNode.data;
-					let offset = data.startsWith("\u200B") ? 1 : 0;
-					if (data[offset] === " ") offset += 1;
-					el.ownerDocument.getSelection()?.setBaseAndExtent(textNode, offset, textNode, offset);
-				} else {
-					controller.focus({ at: "end" });
-				}
+				focusAfterToken(typeof inserted === "object" ? inserted.id : undefined);
 			},
-		}),
-		[controller],
-	);
+		};
+	}, [controller]);
 
 	useEffect(() => {
 		if (autoFocus) controller.focus({ at: "end" });
@@ -192,7 +197,7 @@ export function Composer({
 
 	const handleValueChange = useCallback(
 		(next: TokenInputValue) => {
-			const serialized = toText(next);
+			const serialized = normalizeDraft(toText(next));
 			if (serialized === lastTextRef.current) return;
 			lastTextRef.current = serialized;
 			onChange(serialized);
@@ -352,7 +357,7 @@ export function Composer({
 }
 
 const actionClass =
-	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.97] disabled:bg-selection-strong disabled:text-ink-muted";
+	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.97] disabled:bg-selection-strong disabled:text-ink-muted pointer-coarse:size-11";
 
 export function ComposerSubmit({
 	label,
