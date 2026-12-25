@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { Popover, PopoverContent, PopoverTrigger, TokenInputToken, type Token, type TokenInsert } from "@codeworksh/ui";
+import { TokenInputToken, type Token, type TokenInsert } from "@codeworksh/ui";
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
 import { Square, Terminal as TerminalIcon } from "lucide-react";
@@ -13,14 +13,12 @@ import { registerPaneComposer } from "../../shell/store";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import {
 	formatPromptWithTerminalContexts,
-	formatTerminalContextLabel,
-	formatTerminalLineRange,
 	resolveTerminalContexts,
 	setTerminalContexts,
 	type TerminalContextItem,
 	terminalContextsAtom,
 } from "../terminal/context";
-import { CopyButton } from "./message";
+import { TerminalContextPopover } from "../terminal/TerminalContextPopover";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -95,56 +93,9 @@ const TerminalContextToken = memo(function TerminalContextToken({
 		);
 	}
 
-	const label = formatTerminalContextLabel(item);
-	const rangeLabel = formatTerminalLineRange(item);
-	const tooltip = item.tooltip ?? item.terminalLabel;
-
 	return (
 		<TokenInputToken variant="inline" data-testid="terminal-context-chip" className="text-success-foreground">
-			<Popover
-				onOpenChange={(open, details) => {
-					if (!open && details.reason === "escape-key") onEscapeClose(token.id);
-				}}
-			>
-				<PopoverTrigger
-					type="button"
-					title={tooltip}
-					aria-label={`Preview terminal output, ${label}`}
-					onMouseDown={(event) => event.preventDefault()}
-					className="group/chip inline-flex max-w-full cursor-pointer items-center gap-[0.2em] rounded-sm font-medium leading-[normal] text-success-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				>
-					<TerminalIcon className="size-[1em] shrink-0 self-center" aria-hidden />
-					<span className="block min-w-0 self-baseline truncate underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none group-hover/chip:decoration-current group-data-open/chip:decoration-current">
-						{label}
-					</span>
-				</PopoverTrigger>
-				<PopoverContent
-					side="top"
-					align="start"
-					sideOffset={8}
-					collisionPadding={8}
-					initialFocus="content"
-					finalFocus="none"
-					aria-label={`Terminal output, ${item.terminalLabel}`}
-					onKeyDown={(event) => event.stopPropagation()}
-					className="flex max-h-(--available-height) w-[min(32rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating outline-none backdrop-blur-none"
-				>
-					<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
-						<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
-						<span title={tooltip} className="min-w-0 truncate font-medium text-ink">
-							{item.terminalLabel}
-						</span>
-						<span className="ms-auto shrink-0 text-xs tabular-nums text-ink-muted">{rangeLabel}</span>
-						<CopyButton label="Copy terminal excerpt" text={item.text} />
-					</div>
-					<pre
-						className="min-h-0 max-h-72 overflow-auto overscroll-contain whitespace-pre bg-terminal px-3 py-2.5 font-mono text-xs leading-relaxed tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
-						tabIndex={0}
-					>
-						{item.text}
-					</pre>
-				</PopoverContent>
-			</Popover>
+			<TerminalContextPopover item={item} inEditor onEscapeClose={() => onEscapeClose(token.id)} />
 		</TokenInputToken>
 	);
 });

@@ -30,6 +30,8 @@ import {
 } from "@/components/banner";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
+import { parsePromptTerminalContexts, splitTerminalContextMentions } from "../terminal/context";
+import { TerminalContextPopover } from "../terminal/TerminalContextPopover";
 import { sessionAddress, threadAddress, threadRef } from "./address";
 import { SessionComposer } from "./composer";
 import { useFollow } from "./follow";
@@ -1412,7 +1414,13 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 		() => entry.parts.flatMap((part) => (part.type === "skill" ? [part.name] : [])),
 		[entry.parts],
 	);
-	const mentions = useMemo(() => splitSkillMentions(text, skillNames), [text, skillNames]);
+	const parsedTerminal = useMemo(() => parsePromptTerminalContexts(text), [text]);
+	const displayText = parsedTerminal.body;
+	const terminalMentions = useMemo(
+		() => splitTerminalContextMentions(displayText, parsedTerminal.entries),
+		[displayText, parsedTerminal.entries],
+	);
+	const mentions = useMemo(() => splitSkillMentions(displayText, skillNames), [displayText, skillNames]);
 	const images = entry.parts.filter((part) => part.type === "image").length;
 	useEffect(() => {
 		if (liveProvenance !== undefined) return;
@@ -1435,7 +1443,7 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const provenance = liveProvenance ?? storedProvenance;
 	useEffect(() => {
 		const element = textRef.current;
-		if (element === null || text === "") {
+		if (element === null || displayText === "") {
 			setOverflows(false);
 			return;
 		}
@@ -1444,7 +1452,7 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 		};
 		measure();
 		return observeResize(element, measure);
-	}, [text, expanded]);
+	}, [displayText, expanded]);
 	return (
 		<Message role="user" promptId={entry.id} at={entry.createdAt} copyText={text}>
 			{provenance !== undefined && (
@@ -1458,8 +1466,8 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 					}
 				/>
 			)}
-			{mentions.unmatched.length > 0 && (
-				<div className="mb-1.5 flex flex-wrap items-center gap-1">
+			{(mentions.unmatched.length > 0 || terminalMentions.unmatched.length > 0) && (
+				<div className={`flex flex-wrap items-center gap-x-2 gap-y-1 ${displayText !== "" ? "mb-1.5" : ""}`}>
 					{mentions.unmatched.map((name) => {
 						const skill = skillMap.get(name);
 						return (
@@ -1473,32 +1481,41 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 							/>
 						);
 					})}
+					{terminalMentions.unmatched.map((item, index) => (
+						<TerminalContextPopover key={`unmatched-term-${item.label}-${index}`} item={item} />
+					))}
 				</div>
 			)}
-			{text !== "" && (
+			{displayText !== "" && (
 				<p
 					ref={textRef}
 					className={`min-w-0 whitespace-pre-wrap wrap-break-word ${expanded ? "" : "line-clamp-4"}`}
 				>
-					{mentions.segments.length === 0 || skillNames.length === 0
-						? text
-						: mentions.segments.map((segment, index) => {
-								if (segment.kind === "text") return segment.value;
-								const skill = skillMap.get(segment.name);
-								return (
-									<SkillInspectPopover
-										key={`${segment.name}-${index}`}
-										name={segment.name}
-										skill={skill}
-										{...(canInspectSkill
-											? {
-													onViewInstructions: () =>
-														inspectSkill(entry.id, segment.name, skill?.hidden === true),
-												}
-											: {})}
-									/>
-								);
-							})}
+					{terminalMentions.segments.map((segment, segIndex) => {
+						if (segment.kind === "terminal") {
+							return (
+								<TerminalContextPopover key={`term-${segment.entry.label}-${segIndex}`} item={segment.entry} />
+							);
+						}
+						if (skillNames.length === 0) return segment.value;
+						const nested = splitSkillMentions(segment.value, skillNames);
+						return nested.segments.map((part, partIndex) => {
+							if (part.kind === "text") return part.value;
+							const skill = skillMap.get(part.name);
+							return (
+								<SkillInspectPopover
+									key={`${part.name}-${segIndex}-${partIndex}`}
+									name={part.name}
+									skill={skill}
+									{...(canInspectSkill
+										? {
+												onViewInstructions: () => inspectSkill(entry.id, part.name, skill?.hidden === true),
+											}
+										: {})}
+								/>
+							);
+						});
+					})}
 				</p>
 			)}
 			{overflows && (

@@ -163,17 +163,197 @@ export function resolveTerminalContexts(
 	return resolved;
 }
 
+export interface ParsedTerminalContext {
+	readonly label: string;
+	readonly terminalLabel: string;
+	readonly lineStart?: number;
+	readonly lineEnd?: number;
+	readonly lineCount: number;
+	readonly text: string;
+}
+
+export type TerminalContextSegment =
+	| { readonly kind: "text"; readonly value: string }
+	| { readonly kind: "terminal"; readonly entry: ParsedTerminalContext };
+
+const TRAILING_TERMINAL_CONTEXT = /\n*<terminal_context>\n([\s\S]*?)\n<\/terminal_context>\s*$/;
+const TERMINAL_HEADER_LINE = /^(.*?) (?:line (\d+)|lines (\d+)-(\d+))$/;
+const FENCED_TERMINAL_BLOCK = /(?:^|\n\n)Terminal output \(([^\n)]+)\):\n```\n([\s\S]*?)\n```(?=$|\n\n)/g;
+
+function parseHeaderMeta(header: string): {
+	readonly terminalLabel: string;
+	readonly lineStart?: number;
+	readonly lineEnd?: number;
+} {
+	const trimmed = header.trim();
+	const match = TERMINAL_HEADER_LINE.exec(trimmed);
+	if (!match) return { terminalLabel: trimmed };
+	const terminalLabel = match[1]!.trim();
+	if (terminalLabel.length === 0) return { terminalLabel: trimmed };
+	if (match[2] !== undefined) {
+		const n = Number(match[2]);
+		return { terminalLabel, lineStart: n, lineEnd: n };
+	}
+	return { terminalLabel, lineStart: Number(match[3]), lineEnd: Number(match[4]) };
+}
+
+function parseTerminalContextBlock(block: string): ReadonlyArray<ParsedTerminalContext> | null {
+	const rawEntries: Array<{ readonly header: string; readonly lines: Array<string> }> = [];
+	let current: { readonly header: string; readonly lines: Array<string> } | null = null;
+	for (const line of block.split("\n")) {
+		const headerMatch = /^- (.+):$/.exec(line);
+		if (headerMatch) {
+			current = { header: headerMatch[1]!.trim(), lines: [] };
+			rawEntries.push(current);
+			continue;
+		}
+		if (current !== null && line.startsWith("  ")) {
+			current.lines.push(line.slice(2));
+		} else if (current !== null && line.length === 0) {
+			current.lines.push("");
+		} else if (line.trim().length > 0) {
+			return null;
+		}
+	}
+	if (rawEntries.length === 0) return null;
+	return rawEntries.map((entry) => {
+		const meta = parseHeaderMeta(entry.header);
+		const stripNumbers = meta.lineStart !== undefined;
+		const text = entry.lines
+			.map((line) => (stripNumbers ? line.replace(/^\d+ \| ?/, "") : line))
+			.join("\n")
+			.replace(/\n+$/, "");
+		return {
+			label: entry.header,
+			terminalLabel: meta.terminalLabel,
+			...(meta.lineStart !== undefined ? { lineStart: meta.lineStart } : {}),
+			...(meta.lineEnd !== undefined ? { lineEnd: meta.lineEnd } : {}),
+			lineCount: text.length === 0 ? 0 : text.split("\n").length,
+			text,
+		};
+	});
+}
+
+function parseLegacyFencedTerminalContexts(text: string): {
+	readonly body: string;
+	readonly entries: ReadonlyArray<ParsedTerminalContext>;
+} | null {
+	if (!text.includes("Terminal output (")) return null;
+	const matches = Array.from(text.matchAll(FENCED_TERMINAL_BLOCK));
+	if (matches.length === 0) return null;
+	const last = matches[matches.length - 1]!;
+	if ((last.index ?? 0) + last[0].length !== text.trimEnd().length) return null;
+	// Verify all trailing matches are contiguous from the first matched block to the end.
+	let trailingStart = matches[matches.length - 1]!.index ?? 0;
+	let firstTrailingIndex = matches.length - 1;
+	for (let i = matches.length - 2; i >= 0; i--) {
+		const m = matches[i]!;
+		const end = (m.index ?? 0) + m[0].length;
+		if (end === trailingStart) {
+			trailingStart = m.index ?? 0;
+			firstTrailingIndex = i;
+		} else {
+			break;
+		}
+	}
+	const trailing = matches.slice(firstTrailingIndex);
+	const body = text.slice(0, trailingStart).trimEnd();
+	const entries: Array<ParsedTerminalContext> = trailing.map((m) => {
+		const header = m[1]!.trim();
+		const excerpt = m[2]!;
+		const meta = parseHeaderMeta(header);
+		return {
+			label: header,
+			terminalLabel: meta.terminalLabel,
+			...(meta.lineStart !== undefined ? { lineStart: meta.lineStart } : {}),
+			...(meta.lineEnd !== undefined ? { lineEnd: meta.lineEnd } : {}),
+			lineCount: excerpt.length === 0 ? 0 : excerpt.split("\n").length,
+			text: excerpt,
+		};
+	});
+	return { body, entries };
+}
+
+/**
+ * Extracts our internal trailing `<terminal_context>` block (or legacy fenced terminal output blocks)
+ * from a sent user prompt so the chat bubble renders clean inline chips while the LLM keeps full context.
+ */
+export function parsePromptTerminalContexts(text: string): {
+	readonly body: string;
+	readonly entries: ReadonlyArray<ParsedTerminalContext>;
+} {
+	const match = TRAILING_TERMINAL_CONTEXT.exec(text);
+	if (match !== null) {
+		const entries = parseTerminalContextBlock(match[1]!);
+		if (entries !== null) {
+			return {
+				body: text.slice(0, match.index).trimEnd(),
+				entries,
+			};
+		}
+	}
+	const legacy = parseLegacyFencedTerminalContexts(text);
+	if (legacy !== null) return legacy;
+	return { body: text, entries: [] };
+}
+
+const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Splits prompt body prose on exact terminal context labels so each renders as an interactive inline chip. */
+export function splitTerminalContextMentions(
+	body: string,
+	entries: ReadonlyArray<ParsedTerminalContext>,
+): {
+	readonly segments: ReadonlyArray<TerminalContextSegment>;
+	readonly unmatched: ReadonlyArray<ParsedTerminalContext>;
+} {
+	if (entries.length === 0) {
+		return { segments: body === "" ? [] : [{ kind: "text", value: body }], unmatched: [] };
+	}
+	if (body === "") return { segments: [], unmatched: entries };
+	const byLabel = new Map<string, ParsedTerminalContext>();
+	for (const entry of entries) {
+		if (!byLabel.has(entry.label)) byLabel.set(entry.label, entry);
+	}
+	const labels = Array.from(byLabel.keys()).sort((a, b) => b.length - a.length);
+	const pattern = new RegExp(`(^|[^\\p{L}\\p{N}_-])(${labels.map(escapeRegex).join("|")})(?![\\p{L}\\p{N}_-])`, "gu");
+	const segments: Array<TerminalContextSegment> = [];
+	const matched = new Set<string>();
+	let cursor = 0;
+	for (const match of body.matchAll(pattern)) {
+		const index = match.index ?? 0;
+		const prefix = match[1] ?? "";
+		const label = match[2]!;
+		const entry = byLabel.get(label);
+		if (entry === undefined) continue;
+		const start = index + prefix.length;
+		if (start > cursor) segments.push({ kind: "text", value: body.slice(cursor, start) });
+		segments.push({ kind: "terminal", entry });
+		matched.add(label);
+		cursor = index + match[0].length;
+	}
+	if (cursor < body.length) segments.push({ kind: "text", value: body.slice(cursor) });
+	const unmatched = entries.filter((entry) => !matched.has(entry.label));
+	return { segments, unmatched };
+}
+
 export function formatPromptWithTerminalContexts(
 	contexts: ReadonlyArray<TerminalContextItem>,
 	userPrompt: string,
 ): string {
 	const trimmed = userPrompt.trim();
 	if (contexts.length === 0) return trimmed;
-	const blocks = contexts
+	const entries = contexts
 		.map((item) => {
 			const header = formatTerminalContextLabel(item);
-			return `Terminal output (${header}):\n\`\`\`\n${item.text}\n\`\`\``;
+			const safeText = item.text.replaceAll("</terminal_context>", "<\\/terminal_context>");
+			const lines = safeText.split("\n").map((line, index) => {
+				if (item.lineStart !== undefined) return `  ${item.lineStart + index} | ${line}`;
+				return `  ${line}`;
+			});
+			return `- ${header}:\n${lines.join("\n")}`;
 		})
 		.join("\n\n");
-	return trimmed.length === 0 ? blocks : `${trimmed}\n\n${blocks}`;
+	const block = `<terminal_context>\n${entries}\n</terminal_context>`;
+	return trimmed.length === 0 ? block : `${trimmed}\n\n${block}`;
 }

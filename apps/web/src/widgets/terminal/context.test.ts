@@ -8,8 +8,10 @@ import {
 	formatPromptWithTerminalContexts,
 	formatTerminalContextLabel,
 	formatTerminalLineRange,
+	parsePromptTerminalContexts,
 	resolveTerminalContexts,
 	setTerminalContexts,
+	splitTerminalContextMentions,
 	terminalContextsAtom,
 	terminalSelectionLineRange,
 	terminalTabLabel,
@@ -131,13 +133,56 @@ describe("terminal context inline tokens & prompt formatting", () => {
 
 		const formattedInline = formatPromptWithTerminalContexts(resolved, inlineExtracted.text);
 		expect(formattedInline).toBe(
-			"can you check: Terminal 1 lines 5-6\n\nTerminal output (Terminal 1 lines 5-6):\n```\nFAIL src/foo.test.ts\nExpected 1 to be 2\n```",
+			"can you check: Terminal 1 lines 5-6\n\n<terminal_context>\n- Terminal 1 lines 5-6:\n  5 | FAIL src/foo.test.ts\n  6 | Expected 1 to be 2\n</terminal_context>",
 		);
 
 		const formattedTokenOnly = formatPromptWithTerminalContexts(resolved, "");
 		expect(formattedTokenOnly).toBe(
-			"Terminal output (Terminal 1 lines 5-6):\n```\nFAIL src/foo.test.ts\nExpected 1 to be 2\n```",
+			"<terminal_context>\n- Terminal 1 lines 5-6:\n  5 | FAIL src/foo.test.ts\n  6 | Expected 1 to be 2\n</terminal_context>",
 		);
+
+		// Round-trip parsing back into bubble prose + structured terminal context entries.
+		const parsedInline = parsePromptTerminalContexts(formattedInline);
+		expect(parsedInline.body).toBe("can you check: Terminal 1 lines 5-6");
+		expect(parsedInline.entries).toEqual([
+			{
+				label: "Terminal 1 lines 5-6",
+				terminalLabel: "Terminal 1",
+				lineStart: 5,
+				lineEnd: 6,
+				lineCount: 2,
+				text: "FAIL src/foo.test.ts\nExpected 1 to be 2",
+			},
+		]);
+
+		const splitInline = splitTerminalContextMentions(parsedInline.body, parsedInline.entries);
+		expect(splitInline.unmatched).toEqual([]);
+		expect(splitInline.segments).toEqual([
+			{ kind: "text", value: "can you check: " },
+			{ kind: "terminal", entry: parsedInline.entries[0] },
+		]);
+
+		const parsedTokenOnly = parsePromptTerminalContexts(formattedTokenOnly);
+		expect(parsedTokenOnly.body).toBe("");
+		const splitTokenOnly = splitTerminalContextMentions(parsedTokenOnly.body, parsedTokenOnly.entries);
+		expect(splitTokenOnly.segments).toEqual([]);
+		expect(splitTokenOnly.unmatched).toEqual(parsedTokenOnly.entries);
+
+		// Legacy fenced Terminal output blocks also parse cleanly for previously sent messages.
+		const legacy =
+			"What failed in Terminal 1 lines 1-2 ?\n\nTerminal output (Terminal 1 lines 1-2):\n```\nGET /api/health 200 OK\nTypeError: boom\n```";
+		const parsedLegacy = parsePromptTerminalContexts(legacy);
+		expect(parsedLegacy.body).toBe("What failed in Terminal 1 lines 1-2 ?");
+		expect(parsedLegacy.entries).toEqual([
+			{
+				label: "Terminal 1 lines 1-2",
+				terminalLabel: "Terminal 1",
+				lineStart: 1,
+				lineEnd: 2,
+				lineCount: 2,
+				text: "GET /api/health 200 OK\nTypeError: boom",
+			},
+		]);
 
 		// Clearing after send removes stored contexts.
 		setTerminalContexts(registry, sessionKey, []);
