@@ -1,15 +1,4 @@
-import {
-	Badge,
-	Button,
-	fromText,
-	MiddleTruncate,
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-	toText,
-	type Token,
-	type TokenInputValue,
-} from "@codeworksh/ui";
+import { Badge, Button, MiddleTruncate, Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { Box, EyeOff } from "lucide-react";
@@ -17,6 +6,8 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { skillsAtom } from "../widgets/session/skills";
+
+export { draftFromPrompt, extractPrompt, isDraftEmpty, splitSkillMentions } from "./draft";
 
 export interface SkillOption {
 	readonly name: string;
@@ -50,89 +41,6 @@ export function useSpaceSkills(
 			spaces.find((entry) => (entry.skills?.length ?? 0) > 0);
 		return chosen?.skills ?? emptySkills;
 	}, [result, spaceId]);
-}
-
-const isToken = (segment: string | Token): segment is Token => typeof segment !== "string";
-
-export function isDraftEmpty(draft: string): boolean {
-	if (draft.trim() === "") return true;
-	const value = fromText(draft);
-	return value.every((segment) => typeof segment === "string" && segment.trim() === "");
-}
-
-/** Extracts plain prompt text (`$name` inline) and unique attached skill names from a serialized draft. */
-export function extractPrompt(draft: string): { readonly text: string; readonly skills: ReadonlyArray<string> } {
-	const value = fromText(draft);
-	let text = "";
-	const skills: string[] = [];
-	const seen = new Set<string>();
-	for (const segment of value) {
-		if (isToken(segment)) {
-			if (segment.type === "skill") {
-				text += `$${segment.value}`;
-				if (!seen.has(segment.value)) {
-					seen.add(segment.value);
-					skills.push(segment.value);
-				}
-			} else {
-				text += segment.label;
-			}
-		} else {
-			text += segment;
-		}
-	}
-	return { text: text.trim(), skills };
-}
-
-export type SkillSegment =
-	| { readonly kind: "text"; readonly value: string }
-	| { readonly kind: "skill"; readonly name: string };
-
-const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Splits `text` on exact `$name` references belonging to `skillNames` (at word boundaries),
- * leaving literal shell variables like `$PATH` as plain text. Also returns attached skills that
- * did not appear inline in `text` (e.g. from CLI `--skill`).
- */
-export function splitSkillMentions(
-	text: string,
-	skillNames: ReadonlyArray<string>,
-): { readonly segments: ReadonlyArray<SkillSegment>; readonly unmatched: ReadonlyArray<string> } {
-	if (skillNames.length === 0) return { segments: text === "" ? [] : [{ kind: "text", value: text }], unmatched: [] };
-	const unique = Array.from(new Set(skillNames));
-	// Longest names first so `$foo-bar` matches before `$foo`.
-	const sorted = [...unique].sort((a, b) => b.length - a.length);
-	const pattern = new RegExp(
-		`(^|[^\\p{L}\\p{N}_-])\\$(${sorted.map(escapeRegex).join("|")})(?![\\p{L}\\p{N}_-])`,
-		"gu",
-	);
-	const segments: SkillSegment[] = [];
-	const matched = new Set<string>();
-	let cursor = 0;
-	for (const match of text.matchAll(pattern)) {
-		const index = match.index ?? 0;
-		const prefix = match[1] ?? "";
-		const name = match[2]!;
-		const tokenStart = index + prefix.length;
-		if (tokenStart > cursor) segments.push({ kind: "text", value: text.slice(cursor, tokenStart) });
-		segments.push({ kind: "skill", name });
-		matched.add(name);
-		cursor = index + match[0].length;
-	}
-	if (cursor < text.length) segments.push({ kind: "text", value: text.slice(cursor) });
-	const unmatched = unique.filter((name) => !matched.has(name));
-	return { segments, unmatched };
-}
-
-/** Converts a plain prompt and its attached skill names back into a `TokenInput` codec draft. */
-export function draftFromPrompt(text: string, skills: ReadonlyArray<string> | undefined): string {
-	if (skills === undefined || skills.length === 0) return text;
-	const { segments } = splitSkillMentions(text, skills);
-	const value: TokenInputValue = segments.map((segment) =>
-		segment.kind === "text" ? segment.value : { type: "skill", value: segment.name, label: segment.name },
-	);
-	return toText(value);
 }
 
 /** Ranks skills by name prefix, name substring, then description substring. */

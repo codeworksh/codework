@@ -1,9 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@codeworksh/ui";
+import { Popover, PopoverContent, PopoverTrigger, TokenInputToken, type Token, type TokenInsert } from "@codeworksh/ui";
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Square, Terminal as TerminalIcon, X } from "lucide-react";
-import { memo, useContext, useEffect, useRef, useState } from "react";
+import { Square, Terminal as TerminalIcon } from "lucide-react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
@@ -13,13 +13,13 @@ import { registerPaneComposer } from "../../shell/store";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import {
 	formatPromptWithTerminalContexts,
-	terminalDisplayLabel,
-	terminalLineCount,
-	removeTerminalContext,
+	formatTerminalContextLabel,
+	formatTerminalLineRange,
+	resolveTerminalContexts,
 	setTerminalContexts,
+	type TerminalContextItem,
 	terminalContextsAtom,
 } from "../terminal/context";
-import { pressable } from "../toolbar";
 import { CopyButton } from "./message";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
@@ -48,6 +48,102 @@ function writeLocalDraft(key: string, value: string): void {
 	} catch {
 		// Storage unavailable; KV still handles persistence.
 	}
+}
+
+function buildOutgoingPrompt(
+	rawDraft: string,
+	terminalContexts: ReadonlyArray<TerminalContextItem>,
+): {
+	readonly prompt: string;
+	readonly skills: ReadonlyArray<string>;
+	readonly attachedContexts: ReadonlyArray<TerminalContextItem>;
+} {
+	const extracted = extractPrompt(rawDraft);
+	const attachedContexts = resolveTerminalContexts(extracted.terminalContextIds, terminalContexts);
+	const userPrompt = attachedContexts.length > 0 && !extracted.hasNonTerminalContent ? "" : extracted.text;
+	return {
+		prompt: formatPromptWithTerminalContexts(attachedContexts, userPrompt),
+		skills: extracted.skills,
+		attachedContexts,
+	};
+}
+
+function TerminalContextToken({
+	token,
+	item,
+	onEscapeClose,
+}: {
+	readonly token: Token;
+	readonly item: TerminalContextItem | undefined;
+	readonly onEscapeClose: () => void;
+}) {
+	if (item === undefined) {
+		return (
+			<TokenInputToken
+				variant="inline"
+				data-testid="terminal-context-chip"
+				data-terminal-context-expired="true"
+				className="text-destructive-foreground"
+				title="Terminal context expired. Remove and re-add it to include its output."
+			>
+				<span className="inline-flex max-w-full items-center gap-[0.2em]">
+					<TerminalIcon className="size-[1em] shrink-0 self-center" aria-hidden />
+					<span className="block min-w-0 self-baseline truncate">{token.label}</span>
+				</span>
+			</TokenInputToken>
+		);
+	}
+
+	const label = formatTerminalContextLabel(item);
+	const rangeLabel = formatTerminalLineRange(item);
+	const tooltip = item.tooltip ?? item.terminalLabel;
+
+	return (
+		<TokenInputToken variant="inline" data-testid="terminal-context-chip" className="text-success-foreground">
+			<Popover
+				onOpenChange={(open, details) => {
+					if (!open && details.reason === "escape-key") onEscapeClose();
+				}}
+			>
+				<PopoverTrigger
+					type="button"
+					title={tooltip}
+					aria-label={`Preview terminal output, ${label}`}
+					onMouseDown={(event) => event.preventDefault()}
+					className="group/chip inline-flex max-w-full cursor-pointer items-center gap-[0.2em] rounded-sm font-medium leading-[normal] text-success-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<TerminalIcon className="size-[1em] shrink-0 self-center" aria-hidden />
+					<span className="block min-w-0 self-baseline truncate underline decoration-transparent decoration-1 underline-offset-[0.2em] transition-colors motion-reduce:transition-none group-hover/chip:decoration-current group-data-open/chip:decoration-current">
+						{label}
+					</span>
+				</PopoverTrigger>
+				<PopoverContent
+					side="top"
+					align="start"
+					sideOffset={8}
+					collisionPadding={8}
+					finalFocus="none"
+					aria-label={`Terminal output, ${item.terminalLabel}`}
+					className="flex max-h-(--available-height) w-[min(32rem,var(--available-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating"
+				>
+					<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
+						<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
+						<span title={tooltip} className="min-w-0 truncate font-medium text-ink">
+							{item.terminalLabel}
+						</span>
+						<span className="ms-auto shrink-0 text-xs tabular-nums text-ink-muted">{rangeLabel}</span>
+						<CopyButton label="Copy terminal excerpt" text={item.text} />
+					</div>
+					<pre
+						className="min-h-0 max-h-72 overflow-auto overscroll-contain whitespace-pre bg-terminal px-3 py-2.5 font-mono text-xs leading-relaxed tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
+						tabIndex={0}
+					>
+						{item.text}
+					</pre>
+				</PopoverContent>
+			</Popover>
+		</TokenInputToken>
+	);
 }
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
@@ -105,8 +201,11 @@ export const SessionComposer = memo(function SessionComposer({
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
-	const [chipRow, setChipRow] = useState<HTMLDivElement | null>(null);
 	const terminalContexts = useAtomValue(terminalContextsAtom(key));
+	const terminalContextById = useMemo(
+		() => new Map(terminalContexts.map((item) => [item.id, item] as const)),
+		[terminalContexts],
+	);
 	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
 	const latestRef = useRef({ kv, key, text, loaded });
@@ -144,19 +243,26 @@ export const SessionComposer = memo(function SessionComposer({
 			const detail = (
 				event as CustomEvent<{
 					readonly key?: string;
+					readonly paneId?: string;
 					readonly text?: string;
+					readonly insertToken?: TokenInsert;
 					readonly focus?: boolean;
 				}>
 			).detail;
 			if (detail?.key !== key) return;
+			if (detail.paneId !== undefined && detail.paneId !== paneId) return;
 			if (typeof detail.text === "string") {
 				setText(detail.text);
+			}
+			if (detail.insertToken !== undefined) {
+				input.current?.insertToken(detail.insertToken);
+				return;
 			}
 			if (detail.focus) input.current?.focus();
 		};
 		window.addEventListener(DRAFT_SYNC_EVENT, onDraftSync);
 		return () => window.removeEventListener(DRAFT_SYNC_EVENT, onDraftSync);
-	}, [key]);
+	}, [key, paneId]);
 
 	useEffect(() => {
 		if (restored === undefined) return;
@@ -210,9 +316,7 @@ export const SessionComposer = memo(function SessionComposer({
 
 	const send = async (submit: Submit) => {
 		const rawDraft = text;
-		const attachedContexts = terminalContexts;
-		const { text: basePrompt, skills: attachedSkills } = extractPrompt(rawDraft);
-		const prompt = formatPromptWithTerminalContexts(attachedContexts, basePrompt);
+		const { prompt, skills: attachedSkills, attachedContexts } = buildOutgoingPrompt(rawDraft, terminalContexts);
 		if (prompt === "" || sending.has(prompt)) return;
 		const delivery = deliveryFor(running, submit);
 		const messageId = crypto.randomUUID();
@@ -227,7 +331,7 @@ export const SessionComposer = memo(function SessionComposer({
 				createdAt: Date.now(),
 			});
 			setText("");
-			if (attachedContexts.length > 0) {
+			if (terminalContexts.length > 0) {
 				setTerminalContexts(registry, key, []);
 			}
 		}
@@ -251,13 +355,20 @@ export const SessionComposer = memo(function SessionComposer({
 		if (sent) {
 			// Only what was sent leaves: anything typed while it was on its way stays.
 			if (!immediate) {
-				setText((current) => (extractPrompt(current).text === basePrompt ? "" : current));
-				if (attachedContexts.length > 0) {
+				const currentDraft = latestRef.current.text;
+				const unchanged = currentDraft === rawDraft;
+				if (unchanged) setText("");
+				if (attachedContexts.length > 0 || unchanged) {
+					const stillReferenced = unchanged
+						? new Set<string>()
+						: new Set(extractPrompt(currentDraft).terminalContextIds);
 					const sentIds = new Set(attachedContexts.map((c) => c.id));
 					setTerminalContexts(
 						registry,
 						key,
-						registry.get(terminalContextsAtom(key)).filter((c) => !sentIds.has(c.id)),
+						registry
+							.get(terminalContextsAtom(key))
+							.filter((c) => (!sentIds.has(c.id) && !unchanged) || stillReferenced.has(c.id)),
 					);
 				}
 			}
@@ -270,7 +381,8 @@ export const SessionComposer = memo(function SessionComposer({
 			setText((current) => (current.trim() === "" ? rawDraft : `${rawDraft}\n\n${current}`));
 			if (attachedContexts.length > 0) {
 				const current = registry.get(terminalContextsAtom(key));
-				setTerminalContexts(registry, key, [...attachedContexts, ...current]);
+				const existingIds = new Set(current.map((c) => c.id));
+				setTerminalContexts(registry, key, [...attachedContexts.filter((c) => !existingIds.has(c.id)), ...current]);
 			}
 		}
 	};
@@ -310,10 +422,26 @@ export const SessionComposer = memo(function SessionComposer({
 		[paneId],
 	);
 
-	const empty = isDraftEmpty(text) && terminalContexts.length === 0;
-	const currentPromptText = empty
-		? ""
-		: formatPromptWithTerminalContexts(terminalContexts, isDraftEmpty(text) ? "" : extractPrompt(text).text);
+	const focusComposer = useCallback(() => {
+		input.current?.focus();
+	}, []);
+
+	const renderToken = useCallback(
+		(token: Token) => {
+			if (token.type !== "terminal") return undefined;
+			return (
+				<TerminalContextToken
+					token={token}
+					item={terminalContextById.get(token.value)}
+					onEscapeClose={focusComposer}
+				/>
+			);
+		},
+		[focusComposer, terminalContextById],
+	);
+
+	const empty = isDraftEmpty(text);
+	const currentPromptText = empty ? "" : buildOutgoingPrompt(text, terminalContexts).prompt;
 
 	return (
 		<Composer
@@ -321,74 +449,10 @@ export const SessionComposer = memo(function SessionComposer({
 			value={text}
 			onChange={setText}
 			skills={skills}
+			renderToken={renderToken}
 			onSubmit={(submit) => void send(submit)}
 			placeholder={
 				running ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"
-			}
-			header={
-				terminalContexts.length === 0 ? undefined : (
-					<div ref={setChipRow} className="flex flex-wrap items-center gap-2 pane-divider mx-3 py-2">
-						{terminalContexts.map((chip) => {
-							const label = terminalDisplayLabel(chip);
-							const count = terminalLineCount(chip.lineCount);
-							const title = chip.tooltip ?? chip.terminalLabel;
-							return (
-								<div
-									key={chip.id}
-									data-testid="terminal-context-chip"
-									className="inline-flex h-7 min-w-0 max-w-full items-stretch rounded-md bg-terminal text-xs text-terminal-ink shadow-floating select-none pointer-coarse:h-11"
-								>
-									<Popover>
-										<PopoverTrigger
-											type="button"
-											title={title}
-											aria-label={`Preview terminal output, ${label}, ${count}`}
-											className={`${pressable} flex min-w-0 items-center gap-1.5 rounded-s-md rounded-e-none ps-2 pe-1 text-xs hover:bg-selection data-open:bg-selection`}
-										>
-											<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
-											<span className="min-w-0 max-w-40 truncate font-medium">{label}</span>
-											<span className="shrink-0 tabular-nums text-ink-muted">{count}</span>
-										</PopoverTrigger>
-										<PopoverContent
-											side="top"
-											align="start"
-											anchor={chipRow}
-											sideOffset={6}
-											aria-label={`Terminal output, ${label}`}
-											className="flex max-h-(--available-height) w-[min(32rem,var(--anchor-width))] flex-col gap-0 overflow-hidden border-0 bg-popover p-0 shadow-floating"
-										>
-											<div className="flex shrink-0 items-center gap-1.5 pane-divider py-1 ps-3 pe-1 text-xs">
-												<TerminalIcon className="size-3.5 shrink-0 text-success-foreground" aria-hidden />
-												<span title={title} className="min-w-0 truncate font-medium text-ink">
-													{label}
-												</span>
-												<span className="ms-auto shrink-0 text-xs tabular-nums text-ink-muted">
-													{count}
-												</span>
-												<CopyButton label="Copy terminal excerpt" text={chip.text} />
-											</div>
-											<pre
-												className="min-h-0 max-h-72 overflow-auto overscroll-contain whitespace-pre bg-terminal px-3 py-2.5 font-mono text-xs leading-relaxed tabular-nums [scrollbar-color:var(--cw-terminal-scrollbar)_transparent] text-terminal-ink focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring [tab-size:4]"
-												tabIndex={0}
-											>
-												{chip.text}
-											</pre>
-										</PopoverContent>
-									</Popover>
-									<button
-										type="button"
-										title="Remove terminal excerpt"
-										aria-label={`Remove ${label}, ${count}`}
-										className={`${pressable} relative grid w-7 shrink-0 place-items-center rounded-e-md text-ink-muted before:absolute before:-inset-y-1 before:inset-x-0 hover:bg-selection-subtle hover:text-ink pointer-coarse:w-11`}
-										onClick={() => removeTerminalContext(registry, key, chip.id)}
-									>
-										<X className="size-3.5" aria-hidden />
-									</button>
-								</div>
-							);
-						})}
-					</div>
-				)
 			}
 			tray={<SessionPlace thread={thread} info={info} />}
 			controls={

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 import { pressable } from "../toolbar";
 import { TerminalCanvasController } from "./canvas";
+import type { TerminalSelection } from "./context";
 import type { AttachSubscription, createTerminalClient } from "./data";
 import { FindBar } from "./FindBar";
 import { createTerminalInputWriter, type TerminalInputWriter } from "./input-writer";
@@ -57,7 +58,7 @@ export function TerminalPane({
 	readonly onTerminalDetached: (message: string) => void;
 	readonly onTerminalError: (message: string | null) => void;
 	readonly onLinkActivate: (hit: TerminalLinkHit) => void;
-	readonly onSendSelectionToChat?: ((text: string) => void) | undefined;
+	readonly onSendSelectionToChat?: ((selection: TerminalSelection) => void) | undefined;
 	readonly onClearTerminal?: (() => void) | undefined;
 }) {
 	const viewerId = useId();
@@ -260,9 +261,9 @@ export function TerminalPane({
 	}, [client, terminalId, viewerId, reconnectCount]);
 
 	const addToChat = () => {
-		const text = controllerRef.current?.getSelectedText() ?? selectedText;
-		if (!onSendSelectionToChat || !text.trim()) return;
-		onSendSelectionToChat(text);
+		const selection = controllerRef.current?.getSelection() ?? (selectedText ? { text: selectedText } : null);
+		if (!onSendSelectionToChat || selection === null || !selection.text.trim()) return;
+		onSendSelectionToChat(selection);
 		controllerRef.current?.clearSelection();
 		setSelectedText("");
 	};

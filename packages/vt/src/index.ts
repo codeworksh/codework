@@ -148,6 +148,15 @@ export interface VtRenderState {
 	readonly dispose: () => void;
 }
 
+export interface VtSelection {
+	readonly text: string;
+	readonly rowsText: string;
+	readonly startCol: number;
+	readonly startRow: number;
+	readonly endCol: number;
+	readonly endRow: number;
+}
+
 export interface VtTerminal {
 	readonly cols: number;
 	readonly rows: number;
@@ -183,6 +192,7 @@ export interface VtTerminal {
 	readonly selectAll: () => boolean;
 	readonly clearSelection: () => void;
 	readonly getSelectedText: () => string;
+	readonly getSelection: () => VtSelection | null;
 	readonly hyperlinkAt: (col: number, row: number) => string | null;
 	readonly search: (needle: string, direction?: "next" | "prev") => VtSearchResult;
 	readonly clearSearch: () => void;
@@ -668,6 +678,45 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 				const bytes = format("plain", { unwrap: true, trim: true, selectionPtr: selPtr });
 				return bytes.byteLength === 0 ? "" : utf8Decoder.decode(bytes);
 			} finally {
+				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
+			}
+		};
+
+		const getSelection = (): VtSelection | null => {
+			assertLive();
+			const selPtr = alloc(STRUCT_SIZE.SELECTION);
+			const ptPtr = alloc(STRUCT_SIZE.POINT);
+			try {
+				if (ex.ghostty_terminal_get(term, TERMINAL_DATA.SELECTION, selPtr) !== RESULT.SUCCESS) return null;
+				const bytes = format("plain", { unwrap: true, trim: true, selectionPtr: selPtr });
+				const text = bytes.byteLength === 0 ? "" : utf8Decoder.decode(bytes);
+				if (text.length === 0) return null;
+				const rowBytes = format("plain", { unwrap: false, trim: false, selectionPtr: selPtr });
+				const rowsText = rowBytes.byteLength === 0 ? "" : utf8Decoder.decode(rowBytes);
+				if (ex.ghostty_terminal_point_from_grid_ref(term, selPtr, POINT_TAG.SCREEN, ptPtr) !== RESULT.SUCCESS) {
+					return null;
+				}
+				const aCol = mem().dv.getUint16(ptPtr, true);
+				const aRow = mem().dv.getUint32(ptPtr + 4, true);
+				if (
+					ex.ghostty_terminal_point_from_grid_ref(term, selPtr + STRUCT_SIZE.GRID_REF, POINT_TAG.SCREEN, ptPtr) !==
+					RESULT.SUCCESS
+				) {
+					return null;
+				}
+				const bCol = mem().dv.getUint16(ptPtr, true);
+				const bRow = mem().dv.getUint32(ptPtr + 4, true);
+				const ordered = aRow < bRow || (aRow === bRow && aCol <= bCol);
+				return {
+					text,
+					rowsText,
+					startCol: ordered ? aCol : bCol,
+					startRow: ordered ? aRow : bRow,
+					endCol: ordered ? bCol : aCol,
+					endRow: ordered ? bRow : aRow,
+				};
+			} finally {
+				ex.ghostty_wasm_free(ptPtr, STRUCT_SIZE.POINT);
 				ex.ghostty_wasm_free(selPtr, STRUCT_SIZE.SELECTION);
 			}
 		};
@@ -1351,6 +1400,7 @@ export async function loadVt(wasmBytes: Uint8Array | ArrayBuffer): Promise<VtEng
 			selectAll,
 			clearSelection,
 			getSelectedText,
+			getSelection,
 			hyperlinkAt,
 			search,
 			clearSearch,

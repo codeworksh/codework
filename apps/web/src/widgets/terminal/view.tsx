@@ -11,7 +11,13 @@ import { resolvedThemeAtom, skinAtom } from "../../theme";
 import { filesOpenPathAtom } from "../files/data";
 import { joinPosix } from "../files/navigation";
 import { threadKey } from "../session/schema";
-import { addTerminalContext, terminalSource } from "./context";
+import {
+	addTerminalContext,
+	formatTerminalContextLabel,
+	type TerminalSelection,
+	terminalTabLabel,
+	terminalTooltip,
+} from "./context";
 import {
 	createTerminalClient,
 	rememberedTerminalIds,
@@ -34,7 +40,7 @@ const bannerActions = "ms-auto flex shrink-0 items-center gap-2";
 const MAX_SPLIT_PANES = 4;
 let openFileSeq = 0;
 
-export function Terminal(_props: ViewRenderProps) {
+export function Terminal({ paneId }: ViewRenderProps) {
 	const mounted = useMountedSession();
 	const shell = useShell();
 	const registry = useContext(RegistryContext);
@@ -368,23 +374,38 @@ export function Terminal(_props: ViewRenderProps) {
 	);
 
 	const handleSendSelectionToChat = useCallback(
-		(terminalId: TerminalID, selectedText: string) => {
+		(terminalId: TerminalID, selection: TerminalSelection) => {
 			if (!sessionKey) return;
-			const info = terminals.find((t) => t.id === terminalId);
-			const chip = addTerminalContext(registry, sessionKey, {
+			const index = terminals.findIndex((t) => t.id === terminalId);
+			const info = index >= 0 ? terminals[index] : undefined;
+			const terminalLabel = index >= 0 ? terminalTabLabel(index) : "Terminal 1";
+			const tooltip = info !== undefined ? terminalTooltip(info) : undefined;
+			const item = addTerminalContext(registry, sessionKey, {
 				terminalId,
-				...(info ? terminalSource(info) : { terminalLabel: "terminal" }),
-				text: selectedText,
+				terminalLabel,
+				...(tooltip === undefined ? {} : { tooltip }),
+				...(selection.lineStart === undefined ? {} : { lineStart: selection.lineStart }),
+				...(selection.lineEnd === undefined ? {} : { lineEnd: selection.lineEnd }),
+				text: selection.text,
 			});
-			if (chip !== null) {
+			if (item !== null) {
 				window.dispatchEvent(
 					new CustomEvent(DRAFT_SYNC_EVENT, {
-						detail: { key: sessionKey, focus: true },
+						detail: {
+							key: sessionKey,
+							paneId,
+							insertToken: {
+								type: "terminal",
+								value: item.id,
+								label: formatTerminalContextLabel(item),
+							},
+							focus: true,
+						},
 					}),
 				);
 			}
 		},
-		[registry, sessionKey, terminals],
+		[paneId, registry, sessionKey, terminals],
 	);
 
 	const activeTerminal = terminals.find((t) => t.id === activeId) ?? null;
@@ -572,7 +593,11 @@ export function Terminal(_props: ViewRenderProps) {
 								void client.clear(termId);
 								paneHandlesRef.current.get(termId)?.focus();
 							}}
-							onSendSelectionToChat={sessionKey ? (text) => handleSendSelectionToChat(termId, text) : undefined}
+							onSendSelectionToChat={
+								sessionKey && !mounted.readOnly
+									? (selection) => handleSendSelectionToChat(termId, selection)
+									: undefined
+							}
 						/>
 					))}
 				</div>

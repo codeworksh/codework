@@ -14,7 +14,7 @@ import { useLayoutEffect, useRef } from "react";
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
 import { tabBar, tabButton, tabClose, tabGroup, toolButton } from "../toolbar";
-import { terminalDisplayLabel, terminalSource } from "./context";
+import { terminalTabLabel, terminalTooltip } from "./context";
 
 const action = `${toolButton} @max-[540px]/tools:pointer-fine:mx-0.5 @max-[540px]/tools:pointer-fine:before:-inset-x-0.5`;
 
@@ -69,9 +69,8 @@ export function TerminalTabs({
 				{terminals.map((term, index) => {
 					const current = term.id === activeId;
 					const inSplit = splitIds.length > 1 && splitIds.includes(term.id);
-					const source = terminalSource(term);
-					const label = terminalDisplayLabel(source);
-					const suffix = terminals.length > 1 ? ` ${index + 1}` : "";
+					const label = terminalTabLabel(index);
+					const tooltip = terminalTooltip(term);
 					const exited = term.status === "exited";
 					const runningCmd = !exited && term.busy === true;
 					return (
@@ -96,7 +95,7 @@ export function TerminalTabs({
 								type="button"
 								role="tab"
 								aria-selected={current}
-								title={source.tooltip}
+								title={tooltip}
 								className={tabButton}
 								onClick={() => onSelect(term.id)}
 							>
@@ -113,12 +112,11 @@ export function TerminalTabs({
 									)}
 								</span>
 								<span className="max-w-44 truncate">{label}</span>
-								{suffix && <span className="shrink-0 font-normal text-ink-muted">{suffix}</span>}
 								{exited && <span className="shrink-0 text-2xs font-normal text-ink-muted">(exited)</span>}
 							</button>
 							<button
 								type="button"
-								aria-label={`${exited ? "Close" : "Kill"} ${label}${suffix}`}
+								aria-label={`${exited ? "Close" : "Kill"} ${label}`}
 								title={exited ? "Close terminal" : "Kill terminal"}
 								className={tabClose}
 								onClick={() => onClose(term.id)}

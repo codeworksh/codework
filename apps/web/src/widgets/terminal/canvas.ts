@@ -10,6 +10,7 @@ import {
 import wasmUrl from "@codeworksh/vt/wasm?url";
 
 import { observeIntersection, observeResize } from "../../lib/observers";
+import { type TerminalSelection, terminalSelectionLineRange } from "./context";
 import { findTerminalLinkAt, type TerminalLinkHit } from "./links";
 import type { TerminalSkinPalette } from "./palette";
 import { type CellRange, ensureNerdFontLoaded, renderVtFrame, withNerdFontFallback } from "./renderer";
@@ -309,6 +310,13 @@ export class TerminalCanvasController {
 
 	getSelectedText(): string {
 		return this.vt?.getSelectedText() ?? "";
+	}
+
+	getSelection(): TerminalSelection | null {
+		const sel = this.vt?.getSelection();
+		if (sel === null || sel === undefined) return null;
+		const { lineStart, lineEnd } = terminalSelectionLineRange(sel.startRow, sel.rowsText);
+		return { text: sel.text, lineStart, lineEnd };
 	}
 
 	clearSelection(): void {

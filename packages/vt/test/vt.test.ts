@@ -237,11 +237,22 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 		term.write(enc.encode("alpha beta_gamma delta\r\nsecond line\r\n"));
 		expect(term.selectWord(7, 0)).toBe(true);
 		expect(term.getSelectedText()).toBe("beta_gamma");
+		expect(term.getSelection()).toMatchObject({
+			text: "beta_gamma",
+			startRow: 0,
+			endRow: 0,
+		});
 		expect(term.selectLine(0, 1)).toBe(true);
 		expect(term.getSelectedText()).toBe("second line");
+		expect(term.getSelection()).toMatchObject({
+			text: "second line",
+			startRow: 1,
+			endRow: 1,
+		});
 		expect(term.selectAll()).toBe(true);
 		expect(term.getSelectedText()).toContain("alpha beta_gamma delta");
 		term.clearSelection();
+		expect(term.getSelection()).toBeNull();
 
 		// OSC 8 hyperlink
 		term.write(enc.encode("\x1b]8;;https://codework.sh\x07ClickHere\x1b]8;;\x07\r\n"));
@@ -287,6 +298,51 @@ describe("@codeworksh/vt (libghostty-vt 1.1.0 WASM)", () => {
 		expect(rendered).toContain("row-19");
 
 		rs.dispose();
+		term.dispose();
+	});
+
+	it("reports accurate absolute screen selection coordinates across scrollback, backwards drags, and empty rows", async () => {
+		const engine = await loadVt(wasmBytes);
+		const term = engine.createTerminal({ cols: 40, rows: 6, scrollbackLines: 200 });
+
+		// Write 15 lines (rows 0..14) so lines 1..10 scroll into scrollback.
+		for (let i = 1; i <= 15; i++) {
+			term.write(enc.encode(i === 6 || i === 10 ? "\r\n" : `line-${i}\r\n`));
+		}
+
+		// Scroll up to the top so viewport rows 0..5 show screen rows 0..5 (1-based lines 1..6).
+		term.scrollViewport({ tag: "top" });
+		expect(term.selectRange(0, 1, 6, 4)).toBe(true);
+		const forward = term.getSelection();
+		expect(forward).not.toBeNull();
+		expect(forward!.startRow).toBe(1);
+		expect(forward!.endRow).toBe(4);
+		expect(forward!.text).toBe("line-2\nline-3\nline-4\nline-5");
+		expect(forward!.rowsText).toBe("line-2\nline-3\nline-4\nline-5");
+
+		// Backwards drag (bottom-right to top-left) returns normalized startRow <= endRow.
+		expect(term.selectRange(6, 4, 0, 1)).toBe(true);
+		const backward = term.getSelection();
+		expect(backward).not.toBeNull();
+		expect(backward!.startRow).toBe(1);
+		expect(backward!.endRow).toBe(4);
+
+		// Dragging over a trailing empty row (viewport row 5 = line 6 is empty) includes an empty trailing line in rowsText.
+		expect(term.selectRange(0, 3, 5, 5)).toBe(true);
+		const withEmpty = term.getSelection();
+		expect(withEmpty).not.toBeNull();
+		expect(withEmpty!.startRow).toBe(3);
+		expect(withEmpty!.endRow).toBe(5);
+
+		// Scroll down to row 7 (viewport row 0 = screen row 7 = line 8).
+		term.scrollViewport({ tag: "row", row: 7 });
+		expect(term.selectRange(0, 0, 6, 1)).toBe(true);
+		const scrolled = term.getSelection();
+		expect(scrolled).not.toBeNull();
+		expect(scrolled!.startRow).toBe(7);
+		expect(scrolled!.endRow).toBe(8);
+		expect(scrolled!.text).toBe("line-8\nline-9");
+
 		term.dispose();
 	});
 });

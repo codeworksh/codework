@@ -55,14 +55,20 @@ export function TokenInputEditor({
 }
 
 export function TokenInputToken({
+	variant = "pill",
 	className,
 	...props
-}: Omit<ComponentProps<typeof SdkTokenInputToken>, "className"> & { readonly className?: string }) {
+}: Omit<ComponentProps<typeof SdkTokenInputToken>, "className"> & {
+	readonly variant?: "pill" | "inline";
+	readonly className?: string;
+}) {
 	return (
 		<SdkTokenInputToken
 			{...props}
 			className={cn(
-				"mx-0.5 inline-flex h-5.5 max-w-[260px] items-center gap-1 rounded-md border border-border bg-background px-1.5 text-xs leading-none font-medium whitespace-nowrap text-foreground align-middle shadow-2xs select-none not-dark:bg-clip-padding data-selected:border-foreground/60 data-selected:ring-2 data-selected:ring-ring/30 dark:bg-input/80",
+				variant === "inline"
+					? "inline-flex h-auto max-w-full items-center gap-[0.2em] rounded-sm border-0 bg-transparent p-0 text-inherit font-medium leading-[normal] align-baseline shadow-none select-none data-selected:bg-accent/60 data-selected:ring-2 data-selected:ring-ring/30"
+					: "mx-0.5 inline-flex h-5.5 max-w-[260px] items-center gap-1 rounded-md border border-border bg-background px-1.5 text-xs leading-none font-medium whitespace-nowrap text-foreground align-middle shadow-2xs select-none not-dark:bg-clip-padding data-selected:border-foreground/60 data-selected:ring-2 data-selected:ring-ring/30 dark:bg-input/80",
 				className,
 			)}
 		/>
