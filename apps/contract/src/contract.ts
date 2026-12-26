@@ -18,6 +18,7 @@ import {
 } from "@codeworksh/schema/connector";
 import { Machine } from "@codeworksh/schema/machine";
 import { McpEdit, McpView } from "@codeworksh/schema/mcp";
+import { TerminalError, TerminalEvent, TerminalID, TerminalInfo } from "@codeworksh/schema/terminal";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -51,6 +52,15 @@ import {
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
 
 export { CodeworkUnavailable, LineRequest, LineThread, SyncError, SyncThread, ThreadLine };
+export { TerminalError, TerminalEvent, TerminalID, TerminalInfo };
+
+export const TerminalCapability = Schema.Struct({
+	supported: Schema.Boolean,
+	reason: optional(Schema.String),
+	sandboxDriver: optional(Schema.String),
+	sandboxStatus: optional(Schema.String),
+});
+export type TerminalCapability = typeof TerminalCapability.Type;
 
 export class DesktopConnectorError extends Schema.TaggedError<DesktopConnectorError>()("Server.ConnectorError", {
 	message: Schema.String,
@@ -1252,6 +1262,111 @@ export const Api = RpcGroup.make(
 		},
 		success: Schema.Void,
 		error: Schema.Union([CodeworkUnavailable, FilesError]),
+	}),
+	/** Whether interactive Terminal is supported for this space; never wakes a stopped sandbox. */
+	Rpc.make("terminal.capability", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+		},
+		success: TerminalCapability,
+	}),
+	/** Wake a space's remote sandbox and acquire a renewable terminal hold (single-flight per space). */
+	Rpc.make("terminal.wake", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+		},
+		success: Schema.Void,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Open a new interactive terminal in a space; never wakes a stopped remote sandbox. */
+	Rpc.make("terminal.open", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: Schema.String,
+			cwd: optional(Schema.String),
+			cols: Schema.Int,
+			rows: Schema.Int,
+			shell: optional(Schema.String),
+		},
+		success: TerminalInfo,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** List active/exited terminals on a machine, optionally filtered by `spaceId`. */
+	Rpc.make("terminal.list", {
+		payload: {
+			machineId: Schema.String,
+			spaceId: optional(Schema.String),
+		},
+		success: Schema.Array(TerminalInfo),
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Attach to a terminal's live VT stream (snapshot or delta cursor + coalesced output). */
+	Rpc.make("terminal.attach", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+			afterEpoch: optional(Schema.Int),
+			afterSeq: optional(Schema.Int),
+			viewerId: optional(Schema.String),
+			cols: optional(Schema.Int),
+			rows: optional(Schema.Int),
+		},
+		success: TerminalEvent,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+		stream: true,
+	}),
+	/** Write raw input bytes (keystrokes / paste) to a running terminal. */
+	Rpc.make("terminal.write", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+			data: Schema.Uint8ArrayFromBase64,
+		},
+		success: Schema.Void,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Resize a running terminal PTY and host VT state. */
+	Rpc.make("terminal.resize", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+			cols: Schema.Int,
+			rows: Schema.Int,
+			viewerId: optional(Schema.String),
+		},
+		success: Schema.Void,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Clear terminal scrollback + viewport and advance clearEpoch. */
+	Rpc.make("terminal.clear", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+		},
+		success: Schema.Void,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Restart a terminal in place under the same `terminalId` and cwd. */
+	Rpc.make("terminal.restart", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+			cols: optional(Schema.Int),
+			rows: optional(Schema.Int),
+		},
+		success: TerminalInfo,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
+	/** Kill and remove a terminal slot. */
+	Rpc.make("terminal.close", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+		},
+		success: Schema.Struct({ closed: Schema.Boolean }),
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
 	}),
 	Rpc.make("sidebar.list", {
 		payload: { machines: Schema.Literals(["default", "all"]) },

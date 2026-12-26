@@ -139,6 +139,7 @@ export interface Facts {
 	readonly version?: string;
 	readonly machineId?: string | null;
 	readonly relay?: RemoteServerStatus["relay"];
+	readonly ptySupported?: number | null;
 }
 
 /** What a remote machine's own record says about it: its label, its id and its Relay registration. */

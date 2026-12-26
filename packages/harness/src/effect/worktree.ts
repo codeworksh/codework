@@ -8,6 +8,7 @@ import { DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import * as Control from "../control.ts";
 import * as DaemonHost from "../daemon/host.ts";
+import * as TerminalManager from "../terminal/manager.ts";
 import { SpaceRow } from "../db/schema.sql.ts";
 import * as Git from "../git/git.ts";
 import * as Global from "../global.ts";
@@ -481,6 +482,7 @@ export const remove = Effect.fn("Worktree.remove")(function* (input: RemoveInput
 	const sandboxes = yield* SandboxController.Controller;
 	const settingsSvc = yield* Settings.Service;
 	const daemonHost = yield* Effect.serviceOption(DaemonHost.Service);
+	const terminalManager = yield* Effect.serviceOption(TerminalManager.Service);
 
 	const findSpaceById = SqlSchema.findOneOption({
 		Request: Schema.String,
@@ -556,9 +558,12 @@ export const remove = Effect.fn("Worktree.remove")(function* (input: RemoveInput
 		});
 	}
 
-	// Stop any running space daemon immediately so it releases the directory and stops polling it.
+	// Stop any running space daemon and terminals immediately so they release the directory.
 	if (Option.isSome(daemonHost)) {
 		yield* daemonHost.value.stopSpace(space.id);
+	}
+	if (Option.isSome(terminalManager)) {
+		yield* terminalManager.value.stopSpace(space.id);
 	}
 
 	// Read archive script from user + project settings (when host checkout is known).

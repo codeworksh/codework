@@ -93,7 +93,7 @@ export const make = (
 				kind: value.kind,
 				apiVersion: registration.apiVersion,
 				source: registration.source,
-				capabilities: { ...value.capabilities },
+				capabilities: { ...value.capabilities, pty: value.capabilities.pty === true },
 				createConfig,
 			});
 		}

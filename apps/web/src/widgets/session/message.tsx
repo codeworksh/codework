@@ -1,6 +1,9 @@
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@codeworksh/ui";
 import { Check, Copy, FolderGit2, GitFork } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
+
+import { cn } from "../../lib/utils";
 
 const messageAction =
 	"grid size-7 place-items-center rounded-md text-ink-muted outline-none transition-[scale,background-color,color] duration-150 ease-out hover:bg-ink/8 hover:text-ink focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ink/35 data-open:bg-ink/8 data-open:text-ink motion-safe:enabled:active:scale-[0.97]";
@@ -23,7 +26,17 @@ function clockTime(epochMs: number, now = new Date()) {
 	return `${ddmm}/${pad2(d.getFullYear() % 100)} ${hhmm}`;
 }
 
-export function CopyButton({ text, label }: { readonly text: string; readonly label: string }) {
+export function CopyButton({
+	text,
+	label,
+	className,
+	iconClassName,
+}: {
+	readonly text: string;
+	readonly label: string;
+	readonly className?: string | undefined;
+	readonly iconClassName?: string | undefined;
+}) {
 	const [copied, setCopied] = useState(false);
 	useEffect(() => {
 		if (!copied) return;
@@ -35,19 +48,28 @@ export function CopyButton({ text, label }: { readonly text: string; readonly la
 			type="button"
 			title={copied ? "Copied" : label}
 			aria-label={copied ? "Copied" : label}
-			onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-			className={messageAction}
+			onClick={() =>
+				void navigator.clipboard.writeText(text).then(
+					() => setCopied(true),
+					() => toast.error("Could not copy text"),
+				)
+			}
+			className={cn(messageAction, className)}
 		>
 			<Copy
-				className={`col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out ${
-					copied ? "scale-95 opacity-0" : "scale-100 opacity-100"
-				}`}
+				className={cn(
+					"col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out",
+					copied ? "scale-95 opacity-0" : "scale-100 opacity-100",
+					iconClassName,
+				)}
 				aria-hidden
 			/>
 			<Check
-				className={`col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out ${
-					copied ? "scale-100 opacity-100" : "scale-95 opacity-0"
-				}`}
+				className={cn(
+					"col-start-1 row-start-1 size-3.5 motion-safe:transition-[scale,opacity] duration-150 ease-out",
+					copied ? "scale-100 opacity-100" : "scale-95 opacity-0",
+					iconClassName,
+				)}
 				aria-hidden
 			/>
 		</button>

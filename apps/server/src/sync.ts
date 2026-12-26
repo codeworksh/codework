@@ -434,7 +434,12 @@ export const layer = Layer.effect(
 						: info.machineId === undefined
 							? {}
 							: { machineId: info.machineId };
-				yield* servers.reached(machineId, { host: info.host?.name ?? null, version: info.version, ...own });
+				yield* servers.reached(machineId, {
+					host: info.host?.name ?? null,
+					version: info.version,
+					ptySupported: info.capabilities?.pty === undefined ? null : info.capabilities.pty ? 1 : 0,
+					...own,
+				});
 				const [machine] = yield* sql<{
 					storeId: string | null;
 					cursor: number;

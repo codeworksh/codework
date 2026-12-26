@@ -24,6 +24,7 @@ export * as DocumentSchema from "./document/schema.ts";
 export * as Runner from "./runner/run.ts";
 export * as Git from "./git/git.ts";
 export * as DaemonHost from "./daemon/host.ts";
+export * as TerminalManager from "./terminal/manager.ts";
 export * as GitDaemon from "./daemon/git.ts";
 export * as SkillsDaemon from "./daemon/skills.ts";
 export * as Location from "./location/location.ts";

@@ -25,6 +25,7 @@ import {
 	DeviceInfo,
 	Folder,
 	HistoryEntry,
+	HostCapabilities,
 	HostError,
 	IndexItem,
 	LogSynced,
@@ -36,9 +37,14 @@ import {
 	QueuedPrompt,
 	Repository,
 	RuntimeConfig,
+	SandboxCapabilities,
 	SandboxInfo,
 	SessionInfo,
 	SpaceInfo,
+	TerminalError,
+	TerminalEvent,
+	TerminalID,
+	TerminalInfo,
 	ThreadInfo,
 	ThreadItem,
 	UsageItem,
@@ -188,6 +194,8 @@ export const Api = RpcGroup.make(
 			host: optional(Schema.Struct({ name: Schema.String })),
 			/** The id in the home's `machine.json`; absent until the home has one. */
 			machineId: optional(Schema.String),
+			/** Runtime host capabilities (absent on older servers). */
+			capabilities: optional(HostCapabilities),
 		}),
 	}),
 	/**
@@ -871,7 +879,13 @@ export const Api = RpcGroup.make(
 	}),
 	Rpc.make("sandbox.drivers", {
 		payload: {},
-		success: Schema.Array(Schema.Struct({ name: Schema.String, kind: Schema.String })),
+		success: Schema.Array(
+			Schema.Struct({
+				name: Schema.String,
+				kind: Schema.String,
+				capabilities: optional(SandboxCapabilities),
+			}),
+		),
 	}),
 	Rpc.make("sandbox.list", {
 		payload: {},
@@ -916,6 +930,84 @@ export const Api = RpcGroup.make(
 		payload: { spaceId: Schema.String },
 		success: Schema.Void,
 		error: Schema.Union([DaemonCallError, SandboxErrors]),
+	}),
+	/** Wakes a space's remote sandbox and opens a renewable terminal hold (single-flight per space). */
+	Rpc.make("terminal.wake", {
+		payload: { spaceId: Schema.String },
+		success: Schema.Void,
+		error: Schema.Union([TerminalError, SandboxErrors]),
+	}),
+	/** Opens a new interactive PTY session inside `spaceId` (refused if sandbox lacks `capabilities.pty`). */
+	Rpc.make("terminal.open", {
+		payload: {
+			spaceId: Schema.String,
+			cwd: optional(Schema.String),
+			cols: Schema.Int,
+			rows: Schema.Int,
+			shell: optional(Schema.String),
+		},
+		success: TerminalInfo,
+		error: Schema.Union([TerminalError, SandboxErrors]),
+	}),
+	/** Lists live/exited terminal sessions on this host, optionally filtered to one space. */
+	Rpc.make("terminal.list", {
+		payload: { spaceId: optional(Schema.String) },
+		success: Schema.Array(TerminalInfo),
+	}),
+	/** Attaches to a terminal's authoritative VT stream (snapshot or delta cursor + live coalesced output). */
+	Rpc.make("terminal.attach", {
+		payload: {
+			terminalId: TerminalID,
+			afterEpoch: optional(Schema.Int),
+			afterSeq: optional(Schema.Int),
+			viewerId: optional(Schema.String),
+			cols: optional(Schema.Int),
+			rows: optional(Schema.Int),
+		},
+		success: TerminalEvent,
+		error: TerminalError,
+		stream: true,
+	}),
+	/** Writes raw input bytes (keystrokes / paste) to a running terminal. */
+	Rpc.make("terminal.write", {
+		payload: {
+			terminalId: TerminalID,
+			data: Schema.Uint8ArrayFromBase64,
+		},
+		success: Schema.Void,
+		error: TerminalError,
+	}),
+	/** Resizes a running terminal and sends SIGWINCH to the PTY. */
+	Rpc.make("terminal.resize", {
+		payload: {
+			terminalId: TerminalID,
+			cols: Schema.Int,
+			rows: Schema.Int,
+			viewerId: optional(Schema.String),
+		},
+		success: Schema.Void,
+		error: TerminalError,
+	}),
+	/** Clears host scrollback/VT buffer, bumps `clearEpoch`, and notifies all attached clients. */
+	Rpc.make("terminal.clear", {
+		payload: { terminalId: TerminalID },
+		success: Schema.Void,
+		error: TerminalError,
+	}),
+	/** Restarts a terminal in place under the same `terminalId` and cwd. */
+	Rpc.make("terminal.restart", {
+		payload: {
+			terminalId: TerminalID,
+			cols: optional(Schema.Int),
+			rows: optional(Schema.Int),
+		},
+		success: TerminalInfo,
+		error: Schema.Union([TerminalError, SandboxErrors]),
+	}),
+	/** Explicitly kills a terminal PTY and tears down its slot. */
+	Rpc.make("terminal.close", {
+		payload: { terminalId: TerminalID },
+		success: Schema.Struct({ closed: Schema.Boolean }),
 	}),
 	/** Browse the static connector catalog, filtered by page group (`provider`, `mcp`, `integration`), category, or search text. */
 	Rpc.make("connectors.catalog", {

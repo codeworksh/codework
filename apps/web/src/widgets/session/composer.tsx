@@ -1,7 +1,9 @@
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { TokenInputToken, type Token, type TokenInsert } from "@codeworksh/ui";
 import { useBus, useKv } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Square } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { Square, Terminal as TerminalIcon } from "lucide-react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
@@ -9,6 +11,14 @@ import { draftFromPrompt, extractPrompt, isDraftEmpty, type SkillOption } from "
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
 import { registerPaneComposer } from "../../shell/store";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
+import {
+	formatPromptWithTerminalContexts,
+	resolveTerminalContexts,
+	setTerminalContexts,
+	type TerminalContextItem,
+	terminalContextsAtom,
+} from "../terminal/context";
+import { TerminalContextPopover } from "../terminal/TerminalContextPopover";
 import { useSent } from "./display";
 import { SessionPlace } from "./place";
 import { type Info, Json, type ThreadRef, threadKey, topics } from "./schema";
@@ -37,6 +47,58 @@ function writeLocalDraft(key: string, value: string): void {
 		// Storage unavailable; KV still handles persistence.
 	}
 }
+
+function buildOutgoingPrompt(
+	rawDraft: string,
+	terminalContexts: ReadonlyArray<TerminalContextItem>,
+): {
+	readonly prompt: string;
+	readonly skills: ReadonlyArray<string>;
+	readonly attachedContexts: ReadonlyArray<TerminalContextItem>;
+} {
+	const extracted = extractPrompt(rawDraft);
+	const attachedContexts = resolveTerminalContexts(extracted.terminalContextIds, terminalContexts);
+	const userPrompt = attachedContexts.length > 0 && !extracted.hasNonTerminalContent ? "" : extracted.text;
+	return {
+		prompt: formatPromptWithTerminalContexts(attachedContexts, userPrompt),
+		skills: extracted.skills,
+		attachedContexts,
+	};
+}
+
+const TerminalContextToken = memo(function TerminalContextToken({
+	token,
+	item,
+	onEscapeClose,
+}: {
+	readonly token: Token;
+	readonly item: TerminalContextItem | undefined;
+	readonly onEscapeClose: (tokenId: string | undefined) => void;
+}) {
+	if (item === undefined) {
+		return (
+			<TokenInputToken
+				variant="inline"
+				data-testid="terminal-context-chip"
+				data-terminal-context-expired="true"
+				className="text-destructive-foreground"
+				title="Terminal context expired. Remove and re-add it to include its output."
+			>
+				<span className="inline-flex max-w-full items-center gap-[0.2em]">
+					<TerminalIcon className="size-[1em] shrink-0 self-center" aria-hidden />
+					<span className="block min-w-0 self-baseline truncate">{token.label}</span>
+					<span className="sr-only">, expired: remove and re-add</span>
+				</span>
+			</TokenInputToken>
+		);
+	}
+
+	return (
+		<TokenInputToken variant="inline" data-testid="terminal-context-chip" className="text-success-foreground">
+			<TerminalContextPopover item={item} inEditor onEscapeClose={() => onEscapeClose(token.id)} />
+		</TokenInputToken>
+	);
+});
 
 /** While the agent works, a prompt steers its turn, and Mod+Enter queues it for after. */
 const deliveryFor = (running: boolean, submit: Submit): Delivery | undefined =>
@@ -88,10 +150,16 @@ export const SessionComposer = memo(function SessionComposer({
 	readonly skills: ReadonlyArray<SkillOption>;
 }) {
 	const input = useRef<ComposerHandle>(null);
+	const registry = useContext(RegistryContext);
 	const bus = useBus();
 	const inFlight = useSent();
 	const key = threadKey(thread);
 	const kv = useKv();
+	const terminalContexts = useAtomValue(terminalContextsAtom(key));
+	const terminalContextById = useMemo(
+		() => new Map(terminalContexts.map((item) => [item.id, item] as const)),
+		[terminalContexts],
+	);
 	const [text, setText] = useState(() => readLocalDraft(key) ?? "");
 	const [loaded, setLoaded] = useState(false);
 	const latestRef = useRef({ kv, key, text, loaded });
@@ -126,14 +194,29 @@ export const SessionComposer = memo(function SessionComposer({
 
 	useEffect(() => {
 		const onDraftSync = (event: Event) => {
-			const detail = (event as CustomEvent<{ readonly key?: string; readonly text?: string }>).detail;
-			if (detail?.key === key && typeof detail.text === "string") {
+			const detail = (
+				event as CustomEvent<{
+					readonly key?: string;
+					readonly paneId?: string;
+					readonly text?: string;
+					readonly insertToken?: TokenInsert;
+					readonly focus?: boolean;
+				}>
+			).detail;
+			if (detail?.key !== key) return;
+			if (detail.paneId !== undefined && detail.paneId !== paneId) return;
+			if (typeof detail.text === "string") {
 				setText(detail.text);
 			}
+			if (detail.insertToken !== undefined) {
+				input.current?.insertToken(detail.insertToken);
+				return;
+			}
+			if (detail.focus) input.current?.focus();
 		};
 		window.addEventListener(DRAFT_SYNC_EVENT, onDraftSync);
 		return () => window.removeEventListener(DRAFT_SYNC_EVENT, onDraftSync);
-	}, [key]);
+	}, [key, paneId]);
 
 	useEffect(() => {
 		if (restored === undefined) return;
@@ -187,7 +270,7 @@ export const SessionComposer = memo(function SessionComposer({
 
 	const send = async (submit: Submit) => {
 		const rawDraft = text;
-		const { text: prompt, skills: attachedSkills } = extractPrompt(rawDraft);
+		const { prompt, skills: attachedSkills, attachedContexts } = buildOutgoingPrompt(rawDraft, terminalContexts);
 		if (prompt === "" || sending.has(prompt)) return;
 		const delivery = deliveryFor(running, submit);
 		const messageId = crypto.randomUUID();
@@ -202,6 +285,9 @@ export const SessionComposer = memo(function SessionComposer({
 				createdAt: Date.now(),
 			});
 			setText("");
+			if (terminalContexts.length > 0) {
+				setTerminalContexts(registry, key, []);
+			}
 		}
 		setSending((current) => new Set(current).add(prompt));
 		inFlight.prompt(key, messageId);
@@ -222,7 +308,24 @@ export const SessionComposer = memo(function SessionComposer({
 		});
 		if (sent) {
 			// Only what was sent leaves: anything typed while it was on its way stays.
-			if (!immediate) setText((current) => (extractPrompt(current).text === prompt ? "" : current));
+			if (!immediate) {
+				const currentDraft = latestRef.current.text;
+				const unchanged = currentDraft === rawDraft;
+				if (unchanged) setText("");
+				if (attachedContexts.length > 0 || unchanged) {
+					const stillReferenced = unchanged
+						? new Set<string>()
+						: new Set(extractPrompt(currentDraft).terminalContextIds);
+					const sentIds = new Set(attachedContexts.map((c) => c.id));
+					setTerminalContexts(
+						registry,
+						key,
+						registry
+							.get(terminalContextsAtom(key))
+							.filter((c) => (!sentIds.has(c.id) && !unchanged) || stillReferenced.has(c.id)),
+					);
+				}
+			}
 			return;
 		}
 		// Refused: never pending again.
@@ -230,6 +333,11 @@ export const SessionComposer = memo(function SessionComposer({
 		if (immediate) {
 			onUnsent(messageId);
 			setText((current) => (current.trim() === "" ? rawDraft : `${rawDraft}\n\n${current}`));
+			if (attachedContexts.length > 0) {
+				const current = registry.get(terminalContextsAtom(key));
+				const existingIds = new Set(current.map((c) => c.id));
+				setTerminalContexts(registry, key, [...attachedContexts.filter((c) => !existingIds.has(c.id)), ...current]);
+			}
 		}
 	};
 
@@ -268,36 +376,67 @@ export const SessionComposer = memo(function SessionComposer({
 		[paneId],
 	);
 
+	const focusAfterToken = useCallback((tokenId: string | undefined) => {
+		input.current?.focusAfterToken(tokenId);
+	}, []);
+
+	const renderToken = useCallback(
+		(token: Token) => {
+			if (token.type !== "terminal") return undefined;
+			return (
+				<TerminalContextToken
+					token={token}
+					item={terminalContextById.get(token.value)}
+					onEscapeClose={focusAfterToken}
+				/>
+			);
+		},
+		[focusAfterToken, terminalContextById],
+	);
+
+	const configureRef = useRef(configure);
+	useEffect(() => {
+		configureRef.current = configure;
+	});
+	// Same elements across keystrokes, so typing doesn't re-render the pickers or the tray.
+	const controls = useMemo(
+		() => (
+			<>
+				<ModelPicker
+					hostDir={info.hostDir}
+					machineId={info.machineId}
+					value={model}
+					onChange={(next) => configureRef.current({ model: next })}
+				/>
+				<ThinkingPicker
+					hostDir={info.hostDir}
+					machineId={info.machineId}
+					model={model}
+					value={thinkingLevel}
+					onChange={(level) => configureRef.current({ thinkingLevel: level })}
+				/>
+			</>
+		),
+		[info.hostDir, info.machineId, model, thinkingLevel],
+	);
+	const tray = useMemo(() => <SessionPlace thread={thread} info={info} />, [thread, info]);
+
 	const empty = isDraftEmpty(text);
-	const currentPromptText = empty ? "" : extractPrompt(text).text;
+	const currentPromptText = empty ? "" : buildOutgoingPrompt(text, terminalContexts).prompt;
+
 	return (
 		<Composer
 			inputRef={input}
 			value={text}
 			onChange={setText}
 			skills={skills}
+			renderToken={renderToken}
 			onSubmit={(submit) => void send(submit)}
 			placeholder={
 				running ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"
 			}
-			tray={<SessionPlace thread={thread} info={info} />}
-			controls={
-				<>
-					<ModelPicker
-						hostDir={info.hostDir}
-						machineId={info.machineId}
-						value={model}
-						onChange={(next) => configure({ model: next })}
-					/>
-					<ThinkingPicker
-						hostDir={info.hostDir}
-						machineId={info.machineId}
-						model={model}
-						value={thinkingLevel}
-						onChange={(level) => configure({ thinkingLevel: level })}
-					/>
-				</>
-			}
+			tray={tray}
+			controls={controls}
 			actions={
 				running && empty ? (
 					<ComposerButton label={stopping ? "Stopping" : "Stop"} disabled={stopping} onClick={() => void stop()}>

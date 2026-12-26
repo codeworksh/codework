@@ -82,7 +82,7 @@
 			"type": "table",
 			"name": "machine",
 			"tbl_name": "machine",
-			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT, iroh_endpoint_id TEXT, iroh_relay_url TEXT, access_mode TEXT NOT NULL DEFAULT 'paired', scope TEXT, secure_transport INTEGER NOT NULL DEFAULT 0 )"
+			"sql": "CREATE TABLE machine ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT, host TEXT, executable TEXT, home TEXT, args TEXT NOT NULL DEFAULT '', env TEXT NOT NULL DEFAULT '[]', url TEXT, namespace TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, store_id TEXT UNIQUE, cursor INTEGER NOT NULL DEFAULT 0, boot TEXT, rollup INTEGER NOT NULL DEFAULT 0, rollup_store TEXT, rollup_boot TEXT, created_at INTEGER NOT NULL, label TEXT, version TEXT, seen_at INTEGER, identity TEXT, workspaces TEXT, device TEXT, machine_key TEXT, iroh_endpoint_id TEXT, iroh_relay_url TEXT, access_mode TEXT NOT NULL DEFAULT 'paired', scope TEXT, secure_transport INTEGER NOT NULL DEFAULT 0 , pty_supported INTEGER)"
 		},
 		{
 			"type": "table",
@@ -268,7 +268,8 @@
 				"iroh_relay_url": null,
 				"access_mode": "paired",
 				"scope": null,
-				"secure_transport": 0
+				"secure_transport": 0,
+				"pty_supported": null
 			}
 		]
 	},
@@ -371,7 +372,8 @@
 			"iroh_relay_url": null,
 			"access_mode": "paired",
 			"scope": null,
-			"secure_transport": 1
+			"secure_transport": 1,
+			"pty_supported": 1
 		},
 		"cascade": {
 			"before": {

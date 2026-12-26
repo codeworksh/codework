@@ -1,0 +1,32 @@
+[
+	{
+		"name": "local",
+		"bothListed": true,
+		"secondViewerSawFlood": true,
+		"restartedEpoch": true
+	},
+	{
+		"name": "ubuntu",
+		"bothListed": true,
+		"secondViewerSawFlood": true,
+		"restartedEpoch": true
+	},
+	{
+		"name": "cw-a",
+		"bothListed": true,
+		"secondViewerSawFlood": true,
+		"restartedEpoch": true
+	},
+	{
+		"name": "cw-b",
+		"bothListed": true,
+		"secondViewerSawFlood": true,
+		"restartedEpoch": true
+	},
+	{
+		"name": "cw-c",
+		"bothListed": true,
+		"secondViewerSawFlood": true,
+		"restartedEpoch": true
+	}
+]

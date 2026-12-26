@@ -1,0 +1,49 @@
+{
+	"tiers": [
+		{
+			"count": 1,
+			"machines": [
+				"local"
+			],
+			"allMatched": true
+		},
+		{
+			"count": 2,
+			"machines": [
+				"local",
+				"ubuntu"
+			],
+			"allMatched": true
+		},
+		{
+			"count": 3,
+			"machines": [
+				"local",
+				"ubuntu",
+				"cw-a"
+			],
+			"allMatched": true
+		},
+		{
+			"count": 4,
+			"machines": [
+				"local",
+				"ubuntu",
+				"cw-a",
+				"cw-b"
+			],
+			"allMatched": true
+		},
+		{
+			"count": 5,
+			"machines": [
+				"local",
+				"ubuntu",
+				"cw-a",
+				"cw-b",
+				"cw-c"
+			],
+			"allMatched": true
+		}
+	]
+}

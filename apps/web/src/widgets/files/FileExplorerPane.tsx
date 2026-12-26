@@ -47,13 +47,34 @@ function saveWidth(width: number): void {
 const TREE_UNSAFE_CSS = `
 :host {
 	--trees-bg-override: var(--cw-frame);
-	--trees-bg-muted-override: color-mix(in oklch, var(--cw-ink) 6%, transparent);
+	--trees-hover-bg-override: var(--cw-selection);
+	--trees-bg-muted-override: var(--trees-hover-bg-override);
+	--trees-selected-bg-override: var(--cw-selection-strong);
+	--trees-selected-fg-override: var(--cw-ink);
+	--trees-selected-focused-border-color-override: var(--cw-ring);
+	--trees-status-added-override: var(--cw-success-foreground);
+	--trees-status-deleted-override: var(--cw-danger-foreground);
+	--trees-status-untracked-override: var(--cw-success-foreground);
+	--trees-status-modified-override: var(--cw-info-foreground);
+	--trees-git-added-color-override: var(--trees-status-added-override);
+	--trees-git-deleted-color-override: var(--trees-status-deleted-override);
+	--trees-git-untracked-color-override: var(--trees-status-untracked-override);
+	--trees-git-modified-color-override: var(--trees-status-modified-override);
+	--trees-search-bg-override: var(--cw-search-match-bg);
+	--trees-search-fg-override: var(--cw-search-match-fg);
 	--trees-fg-override: var(--cw-ink);
 	--trees-fg-muted-override: var(--cw-ink-muted);
 	--trees-border-color-override: var(--cw-edge);
 	--trees-accent-override: var(--cw-ring);
-	--trees-font-family: var(--font-sans);
-	--trees-font-size: 12px;
+	--trees-font-family-override: var(--font-sans);
+	--trees-font-size-override: 12px;
+}
+@media (forced-colors: active) {
+	:host {
+		--trees-selected-bg-override: Highlight;
+		--trees-selected-fg-override: HighlightText;
+		--trees-selected-focused-border-color-override: HighlightText;
+	}
 }
 [data-ignored="true"] {
 	opacity: 0.56;
@@ -509,8 +530,8 @@ export function FileExplorerPane({
 				mode === "full"
 					? "flex min-h-0 flex-1 flex-col bg-frame"
 					: mode === "overlay"
-						? "absolute inset-y-0 right-0 z-20 flex min-h-0 flex-col border-l border-edge bg-frame shadow-lg"
-						: "relative flex min-h-0 shrink-0 flex-col border-l border-edge bg-frame"
+						? "absolute inset-y-0 right-0 z-20 flex min-h-0 flex-col bg-frame shadow-floating"
+						: "relative flex min-h-0 shrink-0 flex-col border-l-(length:--cw-hairline) border-edge bg-frame"
 			}
 		>
 			{mode === "side" && (
@@ -528,7 +549,7 @@ export function FileExplorerPane({
 				/>
 			)}
 
-			<div className="@container/tools flex min-h-10 shrink-0 items-center border-b border-edge/60 ps-2 pe-1 pointer-coarse:min-h-11 pointer-coarse:flex-wrap">
+			<div className="@container/tools flex min-h-10 shrink-0 items-center pane-divider ps-2 pe-1 pointer-coarse:min-h-11 pointer-coarse:flex-wrap">
 				<div className="relative flex min-w-0 flex-1 items-center">
 					<Search className="pointer-events-none absolute left-1.5 size-3 text-ink-muted" aria-hidden />
 					<input
@@ -541,7 +562,7 @@ export function FileExplorerPane({
 						aria-label="Filter files or jump to path"
 						spellCheck={false}
 						autoComplete="off"
-						className="h-7 w-full min-w-0 touch-manipulation rounded-md bg-ink/5 ps-6 pe-2 text-xs text-ellipsis text-ink placeholder:text-ink-muted hover:bg-ink/8 focus-visible:outline-1 focus-visible:outline-ink-muted not-placeholder-shown:pe-8 pointer-coarse:h-11 pointer-coarse:text-base"
+						className="h-7 w-full min-w-0 touch-manipulation rounded-md bg-selection-subtle ps-6 pe-2 text-xs text-ellipsis text-ink placeholder:text-ink-muted hover:bg-selection focus-visible:outline-1 focus-visible:outline-ink-muted not-placeholder-shown:pe-8 pointer-coarse:h-11 pointer-coarse:text-base"
 					/>
 					{query !== "" && (
 						<button
@@ -587,7 +608,7 @@ export function FileExplorerPane({
 			</div>
 
 			{pathMode && (
-				<div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-ink/4 px-2.5 py-1 text-2xs text-ink-secondary">
+				<div className="flex shrink-0 items-center justify-between gap-2 pane-divider bg-selection-subtle px-2.5 py-1 text-2xs text-ink-secondary">
 					<span className="truncate">
 						{trimmedQuery === "-"
 							? "Jump to previous folder (cd -)"
@@ -623,8 +644,8 @@ export function FileExplorerPane({
 										if (match.kind === "directory") onNavCommand({ kind: "jump", path: abs });
 										else onSelectFile(abs);
 									}}
-									className={`flex h-7 w-full min-w-0 touch-manipulation items-center gap-2 rounded-md px-2 text-start text-xs outline-none hover:bg-ink/6 pointer-coarse:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
-										active ? "bg-selection text-ink" : "text-ink"
+									className={`flex h-7 w-full min-w-0 touch-manipulation items-center gap-2 rounded-md px-2 text-start text-xs outline-none pointer-coarse:h-11 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+										active ? "bg-selection-strong text-ink" : "text-ink hover:bg-selection"
 									}`}
 								>
 									{match.kind === "directory" ? (

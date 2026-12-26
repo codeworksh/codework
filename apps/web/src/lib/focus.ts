@@ -20,6 +20,13 @@ export function isEditableFocused(target?: EventTarget | null): boolean {
 	return candidate.closest(EDITABLE_SELECTOR) !== null;
 }
 
+/** Whether focus (or an event target) is inside an interactive terminal surface. */
+export function isTerminalFocused(target?: EventTarget | null): boolean {
+	const candidate = target instanceof Element ? target : deepActiveElement();
+	if (candidate === null) return false;
+	return candidate.closest('[data-terminal-surface="true"]') !== null;
+}
+
 /** Whether a keyboard event is part of an active IME composition session. */
 export function isImeComposing(event: KeyboardEvent): boolean {
 	return event.isComposing || event.keyCode === 229;

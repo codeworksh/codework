@@ -5,6 +5,7 @@ import { Effect, Predicate, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import * as Changes from "./changes.ts";
 import * as Files from "./files.ts";
+import * as Terminal from "./terminal.ts";
 import * as Cli from "./cli.ts";
 import { SessionID } from "@codeworksh/schema/ids";
 import * as Codework from "./codework.ts";
@@ -344,6 +345,28 @@ export const layer = Contract.Api.toLayer(
 			"files.stat": (input) => Files.stat(input, sync.client(input.machineId)),
 			"files.find": (input) => Files.find(input, sync.client(input.machineId)),
 			"files.wake": (input) => Files.wake(input, sync.client(input.machineId)),
+			"terminal.capability": (input) =>
+				Terminal.capability(input, sync.client(input.machineId)).pipe(
+					Effect.provideService(SqlClient.SqlClient, sql),
+				),
+			"terminal.wake": (input) =>
+				Terminal.wake(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.open": (input) =>
+				Terminal.open(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.list": (input) =>
+				Terminal.list(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.attach": (input) =>
+				Terminal.attach(input, sync.client(input.machineId)).pipe(Stream.provideService(SqlClient.SqlClient, sql)),
+			"terminal.write": (input) =>
+				Terminal.write(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.resize": (input) =>
+				Terminal.resize(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.clear": (input) =>
+				Terminal.clear(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.restart": (input) =>
+				Terminal.restart(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.close": (input) =>
+				Terminal.close(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"threads.list": (input) => Reads.threads(input).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"threads.line": (input) =>
 				migrator

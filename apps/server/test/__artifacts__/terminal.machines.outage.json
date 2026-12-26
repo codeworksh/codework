@@ -1,0 +1,13 @@
+{
+	"slowLinkWorked": true,
+	"duringOutage": {
+		"localOk": true,
+		"ubuntuOk": true,
+		"cwAOk": true,
+		"cwBFailed": true,
+		"cwCFailed": true
+	},
+	"cwCTerminalSurvivedNetCut": true,
+	"cwBStaleAttachAfterRestart": "not_found",
+	"cwBFreshOpenStatus": "running"
+}

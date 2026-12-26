@@ -83,6 +83,14 @@ export default defineConfig({
 				find: /^@codeworksh\/schema\/(.*)$/,
 				replacement: fileURLToPath(new URL("../../packages/schema/src/$1.ts", import.meta.url)),
 			},
+			{
+				find: /^@codeworksh\/vt\/wasm(\?.*)?$/,
+				replacement: `${fileURLToPath(new URL("../../packages/vt/vendor/ghostty-vt.wasm", import.meta.url))}$1`,
+			},
+			{
+				find: /^@codeworksh\/vt$/,
+				replacement: fileURLToPath(new URL("../../packages/vt/src/index.ts", import.meta.url)),
+			},
 		],
 	},
 	// The repo root's .env.local supplies the Clerk publishable key and, in development, the relay URL.

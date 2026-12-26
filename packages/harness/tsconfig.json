@@ -10,7 +10,8 @@
 			"@codeworksh/aikit/modelgen": ["../aikit/dist/pack/modelgen.d.mts"],
 			"@codeworksh/aikit/oauth/openai/codex": ["../aikit/dist/pack/oauth/openai/codex.d.mts"],
 			"@codeworksh/aikit/oauth/github/copilot": ["../aikit/dist/pack/oauth/github/copilot.d.mts"],
-			"@codeworksh/schema/*": ["../schema/dist/pack/*.d.mts"]
+			"@codeworksh/schema/*": ["../schema/dist/pack/*.d.mts"],
+			"@codeworksh/vt": ["../vt/src/index.ts"]
 		}
 	},
 	"include": ["src", "test"]

@@ -38,6 +38,7 @@ const aliases = [
 		replacement: fileURLToPath(new URL("../aikit/src/$1.ts", import.meta.url)),
 	},
 	{ find: "@codeworksh/aikit", replacement: fileURLToPath(new URL("../aikit/src/index.ts", import.meta.url)) },
+	{ find: "@codeworksh/vt", replacement: fileURLToPath(new URL("../vt/src/index.ts", import.meta.url)) },
 ];
 
 export default defineConfig({
@@ -65,7 +66,9 @@ export default defineConfig({
 		],
 		format: ["esm"],
 		outDir: "dist/pack",
+		copy: [{ from: "../vt/vendor/ghostty-vt.wasm", to: "dist/pack" }],
 		deps: {
+			alwaysBundle: ["@codeworksh/vt"],
 			dts: {
 				neverBundle: true,
 			},

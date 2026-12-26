@@ -34,6 +34,7 @@ export default defineConfig({
 			"src/settings.ts",
 			"src/shell.ts",
 			"src/space.ts",
+			"src/terminal.ts",
 			"src/thread.ts",
 			"src/usage.ts",
 			"src/worktree.ts",

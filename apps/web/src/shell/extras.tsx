@@ -1,10 +1,20 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { DockPane, PaneDock } from "@codeworksh/contract";
 import { cn } from "@codeworksh/ui";
-import { Boundary, useInteract, useRegistry, type View, type ViewContext } from "@codeworksh/widget/view";
+import {
+	Boundary,
+	useInteract,
+	useMountedSession,
+	useRegistry,
+	type View,
+	type ViewContext,
+} from "@codeworksh/widget/view";
 import { ArrowDownToLine, ArrowRightToLine, Maximize2, Minimize2, Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { handleTablistKeyDown } from "../lib/focus";
+import { threadKey } from "../widgets/session/schema";
+import { terminalCapabilityAtom, terminalSpaceKey, terminalTargetAtom } from "../widgets/terminal/data";
 import { TabStrip } from "./tabstrip";
 import { buildExtrasMenu } from "./menus";
 import { MAX_DOCK_PANES, parseDockTabId, type ShellController } from "./store";
@@ -127,6 +137,18 @@ function DockPaneView({
 	readonly onContext: (viewId: string, point: { readonly x: number; readonly y: number }) => void;
 }) {
 	const registry = useRegistry();
+	const mounted = useMountedSession();
+	const sessionKey =
+		mounted === undefined
+			? ""
+			: threadKey({
+					sessionId: mounted.sessionId,
+					...(mounted.threadId === undefined ? {} : { threadId: mounted.threadId }),
+				});
+	const terminalTarget = useAtomValue(terminalTargetAtom(sessionKey));
+	const terminalCapKey =
+		terminalTarget === undefined ? "" : terminalSpaceKey(terminalTarget.machineId, terminalTarget.spaceId);
+	const terminalCap = useAtomValue(terminalCapabilityAtom(terminalCapKey));
 	const [browsing, setBrowsing] = useState(false);
 	const firstWidgetRef = useRef<HTMLButtonElement>(null);
 
@@ -288,15 +310,23 @@ function DockPaneView({
 								.map((view, index) => {
 									const Icon = view.icon;
 									const openCount = openCountByView.get(view.id) ?? 0;
+									const disabled =
+										view.id === "terminal:main" && terminalCap !== undefined && !terminalCap.supported;
+									const disabledReason = disabled ? terminalCap?.reason : undefined;
 									return (
 										<button
 											key={view.id}
 											ref={index === 0 ? firstWidgetRef : undefined}
 											type="button"
+											disabled={disabled}
+											title={disabledReason}
 											onPointerEnter={() => {
 												if (view.id === "changes:main") void import("../widgets/changes/view");
+												if (view.id === "terminal:main" && !disabled)
+													void import("../widgets/terminal/view");
 											}}
 											onClick={() => {
+												if (disabled) return;
 												setBrowsing(false);
 												controller.openExtraInPane(
 													tabId,
@@ -305,16 +335,23 @@ function DockPaneView({
 													side === "bp" ? "bottom" : "right",
 												);
 											}}
-											className="flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none hover:bg-[var(--cw-selection)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+											className={cn(
+												"flex h-10 w-full items-center justify-between gap-3 border border-[var(--cw-edge)] bg-[var(--cw-frame)] px-3 text-left text-[13px] text-[var(--cw-ink)] outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+												disabled ? "cursor-not-allowed opacity-50" : "hover:bg-[var(--cw-selection)]",
+											)}
 										>
 											<span className="flex min-w-0 items-center gap-2.5">
 												<Icon size={15} className="shrink-0 text-[var(--cw-ink-muted)]" aria-hidden />
 												<span className="truncate font-medium">{view.title}</span>
 											</span>
-											{openCount > 0 && (
-												<span className="shrink-0 text-2xs tabular-nums text-[var(--cw-ink-muted)]">
-													{view.multiple ? `${openCount} open` : "Open"}
-												</span>
+											{disabled ? (
+												<span className="shrink-0 text-2xs text-[var(--cw-ink-muted)]">Unavailable</span>
+											) : (
+												openCount > 0 && (
+													<span className="shrink-0 text-2xs tabular-nums text-[var(--cw-ink-muted)]">
+														{view.multiple ? `${openCount} open` : "Open"}
+													</span>
+												)
 											)}
 										</button>
 									);

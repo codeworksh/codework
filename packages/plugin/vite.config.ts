@@ -50,6 +50,7 @@ export default defineConfig({
 			"src/sandbox/errors.ts",
 			"src/sandbox/filesystem.ts",
 			"src/sandbox/io.ts",
+			"src/sandbox/pty.ts",
 			"src/sandbox/resource.ts",
 			"src/sandbox/shell.ts",
 			"src/schema.ts",

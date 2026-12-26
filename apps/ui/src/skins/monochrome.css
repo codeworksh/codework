@@ -18,6 +18,11 @@
 	--cw-focus-width: 2px;
 	--cw-focus-offset: 1px;
 	--cw-sheet-shadow: none;
+	--cw-hairline: 1px;
+
+	@media (min-resolution: 2dppx) {
+		--cw-hairline: 0.5px;
+	}
 
 	/* Round @ui-sdk's built-in square-capped indicator icons to match rounded geometry. */
 	--ui-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -37,7 +42,7 @@
 	--ui-background: var(--color-white);
 	--ui-foreground: var(--color-neutral-800);
 	--ui-muted: --alpha(var(--color-black) / 4%);
-	--ui-muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+	--ui-muted-foreground: oklch(0.505 0 0);
 	--ui-border: --alpha(var(--color-black) / 8%);
 	--ui-input: --alpha(var(--color-black) / 10%);
 	--ui-primary: var(--color-neutral-800);
@@ -65,18 +70,30 @@
 	--cw-link: var(--ui-foreground);
 	--cw-danger: var(--ui-destructive);
 	--cw-danger-foreground: var(--color-red-700);
-	--cw-danger-ink: var(--color-white);
+	--cw-danger-ink: oklch(0.13 0 0);
 	--cw-warning: var(--color-amber-500);
-	--cw-warning-foreground: var(--color-amber-700);
+	--cw-warning-foreground: oklch(0.46 0.115 48);
 	--cw-success: var(--color-emerald-500);
-	--cw-success-foreground: var(--color-emerald-700);
-	--cw-success-ink: var(--color-white);
+	--cw-success-foreground: oklch(0.435 0.09 161);
+	--cw-success-ink: oklch(0.13 0 0);
 	--cw-info: var(--color-blue-500);
 	--cw-info-foreground: var(--color-blue-700);
 	--cw-selection-subtle: --alpha(var(--color-black) / 3%);
 	--cw-selection: --alpha(var(--color-black) / 5%);
 	--cw-selection-strong: --alpha(var(--color-black) / 8%);
 	--cw-selection-hover: --alpha(var(--color-black) / 6%);
+	--cw-search-match-bg: oklch(0.915 0.11 85);
+	--cw-search-match-fg: oklch(0.216 0.028 77.423);
+	--cw-search-match-active-bg: oklch(0.774 0.152 74.331);
+	--cw-search-match-active-fg: oklch(0.216 0.028 77.423);
+	--cw-floating-shadow:
+		0 0 0 var(--cw-hairline) oklch(0 0 0 / 13%), 0 1px 3px oklch(0 0 0 / 7%), 0 5px 14px -5px oklch(0 0 0 / 14%);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
+	--cw-terminal-cursor: oklch(0.33559 0.0456 253.94723);
+	--cw-terminal-selection: oklch(0.87353 0.01166 252.09907);
+	--cw-terminal-scrollbar: oklch(0.8761 0 0);
+	--cw-terminal-scrollbar-hover: oklch(0.7984 0 0);
 	--cw-menu-border: --alpha(var(--color-black) / 10%);
 	--cw-menu-shadow:
 		0 16px 40px -18px rgb(0 0 0 / 0.35), 0 4px 12px -4px rgb(0 0 0 / 0.08), inset 0 -1px 0 rgb(0 0 0 / 0.04);
@@ -98,7 +115,7 @@
 	--ui-background: color-mix(in srgb, var(--color-neutral-950) 96%, var(--color-white));
 	--ui-foreground: var(--color-neutral-100);
 	--ui-muted: --alpha(var(--color-white) / 4%);
-	--ui-muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
+	--ui-muted-foreground: oklch(0.645 0 0);
 	--ui-border: --alpha(var(--color-white) / 6%);
 	--ui-input: --alpha(var(--color-white) / 8%);
 	--ui-primary: var(--color-neutral-100);
@@ -126,18 +143,29 @@
 	--cw-link: var(--ui-foreground);
 	--cw-danger: var(--ui-destructive);
 	--cw-danger-foreground: var(--color-red-400);
-	--cw-danger-ink: var(--color-white);
+	--cw-danger-ink: oklch(0.13 0 0);
 	--cw-warning: var(--color-amber-500);
 	--cw-warning-foreground: var(--color-amber-400);
 	--cw-success: var(--color-emerald-500);
 	--cw-success-foreground: var(--color-emerald-400);
-	--cw-success-ink: var(--color-white);
+	--cw-success-ink: oklch(0.13 0 0);
 	--cw-info: var(--color-blue-500);
 	--cw-info-foreground: var(--color-blue-400);
 	--cw-selection-subtle: --alpha(var(--color-white) / 3%);
 	--cw-selection: --alpha(var(--color-white) / 5%);
 	--cw-selection-strong: --alpha(var(--color-white) / 8%);
 	--cw-selection-hover: --alpha(var(--color-white) / 6%);
+	--cw-search-match-bg: oklch(0.54 0.1 85);
+	--cw-search-match-fg: oklch(0.97 0 0);
+	--cw-search-match-active-bg: oklch(0.774 0.152 74.331);
+	--cw-search-match-active-fg: oklch(0.216 0.028 77.423);
+	--cw-floating-shadow: inset 0 1px 0 oklch(1 0 0 / 6%), 0 0 0 var(--cw-hairline) oklch(1 0 0 / 13%);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
+	--cw-terminal-cursor: oklch(0.84291 0.0773 266.14048);
+	--cw-terminal-selection: oklch(0.34818 0.02417 265.62405);
+	--cw-terminal-scrollbar: oklch(0.252 0 0);
+	--cw-terminal-scrollbar-hover: oklch(0.3329 0 0);
 	--cw-menu-border: --alpha(var(--color-white) / 10%);
 	--cw-menu-shadow:
 		0 18px 44px -18px rgb(0 0 0 / 0.8), 0 4px 12px -4px rgb(0 0 0 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.06);

@@ -48,6 +48,7 @@ export const make = (): MemoryDriver => {
 			stop: true,
 			destroy: true,
 			cancels: true,
+			pty: false,
 		},
 		createConfigCodec: CreateConfig,
 		runtimeConfigCodec: RuntimeConfig,

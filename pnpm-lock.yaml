@@ -386,6 +386,9 @@ importers:
       '@codeworksh/ui':
         specifier: workspace:*
         version: link:../ui
+      '@codeworksh/vt':
+        specifier: workspace:*
+        version: link:../../packages/vt
       '@codeworksh/widget':
         specifier: workspace:*
         version: link:../widget
@@ -772,6 +775,9 @@ importers:
       '@vercel/sandbox':
         specifier: ^3.3.0
         version: 3.8.0
+      zigpty:
+        specifier: ^0.2.1
+        version: 0.2.1
 
   packages/harness:
     dependencies:
@@ -839,6 +845,9 @@ importers:
         specifier: 2.9.1
         version: 2.9.1
     devDependencies:
+      '@codeworksh/vt':
+        specifier: workspace:*
+        version: link:../vt
       '@daytona/sdk':
         specifier: ^0.211.2
         version: 0.211.2(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
@@ -866,6 +875,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.0.5
+    optionalDependencies:
+      zigpty:
+        specifier: ^0.2.1
+        version: 0.2.1
 
   packages/plugin:
     dependencies:
@@ -904,6 +917,18 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
+
+  packages/vt:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.5
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vite-plus:
+        specifier: 'catalog:'
+        version: 0.3.1(@opentelemetry/api@1.9.1)(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
 
   sites/www:
     dependencies:
@@ -10310,6 +10335,9 @@ packages:
 
   zeptomatch@2.1.0:
     resolution: {integrity: sha512-KiGErG2J0G82LSpniV0CtIzjlJ10E04j02VOudJsPyPwNZgGnRKQy7I1R7GMyg/QswnE4l7ohSGrQbQbjXPPDA==}
+
+  zigpty@0.2.1:
+    resolution: {integrity: sha512-MR9JqJx2wf5f4wz8zpx050AlqrmWeIW+1h0SO5iEyhG3HFRjY5luC3szS2ux2EGuPjE5OU9ZAuiCBeMWBTrqZw==}
 
   zod@4.1.11:
     resolution: {integrity: sha512-WPsqwxITS2tzx1bzhIKsEs19ABD5vmCVa4xBo2tq/SrV4RNZtfws1EnCWQXM6yh8bD08a1idvkB5MZSBiZsjwg==}
@@ -20000,6 +20028,9 @@ snapshots:
     dependencies:
       grammex: 3.1.13
       graphmatch: 1.1.1
+
+  zigpty@0.2.1:
+    optional: true
 
   zod@4.1.11: {}
 

@@ -36,12 +36,28 @@ export const PIERRE_METRICS: VirtualFileMetrics = {
 
 export const PIERRE_UNSAFE_CSS = `
 :host {
-	--diffs-light-bg: var(--cw-code, var(--cw-frame));
-	--diffs-dark-bg: var(--cw-code, var(--cw-frame));
+	--diffs-light-bg: var(--cw-frame);
+	--diffs-dark-bg: var(--cw-frame);
+	--diffs-bg: var(--cw-frame);
+	--diffs-fg-number-override: var(--cw-ink-muted);
+	--diffs-selection-base: var(--cw-ring);
+	--diffs-bg-selection-override: var(--cw-selection-strong);
+	--diffs-bg-selection-number-override: var(--cw-selection-strong);
+	--diffs-bg-hover-override: var(--cw-selection-subtle);
+	--diffs-addition-color-override: var(--cw-success-foreground);
+	--diffs-deletion-color-override: var(--cw-danger-foreground);
+	--diffs-modified-color-override: var(--cw-info-foreground);
 	--diffs-font-family: var(--font-mono);
 	--diffs-header-font-family: var(--font-sans);
 	--diffs-font-size: 12px;
 	--diffs-line-height: ${PIERRE_LINE}px;
+}
+/* Keep syntax hues when a skin's canvas differs from the theme's original background. */
+[data-code] span[style*="--diffs-token-"] {
+	color: light-dark(
+		oklab(from var(--diffs-token-light, var(--cw-ink)) min(l, 0.515) a b),
+		oklab(from var(--diffs-token-dark, var(--cw-ink)) max(l, 0.68) a b)
+	);
 }
 [data-code] {
 	font-variant-numeric: tabular-nums;

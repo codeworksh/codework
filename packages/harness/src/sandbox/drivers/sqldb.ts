@@ -73,6 +73,7 @@ export const make = () => {
 			stop: true,
 			destroy: true,
 			cancels: true,
+			pty: false,
 		},
 		createConfigCodec: CreateConfig,
 		runtimeConfigCodec: RuntimeConfig,

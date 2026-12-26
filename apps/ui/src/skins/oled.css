@@ -1,4 +1,5 @@
-/* OLED — pure white light mode and true pitch-black dark mode with restrained neutral contrast. */
+/* Terminal and search colors follow the neutral defaults.
+   OLED — pure white light mode and true pitch-black dark mode with restrained neutral contrast. */
 
 [data-skin="oled"][data-theme="light"],
 [data-theme="light"] [data-skin="oled"] {
@@ -7,7 +8,7 @@
 	--ui-foreground: #09090b;
 	--ui-muted: --alpha(var(--color-black) / 4%);
 	--ui-muted-foreground: #52525b;
-	--ui-border: --alpha(var(--color-black) / 11%);
+	--ui-border: --alpha(var(--color-black) / 9%);
 	--ui-input: --alpha(var(--color-black) / 14%);
 	--ui-primary: #09090b;
 	--ui-primary-foreground: #ffffff;
@@ -33,6 +34,8 @@
 	--cw-selection: --alpha(var(--color-black) / 6%);
 	--cw-selection-hover: --alpha(var(--color-black) / 7%);
 	--cw-selection-strong: --alpha(var(--color-black) / 10%);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
 	--cw-menu-border: --alpha(var(--color-black) / 12%);
 }
 
@@ -43,7 +46,7 @@
 	--ui-foreground: #fafafa;
 	--ui-muted: --alpha(var(--color-white) / 5%);
 	--ui-muted-foreground: #8e8e93;
-	--ui-border: --alpha(var(--color-white) / 11%);
+	--ui-border: --alpha(var(--color-white) / 9%);
 	--ui-input: --alpha(var(--color-white) / 14%);
 	--ui-primary: #fafafa;
 	--ui-primary-foreground: #000000;
@@ -68,6 +71,8 @@
 	--cw-selection-subtle: --alpha(var(--color-white) / 4%);
 	--cw-selection: --alpha(var(--color-white) / 7%);
 	--cw-selection-hover: --alpha(var(--color-white) / 8%);
-	--cw-selection-strong: --alpha(var(--color-white) / 12%);
+	--cw-selection-strong: --alpha(var(--color-white) / 10%);
+	--cw-terminal-bg: var(--cw-frame);
+	--cw-terminal-fg: var(--cw-ink);
 	--cw-menu-border: --alpha(var(--color-white) / 14%);
 }

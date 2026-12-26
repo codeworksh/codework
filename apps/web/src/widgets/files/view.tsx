@@ -21,6 +21,7 @@ import {
 
 import { CopyPathButton } from "../../components/worktree";
 import { observeIntersection, observeResize } from "../../lib/observers";
+import { pressable } from "../toolbar";
 import {
 	getPlainPierrePool,
 	PIERRE_LARGE,
@@ -35,7 +36,7 @@ import { resolvedThemeAtom, SKIN_CODE_THEMES, skinAtom } from "../../theme";
 import { spaceAtom, statusAtom } from "../changes/data";
 import { threadKey } from "../session/schema";
 import { filesRef } from "./address";
-import { createFilesClient, filesFocusSearchAtom, filesTargetAtom, formatBytes } from "./data";
+import { createFilesClient, filesFocusSearchAtom, filesOpenPathAtom, filesTargetAtom, formatBytes } from "./data";
 import { FileBreadcrumbs } from "./FileBreadcrumbs";
 import { FileExplorerPane } from "./FileExplorerPane";
 import { FileTabs, toolButton } from "./FileTabs";
@@ -122,6 +123,7 @@ function FilesBrowser({
 	const where = Option.getOrNull(AsyncResult.value(useAtomValue(spaceAtom(spaceKey))));
 	const status = Option.getOrUndefined(AsyncResult.value(useAtomValue(statusAtom(spaceKey)))) ?? undefined;
 	const focusSignal = useAtomValue(filesFocusSearchAtom);
+	const openPathSignal = useAtomValue(filesOpenPathAtom);
 	const spaceRoot = normalizePosix(where?.location ?? initialDirectory ?? "/");
 	const sessionCwd = normalizePosix(initialDirectory ?? where?.location ?? "/");
 	const isRemote = where?.env != null;
@@ -161,6 +163,13 @@ function FilesBrowser({
 
 	const { snapshot, load, refreshLoaded, markWoken, loadAncestorsOf, persistedExpanded, saveExpanded } =
 		useDirectoryEntries({ machineId, spaceId, rootPath: nav.rootPath, client });
+
+	useEffect(() => {
+		if (openPathSignal === null || openPathSignal.spaceKey !== spaceKey) return;
+		const resolved = normalizePosix(openPathSignal.path);
+		setNav((prev) => selectFileInNav(prev, resolved));
+		void loadAncestorsOf(resolved);
+	}, [openPathSignal, spaceKey, loadAncestorsOf]);
 	const [waking, setWaking] = useState(false);
 	const [wakeError, setWakeError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
@@ -310,7 +319,7 @@ function FilesBrowser({
 				}
 			}}
 		>
-			<header className="@container/tools flex shrink-0 items-center border-b border-edge/60 px-1">
+			<header className="@container/tools flex shrink-0 items-center pane-divider px-1">
 				<FileBreadcrumbs
 					sessionCwd={nav.sessionCwd}
 					rootPath={nav.rootPath}
@@ -331,7 +340,7 @@ function FilesBrowser({
 						type="button"
 						disabled={waking}
 						onClick={() => void wake()}
-						className="inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2 text-xs font-medium text-frame hover:opacity-90 disabled:bg-ink-muted"
+						className={`${pressable} inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2 text-xs font-medium text-frame hover:opacity-90 disabled:bg-ink-muted pointer-coarse:h-11`}
 					>
 						<Power className="size-3.5" aria-hidden />
 						{waking ? "Waking…" : "Wake"}
@@ -381,7 +390,7 @@ function FilesBrowser({
 			{(detached || wakeError) && (
 				<div
 					role="status"
-					className="flex shrink-0 items-center gap-2 border-b border-edge bg-warning/8 px-3 py-1 text-xs text-warning-foreground"
+					className="flex shrink-0 items-center gap-2 pane-divider bg-warning/6 px-3 py-1 text-xs text-warning-foreground"
 				>
 					<AlertCircle className="size-3.5 shrink-0" aria-hidden />
 					<span>{wakeError ?? "Sandbox detached. Showing the last loaded view."}</span>
@@ -572,7 +581,7 @@ const FileViewerBody = memo(function FileViewerBody({ result }: Pick<ReturnType<
 			{data.truncated && (
 				<div
 					role="status"
-					className="flex shrink-0 items-center gap-1.5 bg-warning/8 px-3 py-1 text-xs text-warning-foreground tabular-nums"
+					className="flex shrink-0 items-center gap-1.5 pane-divider bg-warning/6 px-3 py-1 text-xs text-warning-foreground tabular-nums"
 				>
 					<AlertCircle className="size-3.5" aria-hidden />
 					Preview truncated to {formatBytes(new TextEncoder().encode(data.content).length)}
@@ -607,7 +616,7 @@ function TextViewer(props: TextFile) {
 				ref={scroller}
 				role="region"
 				aria-label={`${basenamePosix(props.path)} (read-only)`}
-				className="relative min-h-0 flex-1 overflow-auto bg-[var(--cw-code,var(--cw-frame))] [scrollbar-color:var(--cw-scrollbar)_transparent]"
+				className="relative min-h-0 flex-1 overflow-auto bg-frame [scrollbar-color:var(--cw-scrollbar)_transparent]"
 			>
 				<RenderedTextFile {...props} />
 			</div>

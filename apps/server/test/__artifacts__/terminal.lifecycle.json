@@ -1,0 +1,7 @@
+{
+	"openedStatus": "running",
+	"restartedEpochAtLeast2": true,
+	"closed": true,
+	"sawSnapshot": true,
+	"sawCleared": true
+}

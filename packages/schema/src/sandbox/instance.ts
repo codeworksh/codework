@@ -142,6 +142,7 @@ export interface Info {
 	readonly usage: Usage;
 	/** References held by *this* control plane. Process-local; see the transport cache. */
 	readonly refCount: number;
+	readonly capabilities?: { readonly pty: boolean } | undefined;
 	readonly providerStatus: Option.Option<string>;
 	readonly metadata: Readonly<Record<string, string>>;
 	readonly lastError: Option.Option<PersistedError>;

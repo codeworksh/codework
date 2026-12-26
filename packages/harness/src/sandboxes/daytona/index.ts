@@ -143,6 +143,7 @@ export const make = (
 			// Installed SDK 0.187.0 has no cancellation signal on
 			// executeCommand; session execution cannot carry cwd/env safely.
 			cancels: false,
+			pty: true,
 		},
 		createConfigCodec: CreateConfig,
 		runtimeConfigCodec: RuntimeConfig,

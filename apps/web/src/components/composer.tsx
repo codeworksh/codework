@@ -12,6 +12,7 @@ import {
 	toText,
 	type Token,
 	type TokenInputValue,
+	type TokenInsert,
 	TriggerMenu,
 	TriggerMenuContent,
 	TriggerMenuItem,
@@ -42,9 +43,15 @@ export interface Submit {
 
 export interface ComposerHandle {
 	readonly focus: () => void;
+	/** Focuses the editor with the caret just after token `id`, or at the end when it is gone. */
+	readonly focusAfterToken: (id: string | undefined) => void;
+	readonly insertToken: (token: TokenInsert) => void;
 }
 
 const emptySkills: ReadonlyArray<SkillOption> = [];
+
+/** Leading blank lines and blank-only drafts carry nothing, so they're neither shown nor persisted. */
+const normalizeDraft = (text: string) => (text.trim() === "" ? "" : text.replace(/^\n+/, ""));
 
 /**
  * The prompt card: an inline token editor that grows with its text, a full-width command rail
@@ -62,7 +69,7 @@ export function Composer({
 	controls,
 	actions,
 	tray,
-	header,
+	renderToken: renderCustomToken,
 	inputRef,
 	onEscape,
 	className,
@@ -79,7 +86,8 @@ export function Composer({
 	readonly controls?: ReactNode;
 	readonly actions: ReactNode;
 	readonly tray?: ReactNode;
-	readonly header?: ReactNode;
+	/** Optional override for custom token types; return `undefined` to use the default pill token. */
+	readonly renderToken?: (token: Token) => ReactNode | undefined;
 	readonly inputRef?: Ref<ComposerHandle>;
 	readonly onEscape?: () => void;
 	readonly className?: string;
@@ -87,11 +95,77 @@ export function Composer({
 	const [controller] = useState(createTokenInputController);
 	const [menuController] = useState(createTriggerMenuController);
 	const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
-	const [initialValue] = useState<TokenInputValue>(() => fromText(value));
+	const [initialValue] = useState<TokenInputValue>(() => fromText(normalizeDraft(value)));
 	const [query, setQuery] = useState("");
 	const lastTextRef = useRef(value);
+	const lastSelectionRef = useRef<{ readonly start: number; readonly end: number } | null>(null);
 
-	useImperativeHandle(inputRef, () => ({ focus: () => controller.focus({ at: "end" }) }), [controller]);
+	useEffect(
+		() =>
+			controller.editor.subscribe(() => {
+				const sel = controller.editor.selection();
+				if (sel !== null) lastSelectionRef.current = sel;
+			}),
+		[controller],
+	);
+
+	useImperativeHandle(inputRef, () => {
+		const focusAfterToken = (id: string | undefined) => {
+			const el = controller.editor.element;
+			const host = el && id !== undefined ? el.querySelector(`[data-token-id="${CSS.escape(id)}"]`) : null;
+			if (!el || host?.nextSibling?.nodeType !== Node.TEXT_NODE) {
+				controller.focus({ at: "end" });
+				return;
+			}
+			el.focus({ preventScroll: true });
+			const textNode = host.nextSibling as Text;
+			const data = textNode.data;
+			let offset = data.startsWith("\u200B") ? 1 : 0;
+			if (data[offset] === " ") offset += 1;
+			el.ownerDocument.getSelection()?.setBaseAndExtent(textNode, offset, textNode, offset);
+		};
+		return {
+			focus: () => controller.focus({ at: "end" }),
+			focusAfterToken,
+			insertToken: (token) => {
+				const el = controller.editor.element;
+				const alreadyFocused = el != null && el.ownerDocument.activeElement === el;
+				const current = controller.getValue();
+				const flat = current.map((segment) => (typeof segment === "string" ? segment : "\uFFFC")).join("");
+				const docLen = flat.length;
+				const rawRange = (alreadyFocused ? controller.editor.selection() : null) ?? lastSelectionRef.current;
+				const range =
+					rawRange === null
+						? { start: docLen, end: docLen }
+						: {
+								start: Math.max(0, Math.min(rawRange.start, docLen)),
+								end: Math.max(0, Math.min(rawRange.end, docLen)),
+							};
+				const charBefore = range.start > 0 ? flat[range.start - 1] : undefined;
+				const charAfter = range.end < docLen ? flat[range.end] : undefined;
+				const needsLeadingSpace = charBefore !== undefined && !/\s/.test(charBefore);
+				const needsTrailingSpace = charAfter === undefined || !/\s/.test(charAfter);
+				const prevIds = new Set(current.flatMap((segment) => (typeof segment === "string" ? [] : [segment.id])));
+				const content: TokenInsert | TokenInputValue = needsLeadingSpace
+					? [" ", token, ...(needsTrailingSpace ? [" "] : [])]
+					: token;
+				controller.insert(content, { at: range });
+				const caret = range.start + (needsLeadingSpace ? 1 : 0) + 1 + (needsTrailingSpace ? 1 : 0);
+				lastSelectionRef.current = { start: caret, end: caret };
+				if (alreadyFocused || el == null) return;
+				const next = controller.getValue();
+				const idx = next.findIndex((segment) => typeof segment !== "string" && !prevIds.has(segment.id));
+				const atEnd =
+					idx === -1 || idx === next.length - 1 || (idx === next.length - 2 && next[next.length - 1] === " ");
+				if (atEnd) {
+					controller.focus({ at: "end" });
+					return;
+				}
+				const inserted = next[idx];
+				focusAfterToken(typeof inserted === "object" ? inserted.id : undefined);
+			},
+		};
+	}, [controller]);
 
 	useEffect(() => {
 		if (autoFocus) controller.focus({ at: "end" });
@@ -102,6 +176,7 @@ export function Composer({
 	useLayoutEffect(() => {
 		if (value === lastTextRef.current) return;
 		lastTextRef.current = value;
+		lastSelectionRef.current = null;
 		controller.setValue(fromText(value), { reason: "imperative" });
 	}, [value, controller]);
 
@@ -122,7 +197,7 @@ export function Composer({
 
 	const handleValueChange = useCallback(
 		(next: TokenInputValue) => {
-			const serialized = toText(next);
+			const serialized = normalizeDraft(toText(next));
 			if (serialized === lastTextRef.current) return;
 			lastTextRef.current = serialized;
 			onChange(serialized);
@@ -132,6 +207,8 @@ export function Composer({
 
 	const renderToken = useCallback(
 		(token: Token) => {
+			const custom = renderCustomToken?.(token);
+			if (custom !== undefined) return custom;
 			const hidden = token.type === "skill" && hiddenSkills.has(token.value);
 			return (
 				<TokenInputToken {...(hidden ? { className: "border-dashed text-muted-foreground" } : {})}>
@@ -143,7 +220,7 @@ export function Composer({
 				</TokenInputToken>
 			);
 		},
-		[hiddenSkills],
+		[hiddenSkills, renderCustomToken],
 	);
 
 	const renderSkillItem = (skill: SkillOption) => (
@@ -173,12 +250,7 @@ export function Composer({
 					onSubmit({ alternate: false });
 				}}
 			>
-				{header}
-				<div
-					className={
-						compact ? "px-3 pt-2.5 pb-1" : header !== undefined ? "px-3 pt-1.5 pb-1.5" : "px-3 pt-3.5 pb-1.5"
-					}
-				>
+				<div className={compact ? "px-3 pt-2.5 pb-1" : "px-3 pt-3.5 pb-1.5"}>
 					<TokenInput
 						controller={controller}
 						defaultValue={initialValue}
@@ -285,7 +357,7 @@ export function Composer({
 }
 
 const actionClass =
-	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.97] disabled:bg-selection-strong disabled:text-ink-muted";
+	"grid size-8 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground outline-none enabled:hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ink/35 focus-visible:ring-offset-2 focus-visible:ring-offset-frame motion-safe:transition-[scale,background-color] motion-safe:duration-150 motion-safe:ease-out motion-safe:enabled:active:scale-[0.97] disabled:bg-selection-strong disabled:text-ink-muted pointer-coarse:size-11";
 
 export function ComposerSubmit({
 	label,

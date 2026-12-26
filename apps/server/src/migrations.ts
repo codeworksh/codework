@@ -468,6 +468,10 @@ export const migrations: MigrationRecord = {
 		// Clear store_id + cursor + boot once so Sync treats the next connect as a full resync and prunes orphaned projects/spaces.
 		yield* sql`UPDATE machine SET store_id = NULL, cursor = 0, boot = NULL`;
 	}),
+	"6_machine_pty": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE machine ADD COLUMN pty_supported INTEGER`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

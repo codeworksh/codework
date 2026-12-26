@@ -31,6 +31,13 @@ export const filesTargetAtom = Atom.family((_key: string) =>
 /** Monotonic signal incremented by `files.quickOpen` (`Mod+P`) so the mounted Files pane focuses its search bar. */
 export const filesFocusSearchAtom = Atom.make(0).pipe(Atom.keepAlive);
 
+/** Cross-widget file open signal (e.g. Cmd+Click on a file path inside the Terminal widget). */
+export const filesOpenPathAtom = Atom.make<{
+	readonly seq: number;
+	readonly spaceKey: string;
+	readonly path: string;
+} | null>(null).pipe(Atom.keepAlive);
+
 export type FilesCallOutcome<A> =
 	| { readonly ok: true; readonly data: A }
 	| {

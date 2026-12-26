@@ -85,6 +85,8 @@ The bus is the event log in app.db ([event.ts](../../apps/server/src/event.ts)).
 
 The desktop shell ([shell.tsx](../../apps/web/src/shell/shell.tsx), [store.ts](../../apps/web/src/shell/store.ts)) manages tabs, split panes ([pane.tsx](../../apps/web/src/shell/pane.tsx)), and docks on top of the app server's persisted tables. Shell saves coalesce while edits settle so rapid layout moves do not flood `app.db`.
 
+The Terminal widget ([apps/web/src/widgets/terminal](../../apps/web/src/widgets/terminal/index.tsx)) mounts in the session Extras dock (`defaultDock: "bottom"`), manages its own live terminal tabs via `terminal.list`, and renders through a Canvas 2D surface over `@codeworksh/vt` with dirty-row repaints and off-screen pause. Closing the dock tab hides the widget without killing host PTYs; closing an individual terminal tab calls `terminal.close`. Capability gating (`terminal.capability`, backed by mirrored `machine.pty_supported` and `sandbox.list`) disables Terminal with a reason for read-only `member` rows and unsupported sandboxes without waking them. While focus is inside `[data-terminal-surface="true"]`, [shortcuts.ts](../../apps/web/src/shell/shortcuts.ts) isolates terminal keys so only explicit shell chords (`allowInTerminal`) intercept.
+
 ## UI Performance
 
 UI and sync performance rules live in [performance](./15_performance.md). In short: bus notices carry ids rather than rows, line pages are byte-bounded, [keep.ts](../../apps/web/src/kernel/keep.ts) preserves object identity across reads, off-screen lists use `content-visibility`, and looping indicators pause off-screen or in hidden tabs ([observers.ts](../../apps/web/src/lib/observers.ts)) and respect reduced motion.

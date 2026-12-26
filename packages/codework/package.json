@@ -65,7 +65,8 @@
 	"optionalDependencies": {
 		"@daytona/sdk": "^0.211.2",
 		"@number0/iroh": "1.2.0",
-		"@vercel/sandbox": "^3.3.0"
+		"@vercel/sandbox": "^3.3.0",
+		"zigpty": "^0.2.1"
 	},
 	"engines": {
 		"node": ">=24.14.1"
