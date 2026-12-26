@@ -126,7 +126,7 @@ export function FileExplorerPane({
 	const [activeMatchIdx, setActiveMatchIdx] = useState(0);
 	const inputRef = useRef<HTMLInputElement>(null);
 
-	// Focus search input when Mod+P (`files.quickOpen`) fires.
+	// Focus search input when Mod+P (`files.quick-open`) fires.
 	const lastSignalRef = useRef(mode === "overlay" ? -1 : focusSignal);
 	useEffect(() => {
 		if (focusSignal !== lastSignalRef.current) {

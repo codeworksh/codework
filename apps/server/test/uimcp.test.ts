@@ -138,6 +138,12 @@ it("app-layer UI MCP handoff, wait, read, restart durability, human hop reset, c
 		"worktree.create",
 		"worktree.remove",
 		"worktree.refresh",
+		"terminal.list",
+		"terminal.create",
+		"terminal.write",
+		"terminal.read",
+		"terminal.restart",
+		"terminal.close",
 	]) {
 		expect(hostCommands).toContain(expected);
 		expect(commandTool.description).toContain(expected);
@@ -831,4 +837,112 @@ it("UI MCP exposes git & worktree APIs for creating, forking, relinking, and man
 			checkedOut: { ok: checkedOut.ok, branch: checkedOut.branch, currentAfter: branchesAfter.current },
 		}),
 	);
+}, 60_000);
+
+it("Desktop Control defaults ON on fresh install and drives terminal.list/create/write/read/restart/close via host VT", async () => {
+	const cwHome = tempDir("uimcp-term-cw");
+	const appHome = tempDir("uimcp-term-app");
+	const server = await codework(cwHome, await freePort());
+
+	const desk = await app(appHome, { CODEWORK_HOME_DIR: cwHome });
+
+	// Fresh install: Desktop Control master switch defaults ON, loopback HTTP defaults OFF.
+	const initial = await desk.run((rpc) => rpc["uiMcp.status"](undefined));
+	expect(initial.enabled).toBe(true);
+	expect(initial.httpEnabled).toBe(false);
+	expect(initial.running).toBe(false);
+
+	const httpStatus = await desk.run((rpc) => rpc["uiMcp.setHttpEnabled"]({ enabled: true }));
+	expect(httpStatus.running).toBe(true);
+	const url = httpStatus.url!;
+	const token = httpStatus.token!;
+
+	const initReply = await mcpCall(url, token, "initialize", {
+		protocolVersion: "2025-03-26",
+		capabilities: {},
+		clientInfo: { name: "uimcp-terminal-test", version: "1.0.0" },
+	});
+	const serverName = (initReply.result as { readonly serverInfo?: { readonly name?: string } })?.serverInfo?.name;
+	expect(serverName).toBe("codework-desktop");
+
+	const created = await server.run((rpc) =>
+		rpc["session.create"]({
+			directory: cwHome,
+			project: { name: "TerminalProj" },
+			title: "Terminal Session",
+		}),
+	);
+	await synced(appHome, LOCAL_SERVER, server);
+	const caller = { sessionId: created.session.id, threadId: created.id };
+
+	const listed0 = await runCommand(url, token, "terminal.list", {}, caller);
+	expect(listed0).toMatchObject({ ok: true, capability: { supported: true }, terminals: [] });
+
+	// Create a terminal with an initial command and verify host libghostty-vt plain text output.
+	const createdTerm = await runCommand(
+		url,
+		token,
+		"terminal.create",
+		{ command: "printf 'HELLO_FROM_CREATE\\n'", show: false, waitMs: 5000 },
+		caller,
+	);
+	expect(createdTerm.ok).toBe(true);
+	const termId = (createdTerm.terminal as { readonly id: string }).id;
+	expect(String(createdTerm.output ?? "")).toContain("HELLO_FROM_CREATE");
+
+	// Write a second command and verify settled output in one call.
+	const written = await runCommand(
+		url,
+		token,
+		"terminal.write",
+		{ terminalId: termId, data: "printf 'STEP_TWO_42\\n'", enter: true, waitMs: 5000 },
+		caller,
+	);
+	expect(written.ok).toBe(true);
+	expect(String(written.output ?? "")).toContain("STEP_TWO_42");
+
+	// Read plain text directly from host VT buffer (no ANSI escapes).
+	const readBack = await runCommand(url, token, "terminal.read", { terminalId: termId, tailLines: 50 }, caller);
+	expect(readBack.ok).toBe(true);
+	const readText = String(readBack.text ?? "");
+	expect(readText).toContain("HELLO_FROM_CREATE");
+	expect(readText).toContain("STEP_TWO_42");
+	expect(readText).not.toContain("\u001b[");
+
+	const listed1 = await runCommand(url, token, "terminal.list", {}, caller);
+	expect((listed1.terminals as Array<{ readonly label: string }>).map((t) => t.label)).toEqual(["Terminal 1"]);
+
+	// Restart in place and confirm old output is cleared and new shell works.
+	const restarted = await runCommand(url, token, "terminal.restart", { terminalId: termId }, caller);
+	expect(restarted.ok).toBe(true);
+	const afterRestartWrite = await runCommand(
+		url,
+		token,
+		"terminal.write",
+		{ terminalId: termId, data: "printf 'AFTER_RESTART_OK\\n'", enter: true, waitMs: 5000 },
+		caller,
+	);
+	expect(String(afterRestartWrite.output ?? "")).toContain("AFTER_RESTART_OK");
+
+	// Close terminal and confirm list is empty again.
+	const closed = await runCommand(url, token, "terminal.close", { terminalId: termId }, caller);
+	expect(closed).toMatchObject({ ok: true, terminalId: termId, closed: true });
+	const listed2 = await runCommand(url, token, "terminal.list", {}, caller);
+	expect(listed2).toMatchObject({ ok: true, terminals: [] });
+
+	await snapshot("uimcp.terminal", {
+		freshInstall: {
+			enabled: initial.enabled,
+			httpEnabled: initial.httpEnabled,
+			running: initial.running,
+		},
+		serverName,
+		listedLabels: (listed1.terminals as Array<{ readonly label: string }>).map((t) => t.label),
+		sawCreateOutput: String(createdTerm.output ?? "").includes("HELLO_FROM_CREATE"),
+		sawWriteOutput: String(written.output ?? "").includes("STEP_TWO_42"),
+		readPlainHasNoAnsi: !readText.includes("\u001b["),
+		sawRestartOutput: String(afterRestartWrite.output ?? "").includes("AFTER_RESTART_OK"),
+		closed: closed.closed,
+		remainingAfterClose: (listed2.terminals as Array<unknown>).length,
+	});
 }, 60_000);

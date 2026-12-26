@@ -1525,7 +1525,7 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 					onClick={() => setExpanded(!expanded)}
 					className="mt-1 rounded-sm px-1 py-0.5 text-xs text-message-ink/65 transition-[transform,background-color,color] duration-150 ease-out hover:bg-message-ink/10 hover:text-message-ink active:scale-[0.97]"
 				>
-					{expanded ? "Show less" : "Show more"}
+					{expanded ? "See Less" : "See More"}
 				</button>
 			)}
 			{images > 0 && <p className="text-xs text-message-ink/65">{images === 1 ? "1 image" : `${images} images`}</p>}

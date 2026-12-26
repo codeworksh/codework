@@ -18,7 +18,13 @@ import {
 } from "@codeworksh/schema/connector";
 import { Machine } from "@codeworksh/schema/machine";
 import { McpEdit, McpView } from "@codeworksh/schema/mcp";
-import { TerminalError, TerminalEvent, TerminalID, TerminalInfo } from "@codeworksh/schema/terminal";
+import {
+	TerminalError,
+	TerminalEvent,
+	TerminalID,
+	TerminalInfo,
+	TerminalReadResult,
+} from "@codeworksh/schema/terminal";
 import { Schema } from "effect";
 import { Rpc, RpcGroup } from "effect/rpc";
 import {
@@ -52,7 +58,7 @@ import {
 import { Event, EventTimeout, Publish, Request, Synced } from "@codeworksh/widget/event";
 
 export { CodeworkUnavailable, LineRequest, LineThread, SyncError, SyncThread, ThreadLine };
-export { TerminalError, TerminalEvent, TerminalID, TerminalInfo };
+export { TerminalError, TerminalEvent, TerminalID, TerminalInfo, TerminalReadResult };
 
 export const TerminalCapability = Schema.Struct({
 	supported: Schema.Boolean,
@@ -1327,6 +1333,20 @@ export const Api = RpcGroup.make(
 		success: Schema.Void,
 		error: Schema.Union([CodeworkUnavailable, TerminalError]),
 	}),
+	/** Read rendered plain-text output from a terminal's host VT buffer, optionally waiting for output to settle. */
+	Rpc.make("terminal.read", {
+		payload: {
+			machineId: Schema.String,
+			terminalId: TerminalID,
+			tailLines: optional(Schema.Int),
+			maxChars: optional(Schema.Int),
+			waitMs: optional(Schema.Int),
+			idleMs: optional(Schema.Int),
+			afterSeq: optional(Schema.Int),
+		},
+		success: TerminalReadResult,
+		error: Schema.Union([CodeworkUnavailable, TerminalError]),
+	}),
 	/** Resize a running terminal PTY and host VT state. */
 	Rpc.make("terminal.resize", {
 		payload: {
@@ -1648,16 +1668,16 @@ export const Api = RpcGroup.make(
 		payload: Prefs,
 		success: Schema.Void,
 	}),
-	/** Status and connection details for Desktop Connect (Host RPC bridge + optional loopback HTTP). */
+	/** Status and connection details for Desktop Control (Host RPC bridge + optional loopback HTTP). */
 	Rpc.make("uiMcp.status", {
 		success: UiMcpStatus,
 	}),
-	/** Streams Desktop Connect status whenever settings, machines, or live bridge connections change. */
+	/** Streams Desktop Control status whenever settings, machines, or live bridge connections change. */
 	Rpc.make("uiMcp.watch", {
 		success: UiMcpStatus,
 		stream: true,
 	}),
-	/** Master switch for Desktop Connect (OFF by default). */
+	/** Master switch for Desktop Control (ON by default on fresh installs). */
 	Rpc.make("uiMcp.setEnabled", {
 		payload: { enabled: Schema.Boolean },
 		success: UiMcpStatus,

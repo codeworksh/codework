@@ -45,6 +45,7 @@ import {
 	TerminalEvent,
 	TerminalID,
 	TerminalInfo,
+	TerminalReadResult,
 	ThreadInfo,
 	ThreadItem,
 	UsageItem,
@@ -975,6 +976,19 @@ export const Api = RpcGroup.make(
 			data: Schema.Uint8ArrayFromBase64,
 		},
 		success: Schema.Void,
+		error: TerminalError,
+	}),
+	/** Reads rendered plain-text output directly from the host VT buffer, optionally waiting for output to settle. */
+	Rpc.make("terminal.read", {
+		payload: {
+			terminalId: TerminalID,
+			tailLines: optional(Schema.Int),
+			maxChars: optional(Schema.Int),
+			waitMs: optional(Schema.Int),
+			idleMs: optional(Schema.Int),
+			afterSeq: optional(Schema.Int),
+		},
+		success: TerminalReadResult,
 		error: TerminalError,
 	}),
 	/** Resizes a running terminal and sends SIGWINCH to the PTY. */

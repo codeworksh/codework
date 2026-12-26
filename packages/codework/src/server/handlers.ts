@@ -1085,6 +1085,7 @@ export const layer = Contract.Api.toLayer(
 			"terminal.list": ({ spaceId }) => terminals.list(spaceId),
 			"terminal.attach": (input) => terminals.attach(input),
 			"terminal.write": (input) => terminals.write(input),
+			"terminal.read": (input) => terminals.read(input),
 			"terminal.resize": (input) => terminals.resize(input),
 			"terminal.clear": ({ terminalId }) => terminals.clear(terminalId),
 			"terminal.restart": (input) => terminals.restart(input),

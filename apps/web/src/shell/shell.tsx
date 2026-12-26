@@ -1,3 +1,4 @@
+import type { TerminalID } from "@codeworksh/contract";
 import { getUiAgent } from "@codeworksh/ui";
 import {
 	Boundary,
@@ -41,7 +42,7 @@ import { SetupGate } from "../setup-gate";
 import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
 import { registerBuiltins } from "../widgets";
 import { filesFocusSearchAtom } from "../widgets/files/data";
-import { terminalFocusAtom } from "../widgets/terminal/data";
+import { terminalFocusAtom, terminalSyncAtom } from "../widgets/terminal/data";
 import { projectsAtom } from "../widgets/session/projects";
 import { createInteract } from "./interact";
 import { ImperativeMenuHost } from "./menus";
@@ -476,7 +477,7 @@ export function Shell() {
 					},
 				},
 				{
-					id: "files.quickOpen",
+					id: "files.quick-open",
 					title: "Quick Open File…",
 					group: "Workspace",
 					icon: FolderTree,
@@ -499,11 +500,45 @@ export function Shell() {
 					risk: "ui",
 					run: (args) => {
 						const tabs = atomRegistry.get(tabsListAtom);
-						const tab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
-						if (tab === undefined) return;
+						const requestedSessionId = typeof args?.sessionId === "string" ? args.sessionId : undefined;
+						let targetTab = tabs.find((t) => t.id === atomRegistry.get(activeTabIdAtom)) ?? tabs[0];
+						let targetPaneId = targetTab?.focused;
+						if (requestedSessionId !== undefined) {
+							const prefix = `codework://session/${requestedSessionId}`;
+							const walk = (node: (typeof tabs)[number]["layout"]): string | undefined => {
+								if (node._tag === "pane") {
+									const base = node.address.split("?")[0] ?? node.address;
+									return base === prefix || base.startsWith(`${prefix}/`) ? node.id : undefined;
+								}
+								for (const child of node.children) {
+									const found = walk(child);
+									if (found !== undefined) return found;
+								}
+								return undefined;
+							};
+							for (const candidate of tabs) {
+								const foundPane = walk(candidate.layout);
+								if (foundPane !== undefined) {
+									targetTab = candidate;
+									targetPaneId = foundPane;
+									break;
+								}
+							}
+						}
+						if (targetTab === undefined || targetPaneId === undefined) return;
 						const side = args?.side === "right" ? "right" : "bottom";
-						ctrl.openExtraInPane(tab.id, tab.focused, "terminal:main", side);
-						atomRegistry.set(terminalFocusAtom, atomRegistry.get(terminalFocusAtom) + 1);
+						const requestedTerminalId = typeof args?.terminalId === "string" ? args.terminalId : undefined;
+						if (requestedTerminalId !== undefined) {
+							const prev = atomRegistry.get(terminalSyncAtom);
+							atomRegistry.set(terminalSyncAtom, {
+								seq: prev.seq + 1,
+								terminalId: requestedTerminalId as TerminalID,
+							});
+						}
+						ctrl.openExtraInPane(targetTab.id, targetPaneId, "terminal:main", side);
+						if (args?.focus !== false) {
+							atomRegistry.set(terminalFocusAtom, atomRegistry.get(terminalFocusAtom) + 1);
+						}
 					},
 				},
 				{
@@ -571,7 +606,7 @@ export function Shell() {
 		const dispatcher = new ShortcutDispatcher();
 		const cleanups: Array<() => void> = [
 			dispatcher.register({
-				id: "files.quickOpen",
+				id: "files.quick-open",
 				combo: "mod+p",
 				allowInEditable: true,
 				when: { sessionActive: true },

@@ -1,0 +1,17 @@
+{
+	"freshInstall": {
+		"enabled": true,
+		"httpEnabled": false,
+		"running": false
+	},
+	"serverName": "codework-desktop",
+	"listedLabels": [
+		"Terminal 1"
+	],
+	"sawCreateOutput": true,
+	"sawWriteOutput": true,
+	"readPlainHasNoAnsi": true,
+	"sawRestartOutput": true,
+	"closed": true,
+	"remainingAfterClose": 0
+}

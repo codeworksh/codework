@@ -1,6 +1,12 @@
 import type { PtyHandle } from "@codeworksh/plugin/sandbox/pty";
 import { AbsolutePath } from "@codeworksh/schema/common";
-import { TerminalError, TerminalID, type TerminalEvent, type TerminalInfo } from "@codeworksh/schema/terminal";
+import {
+	TerminalError,
+	type TerminalEvent,
+	TerminalID,
+	type TerminalInfo,
+	type TerminalReadResult,
+} from "@codeworksh/schema/terminal";
 import type { VtTerminal } from "@codeworksh/vt";
 import { Cause, Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Schema, Scope, Stream } from "effect";
 import { SqlClient } from "effect/sql";
@@ -33,6 +39,15 @@ export interface AttachInput {
 export interface WriteInput {
 	readonly terminalId: TerminalID;
 	readonly data: Uint8Array;
+}
+
+export interface ReadInput {
+	readonly terminalId: TerminalID;
+	readonly tailLines?: number | undefined;
+	readonly maxChars?: number | undefined;
+	readonly waitMs?: number | undefined;
+	readonly idleMs?: number | undefined;
+	readonly afterSeq?: number | undefined;
 }
 
 export interface ResizeInput {
@@ -76,6 +91,8 @@ export interface Interface {
 	readonly attach: (input: AttachInput) => Stream.Stream<TerminalEvent, TerminalError>;
 	/** Write raw input bytes to a running terminal. */
 	readonly write: (input: WriteInput) => Effect.Effect<void, TerminalError>;
+	/** Read rendered plain-text output from the host VT buffer, optionally waiting in-memory for output to settle. */
+	readonly read: (input: ReadInput) => Effect.Effect<TerminalReadResult, TerminalError>;
 	/** Resize a running terminal's PTY and host VT state. */
 	readonly resize: (input: ResizeInput) => Effect.Effect<void, TerminalError>;
 	/** Clear host VT state + scrollback and advance `clearEpoch`. */
@@ -128,6 +145,7 @@ interface Slot {
 	readonly scope: Scope.Closeable;
 	readonly vt: VtTerminal;
 	readonly subscribers: Map<number, Subscriber>;
+	readonly readWaiters: Set<() => void>;
 	readonly viewerSizes: Map<string, { readonly cols: number; readonly rows: number }>;
 	cols: number;
 	rows: number;
@@ -157,6 +175,61 @@ interface Slot {
 
 const MAX_COLS = 500;
 const MAX_ROWS = 200;
+const DEFAULT_READ_LINES = 120;
+const MAX_READ_LINES = 500;
+const DEFAULT_READ_CHARS = 16_000;
+const MAX_READ_CHARS = 64_000;
+const MAX_READ_WAIT_MS = 30_000;
+const DEFAULT_READ_IDLE_MS = 400;
+const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
+
+const slicePlainText = (
+	raw: Uint8Array,
+	options: { readonly tailLines?: number | undefined; readonly maxChars?: number | undefined },
+): Pick<TerminalReadResult, "text" | "lineStart" | "lineEnd" | "totalLines" | "truncated"> => {
+	const decoded = raw.byteLength === 0 ? "" : utf8Decoder.decode(raw);
+	const lines =
+		decoded.length === 0
+			? []
+			: decoded
+					.replace(/\r\n/g, "\n")
+					.split("\n")
+					.map((line) => line.trimEnd());
+	while (lines.length > 0 && lines[lines.length - 1] === "") {
+		lines.pop();
+	}
+	const totalLines = lines.length;
+	const tailLines = Math.max(1, Math.min(MAX_READ_LINES, Math.floor(options.tailLines ?? DEFAULT_READ_LINES)));
+	const maxChars = Math.max(256, Math.min(MAX_READ_CHARS, Math.floor(options.maxChars ?? DEFAULT_READ_CHARS)));
+	const sliceStart = Math.max(0, totalLines - tailLines);
+	let visible = lines.slice(sliceStart);
+	let truncated = sliceStart > 0;
+	let text = visible.join("\n");
+	let lineStart = totalLines === 0 ? 0 : sliceStart + 1;
+	const lineEnd = totalLines;
+
+	if (text.length > maxChars) {
+		truncated = true;
+		const kept: Array<string> = [];
+		let budget = maxChars;
+		for (let idx = visible.length - 1; idx >= 0; idx--) {
+			const line = visible[idx]!;
+			const cost = kept.length === 0 ? line.length : line.length + 1;
+			if (cost > budget) {
+				if (kept.length === 0) kept.push(line.slice(line.length - budget));
+				break;
+			}
+			kept.push(line);
+			budget -= cost;
+		}
+		kept.reverse();
+		visible = kept;
+		text = visible.join("\n");
+		lineStart = Math.max(1, lineEnd - visible.length + 1);
+	}
+
+	return { text, lineStart, lineEnd, totalLines, truncated };
+};
 const clampCols = (cols: number) => Math.max(2, Math.min(MAX_COLS, Math.floor(cols)));
 const clampRows = (rows: number) => Math.max(1, Math.min(MAX_ROWS, Math.floor(rows)));
 
@@ -430,6 +503,9 @@ export const layer = (options: Options = {}) =>
 				for (const sub of slot.subscribers.values()) {
 					pushEventToSub(sub, event);
 				}
+				if (event._tag === "Output" || event._tag === "Exited" || event._tag === "Cleared") {
+					for (const wake of slot.readWaiters) wake();
+				}
 			};
 
 			const notifyClosed = (slot: Slot, exitCode: number, signal?: number): void => {
@@ -446,6 +522,8 @@ export const layer = (options: Options = {}) =>
 					wakeSubscriber(sub);
 				}
 				slot.subscribers.clear();
+				for (const wake of slot.readWaiters) wake();
+				slot.readWaiters.clear();
 			};
 
 			const cancelOrphanTimer = (slot: Slot): Effect.Effect<void> => {
@@ -939,6 +1017,7 @@ export const layer = (options: Options = {}) =>
 					scope: slotScope,
 					vt,
 					subscribers: new Map(),
+					readWaiters: new Set(),
 					viewerSizes: new Map(),
 					cols,
 					rows,
@@ -1200,6 +1279,65 @@ export const layer = (options: Options = {}) =>
 				);
 			});
 
+			const read: Interface["read"] = Effect.fn("TerminalManager.read")(function* (input) {
+				const slot = slots.get(input.terminalId);
+				if (slot === undefined) {
+					return yield* new TerminalError({
+						reason: "not_found",
+						message: `Terminal ${input.terminalId} not found`,
+					});
+				}
+				const waitMs = Math.max(0, Math.min(MAX_READ_WAIT_MS, Math.floor(input.waitMs ?? 0)));
+				const idleMs = Math.max(20, Math.min(5_000, Math.floor(input.idleMs ?? DEFAULT_READ_IDLE_MS)));
+				const baselineSeq = input.afterSeq ?? slot.headSeq;
+
+				if (waitMs > 0 && slot.phase !== "exited") {
+					let wakeup = Deferred.makeUnsafe<void>();
+					const onActivity = () => {
+						const prev = wakeup;
+						wakeup = Deferred.makeUnsafe<void>();
+						Deferred.doneUnsafe(prev, Effect.void);
+					};
+					slot.readWaiters.add(onActivity);
+					yield* Effect.gen(function* () {
+						while (slots.get(slot.id) === slot && slot.phase !== "exited") {
+							const current = wakeup;
+							if (slot.headSeq > baselineSeq) {
+								const moved = yield* Deferred.await(current).pipe(
+									Effect.timeoutOption(Duration.millis(idleMs)),
+								);
+								if (moved._tag === "None") break;
+							} else {
+								yield* Deferred.await(current);
+							}
+						}
+					}).pipe(
+						Effect.timeoutOption(Duration.millis(waitMs)),
+						Effect.ensuring(
+							Effect.sync(() => {
+								slot.readWaiters.delete(onActivity);
+							}),
+						),
+					);
+				}
+
+				if (slots.get(slot.id) !== slot) {
+					return yield* new TerminalError({
+						reason: "not_found",
+						message: `Terminal ${input.terminalId} was closed`,
+					});
+				}
+
+				const plain = slot.vt.format("plain", { unwrap: true, trim: true });
+				const sliced = slicePlainText(plain, { tailLines: input.tailLines, maxChars: input.maxChars });
+				return {
+					...sliced,
+					seq: slot.headSeq,
+					status: slot.phase === "exited" ? "exited" : "running",
+					...(slot.exitCode === undefined ? {} : { exitCode: slot.exitCode }),
+				} satisfies TerminalReadResult;
+			});
+
 			const resize: Interface["resize"] = Effect.fn("TerminalManager.resize")(function* (input) {
 				const slot = slots.get(input.terminalId);
 				if (slot === undefined) {
@@ -1396,6 +1534,7 @@ export const layer = (options: Options = {}) =>
 				list,
 				attach,
 				write,
+				read,
 				resize,
 				clear,
 				restart,

@@ -28,7 +28,7 @@ export const filesTargetAtom = Atom.family((_key: string) =>
 	Atom.make<FilesSessionTarget | undefined>(undefined).pipe(Atom.setIdleTTL("30 seconds")),
 );
 
-/** Monotonic signal incremented by `files.quickOpen` (`Mod+P`) so the mounted Files pane focuses its search bar. */
+/** Monotonic signal incremented by `files.quick-open` (`Mod+P`) so the mounted Files pane focuses its search bar. */
 export const filesFocusSearchAtom = Atom.make(0).pipe(Atom.keepAlive);
 
 /** Cross-widget file open signal (e.g. Cmd+Click on a file path inside the Terminal widget). */

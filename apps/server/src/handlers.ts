@@ -359,6 +359,8 @@ export const layer = Contract.Api.toLayer(
 				Terminal.attach(input, sync.client(input.machineId)).pipe(Stream.provideService(SqlClient.SqlClient, sql)),
 			"terminal.write": (input) =>
 				Terminal.write(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+			"terminal.read": (input) =>
+				Terminal.read(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"terminal.resize": (input) =>
 				Terminal.resize(input, sync.client(input.machineId)).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
 			"terminal.clear": (input) =>

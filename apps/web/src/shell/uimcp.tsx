@@ -1,4 +1,5 @@
-import { type Prefs, uiMcpTopics } from "@codeworksh/contract";
+import type { Prefs, TerminalID } from "@codeworksh/contract";
+import { uiMcpTopics } from "@codeworksh/contract";
 import { type AgentStep, getUiAgent, setUiAgentAllow } from "@codeworksh/ui";
 import type {
 	ConfirmOptions,
@@ -18,6 +19,7 @@ import { useContext, useEffect } from "react";
 
 import { Server } from "../kernel/rpc";
 import { colorSchemeAtom, DEFAULT_SKIN, skinAtom } from "../theme";
+import { terminalSyncAtom } from "../widgets/terminal/data";
 import {
 	activeRegionAtom,
 	activeTabIdAtom,
@@ -275,6 +277,16 @@ export function UiMcpBridge({
 							}
 							window.dispatchEvent(new CustomEvent(DRAFT_SYNC_EVENT, { detail: { key, text } }));
 						}
+						return { ok: true };
+					}
+
+					case "terminal.sync": {
+						const terminalId = asString(params.terminalId) as TerminalID | undefined;
+						const prev = atomRegistry.get(terminalSyncAtom);
+						atomRegistry.set(terminalSyncAtom, {
+							seq: prev.seq + 1,
+							...(terminalId === undefined ? {} : { terminalId }),
+						});
 						return { ok: true };
 					}
 

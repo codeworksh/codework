@@ -71,7 +71,7 @@ const settingsCommandsWidget = defineWidget({
 		},
 		{
 			id: "settings.connect",
-			title: "Settings: Desktop Connect",
+			title: "Settings: Desktop Control",
 			group: "Settings",
 			icon: Cable,
 			risk: "ui",

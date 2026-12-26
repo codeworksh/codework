@@ -129,10 +129,10 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 	{
 		id: "connect",
 		address: "codework://settings/connect",
-		label: "Desktop Connect",
+		label: "Desktop Control",
 		icon: Cable,
 		group: "Application",
-		keywords: ["desktop", "connect", "ui", "mcp", "bridge", "loopback", "http", "remote", "tools"],
+		keywords: ["desktop", "control", "connect", "ui", "mcp", "bridge", "loopback", "http", "remote", "tools"],
 	},
 	{
 		id: "machines",
