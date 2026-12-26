@@ -1,6 +1,6 @@
 {
 	"protocol": {
-		"serverName": "codework-ui",
+		"serverName": "codework-desktop",
 		"resources": [
 			"ui://commands",
 			"ui://controls",

@@ -24,6 +24,7 @@ import {
 	terminalCapabilityAtom,
 	terminalFocusAtom,
 	terminalSpaceKey,
+	terminalSyncAtom,
 	terminalTargetAtom,
 } from "./data";
 import type { TerminalLinkHit } from "./links";
@@ -47,6 +48,7 @@ export function Terminal({ paneId }: ViewRenderProps) {
 	const skin = useAtomValue(skinAtom);
 	const theme = useAtomValue(resolvedThemeAtom);
 	const focusSignal = useAtomValue(terminalFocusAtom);
+	const syncSignal = useAtomValue(terminalSyncAtom);
 
 	const sessionKey =
 		mounted === undefined
@@ -216,12 +218,15 @@ export function Terminal({ paneId }: ViewRenderProps) {
 				return;
 			}
 			setTerminals(listRes.data);
+			const requested = registry.get(terminalSyncAtom).terminalId;
 			const remembered = rememberedTerminalIds.get(spaceKey);
 			if (listRes.data.length > 0) {
 				const pick =
-					remembered !== undefined && listRes.data.some((t) => t.id === remembered)
-						? remembered
-						: listRes.data[0]!.id;
+					requested !== undefined && listRes.data.some((t) => t.id === requested)
+						? requested
+						: remembered !== undefined && listRes.data.some((t) => t.id === remembered)
+							? remembered
+							: listRes.data[0]!.id;
 				setActiveId(pick);
 				setSplitIds([pick]);
 				return;
@@ -240,6 +245,39 @@ export function Terminal({ paneId }: ViewRenderProps) {
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [client, registry, spaceKey]);
+
+	useEffect(() => {
+		if (syncSignal.seq === 0 || client === null || !spaceKey) return;
+		let cancelled = false;
+		void (async () => {
+			const listRes = await client.list();
+			if (cancelled || !listRes.ok) return;
+			setTerminals(listRes.data);
+			setRestartedBanner(false);
+			setDetachedBanner(null);
+			setErrorMessage(null);
+			const requested = syncSignal.terminalId;
+			if (requested !== undefined && listRes.data.some((t) => t.id === requested)) {
+				setActiveId(requested);
+				setSplitIds((prev) => (prev.includes(requested) ? prev : [requested]));
+				rememberedTerminalIds.set(spaceKey, requested);
+				return;
+			}
+			const ids = new Set(listRes.data.map((t) => t.id));
+			setSplitIds((prev) => {
+				const kept = prev.filter((id) => ids.has(id));
+				if (kept.length > 0) return kept;
+				return listRes.data[0] !== undefined ? [listRes.data[0].id] : [];
+			});
+			setActiveId((prev) => {
+				if (prev !== null && ids.has(prev)) return prev;
+				return listRes.data[0]?.id ?? null;
+			});
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [client, spaceKey, syncSignal]);
 
 	useEffect(() => {
 		if (focusSignal > 0 && activeId !== null) {

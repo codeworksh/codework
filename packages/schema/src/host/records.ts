@@ -11,6 +11,7 @@ import {
 	TerminalEvent,
 	TerminalID,
 	TerminalInfo,
+	TerminalReadResult,
 	TerminalStatus,
 } from "../terminal.ts";
 import { Delivery } from "../session.ts";
@@ -71,6 +72,7 @@ export {
 	TerminalEvent,
 	TerminalID,
 	TerminalInfo,
+	TerminalReadResult,
 	TerminalStatus,
 };
 

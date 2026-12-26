@@ -856,9 +856,10 @@ it("upgrading an existing app.db from migration 4 to 5 self-heals pre-existing d
 	await stop(desk.proc);
 
 	// Rewind app.db to the exact pre-migration-5 schema (head = 4) with a dangling orphan project row.
+	write(appHome, "ALTER TABLE machine DROP COLUMN pty_supported");
 	write(appHome, "ALTER TABLE project DROP COLUMN deleted_at");
 	write(appHome, "ALTER TABLE space DROP COLUMN deleted_at");
-	write(appHome, "DELETE FROM effect_sql_migrations WHERE migration_id = 5");
+	write(appHome, "DELETE FROM effect_sql_migrations WHERE migration_id >= 5");
 	write(
 		appHome,
 		`INSERT INTO project (machine_id, id, namespace, name, status, created_at, updated_at)

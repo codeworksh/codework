@@ -47,20 +47,18 @@ function machineDescription(machine: UiMcpMachineStatus, masterEnabled: boolean)
 		return "Workspace member machines are read-only and cannot control this desktop";
 	}
 	if (!machine.eligible) {
-		return "Pair this machine before enabling Desktop Connect";
+		return "Pair this machine before enabling Desktop Control";
 	}
 	if (machine.error !== undefined) {
 		return machine.error;
 	}
 	if (!masterEnabled) {
-		return machine.id === LOCAL_SERVER ? "Enabled by default once Desktop Connect is on" : "Off by default";
+		return machine.id === LOCAL_SERVER ? "Enabled by default once Desktop Control is on" : "Off by default";
 	}
 	if (machine.id === LOCAL_SERVER) {
-		return "Local CodeWork server on this computer";
+		return "Local codework server on this computer";
 	}
-	return machine.accessMode === "owner"
-		? "Owned remote machine over Relay. Mutations are pinned to this machine"
-		: "Paired remote machine. Mutations are pinned to this machine";
+	return machine.accessMode === "owner" ? "Owned remote machine over Relay" : "Paired remote machine";
 }
 
 export function DesktopConnectSettings() {
@@ -81,7 +79,7 @@ export function DesktopConnectSettings() {
 				if (successMessage !== undefined) toast.success(successMessage);
 			})
 			.catch((error: unknown) => {
-				toast.error(error instanceof Error ? error.message : "Failed to update Desktop Connect");
+				toast.error(error instanceof Error ? error.message : "Failed to update Desktop Control");
 			})
 			.finally(() => setBusy(false));
 	};
@@ -96,7 +94,7 @@ export function DesktopConnectSettings() {
 
 	return (
 		<Page
-			title="Desktop Connect"
+			title="Desktop Control"
 			description="Choose which machines and local tools can control this desktop through MCP"
 		>
 			{status === null ? (
@@ -108,7 +106,7 @@ export function DesktopConnectSettings() {
 					<Section title="Desktop Access">
 						<Group>
 							<Row
-								title="Enable Desktop Connect"
+								title="Enable Desktop Control"
 								description={
 									status.enabled
 										? status.clientConnected
@@ -118,13 +116,13 @@ export function DesktopConnectSettings() {
 								}
 							>
 								<Switch
-									aria-label="Enable Desktop Connect"
+									aria-label="Enable Desktop Control"
 									checked={status.enabled}
 									disabled={busy}
 									onCheckedChange={(checked) =>
 										run(
 											() => setEnabled({ payload: { enabled: checked } }),
-											checked ? "Desktop Connect enabled" : "Desktop Connect disabled",
+											checked ? "Desktop Control enabled" : "Desktop Control disabled",
 										)
 									}
 								/>
@@ -154,7 +152,7 @@ export function DesktopConnectSettings() {
 										description={machineDescription(machine, status.enabled)}
 									>
 										<Switch
-											aria-label={`Desktop Connect for ${machine.id === LOCAL_SERVER ? "This Machine" : machine.name}`}
+											aria-label={`Desktop Control for ${machine.id === LOCAL_SERVER ? "This Machine" : machine.name}`}
 											checked={machine.eligible && machine.enabled}
 											disabled={disabled}
 											onCheckedChange={(checked) =>
@@ -181,7 +179,7 @@ export function DesktopConnectSettings() {
 										? `Listening on ${status.url}`
 										: status.enabled
 											? "Off by default. Enable only when external local MCP clients need direct HTTP access"
-											: "Turn on Desktop Connect above before enabling the loopback HTTP endpoint"
+											: "Turn on Desktop Control above before enabling the loopback HTTP endpoint"
 								}
 							>
 								<Switch
@@ -242,8 +240,8 @@ export function DesktopConnectSettings() {
 }
 
 /**
- * Read-only Desktop Connect status row embedded on `Machines > <Machine>` pages, linking back to
- * `Settings > Application > Desktop Connect` as the single source of truth.
+ * Read-only Desktop Control status row embedded on `Machines > <Machine>` pages, linking back to
+ * `Settings > Application > Desktop Control` as the single source of truth.
  */
 export function MachineDesktopConnectRow({ machineId }: { readonly machineId: string | undefined }) {
 	const result = useAtomValue(desktopConnectAtom);
@@ -253,7 +251,7 @@ export function MachineDesktopConnectRow({ machineId }: { readonly machineId: st
 	const badge = bridgeStatusView(machine?.state ?? "off");
 
 	return (
-		<Row title="Desktop Connect" description="Managed in Settings → Desktop Connect">
+		<Row title="Desktop Control" description="Managed in Settings → Desktop Control">
 			<div className="flex items-center gap-2">
 				<StatusDot tone={badge.tone}>{badge.label}</StatusDot>
 				<Button size="sm" variant="ghost" onClick={() => settingsNavigate("codework://settings/connect")}>

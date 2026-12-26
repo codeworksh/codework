@@ -5,6 +5,7 @@ import {
 	type TerminalEvent,
 	type TerminalID,
 	type TerminalInfo,
+	type TerminalReadResult,
 } from "@codeworksh/contract";
 import { Codework as Client } from "@codeworksh/widget/backend";
 import { Effect, Schema, Stream } from "effect";
@@ -235,6 +236,35 @@ export const write = Effect.fn("Terminal.write")(function* (
 		(rpc) => rpc("terminal.write", { terminalId: input.terminalId, data: input.data }),
 		machine,
 		{ timeout: "15 seconds" },
+	);
+});
+
+export const read = Effect.fn("Terminal.read")(function* (
+	input: {
+		readonly machineId: string;
+		readonly terminalId: TerminalID;
+		readonly tailLines?: number | undefined;
+		readonly maxChars?: number | undefined;
+		readonly waitMs?: number | undefined;
+		readonly idleMs?: number | undefined;
+		readonly afterSeq?: number | undefined;
+	},
+	machine: Effect.Effect<typeof Client.Service, CodeworkUnavailable>,
+): Effect.fn.Return<TerminalReadResult, CodeworkUnavailable | TerminalError, SqlClient.SqlClient> {
+	const timeoutMs = Math.max(15_000, (input.waitMs ?? 0) + 10_000);
+	return yield* callTerminal(
+		input.machineId,
+		(rpc) =>
+			rpc("terminal.read", {
+				terminalId: input.terminalId,
+				...(input.tailLines === undefined ? {} : { tailLines: input.tailLines }),
+				...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
+				...(input.waitMs === undefined ? {} : { waitMs: input.waitMs }),
+				...(input.idleMs === undefined ? {} : { idleMs: input.idleMs }),
+				...(input.afterSeq === undefined ? {} : { afterSeq: input.afterSeq }),
+			}),
+		machine,
+		{ timeout: `${timeoutMs} millis` },
 	);
 });
 

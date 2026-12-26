@@ -91,9 +91,9 @@ The Terminal widget ([apps/web/src/widgets/terminal](../../apps/web/src/widgets/
 
 UI and sync performance rules live in [performance](./15_performance.md). In short: bus notices carry ids rather than rows, line pages are byte-bounded, [keep.ts](../../apps/web/src/kernel/keep.ts) preserves object identity across reads, off-screen lists use `content-visibility`, and looping indicators pause off-screen or in hidden tabs ([observers.ts](../../apps/web/src/lib/observers.ts)) and respect reduced motion.
 
-## Desktop Connect (UI-as-MCP)
+## Desktop Control (UI-as-MCP)
 
-[uimcp.ts](../../apps/server/src/uimcp.ts) exposes desktop UI tools and `ui://*` resources as an opt-in MCP server (`Settings > Application > Desktop Connect`, OFF by default; config in `kv` under `codework` / `desktop-connect`, pruned when a machine is removed, unpaired, or downgraded to `member`). When enabled, the app server attaches `ui` (`exposure: "direct"`) over each opted-in machine's `mcp.bridge` RPC stream (`This Machine` defaults ON, paired/owner remotes default OFF, `member` rows are skipped); loopback HTTP (`127.0.0.1:<port>/mcp`) is a separate sub-toggle for external local clients. Requests from a bridge stream are stamped with that stream's trusted `{ machineId, sessionId, threadId }` and strictly pinned to `machineId` ([connect-policy.ts](../../apps/server/src/connect-policy.ts)), so an agent on one host cannot target another machine.
+[uimcp.ts](../../apps/server/src/uimcp.ts) exposes desktop tools and `desktop://*` resources as an MCP server (`Settings > Application > Desktop Control`, ON by default on fresh installs; config in `kv` under `codework` / `desktop-connect`, pruned when a machine is removed, unpaired, or downgraded to `member`). When enabled, the app server attaches `desktop` (`exposure: "direct"`) over each opted-in machine's `mcp.bridge` RPC stream (`This Machine` defaults ON, paired/owner remotes default OFF, `member` rows are skipped); loopback HTTP (`127.0.0.1:<port>/mcp`) is a separate sub-toggle (OFF by default) for external local clients. Requests from a bridge stream are stamped with that stream's trusted `{ machineId, sessionId, threadId }` and strictly pinned to `machineId` ([connect-policy.ts](../../apps/server/src/connect-policy.ts)), so an agent on one host cannot target another machine.
 
 ## UI Copy
 

@@ -90,4 +90,16 @@ export const TerminalEvent = Schema.Union([
 ]);
 export type TerminalEvent = typeof TerminalEvent.Type;
 
+export const TerminalReadResult = Schema.Struct({
+	text: Schema.String,
+	lineStart: Schema.Int,
+	lineEnd: Schema.Int,
+	totalLines: Schema.Int,
+	truncated: Schema.Boolean,
+	seq: Schema.Int,
+	status: TerminalStatus,
+	exitCode: optional(Schema.Int),
+});
+export type TerminalReadResult = typeof TerminalReadResult.Type;
+
 export * as TerminalSchema from "./terminal.ts";

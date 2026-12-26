@@ -5,6 +5,8 @@ import {
 	type PaneNode,
 	Prefs as PrefsSchema,
 	SkinId as SkinIdSchema,
+	TerminalID,
+	type TerminalInfo,
 	type UiMcpMachineStatus,
 	type UiMcpSessionToken,
 	type UiMcpStatus,
@@ -57,6 +59,12 @@ import * as Event from "./event.ts";
 import * as Kv from "./kv.ts";
 import * as Servers from "./servers.ts";
 import * as Sync from "./sync.ts";
+import * as Terminal from "./terminal.ts";
+
+const utf8Encoder = new TextEncoder();
+const DEFAULT_TERMINAL_READ_LINES = 120;
+const DEFAULT_TERMINAL_WAIT_MS = 1_500;
+const MAX_TERMINAL_WAIT_MS = 30_000;
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 const DEFAULT_BRIDGE_TIMEOUT_MS = 15_000;
@@ -89,9 +97,9 @@ const isThinkingLevel = Schema.is(ThinkingLevel);
 
 const CONNECT_KV_PACKAGE = "codework";
 const CONNECT_KV_KEY = "desktop-connect";
-const BRIDGE_SERVER_NAME = "ui";
+const BRIDGE_SERVER_NAME = "desktop";
 const BRIDGE_DESCRIPTION =
-	"CodeWork Desktop UI tools and resources (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs).";
+	"CodeWork Desktop Control tools and resources (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs).";
 
 interface CallerIdentity {
 	readonly machineId?: string | undefined;
@@ -535,6 +543,86 @@ const HOST_COMMANDS = [
 		args: {
 			directory: "string (optional absolute host path; defaults to the caller session's repo)",
 			projectId: "string (optional project id)",
+			machineId: "string (optional machine id)",
+		},
+	},
+	{
+		id: "terminal.list",
+		title: "List Interactive Terminals",
+		group: "Terminal",
+		risk: "read",
+		args: {
+			sessionId: "string (optional session id; defaults to the caller session or focused session pane)",
+			spaceId: "string (optional space id)",
+			machineId: "string (optional machine id)",
+		},
+	},
+	{
+		id: "terminal.create",
+		title: "Create Interactive Terminal",
+		group: "Terminal",
+		risk: "host",
+		args: {
+			sessionId: "string (optional session id; defaults to the caller session or focused session pane)",
+			spaceId: "string (optional space id)",
+			machineId: "string (optional machine id)",
+			cwd: "string (optional absolute working directory inside the space)",
+			cols: "number (optional columns, default 120)",
+			rows: "number (optional rows, default 32)",
+			shell: "string (optional shell executable)",
+			command: "string (optional shell command to execute once the terminal is ready)",
+			show: "boolean (optional, default true; opens and selects the terminal in the Desktop Terminal panel)",
+			side: '"bottom" | "right" (optional dock side when show is true, default "bottom")',
+			waitMs: "number (optional ms to wait for initial command output, default 2000 when command is set, max 30000)",
+			tailLines: "number (optional max lines returned when reading output, default 120, max 500)",
+		},
+	},
+	{
+		id: "terminal.write",
+		title: "Write Input to Interactive Terminal",
+		group: "Terminal",
+		risk: "host",
+		args: {
+			terminalId: "string (required terminal id from terminal.list or terminal.create)",
+			data: "string (required text or control characters to send, e.g. '\\u0003' for Ctrl+C)",
+			enter: "boolean (optional; appends Enter / '\\r' so the shell executes the command)",
+			machineId: "string (optional machine id)",
+			waitMs:
+				"number (optional ms to wait for resulting output; defaults to 1500 when enter is true or data contains a newline, 0 otherwise; max 30000)",
+			tailLines: "number (optional max lines returned when reading output, default 120, max 500)",
+		},
+	},
+	{
+		id: "terminal.read",
+		title: "Read Interactive Terminal Output",
+		group: "Terminal",
+		risk: "read",
+		args: {
+			terminalId: "string (required terminal id from terminal.list or terminal.create)",
+			machineId: "string (optional machine id)",
+			tailLines: "number (optional max lines from the end of the buffer, default 120, max 500)",
+			waitMs: "number (optional ms to wait for additional live output before returning, default 0, max 30000)",
+		},
+	},
+	{
+		id: "terminal.restart",
+		title: "Restart Interactive Terminal",
+		group: "Terminal",
+		risk: "host",
+		args: {
+			terminalId: "string (required terminal id)",
+			machineId: "string (optional machine id)",
+			cols: "number (optional columns)",
+			rows: "number (optional rows)",
+		},
+	},
+	{
+		id: "terminal.close",
+		title: "Close Interactive Terminal",
+		group: "Terminal",
+		risk: "host",
+		args: {
+			terminalId: "string (required terminal id)",
 			machineId: "string (optional machine id)",
 		},
 	},
@@ -1676,6 +1764,151 @@ export const layer = Layer.effect(
 				};
 			});
 
+		const clampTerminalWaitMs = (raw: unknown, fallback: number): number => {
+			const parsed = asNumber(raw);
+			const value = parsed === undefined ? fallback : parsed;
+			return Math.max(0, Math.min(MAX_TERMINAL_WAIT_MS, Math.floor(value)));
+		};
+
+		const formatTerminalWriteData = (data: string, enter: boolean): string => {
+			if (!enter) return data;
+			if (data.endsWith("\r")) return data;
+			if (data.endsWith("\n")) return `${data.slice(0, -1)}\r`;
+			return `${data}\r`;
+		};
+
+		const formatTerminalSummary = (info: TerminalInfo, index: number) => ({
+			id: info.id,
+			label: `Terminal ${index + 1}`,
+			spaceId: info.spaceId,
+			cwd: info.cwd,
+			shell: info.shell,
+			cols: info.cols,
+			rows: info.rows,
+			status: info.status,
+			...(info.title === undefined ? {} : { title: info.title }),
+			...(info.busy === undefined ? {} : { busy: info.busy }),
+			...(info.process === undefined ? {} : { process: info.process }),
+			...(info.exitCode === undefined ? {} : { exitCode: info.exitCode }),
+		});
+
+		const resolveTerminalSpaceTarget = (
+			args: Record<string, unknown>,
+			caller: CallerIdentity,
+			action: string,
+		): Effect.Effect<
+			| {
+					readonly ok: true;
+					readonly machineId: string;
+					readonly spaceId: string;
+					readonly sessionId?: string | undefined;
+					readonly directory?: string | undefined;
+			  }
+			| BridgeError
+		> =>
+			Effect.gen(function* () {
+				const requestedMachine = asString(args.machineId)?.trim() || undefined;
+				const pinError = checkMachinePin(caller.machineId, requestedMachine, action);
+				if (pinError !== null) return pinError;
+
+				const requestedSessionId = asString(args.sessionId)?.trim() || undefined;
+				const requestedSpaceId = asString(args.spaceId)?.trim() || undefined;
+
+				const resolveFromSession = (sid: string, tid?: string) =>
+					Effect.gen(function* () {
+						const sessionPin = yield* checkSessionPin(caller, sid, action);
+						if (sessionPin !== null) return sessionPin;
+						const meta = yield* sessionMeta(sid);
+						if (meta === undefined) {
+							return {
+								ok: false,
+								why: "failed",
+								detail: `Session '${sid}' was not found.`,
+							} satisfies BridgeError;
+						}
+						const placement = tid !== undefined ? yield* threadPlacement(tid) : undefined;
+						const spaceId = placement?.spaceId ?? meta.spaceId;
+						const directory = placement?.dir ?? meta.dir;
+						if (spaceId === null) {
+							return {
+								ok: false,
+								why: "unsupported",
+								detail: `Session '${sid}' has no space attached for ${action}.`,
+							} satisfies BridgeError;
+						}
+						return {
+							ok: true as const,
+							machineId: meta.machineId,
+							spaceId,
+							sessionId: sid,
+							...(directory === null ? {} : { directory }),
+						};
+					});
+
+				if (requestedSessionId !== undefined) {
+					return yield* resolveFromSession(requestedSessionId, asString(args.threadId));
+				}
+
+				if (requestedSpaceId !== undefined) {
+					const explicitMachine = requestedMachine ?? caller.machineId;
+					const rows =
+						explicitMachine !== undefined
+							? yield* sql<{ readonly machineId: string; readonly location: string }>`
+									SELECT machine_id, location FROM space
+									WHERE machine_id = ${explicitMachine} AND id = ${requestedSpaceId} AND deleted_at IS NULL
+									LIMIT 1
+								`.pipe(Effect.orDie)
+							: yield* sql<{ readonly machineId: string; readonly location: string }>`
+									SELECT machine_id, location FROM space
+									WHERE id = ${requestedSpaceId} AND deleted_at IS NULL
+									ORDER BY machine_id = ${LOCAL_SERVER} DESC
+									LIMIT 1
+								`.pipe(Effect.orDie);
+					const row = rows[0];
+					if (row === undefined) {
+						return {
+							ok: false,
+							why: "failed",
+							detail: `Space '${requestedSpaceId}' was not found.`,
+						} satisfies BridgeError;
+					}
+					const spacePin = checkMachinePin(caller.machineId, row.machineId, action);
+					if (spacePin !== null) return spacePin;
+					return {
+						ok: true as const,
+						machineId: row.machineId,
+						spaceId: requestedSpaceId,
+						directory: row.location,
+					};
+				}
+
+				if (caller.sessionId !== undefined) {
+					return yield* resolveFromSession(caller.sessionId, caller.threadId);
+				}
+
+				// Unbound caller: inherit the focused session pane when one is open.
+				if (clientCount > 0) {
+					const focused = yield* callBridge("pane.focused", {}).pipe(Effect.orElseSucceed(() => null));
+					const address =
+						isRecord(focused) && focused.ok === true && isRecord(focused.value)
+							? asString(focused.value.address)
+							: undefined;
+					if (address !== undefined && address.startsWith("codework://session/")) {
+						const rest = (address.split("?")[0] ?? address).slice("codework://session/".length);
+						const [focusedSid, focusedTid] = rest.split("/");
+						if (focusedSid !== undefined && focusedSid.trim() !== "") {
+							return yield* resolveFromSession(focusedSid.trim(), focusedTid?.trim() || undefined);
+						}
+					}
+				}
+
+				return {
+					ok: false,
+					why: "failed",
+					detail: `${action} requires sessionId or spaceId when no caller or focused session is active.`,
+				} satisfies BridgeError;
+			});
+
 		const runHostCommand = (
 			id: string,
 			args: Record<string, unknown>,
@@ -2460,6 +2693,312 @@ export const layer = Layer.effect(
 						return { ok: true, directory: target.directory, spaces: refreshed.spaces };
 					}
 
+					case "terminal.list": {
+						const target = yield* resolveTerminalSpaceTarget(args, caller, "terminal.list");
+						if (!target.ok) return target;
+						const machine = clientForMachine(target.machineId);
+						const capability = yield* Terminal.capability(
+							{ machineId: target.machineId, spaceId: target.spaceId },
+							machine,
+						).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+						if (!capability.supported) {
+							return {
+								ok: true,
+								machineId: target.machineId,
+								spaceId: target.spaceId,
+								capability,
+								terminals: [],
+							};
+						}
+						const listed = yield* Terminal.list(
+							{ machineId: target.machineId, spaceId: target.spaceId },
+							machine,
+						).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+						return {
+							ok: true,
+							machineId: target.machineId,
+							spaceId: target.spaceId,
+							capability,
+							terminals: listed.map((item, idx) => formatTerminalSummary(item, idx)),
+						};
+					}
+
+					case "terminal.create": {
+						const target = yield* resolveTerminalSpaceTarget(args, caller, "terminal.create");
+						if (!target.ok) return target;
+						const denied = yield* checkMutationAllowed(caller, target.sessionId, "terminal.create");
+						if (denied !== null) return denied;
+						const machine = clientForMachine(target.machineId);
+						const capability = yield* Terminal.capability(
+							{ machineId: target.machineId, spaceId: target.spaceId },
+							machine,
+						).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+						if (!capability.supported) {
+							return {
+								ok: false,
+								why: "unsupported",
+								detail: capability.reason ?? "Interactive terminal is not supported in this space.",
+							} satisfies BridgeError;
+						}
+						if (capability.sandboxDriver !== undefined && capability.sandboxStatus !== "online") {
+							yield* Terminal.wake({ machineId: target.machineId, spaceId: target.spaceId }, machine).pipe(
+								Effect.provideService(SqlClient.SqlClient, sql),
+								Effect.mapError(toHostFailure),
+							);
+						}
+						const cols = Math.max(20, Math.min(400, Math.floor(asNumber(args.cols) ?? 120)));
+						const rows = Math.max(5, Math.min(200, Math.floor(asNumber(args.rows) ?? 32)));
+						const cwdArg = asString(args.cwd)?.trim() || target.directory;
+						const shellArg = asString(args.shell)?.trim() || undefined;
+						const command = asString(args.command);
+						const show = asBoolean(args.show) ?? true;
+						const side = asString(args.side) === "right" ? "right" : "bottom";
+						const tailLines = asNumber(args.tailLines) ?? DEFAULT_TERMINAL_READ_LINES;
+
+						const created = yield* Terminal.open(
+							{
+								machineId: target.machineId,
+								spaceId: target.spaceId,
+								...(cwdArg === undefined ? {} : { cwd: cwdArg }),
+								cols,
+								rows,
+								...(shellArg === undefined ? {} : { shell: shellArg }),
+							},
+							machine,
+						).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+
+						let shown = false;
+						if (show && clientCount > 0) {
+							const openRes = yield* callBridge("command.run", {
+								id: "terminal.open",
+								args: {
+									side,
+									terminalId: created.id,
+									focus: false,
+									...(target.sessionId === undefined ? {} : { sessionId: target.sessionId }),
+								},
+							}).pipe(Effect.orElseSucceed(() => undefined));
+							shown = isRecord(openRes) && openRes.ok === true;
+						} else if (clientCount > 0) {
+							yield* callBridge("terminal.sync", { terminalId: created.id }).pipe(Effect.ignore);
+						}
+
+						const listed = yield* Terminal.list(
+							{ machineId: target.machineId, spaceId: target.spaceId },
+							machine,
+						).pipe(
+							Effect.provideService(SqlClient.SqlClient, sql),
+							Effect.orElseSucceed(() => [created]),
+						);
+						const index = Math.max(
+							0,
+							listed.findIndex((item) => item.id === created.id),
+						);
+
+						if (command !== undefined && command !== "") {
+							const waitMs = clampTerminalWaitMs(args.waitMs, 2_000);
+							const payload = formatTerminalWriteData(command, true);
+							const prompt = yield* Terminal.read(
+								{
+									machineId: target.machineId,
+									terminalId: created.id,
+									tailLines: 1,
+									waitMs: 600,
+									idleMs: 120,
+									afterSeq: 0,
+								},
+								machine,
+							).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+							yield* Terminal.write(
+								{ machineId: target.machineId, terminalId: created.id, data: utf8Encoder.encode(payload) },
+								machine,
+							).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+							const collected = yield* Terminal.read(
+								{
+									machineId: target.machineId,
+									terminalId: created.id,
+									tailLines,
+									waitMs,
+									afterSeq: prompt.seq,
+								},
+								machine,
+							).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+							return {
+								ok: true,
+								machineId: target.machineId,
+								spaceId: target.spaceId,
+								shown,
+								terminal: formatTerminalSummary(created, index),
+								output: collected.text,
+								lineStart: collected.lineStart,
+								lineEnd: collected.lineEnd,
+								totalLines: collected.totalLines,
+								truncated: collected.truncated,
+								exited: collected.status === "exited",
+								...(collected.exitCode === undefined ? {} : { exitCode: collected.exitCode }),
+							};
+						}
+
+						return {
+							ok: true,
+							machineId: target.machineId,
+							spaceId: target.spaceId,
+							shown,
+							terminal: formatTerminalSummary(created, index),
+						};
+					}
+
+					case "terminal.write": {
+						const rawId = asString(args.terminalId)?.trim();
+						if (rawId === undefined || rawId === "") {
+							return { ok: false, why: "failed", detail: "terminal.write requires terminalId." };
+						}
+						const data = asString(args.data) ?? asString(args.text);
+						if (data === undefined) {
+							return { ok: false, why: "failed", detail: "terminal.write requires string data." };
+						}
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "terminal.write");
+						if (pinError !== null) return pinError;
+						const denied = yield* checkMutationAllowed(caller, undefined, "terminal.write");
+						if (denied !== null) return denied;
+
+						const machineId = requestedMachine ?? caller.machineId ?? LOCAL_SERVER;
+						const terminalId = TerminalID.make(rawId);
+						const enter = asBoolean(args.enter) ?? false;
+						const payload = formatTerminalWriteData(data, enter);
+						const bytes = utf8Encoder.encode(payload);
+						const defaultWait =
+							enter || data.includes("\r") || data.includes("\n") ? DEFAULT_TERMINAL_WAIT_MS : 0;
+						const waitMs = clampTerminalWaitMs(args.waitMs, defaultWait);
+						const tailLines = asNumber(args.tailLines) ?? DEFAULT_TERMINAL_READ_LINES;
+						const machine = clientForMachine(machineId);
+
+						if (waitMs > 0) {
+							const before = yield* Terminal.read(
+								{ machineId, terminalId, tailLines: 1, waitMs: 0 },
+								machine,
+							).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+							yield* Terminal.write({ machineId, terminalId, data: bytes }, machine).pipe(
+								Effect.provideService(SqlClient.SqlClient, sql),
+								Effect.mapError(toHostFailure),
+							);
+							const collected = yield* Terminal.read(
+								{ machineId, terminalId, tailLines, waitMs, afterSeq: before.seq },
+								machine,
+							).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+							return {
+								ok: true,
+								machineId,
+								terminalId,
+								bytesWritten: bytes.byteLength,
+								output: collected.text,
+								lineStart: collected.lineStart,
+								lineEnd: collected.lineEnd,
+								totalLines: collected.totalLines,
+								truncated: collected.truncated,
+								exited: collected.status === "exited",
+								...(collected.exitCode === undefined ? {} : { exitCode: collected.exitCode }),
+							};
+						}
+
+						yield* Terminal.write({ machineId, terminalId, data: bytes }, machine).pipe(
+							Effect.provideService(SqlClient.SqlClient, sql),
+							Effect.mapError(toHostFailure),
+						);
+						return {
+							ok: true,
+							machineId,
+							terminalId,
+							bytesWritten: bytes.byteLength,
+						};
+					}
+
+					case "terminal.read": {
+						const rawId = asString(args.terminalId)?.trim();
+						if (rawId === undefined || rawId === "") {
+							return { ok: false, why: "failed", detail: "terminal.read requires terminalId." };
+						}
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "terminal.read");
+						if (pinError !== null) return pinError;
+						const machineId = requestedMachine ?? caller.machineId ?? LOCAL_SERVER;
+						const terminalId = TerminalID.make(rawId);
+						const waitMs = clampTerminalWaitMs(args.waitMs, 0);
+						const tailLines = asNumber(args.tailLines) ?? DEFAULT_TERMINAL_READ_LINES;
+						const machine = clientForMachine(machineId);
+
+						const collected = yield* Terminal.read({ machineId, terminalId, tailLines, waitMs }, machine).pipe(
+							Effect.provideService(SqlClient.SqlClient, sql),
+							Effect.mapError(toHostFailure),
+						);
+						return {
+							ok: true,
+							machineId,
+							terminalId,
+							text: collected.text,
+							lineStart: collected.lineStart,
+							lineEnd: collected.lineEnd,
+							totalLines: collected.totalLines,
+							truncated: collected.truncated,
+							exited: collected.status === "exited",
+							...(collected.exitCode === undefined ? {} : { exitCode: collected.exitCode }),
+						};
+					}
+
+					case "terminal.restart": {
+						const rawId = asString(args.terminalId)?.trim();
+						if (rawId === undefined || rawId === "") {
+							return { ok: false, why: "failed", detail: "terminal.restart requires terminalId." };
+						}
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "terminal.restart");
+						if (pinError !== null) return pinError;
+						const denied = yield* checkMutationAllowed(caller, undefined, "terminal.restart");
+						if (denied !== null) return denied;
+						const machineId = requestedMachine ?? caller.machineId ?? LOCAL_SERVER;
+						const terminalId = TerminalID.make(rawId);
+						const cols = asNumber(args.cols);
+						const rows = asNumber(args.rows);
+						const machine = clientForMachine(machineId);
+						const restarted = yield* Terminal.restart(
+							{
+								machineId,
+								terminalId,
+								...(cols === undefined ? {} : { cols: Math.max(20, Math.min(400, Math.floor(cols))) }),
+								...(rows === undefined ? {} : { rows: Math.max(5, Math.min(200, Math.floor(rows))) }),
+							},
+							machine,
+						).pipe(Effect.provideService(SqlClient.SqlClient, sql), Effect.mapError(toHostFailure));
+						if (clientCount > 0) {
+							yield* callBridge("terminal.sync", { terminalId: restarted.id }).pipe(Effect.ignore);
+						}
+						return { ok: true, machineId, terminal: restarted };
+					}
+
+					case "terminal.close": {
+						const rawId = asString(args.terminalId)?.trim();
+						if (rawId === undefined || rawId === "") {
+							return { ok: false, why: "failed", detail: "terminal.close requires terminalId." };
+						}
+						const requestedMachine = asString(args.machineId);
+						const pinError = checkMachinePin(caller.machineId, requestedMachine, "terminal.close");
+						if (pinError !== null) return pinError;
+						const denied = yield* checkMutationAllowed(caller, undefined, "terminal.close");
+						if (denied !== null) return denied;
+						const machineId = requestedMachine ?? caller.machineId ?? LOCAL_SERVER;
+						const terminalId = TerminalID.make(rawId);
+						const machine = clientForMachine(machineId);
+						yield* Terminal.close({ machineId, terminalId }, machine).pipe(
+							Effect.provideService(SqlClient.SqlClient, sql),
+							Effect.mapError(toHostFailure),
+						);
+						if (clientCount > 0) {
+							yield* callBridge("terminal.sync", {}).pipe(Effect.ignore);
+						}
+						return { ok: true, machineId, terminalId, closed: true };
+					}
+
 					default:
 						return undefined;
 				}
@@ -2776,9 +3315,9 @@ export const layer = Layer.effect(
 									tools: {},
 									resources: {},
 								},
-								serverInfo: { name: "codework-ui", version: "1.0.0" },
+								serverInfo: { name: "codework-desktop", version: "1.0.0" },
 								instructions:
-									"CodeWork Desktop UI MCP server. Use desktop://* resources (desktop://self, desktop://commands, desktop://workspace, desktop://pane/focused, desktop://controls, desktop://prefs) to inspect workspace state and handoff identity, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
+									"CodeWork Desktop Control MCP server. Use desktop://* resources (desktop://self, desktop://commands, desktop://workspace, desktop://pane/focused, desktop://controls, desktop://prefs) to inspect workspace state and handoff identity, and single-word verbs (input, pick, confirm, notify, open, command, status, snapshot, query, act, prefs) to interact with the human and desktop shell.",
 							},
 						} satisfies JsonRpcResponse;
 					}
@@ -3053,7 +3592,7 @@ export const layer = Layer.effect(
 						if (isUnservedBridge(cause)) {
 							return setBridgeState(machineId, {
 								state: "offline",
-								error: "Host CLI does not support Desktop Connect yet. Update codework on this machine.",
+								error: "Host CLI does not support Desktop Control yet. Update codework on this machine.",
 							}).pipe(Effect.andThen(Effect.sleep("1 minute")));
 						}
 						return setBridgeState(machineId, { state: "offline" }).pipe(Effect.andThen(Effect.sleep("1 second")));

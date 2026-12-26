@@ -15,7 +15,13 @@
 		"worktree.list",
 		"worktree.create",
 		"worktree.remove",
-		"worktree.refresh"
+		"worktree.refresh",
+		"terminal.list",
+		"terminal.create",
+		"terminal.write",
+		"terminal.read",
+		"terminal.restart",
+		"terminal.close"
 	],
 	"selfA0": {
 		"sessionId": "<ses 1>",

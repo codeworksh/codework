@@ -7,7 +7,7 @@ export interface DesktopConnectConfig {
 }
 
 export const DEFAULT_CONNECT_CONFIG: DesktopConnectConfig = {
-	enabled: false,
+	enabled: true,
 	httpEnabled: false,
 	machines: {},
 };
@@ -39,7 +39,7 @@ export const isMachineEligible = (row: ConnectMachineRow): boolean => {
 
 /**
  * Whether a machine's reverse MCP bridge is opted in (ignoring master switch).
- * `This Machine` defaults ON when Desktop Connect is enabled; every remote machine defaults OFF.
+ * `This Machine` defaults ON when Desktop Control is enabled; every remote machine defaults OFF.
  */
 export const isMachineOptedIn = (config: DesktopConnectConfig, machineId: string): boolean => {
 	const explicit = config.machines[machineId];
@@ -178,8 +178,9 @@ export const extractUriPinTarget = (
 export const decodeConnectConfig = (raw: unknown): DesktopConnectConfig => {
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_CONNECT_CONFIG;
 	const record = raw as Record<string, unknown>;
-	const enabled = typeof record.enabled === "boolean" ? record.enabled : false;
-	const httpEnabled = typeof record.httpEnabled === "boolean" ? record.httpEnabled : false;
+	const enabled = typeof record.enabled === "boolean" ? record.enabled : DEFAULT_CONNECT_CONFIG.enabled;
+	const httpEnabled =
+		typeof record.httpEnabled === "boolean" ? record.httpEnabled : DEFAULT_CONNECT_CONFIG.httpEnabled;
 	const machines: Record<string, boolean> = {};
 	if (typeof record.machines === "object" && record.machines !== null && !Array.isArray(record.machines)) {
 		for (const [key, val] of Object.entries(record.machines as Record<string, unknown>)) {

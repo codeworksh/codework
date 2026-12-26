@@ -224,12 +224,12 @@ async function openSettingsConnect(): Promise<void> {
 	})()`);
 	await waitFor("Settings screen", () => evalJs<boolean>(`!!document.querySelector('[data-slot="settings-screen"]')`));
 	evalJs(`(() => {
-		const btn = [...document.querySelectorAll('[data-slot="settings-screen"] nav button')].find(b => b.textContent?.includes('Desktop Connect'));
+		const btn = [...document.querySelectorAll('[data-slot="settings-screen"] nav button')].find(b => b.textContent?.includes('Desktop Control'));
 		if (btn) btn.click();
 	})()`);
-	await waitFor("Desktop Connect section", () =>
+	await waitFor("Desktop Control section", () =>
 		evalJs<boolean>(
-			`(document.querySelector('[data-slot="settings-screen"] main')?.innerText ?? '').includes('Enable Desktop Connect')`,
+			`(document.querySelector('[data-slot="settings-screen"] main')?.innerText ?? '').includes('Enable Desktop Control')`,
 		),
 	);
 }
@@ -263,11 +263,11 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 		const coveredResources = new Set<string>();
 		const artifact: Record<string, unknown> = {};
 
-		// 1. Settings > Application > Desktop Connect opt-in toggles, Host RPC bridge, Loopback HTTP auth/rotation, secret redaction.
+		// 1. Settings > Application > Desktop Control toggles, Host RPC bridge, Loopback HTTP auth/rotation, secret redaction.
 		await openSettingsConnect();
 		const initialSwitch = await waitFor("switch ready", () =>
 			evalJs<{ readonly checked: boolean; readonly disabled: boolean } | null>(`(() => {
-				const sw = document.querySelector('[aria-label="Enable Desktop Connect"]');
+				const sw = document.querySelector('[aria-label="Enable Desktop Control"]');
 				if (!sw) return null;
 				const disabled = sw.disabled === true || sw.getAttribute('aria-disabled') === 'true';
 				if (disabled) return null;
@@ -276,7 +276,7 @@ describe.skipIf(!hasLiveElectron)("Desktop UI-as-MCP live interaction graph", ()
 		);
 		expect(initialSwitch.checked).toBe(false);
 
-		evalJs(`document.querySelector('[aria-label="Enable Desktop Connect"]')?.click()`);
+		evalJs(`document.querySelector('[aria-label="Enable Desktop Control"]')?.click()`);
 		await waitFor("This Machine Host RPC bridge connected", async () => {
 			const next = await callAppRpc<{
 				readonly enabled: boolean;

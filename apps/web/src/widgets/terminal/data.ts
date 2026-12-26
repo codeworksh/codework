@@ -27,6 +27,12 @@ export const terminalTargetAtom = Atom.family((_key: string) =>
 /** Monotonic signal incremented by `terminal.focus` / shortcut so the mounted Terminal pane focuses its input. */
 export const terminalFocusAtom = Atom.make(0).pipe(Atom.keepAlive);
 
+/** Monotonic signal bumped when external/agent actions create, restart, or close a terminal so the mounted UI syncs immediately. */
+export const terminalSyncAtom = Atom.make<{
+	readonly seq: number;
+	readonly terminalId?: TerminalID | undefined;
+}>({ seq: 0 }).pipe(Atom.keepAlive);
+
 /** Cached capability probe per `machineId\0spaceId` (never wakes a stopped sandbox). */
 export const terminalCapabilityAtom = Atom.family((_key: string) =>
 	Atom.make<TerminalCapability | undefined>(undefined).pipe(Atom.setIdleTTL("30 seconds")),
