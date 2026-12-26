@@ -6,6 +6,35 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.12.1] - 2026-12-26
+
+### Added
+
+- Added interactive terminal control commands (`terminal.list`, `terminal.create`, `terminal.write`, `terminal.read`, `terminal.restart`, `terminal.close`) to **Desktop Control** (`mcp__desktop__*`) with capability gating, sandbox wake, read-only member refusal, machine pinning, and instant Terminal dock tab sync.
+- Added the `terminal.read` app-server RPC backed by host `libghostty-vt` plain-text output.
+
+### Changed
+
+- Renamed **Desktop Connect** to **Desktop Control** across Settings, Command Palette, machine status rows, and docs, enabled Desktop Control by default on fresh installs for This Machine (while keeping remote machines and loopback HTTP off by default), renamed the MCP server to `desktop` (`codework-desktop`), normalized `files.quickOpen` to `files.quick-open`, simplified remote machine descriptions, lowercased `Local codework server on this computer`, and updated message expand/collapse buttons to `"See More"` / `"See Less"`.
+
+## [@codeworksh/cli@0.16.1] - 2026-12-26
+
+### Added
+
+- Wired the `terminal.read` Host RPC handler to return rendered plain-text terminal output from the host VT buffer.
+
+## [@codeworksh/harness@0.16.1] - 2026-12-26
+
+### Added
+
+- Added `TerminalManager.read` using `libghostty-vt` plain-text formatting (`unwrap`, `trim`), host-side `tailLines`/`maxChars` slicing, and pure-Effect in-memory `waitMs`/`idleMs` output settling.
+
+## [@codeworksh/schema@0.7.1] - 2026-12-26
+
+### Added
+
+- Added `TerminalReadResult` and the `terminal.read` Host RPC schema in `@codeworksh/schema/terminal` and `@codeworksh/schema/host`.
+
 ## [@codeworksh/desktop@0.12.0] - 2026-12-26
 
 ### Added
