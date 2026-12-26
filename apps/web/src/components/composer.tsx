@@ -15,6 +15,7 @@ import {
 	type TokenInsert,
 	TriggerMenu,
 	TriggerMenuContent,
+	TriggerMenuEmpty,
 	TriggerMenuItem,
 	TriggerMenuList,
 	type TriggerDefinition,
@@ -34,6 +35,18 @@ import {
 } from "react";
 
 import { cn } from "@/lib/utils";
+import { fileMentionLabel } from "./draft";
+import { FileEntryGlyph } from "./file-glyph";
+import {
+	type ComposerFileMatch,
+	type ComposerFileTarget,
+	decodeFileMentionDragPayload,
+	FILE_MENTION_DRAG_MIME,
+	FileMentionBadge,
+	hasFileMentionDrag,
+	splitRelativePath,
+	useComposerFileSearch,
+} from "./file-mention";
 import { filterSkills, type SkillOption } from "./skill";
 
 /** How a send was asked for: `alternate` is Mod+Enter, which a caller may give its own meaning. */
@@ -55,8 +68,9 @@ const normalizeDraft = (text: string) => (text.trim() === "" ? "" : text.replace
 
 /**
  * The prompt card: an inline token editor that grows with its text, a full-width command rail
- * triggered by `$` when skills are available, actions at its bottom right, and an optional tray
- * tucked under it. Enter sends, Shift+Enter breaks the line, Mod+Enter sends with `alternate`.
+ * triggered by `$` for skills and `@` for workspace files/folders, actions at its bottom right,
+ * and an optional tray tucked under it. Enter sends, Shift+Enter breaks the line, Mod+Enter sends
+ * with `alternate`.
  */
 export function Composer({
 	value,
@@ -64,6 +78,8 @@ export function Composer({
 	onSubmit,
 	placeholder,
 	skills = emptySkills,
+	filesTarget,
+	onOpenFile,
 	autoFocus,
 	compact = false,
 	controls,
@@ -79,6 +95,9 @@ export function Composer({
 	readonly onSubmit: (submit: Submit) => void;
 	readonly placeholder: string;
 	readonly skills?: ReadonlyArray<SkillOption>;
+	readonly filesTarget?: ComposerFileTarget | undefined;
+	/** Called when the user clicks an inline file/folder mention chip inside the editor. */
+	readonly onOpenFile?: ((path: string, kind: "file" | "directory") => void) | undefined;
 	readonly autoFocus?: boolean;
 	/** One line that grows with its text, for a composer sharing a frame with what it talks to. */
 	readonly compact?: boolean;
@@ -96,9 +115,19 @@ export function Composer({
 	const [menuController] = useState(createTriggerMenuController);
 	const [formEl, setFormEl] = useState<HTMLFormElement | null>(null);
 	const [initialValue] = useState<TokenInputValue>(() => fromText(normalizeDraft(value)));
+	const [activeTrigger, setActiveTrigger] = useState<"$" | "@" | null>(null);
 	const [query, setQuery] = useState("");
+	const [dragActive, setDragActive] = useState(false);
 	const lastTextRef = useRef(value);
 	const lastSelectionRef = useRef<{ readonly start: number; readonly end: number } | null>(null);
+
+	// Escape can cancel a drag without firing dragleave; clear highlight on window dragend.
+	useEffect(() => {
+		if (!dragActive) return;
+		const onDragEnd = () => setDragActive(false);
+		window.addEventListener("dragend", onDragEnd);
+		return () => window.removeEventListener("dragend", onDragEnd);
+	}, [dragActive]);
 
 	useEffect(
 		() =>
@@ -109,8 +138,8 @@ export function Composer({
 		[controller],
 	);
 
-	useImperativeHandle(inputRef, () => {
-		const focusAfterToken = (id: string | undefined) => {
+	const focusAfterToken = useCallback(
+		(id: string | undefined) => {
 			const el = controller.editor.element;
 			const host = el && id !== undefined ? el.querySelector(`[data-token-id="${CSS.escape(id)}"]`) : null;
 			if (!el || host?.nextSibling?.nodeType !== Node.TEXT_NODE) {
@@ -123,49 +152,60 @@ export function Composer({
 			let offset = data.startsWith("\u200B") ? 1 : 0;
 			if (data[offset] === " ") offset += 1;
 			el.ownerDocument.getSelection()?.setBaseAndExtent(textNode, offset, textNode, offset);
-		};
-		return {
+		},
+		[controller],
+	);
+
+	const insertToken = useCallback(
+		(token: TokenInsert) => {
+			const el = controller.editor.element;
+			const alreadyFocused = el != null && el.ownerDocument.activeElement === el;
+			const current = controller.getValue();
+			const flat = current.map((segment) => (typeof segment === "string" ? segment : "\uFFFC")).join("");
+			const docLen = flat.length;
+			const rawRange = (alreadyFocused ? controller.editor.selection() : null) ?? lastSelectionRef.current;
+			const range =
+				rawRange === null
+					? { start: docLen, end: docLen }
+					: {
+							start: Math.max(0, Math.min(rawRange.start, docLen)),
+							end: Math.max(0, Math.min(rawRange.end, docLen)),
+						};
+			const charBefore = range.start > 0 ? flat[range.start - 1] : undefined;
+			const charAfter = range.end < docLen ? flat[range.end] : undefined;
+			const needsLeadingSpace = charBefore !== undefined && !/\s/.test(charBefore);
+			const needsTrailingSpace = charAfter === undefined || !/\s/.test(charAfter);
+			const prevIds = new Set(current.flatMap((segment) => (typeof segment === "string" ? [] : [segment.id])));
+			const content: TokenInsert | TokenInputValue = needsLeadingSpace
+				? [" ", token, ...(needsTrailingSpace ? [" "] : [])]
+				: token;
+			controller.insert(content, { at: range });
+			const caret = range.start + (needsLeadingSpace ? 1 : 0) + 1 + (needsTrailingSpace ? 1 : 0);
+			lastSelectionRef.current = { start: caret, end: caret };
+			if (alreadyFocused || el == null) return;
+			const next = controller.getValue();
+			const idx = next.findIndex((segment) => typeof segment !== "string" && !prevIds.has(segment.id));
+			const atEnd =
+				idx === -1 || idx === next.length - 1 || (idx === next.length - 2 && next[next.length - 1] === " ");
+			if (atEnd) {
+				controller.focus({ at: "end" });
+				return;
+			}
+			const inserted = next[idx];
+			focusAfterToken(typeof inserted === "object" ? inserted.id : undefined);
+		},
+		[controller, focusAfterToken],
+	);
+
+	useImperativeHandle(
+		inputRef,
+		() => ({
 			focus: () => controller.focus({ at: "end" }),
 			focusAfterToken,
-			insertToken: (token) => {
-				const el = controller.editor.element;
-				const alreadyFocused = el != null && el.ownerDocument.activeElement === el;
-				const current = controller.getValue();
-				const flat = current.map((segment) => (typeof segment === "string" ? segment : "\uFFFC")).join("");
-				const docLen = flat.length;
-				const rawRange = (alreadyFocused ? controller.editor.selection() : null) ?? lastSelectionRef.current;
-				const range =
-					rawRange === null
-						? { start: docLen, end: docLen }
-						: {
-								start: Math.max(0, Math.min(rawRange.start, docLen)),
-								end: Math.max(0, Math.min(rawRange.end, docLen)),
-							};
-				const charBefore = range.start > 0 ? flat[range.start - 1] : undefined;
-				const charAfter = range.end < docLen ? flat[range.end] : undefined;
-				const needsLeadingSpace = charBefore !== undefined && !/\s/.test(charBefore);
-				const needsTrailingSpace = charAfter === undefined || !/\s/.test(charAfter);
-				const prevIds = new Set(current.flatMap((segment) => (typeof segment === "string" ? [] : [segment.id])));
-				const content: TokenInsert | TokenInputValue = needsLeadingSpace
-					? [" ", token, ...(needsTrailingSpace ? [" "] : [])]
-					: token;
-				controller.insert(content, { at: range });
-				const caret = range.start + (needsLeadingSpace ? 1 : 0) + 1 + (needsTrailingSpace ? 1 : 0);
-				lastSelectionRef.current = { start: caret, end: caret };
-				if (alreadyFocused || el == null) return;
-				const next = controller.getValue();
-				const idx = next.findIndex((segment) => typeof segment !== "string" && !prevIds.has(segment.id));
-				const atEnd =
-					idx === -1 || idx === next.length - 1 || (idx === next.length - 2 && next[next.length - 1] === " ");
-				if (atEnd) {
-					controller.focus({ at: "end" });
-					return;
-				}
-				const inserted = next[idx];
-				focusAfterToken(typeof inserted === "object" ? inserted.id : undefined);
-			},
-		};
-	}, [controller]);
+			insertToken,
+		}),
+		[controller, focusAfterToken, insertToken],
+	);
 
 	useEffect(() => {
 		if (autoFocus) controller.focus({ at: "end" });
@@ -188,12 +228,44 @@ export function Composer({
 		return set;
 	}, [skills]);
 
-	const filtered = useMemo(() => filterSkills(skills, query), [skills, query]);
-
-	const triggers = useMemo<TriggerDefinition<string>[]>(
-		() => (skills.length === 0 ? [] : [{ char: "$", type: "skill", boundary: "word", filter: () => true }]),
-		[skills.length],
+	const filteredSkills = useMemo(
+		() => (activeTrigger === "$" ? filterSkills(skills, query) : skills),
+		[activeTrigger, skills, query],
 	);
+	const fileSearch = useComposerFileSearch(filesTarget, activeTrigger === "@", query);
+
+	const hasFilesTarget = filesTarget !== undefined;
+	const triggers = useMemo<TriggerDefinition<string>[]>(() => {
+		const list: TriggerDefinition<string>[] = [];
+		if (skills.length > 0) {
+			list.push({ char: "$", type: "skill", boundary: "word", filter: () => true });
+		}
+		if (hasFilesTarget) {
+			list.push({
+				char: "@",
+				type: "file",
+				boundary: "word",
+				pattern: /[^\s]/u,
+				maxLength: 200,
+				filter: () => true,
+				insert: (item) => {
+					const raw = String(item.value);
+					const isDir = raw.startsWith("directory:");
+					const path = isDir
+						? raw.slice("directory:".length)
+						: raw.startsWith("file:")
+							? raw.slice("file:".length)
+							: raw;
+					return {
+						type: isDir ? "directory" : "file",
+						value: path,
+						label: fileMentionLabel(path),
+					};
+				},
+			});
+		}
+		return list;
+	}, [skills.length, hasFilesTarget]);
 
 	const handleValueChange = useCallback(
 		(next: TokenInputValue) => {
@@ -209,6 +281,24 @@ export function Composer({
 		(token: Token) => {
 			const custom = renderCustomToken?.(token);
 			if (custom !== undefined) return custom;
+			if (token.type === "file" || token.type === "directory") {
+				return (
+					<TokenInputToken
+						variant="inline"
+						title={token.value}
+						data-file-mention={token.value}
+						className="text-info-foreground"
+					>
+						<FileMentionBadge
+							path={token.value}
+							entryKind={token.type}
+							label={token.label}
+							onOpen={onOpenFile}
+							inEditor
+						/>
+					</TokenInputToken>
+				);
+			}
 			const hidden = token.type === "skill" && hiddenSkills.has(token.value);
 			return (
 				<TokenInputToken {...(hidden ? { className: "border-dashed text-muted-foreground" } : {})}>
@@ -220,7 +310,7 @@ export function Composer({
 				</TokenInputToken>
 			);
 		},
-		[hiddenSkills, renderCustomToken],
+		[hiddenSkills, onOpenFile, renderCustomToken],
 	);
 
 	const renderSkillItem = (skill: SkillOption) => (
@@ -237,114 +327,221 @@ export function Composer({
 		</TriggerMenuItem>
 	);
 
+	const renderFileItem = (match: ComposerFileMatch) => {
+		const { base, dir } = splitRelativePath(match.path);
+		const itemValue = `${match.kind}:${match.path}`;
+		return (
+			<TriggerMenuItem key={itemValue} value={itemValue} label={base} className="gap-2 px-2.5">
+				<FileEntryGlyph path={match.path} kind={match.kind} />
+				<span className="max-w-[45%] shrink-0 truncate font-sans text-xs font-medium text-foreground">{base}</span>
+				{dir !== "" && (
+					<span
+						dir="ltr"
+						title={match.path}
+						className="min-w-0 flex-1 truncate text-left font-mono text-xs text-muted-foreground"
+					>
+						{dir}
+					</span>
+				)}
+			</TriggerMenuItem>
+		);
+	};
+
+	const liveTrigger = menuController.getMatch()?.trigger;
+	const currentTrigger = activeTrigger ?? (liveTrigger === "@" ? "@" : liveTrigger === "$" ? "$" : null);
+	const isFileMenu = currentTrigger === "@";
+	const isSkillMenu = currentTrigger === "$";
+
 	return (
 		<div className="w-full">
 			<form
 				ref={setFormEl}
+				data-file-drop-active={dragActive ? "true" : undefined}
 				className={cn(
 					"composer-surface relative z-10 flex flex-col rounded-xl shadow-(--cw-composer-shadow)",
 					className,
 				)}
+				onDragEnterCapture={(event) => {
+					if (!hasFileMentionDrag(event.dataTransfer)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					setDragActive(true);
+				}}
+				onDragOverCapture={(event) => {
+					if (!hasFileMentionDrag(event.dataTransfer)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					event.dataTransfer.dropEffect = "move";
+					if (!dragActive) setDragActive(true);
+				}}
+				onDragLeaveCapture={(event) => {
+					if (!hasFileMentionDrag(event.dataTransfer)) return;
+					event.stopPropagation();
+					const nextTarget = event.relatedTarget;
+					if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+					setDragActive(false);
+				}}
+				onDropCapture={(event) => {
+					if (!hasFileMentionDrag(event.dataTransfer)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					event.nativeEvent.stopPropagation();
+					setDragActive(false);
+					const items = decodeFileMentionDragPayload(event.dataTransfer.getData(FILE_MENTION_DRAG_MIME));
+					for (const item of items) {
+						insertToken({
+							type: item.kind,
+							value: item.path,
+							label: fileMentionLabel(item.path),
+						});
+					}
+				}}
 				onSubmit={(event) => {
 					event.preventDefault();
 					onSubmit({ alternate: false });
 				}}
 			>
-				<div className={compact ? "px-3 pt-2.5 pb-1" : "px-3 pt-3.5 pb-1.5"}>
-					<TokenInput
-						controller={controller}
-						defaultValue={initialValue}
-						onValueChange={handleValueChange}
-						onSubmit={() => {
-							if (!menuController.isOpen()) onSubmit({ alternate: false });
-						}}
-						submitShortcut="enter"
-						tokenDeletion="whole"
-						copy="label"
-						renderToken={renderToken}
-					>
-						<TriggerMenu
-							controller={menuController}
-							triggers={triggers}
-							autoHighlight
-							loop
-							onQueryChange={(nextQuery) => setQuery(nextQuery)}
-							onOpenChange={(open) => {
-								if (!open) setQuery("");
+				<div
+					className={cn(
+						"flex flex-col rounded-[inherit] motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200",
+						dragActive && "bg-accent/45 ring-1 ring-inset ring-primary/70",
+					)}
+				>
+					<div className={compact ? "px-3 pt-2.5 pb-1" : "px-3 pt-3.5 pb-1.5"}>
+						<TokenInput
+							controller={controller}
+							defaultValue={initialValue}
+							onValueChange={handleValueChange}
+							onSubmit={() => {
+								if (!menuController.isOpen()) onSubmit({ alternate: false });
 							}}
+							submitShortcut="enter"
+							tokenDeletion="whole"
+							copy="label"
+							renderToken={renderToken}
 						>
-							<TokenInputEditor
-								placeholder={placeholder}
-								aria-label="Prompt"
-								onKeyDown={(event) => {
-									if (
-										event.key === "Escape" &&
-										!event.defaultPrevented &&
-										!menuController.isOpen() &&
-										onEscape !== undefined
-									) {
-										event.preventDefault();
-										event.stopPropagation();
-										onEscape();
-										return;
-									}
-									// TokenInput only triggers onSubmit for unmodified Enter when submitShortcut="enter".
-									const mod = isMac ? event.metaKey : event.ctrlKey;
-									if (
-										event.key === "Enter" &&
-										mod &&
-										!event.shiftKey &&
-										!event.nativeEvent.isComposing &&
-										!menuController.isOpen()
-									) {
-										event.preventDefault();
-										onSubmit({ alternate: true });
+							<TriggerMenu
+								controller={menuController}
+								triggers={triggers}
+								status={isFileMenu && fileSearch.loading ? "loading" : "idle"}
+								autoHighlight
+								loop
+								onQueryChange={(nextQuery, details) => {
+									setQuery(nextQuery);
+									if (details.trigger === "@" || details.trigger === "$") {
+										setActiveTrigger(details.trigger);
 									}
 								}}
-								className={cn(
-									"max-h-40 overflow-y-auto leading-5.5 text-ink data-empty:before:text-ink-muted",
-									compact ? "min-h-5.5" : "min-h-11",
-								)}
-							/>
-							{skills.length > 0 && (
-								<TriggerMenuContent
-									anchor={formEl}
-									side="top"
-									align="start"
-									sideOffset={6}
-									className="w-(--anchor-width)"
-								>
-									<TriggerMenuList aria-label="Skills" className="max-h-64 p-1.5">
-										{filtered.map(renderSkillItem)}
-									</TriggerMenuList>
-									<div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-1.5 text-3xs text-muted-foreground">
-										<div className="flex items-center gap-3">
-											<span className="inline-flex items-center gap-1">
-												<KbdGroup className="gap-0.5">
-													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↑</Kbd>
-													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↓</Kbd>
-												</KbdGroup>
-												Navigate
-											</span>
-											<span className="inline-flex items-center gap-1">
-												<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↵</Kbd>
-												Insert
-											</span>
-											<span className="inline-flex items-center gap-1">
-												<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">Esc</Kbd>
-												Close
+								onOpenChange={(open, details) => {
+									if (open) {
+										if (details.trigger === "@" || details.trigger === "$") {
+											setActiveTrigger(details.trigger);
+										}
+									} else {
+										setActiveTrigger(null);
+										setQuery("");
+									}
+								}}
+							>
+								<TokenInputEditor
+									placeholder={placeholder}
+									aria-label="Prompt"
+									onKeyDown={(event) => {
+										if (
+											event.key === "Escape" &&
+											!event.defaultPrevented &&
+											!menuController.isOpen() &&
+											onEscape !== undefined
+										) {
+											event.preventDefault();
+											event.stopPropagation();
+											onEscape();
+											return;
+										}
+										// TokenInput only triggers onSubmit for unmodified Enter when submitShortcut="enter".
+										const mod = isMac ? event.metaKey : event.ctrlKey;
+										if (
+											event.key === "Enter" &&
+											mod &&
+											!event.shiftKey &&
+											!event.nativeEvent.isComposing &&
+											!menuController.isOpen()
+										) {
+											event.preventDefault();
+											onSubmit({ alternate: true });
+										}
+									}}
+									className={cn(
+										"max-h-40 overflow-y-auto leading-5.5 text-ink data-empty:before:text-ink-muted",
+										compact ? "min-h-5.5" : "min-h-11",
+									)}
+								/>
+								{triggers.length > 0 && (
+									<TriggerMenuContent
+										anchor={formEl}
+										side="top"
+										align="start"
+										sideOffset={6}
+										className="w-(--anchor-width)"
+									>
+										<TriggerMenuList
+											aria-label={isFileMenu ? "Files and folders" : "Skills"}
+											className="max-h-64 p-1.5 empty:hidden"
+										>
+											{isFileMenu
+												? fileSearch.matches.map(renderFileItem)
+												: isSkillMenu
+													? filteredSkills.map(renderSkillItem)
+													: null}
+										</TriggerMenuList>
+										{isFileMenu && (
+											<TriggerMenuEmpty className="px-3 py-3 text-left text-xs text-muted-foreground empty:hidden">
+												{(state) => {
+													if (fileSearch.matches.length > 0) return null;
+													if (fileSearch.error !== null) {
+														return <span className="text-destructive">{fileSearch.error}</span>;
+													}
+													if (state.loading || fileSearch.loading) return "Searching workspace files…";
+													if (state.empty) return "No matching files or folders.";
+													return null;
+												}}
+											</TriggerMenuEmpty>
+										)}
+										<div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-3 py-1.5 text-3xs text-muted-foreground">
+											<div className="flex items-center gap-3">
+												<span className="inline-flex items-center gap-1">
+													<KbdGroup className="gap-0.5">
+														<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↑</Kbd>
+														<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↓</Kbd>
+													</KbdGroup>
+													Navigate
+												</span>
+												<span className="inline-flex items-center gap-1">
+													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">↵</Kbd>
+													Insert
+												</span>
+												<span className="inline-flex items-center gap-1">
+													<Kbd className="h-4 min-w-4 bg-frame-top text-3xs">Esc</Kbd>
+													Close
+												</span>
+											</div>
+											<span className="tabular-nums">
+												{isFileMenu
+													? fileSearch.loading && fileSearch.matches.length === 0
+														? "Searching…"
+														: `${fileSearch.matches.length}${fileSearch.partial ? "+" : ""} matching`
+													: `${filteredSkills.length} matching`}
 											</span>
 										</div>
-										<span className="tabular-nums">{filtered.length} matching</span>
-									</div>
-								</TriggerMenuContent>
-							)}
-						</TriggerMenu>
-					</TokenInput>
-				</div>
-				<div className="flex items-center gap-2 px-3 pb-3">
-					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-2xs text-ink">{controls}</div>
-					<div className="flex shrink-0 items-center gap-1">{actions}</div>
+									</TriggerMenuContent>
+								)}
+							</TriggerMenu>
+						</TokenInput>
+					</div>
+					<div className="flex items-center gap-2 px-3 pb-3">
+						<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-2xs text-ink">{controls}</div>
+						<div className="flex shrink-0 items-center gap-1">{actions}</div>
+					</div>
 				</div>
 			</form>
 			{tray !== undefined && (

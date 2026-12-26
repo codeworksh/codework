@@ -31,12 +31,36 @@ export const filesTargetAtom = Atom.family((_key: string) =>
 /** Monotonic signal incremented by `files.quick-open` (`Mod+P`) so the mounted Files pane focuses its search bar. */
 export const filesFocusSearchAtom = Atom.make(0).pipe(Atom.keepAlive);
 
-/** Cross-widget file open signal (e.g. Cmd+Click on a file path inside the Terminal widget). */
+/** Cross-widget file open signal (e.g. Cmd+Click in Terminal, or clicking an `@file` mention chip). */
 export const filesOpenPathAtom = Atom.make<{
 	readonly seq: number;
 	readonly spaceKey: string;
+	readonly paneId?: string | undefined;
 	readonly path: string;
+	readonly kind?: "file" | "directory" | undefined;
 } | null>(null).pipe(Atom.keepAlive);
+
+let openFileSeq = 0;
+
+/** Requests the Files widget for `spaceKey` (and `paneId` when known) to open `path`. */
+export function requestOpenFile(
+	registry: AtomRegistry.AtomRegistry,
+	target: {
+		readonly spaceKey: string;
+		readonly paneId?: string | undefined;
+		readonly path: string;
+		readonly kind?: "file" | "directory" | undefined;
+	},
+): void {
+	openFileSeq += 1;
+	registry.set(filesOpenPathAtom, {
+		seq: openFileSeq,
+		spaceKey: target.spaceKey,
+		...(target.paneId === undefined ? {} : { paneId: target.paneId }),
+		path: target.path,
+		...(target.kind === undefined ? {} : { kind: target.kind }),
+	});
+}
 
 export type FilesCallOutcome<A> =
 	| { readonly ok: true; readonly data: A }

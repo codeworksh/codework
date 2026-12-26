@@ -2,7 +2,7 @@ import { useBus, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/vi
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { ChevronDown, Folder, GitFork, Plus, X } from "lucide-react";
 import { Option, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
 	useDismissibleNotice,
 } from "@/components/banner";
 import { Composer, ComposerSubmit } from "@/components/composer";
+import type { ComposerFileTarget } from "@/components/file-mention";
 import { headerTrigger, MachinePicker, useStartMachine } from "@/components/machine";
 import { ModelPicker, ThinkingPicker, useAvailableModel, useChoice, useModelsNotice } from "@/components/model";
 import { extractPrompt, isDraftEmpty, useSpaceSkills } from "@/components/skill";
@@ -22,7 +23,7 @@ import { machineAtom, type Place, placeAtom, placeLabel } from "../landing/place
 import { sessionAddress } from "../widgets/session/address";
 import { useSent } from "../widgets/session/display";
 import { handoffs } from "../widgets/session/handoff";
-import { projectsAtom } from "../widgets/session/projects";
+import { projectsAtom, spacesAtom } from "../widgets/session/projects";
 import { Json, type Place as Where, topics } from "../widgets/session/schema";
 import { cloneBlock, useClone, useCloneNotice } from "./clones";
 import { useAddProject } from "./palette";
@@ -30,6 +31,7 @@ import { type ShellController } from "./store";
 
 const encodeCreate = Schema.encodeSync(Json.Create);
 const decodeCreated = Schema.decodeUnknownOption(Json.Created);
+const emptyProjectSpacesAtom = Atom.make(AsyncResult.initial<ReadonlyArray<never>, never>());
 
 const isDirtyCheckoutConflict = (message: string) =>
 	/would be overwritten by checkout|local changes to the following files|commit your changes or stash/i.test(message);
@@ -128,6 +130,29 @@ export function NewTabView({
 		setError(undefined);
 	}, [hostDir, machineId]);
 	const skills = useSpaceSkills(place.kind === "folder" ? place.machineId : undefined, projectId);
+	const projectSpacesAtom = useMemo(
+		() =>
+			place.kind === "folder" && projectId !== undefined
+				? spacesAtom(`${place.machineId}/${projectId}`)
+				: emptyProjectSpacesAtom,
+		[place, projectId],
+	);
+	const projectSpacesResult = useAtomValue(projectSpacesAtom);
+	const filesTarget = useMemo<ComposerFileTarget | undefined>(() => {
+		if (place.kind !== "folder" || !AsyncResult.isSuccess(projectSpacesResult)) return undefined;
+		const spaces = projectSpacesResult.value;
+		if (spaces.length === 0) return undefined;
+		const wantedDir = worktree.mode === "worktree" ? (worktree.existingDirectory ?? place.path) : place.path;
+		const space =
+			spaces.find((s) => s.location === wantedDir) ?? spaces.find((s) => s.kind === "primary") ?? spaces[0];
+		if (space === undefined) return undefined;
+		return {
+			machineId: place.machineId,
+			spaceId: space.id,
+			directory: space.location,
+			spaceRoot: space.location,
+		};
+	}, [place, projectSpacesResult, worktree]);
 	const model = useAvailableModel(hostDir, choice.model, machineId);
 	const notice = useDismissibleNotice(`models:${machineId}:${hostDir}`, useModelsNotice(hostDir, machineId));
 	const cloneNotice = useDismissibleNotice(`clone:${machineId}:${hostDir}`, useCloneNotice(hostDir, machineId));
@@ -295,6 +320,7 @@ export function NewTabView({
 						value={query}
 						onChange={setQuery}
 						skills={skills}
+						filesTarget={filesTarget}
 						onSubmit={() => void send()}
 						placeholder="Ask anything, @ files, $ skills, / commands"
 						controls={

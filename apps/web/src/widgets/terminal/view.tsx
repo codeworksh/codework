@@ -8,7 +8,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { cn } from "../../lib/utils";
 import { DRAFT_SYNC_EVENT } from "../../shell/uimcp";
 import { resolvedThemeAtom, skinAtom } from "../../theme";
-import { filesOpenPathAtom } from "../files/data";
+import { requestOpenFile } from "../files/data";
 import { joinPosix } from "../files/navigation";
 import { threadKey } from "../session/schema";
 import {
@@ -39,7 +39,6 @@ const bannerText = "flex min-w-0 flex-[1_1_12rem] items-center gap-2 text-pretty
 const bannerActions = "ms-auto flex shrink-0 items-center gap-2";
 
 const MAX_SPLIT_PANES = 4;
-let openFileSeq = 0;
 
 export function Terminal({ paneId }: ViewRenderProps) {
 	const mounted = useMountedSession();
@@ -405,10 +404,9 @@ export function Terminal({ paneId }: ViewRenderProps) {
 			const activeTerm = terminals.find((t) => t.id === activeId);
 			const baseCwd = activeTerm?.cwd ?? directory ?? "/";
 			const resolved = joinPosix(baseCwd, hit.target);
-			openFileSeq += 1;
-			registry.set(filesOpenPathAtom, { seq: openFileSeq, spaceKey, path: resolved });
+			requestOpenFile(registry, { spaceKey, paneId, path: resolved });
 		},
-		[activeId, directory, registry, spaceKey, terminals],
+		[activeId, directory, paneId, registry, spaceKey, terminals],
 	);
 
 	const handleSendSelectionToChat = useCallback(

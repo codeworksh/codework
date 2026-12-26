@@ -75,8 +75,9 @@ const WIDE_THRESHOLD = 480;
 
 /** Remember paths, not file contents, when moving Files between panels. */
 const rememberedNav = new Map<string, FilesNavState>();
+const handledOpenSeqByPane = new Map<string, number>();
 
-export function Files({ address }: ViewRenderProps) {
+export function Files({ address, paneId }: ViewRenderProps) {
 	const mounted = useMountedSession();
 	const target = useAtomValue(
 		filesTargetAtom(
@@ -99,6 +100,7 @@ export function Files({ address }: ViewRenderProps) {
 	return (
 		<FilesBrowser
 			key={`${machineId}/${spaceId}`}
+			paneId={paneId}
 			machineId={machineId}
 			spaceId={spaceId}
 			initialDirectory={target?.directory}
@@ -108,11 +110,13 @@ export function Files({ address }: ViewRenderProps) {
 }
 
 function FilesBrowser({
+	paneId,
 	machineId,
 	spaceId,
 	initialDirectory,
 	initialDeepLink,
 }: {
+	readonly paneId: string;
 	readonly machineId: string;
 	readonly spaceId: string;
 	readonly initialDirectory: string | undefined;
@@ -164,12 +168,6 @@ function FilesBrowser({
 	const { snapshot, load, refreshLoaded, markWoken, loadAncestorsOf, persistedExpanded, saveExpanded } =
 		useDirectoryEntries({ machineId, spaceId, rootPath: nav.rootPath, client });
 
-	useEffect(() => {
-		if (openPathSignal === null || openPathSignal.spaceKey !== spaceKey) return;
-		const resolved = normalizePosix(openPathSignal.path);
-		setNav((prev) => selectFileInNav(prev, resolved));
-		void loadAncestorsOf(resolved);
-	}, [openPathSignal, spaceKey, loadAncestorsOf]);
 	const [waking, setWaking] = useState(false);
 	const [wakeError, setWakeError] = useState<string | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
@@ -198,6 +196,21 @@ function FilesBrowser({
 	const setTreeOpen = wide ? setDrawerOpen : setOverlayOpen;
 	const currentPath = active && parentPosix(active) === nav.folderTrail ? active : nav.rootPath;
 	useViewMeta({ title: basenamePosix(currentPath) });
+
+	useEffect(() => {
+		if (openPathSignal === null || openPathSignal.spaceKey !== spaceKey) return;
+		if (openPathSignal.paneId !== undefined && openPathSignal.paneId !== paneId) return;
+		if (openPathSignal.seq <= (handledOpenSeqByPane.get(paneId) ?? 0)) return;
+		handledOpenSeqByPane.set(paneId, openPathSignal.seq);
+		const resolved = normalizePosix(openPathSignal.path);
+		if (openPathSignal.kind === "directory") {
+			setNav((prev) => commitRootJump(prev, resolved));
+			setTreeOpen(true);
+			return;
+		}
+		setNav((prev) => selectFileInNav(prev, resolved));
+		void loadAncestorsOf(resolved);
+	}, [openPathSignal, paneId, spaceKey, loadAncestorsOf, setTreeOpen]);
 
 	const lastSignal = useRef(focusSignal);
 	useLayoutEffect(() => {
@@ -406,6 +419,7 @@ function FilesBrowser({
 					<FileExplorerPane
 						rootPath={nav.rootPath}
 						spaceRoot={nav.spaceRoot}
+						sessionCwd={nav.sessionCwd}
 						selectedFile={active}
 						snapshot={snapshot}
 						status={status}
