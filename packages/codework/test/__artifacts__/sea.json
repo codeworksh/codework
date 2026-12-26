@@ -1,5 +1,6 @@
 {
 	"assets": [
+		"ghostty-vt.wasm",
 		"node_modules",
 		"worker.mjs"
 	],
@@ -44,6 +45,7 @@
 		"uint8array-extras",
 		"undici",
 		"xml-naming",
-		"yaml"
+		"yaml",
+		"zigpty"
 	]
 }
