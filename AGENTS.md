@@ -171,7 +171,6 @@ Each area has a short doc. Reading it before you change that code saves a lot of
 | RPC server, pairing and the CLI client   | [09_server.md](docs/internals/09_server.md)                                                              |
 | Relay, workspaces and machine links      | [10_relay.md](docs/internals/10_relay.md)                                                                |
 | Desktop app, app server and widgets      | [11_desktop.md](docs/internals/11_desktop.md)                                                            |
-| Telemetry                                | [12_telemetry.md](docs/internals/12_telemetry.md)                                                        |
 | Writing tests                            | [13_testing.md](docs/internals/13_testing.md)                                                            |
 | Releasing and the CLI binary             | [14_releasing.md](docs/internals/14_releasing.md)                                                        |
 | Performance budgets and rules            | [15_performance.md](docs/internals/15_performance.md)                                                    |

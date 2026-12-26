@@ -283,11 +283,6 @@ const defaultBudget = 1024 * 1024;
 
 const threadInfo = (threadId: ThreadSchema.ID) => Session.threadInfo(threadId).pipe(Effect.map(toThreadInfo));
 
-// RpcServer's request span has no level, so it is Debug and drops every Info span under it.
-// Provisioning a sandbox is worth exporting, so it starts a trace of its own.
-const exported = <A, E, R>(name: string, self: Effect.Effect<A, E, R>) =>
-	self.pipe(Effect.withSpan(name, { level: "Info", root: true }));
-
 const releaseOnFailure = (selection: Effect.Success<ReturnType<typeof Sandbox.resolve>> | undefined) =>
 	selection?.created && selection.info !== undefined
 		? Sandbox.stop(selection.info.id).pipe(Effect.catchCause(Effect.logError))
@@ -470,8 +465,7 @@ export const layer = Contract.Api.toLayer(
 				// Refused before anything is resolved, so no session starts on a half-cloned tree.
 				if (hostDir !== undefined) yield* clones.guard(hostDir);
 				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.session.create", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				const handle = yield* Session.create({
 					...(title === undefined ? {} : { title }),
@@ -635,8 +629,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 			"session.relink": Effect.fnUntraced(function* ({ sessionId, threadId, sandbox, directory, worktree }) {
 				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.session.relink", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				const handle = yield* Session.relink({
 					sessionId,
@@ -943,8 +936,7 @@ export const layer = Contract.Api.toLayer(
 			"host.discard": ({ path }) => clones.discard(path),
 			"git.branches": Effect.fnUntraced(function* ({ directory, sandbox }) {
 				if (sandbox === undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.git.branches", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				return yield* Worktree.branches({
 					directory,
@@ -953,8 +945,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 			"git.checkout": Effect.fnUntraced(function* ({ directory, branch, create, startPoint, sandbox }) {
 				if (sandbox === undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.git.checkout", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				return yield* Worktree.checkout({
 					directory,
@@ -966,8 +957,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 			"worktree.list": Effect.fnUntraced(function* ({ projectId, directory, sandbox }) {
 				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.worktree.list", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				return yield* Worktree.list({
 					...(projectId === undefined ? {} : { projectId }),
@@ -977,8 +967,7 @@ export const layer = Contract.Api.toLayer(
 			}),
 			"worktree.refresh": Effect.fnUntraced(function* ({ projectId, directory, sandbox }) {
 				if (sandbox === undefined && directory !== undefined) yield* clones.guard(directory);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.worktree.refresh", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				return yield* Worktree.refresh({
 					...(projectId === undefined ? {} : { projectId }),
@@ -998,8 +987,7 @@ export const layer = Contract.Api.toLayer(
 			}) {
 				if (sandbox === undefined) yield* clones.guard(directory);
 				if (hostDir !== undefined) yield* clones.guard(hostDir);
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.worktree.create", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				const created = yield* Worktree.create({
 					directory,
@@ -1021,8 +1009,7 @@ export const layer = Contract.Api.toLayer(
 				};
 			}),
 			"worktree.remove": Effect.fnUntraced(function* ({ spaceId, directory, force, deleteBranch, sandbox }) {
-				const selection =
-					sandbox === undefined ? undefined : yield* exported("Server.worktree.remove", Sandbox.resolve(sandbox));
+				const selection = sandbox === undefined ? undefined : yield* Sandbox.resolve(sandbox);
 				const selected = selection?.info;
 				return yield* Worktree.remove({
 					...(spaceId === undefined ? {} : { spaceId }),
@@ -1046,7 +1033,7 @@ export const layer = Contract.Api.toLayer(
 				return (yield* Sandbox.list()).map(toSandboxInfo);
 			}),
 			"sandbox.create": Effect.fnUntraced(function* ({ driver }) {
-				return toSandboxInfo(yield* exported("Server.sandbox.create", Sandbox.create({ driver })));
+				return toSandboxInfo(yield* Sandbox.create({ driver }));
 			}),
 			"sandbox.register": Effect.fnUntraced(function* ({ driver, providerResourceId }) {
 				return toSandboxInfo(yield* Sandbox.register({ driver, providerResourceId }));

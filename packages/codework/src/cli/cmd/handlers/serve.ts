@@ -54,13 +54,7 @@ const allowInsecureHttp = Effect.fn(function* (flag: Option.Option<boolean>) {
 
 export default Runtime.handler(
 	Cmd.commands.serve,
-	Effect.fn("CLI.serve", { level: "Info" })(function* ({
-		host,
-		port,
-		service,
-		trustedProxy: flag,
-		allowInsecureHttp: insecureFlag,
-	}) {
+	Effect.fn("CLI.serve")(function* ({ host, port, service, trustedProxy: flag, allowInsecureHttp: insecureFlag }) {
 		const shared = yield* Cmd.spec;
 		const harness = { ...harnessOptions(shared), watchModels: true };
 		const serve = Effect.gen(function* () {
