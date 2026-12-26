@@ -6,6 +6,43 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.12.0] - 2026-12-26
+
+### Added
+
+- Added the interactive **Terminal** widget dockable in bottom and right panels with a libghostty-vt WASM + Canvas 2D renderer, vendored Nerd Font symbols and geometric box-drawing/powerline glyphs, zero-flash resize, `Terminal N` tabs, horizontal and vertical split panes (up to 4), native scrollback search (`Cmd+F`, `Mod+G`), `Cmd+Click` URL and file-path opening in Files, right-click and keyboard (`Menu` / `Shift+F10`) context menus, scrollback `Jump to latest`, chunked paste, and dock auto-close on closing the last terminal.
+- Added inline terminal context tokens (`>_ Terminal 1 lines 1-2`) directly inside the Composer (`TokenInput`) and sent user message bubbles with click-to-open dense preview popovers, Copy, whole-token Backspace deletion, and `Cmd+Z` undo preservation.
+- Added `terminal.capability`, `terminal.open`, `terminal.list`, `terminal.write`, `terminal.resize`, `terminal.clear`, `terminal.close`, and `terminal.attach` app-server RPC endpoints proxying across local and paired hosts with read-only member refusal.
+
+### Changed
+
+- Refined all nine skins (`monochrome`, `oled`, `grove`, `ocean`, `ember`, `iris`, `evernight`, `catppuccin`, `tokyonight`) in light and dark modes with dedicated `--cw-terminal-*` and `--cw-search-match-*` tokens, harmonized `@pierre/diffs` and `@pierre/trees` overrides, and improved keyboard, accessibility, motion, and canvas repaint performance across Terminal, Files, and Composer.
+
+## [@codeworksh/cli@0.16.0] - 2026-12-26
+
+### Added
+
+- Wired interactive terminal Host RPC handlers (`terminal.capability`, `open`, `list`, `write`, `resize`, `clear`, `close`, and `attach` streams) and bundled `ghostty-vt.wasm` and platform `zigpty` prebuilds into the standalone CLI SEA binary.
+
+## [@codeworksh/harness@0.16.0] - 2026-12-26
+
+### Added
+
+- Added durable per-space `TerminalManager` with epoch/sequence snapshot and delta streaming, multi-viewer minimum-size PTY resize arbitration, active foreground process reporting, sanitized UTF-8 shell environments, and `SIGHUP` → `SIGTERM` → `SIGKILL` cleanup escalation.
+- Added local (`HostPtyBackend` via `zigpty`) and Daytona sandbox PTY support, explicit capability probing, and bundled Ghostty VT WASM support.
+
+## [@codeworksh/plugin@0.11.0] - 2026-12-26
+
+### Added
+
+- Added the optional `PtyBackend` contract (`@codeworksh/plugin/sandbox`) and `pty` capability flag on sandbox drivers.
+
+## [@codeworksh/schema@0.7.0] - 2026-12-26
+
+### Added
+
+- Added `@codeworksh/schema/terminal` schemas and Host RPC terminal contracts (`terminal.*`) alongside sandbox `capabilities.pty`.
+
 ## [@codeworksh/cli@0.15.1] - 2026-12-25
 
 ### Removed
