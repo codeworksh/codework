@@ -13,6 +13,7 @@ import { editPlugin, editTool } from "../src/plugin/builtin/tool/edit.ts";
 import { SandboxFileSystem } from "../src/sandbox/fs/filesystem.ts";
 import { SandboxIO } from "../src/sandbox/io.ts";
 import { SandboxInstance } from "../src/sandbox/instance.ts";
+import * as EditDiff from "../src/tool/diff.ts";
 import * as Executor from "../src/tool/executor.ts";
 import * as Tool from "../src/tool/tool.ts";
 import { gatedProvider } from "./fixtures/gated.ts";
@@ -239,7 +240,11 @@ const cases: ReadonlyArray<{ readonly name: string; readonly before: string | nu
 	{ name: "args-invalid-json", before: "a b\n", args: { edits: "not json" } },
 ];
 
-const editAll = (root: string, custom: string) =>
+const editCases = (
+	root: string,
+	custom: string,
+	list: ReadonlyArray<{ readonly name: string; readonly args: unknown }>,
+) =>
 	Effect.gen(function* () {
 		const { main: session } = yield* Session.create({
 			directory: root,
@@ -259,7 +264,7 @@ const editAll = (root: string, custom: string) =>
 				database: ":memory:",
 				plugins: [editPlugin, defaultPromptPlugin],
 				llm: toolTurn(
-					...cases.map((entry) =>
+					...list.map((entry) =>
 						pendingCall("edit", { path: `${entry.name}.txt`, ...(entry.args as object) }, entry.name),
 					),
 				),
@@ -268,6 +273,79 @@ const editAll = (root: string, custom: string) =>
 		Effect.scoped,
 		Effect.runPromise,
 	);
+
+const mixedEndingCases: ReadonlyArray<{
+	readonly name: string;
+	readonly before: string;
+	readonly expectedBytes: string;
+	readonly args: unknown;
+}> = [
+	{
+		name: "crlf-inserted-lines",
+		before: "first\r\nsecond\r\nthird",
+		expectedBytes: "first\r\n2a\r\n2b\r\nthird!",
+		args: { edits: [{ oldText: "second\nthird", newText: "2a\r\n2b\nthird!" }] },
+	},
+	{
+		name: "lf-inserted-lines",
+		before: "first\nsecond\nthird",
+		expectedBytes: "first\n2a\n2b\nthird!",
+		args: { edits: [{ oldText: "second\nthird", newText: "2a\r\n2b\nthird!" }] },
+	},
+	{
+		name: "mixed-lf-first",
+		before: "a\nb\r\nX = 1\r\n",
+		expectedBytes: "a\nb\r\nX = 2\r\n",
+		args: { edits: [{ oldText: "X = 1", newText: "X = 2" }] },
+	},
+	{
+		name: "mixed-crlf-first",
+		before: "a\r\nb\nc",
+		expectedBytes: "a\r\nb\nC",
+		args: { edits: [{ oldText: "c", newText: "C" }] },
+	},
+	{
+		name: "mixed-lone-cr",
+		before: "a\rb\nX = 1\n",
+		expectedBytes: "a\rb\nX = 2\n",
+		args: { edits: [{ oldText: "X = 1", newText: "X = 2" }] },
+	},
+	{
+		name: "classic-cr-only",
+		before: "first\rsecond\rthird",
+		expectedBytes: "first\r2a\r2b\rthird",
+		args: { edits: [{ oldText: "second", newText: "2a\n2b" }] },
+	},
+	{
+		name: "mixed-multi",
+		before: "lf1\nlf2\ncr1\r\ncr2\r\n",
+		expectedBytes: "A\nB\nlf2\nC\r\nD\r\ncr2\r\n",
+		args: {
+			edits: [
+				{ oldText: "lf1\n", newText: "A\nB\n" },
+				{ oldText: "cr1\n", newText: "C\nD\n" },
+			],
+		},
+	},
+	{
+		name: "mixed-fuzzy",
+		before: "a\r\nfoo   \r\nb\n",
+		expectedBytes: "a\r\nFOO\r\nb\n",
+		args: { edits: [{ oldText: "foo\n", newText: "FOO\n" }] },
+	},
+	{
+		name: "mixed-cr-seam-insert",
+		before: "a\rb\nc",
+		expectedBytes: "a\r\n\nB\nc",
+		args: { edits: [{ oldText: "b", newText: "\nB" }] },
+	},
+	{
+		name: "mixed-cr-seam-delete",
+		before: "a\rb\nc",
+		expectedBytes: "a\r\n\nc",
+		args: { edits: [{ oldText: "b", newText: "" }] },
+	},
+];
 
 describe("edit plugin through the local harness", () => {
 	it("replaces, matches fuzzily, keeps line endings and reports failures", () =>
@@ -282,7 +360,7 @@ describe("edit plugin through the local harness", () => {
 			await fs.writeFile(join(work, "symlink-target.txt"), "target\n");
 			await fs.symlink("symlink-target.txt", join(work, "symlink.txt"));
 
-			const calls = await editAll(work, custom);
+			const calls = await editCases(work, custom, cases);
 			const results: Record<string, unknown> = {};
 			for (const { name, before } of cases) {
 				const call = calls.find((part) => part.type === "toolCall" && part.callID === name);
@@ -292,8 +370,8 @@ describe("edit plugin through the local harness", () => {
 				const details = call.result.details as { patch?: string } | undefined;
 				// The patch turns the file as it was into the file as it is.
 				if (call.status === "completed" && before !== null)
-					expect(applyPatch(before.replace(/^﻿/, "").replace(/\r\n/g, "\n"), details?.patch ?? "")).toBe(
-						after?.replace(/^﻿/, "").replace(/\r\n/g, "\n"),
+					expect(applyPatch(EditDiff.normalizeToLF(before.replace(/^﻿/, "")), details?.patch ?? "")).toBe(
+						after === null ? null : EditDiff.normalizeToLF(after.replace(/^﻿/, "")),
 					);
 				results[name] = {
 					status: call.status,
@@ -311,6 +389,39 @@ describe("edit plugin through the local harness", () => {
 				.replaceAll(await fs.realpath(work), "<root>")
 				.replaceAll(work, "<root>");
 			await expect(json + "\n").toMatchFileSnapshot("./__artifacts__/tools.edit.json");
+		}));
+
+	it("preserves exact line endings across mixed-ending fixtures", () =>
+		withSettings(async ({ root, custom }) => {
+			const work = join(root, "work");
+			await fs.mkdir(work);
+			for (const { name, before } of mixedEndingCases) {
+				await fs.writeFile(join(work, `${name}.txt`), Buffer.from(before, "utf8"));
+			}
+
+			const calls = await editCases(work, custom, mixedEndingCases);
+			const results: Record<string, unknown> = {};
+			for (const { name, before, expectedBytes } of mixedEndingCases) {
+				const call = calls.find((part) => part.type === "toolCall" && part.callID === name);
+				if (call?.type !== "toolCall" || call.status !== "completed") {
+					throw new Error(`${name} did not complete`);
+				}
+				const written = await fs.readFile(join(work, `${name}.txt`));
+				expect(written.equals(Buffer.from(expectedBytes, "utf8")), `${name} exact bytes`).toBe(true);
+				const after = written.toString("utf8");
+				const details = call.result.details as { diff: string; patch: string; firstChangedLine?: number };
+				expect(applyPatch(EditDiff.normalizeToLF(before), details.patch)).toBe(EditDiff.normalizeToLF(after));
+				results[name] = {
+					status: call.status,
+					content: call.result.content,
+					details,
+					after,
+					bytesHex: written.toString("hex"),
+				};
+			}
+
+			const json = JSON.stringify(results, null, "\t");
+			await expect(json + "\n").toMatchFileSnapshot("./__artifacts__/tools.edit.line-endings.json");
 		}));
 });
 

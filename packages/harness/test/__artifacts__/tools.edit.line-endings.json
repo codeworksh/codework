@@ -1,0 +1,162 @@
+{
+	"crlf-inserted-lines": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in crlf-inserted-lines.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 first\n-2 second\n-3 third\n+2 2a\n+3 2b\n+4 third!",
+			"patch": "--- crlf-inserted-lines.txt\n+++ crlf-inserted-lines.txt\n@@ -1,3 +1,4 @@\n first\n-second\n-third\n\\ No newline at end of file\n+2a\n+2b\n+third!\n\\ No newline at end of file\n",
+			"firstChangedLine": 2
+		},
+		"after": "first\r\n2a\r\n2b\r\nthird!",
+		"bytesHex": "66697273740d0a32610d0a32620d0a746869726421"
+	},
+	"lf-inserted-lines": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in lf-inserted-lines.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 first\n-2 second\n-3 third\n+2 2a\n+3 2b\n+4 third!",
+			"patch": "--- lf-inserted-lines.txt\n+++ lf-inserted-lines.txt\n@@ -1,3 +1,4 @@\n first\n-second\n-third\n\\ No newline at end of file\n+2a\n+2b\n+third!\n\\ No newline at end of file\n",
+			"firstChangedLine": 2
+		},
+		"after": "first\n2a\n2b\nthird!",
+		"bytesHex": "66697273740a32610a32620a746869726421"
+	},
+	"mixed-lf-first": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-lf-first.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n 2 b\n-3 X = 1\n+3 X = 2",
+			"patch": "--- mixed-lf-first.txt\n+++ mixed-lf-first.txt\n@@ -1,3 +1,3 @@\n a\n b\n-X = 1\n+X = 2\n",
+			"firstChangedLine": 3
+		},
+		"after": "a\nb\r\nX = 2\r\n",
+		"bytesHex": "610a620d0a58203d20320d0a"
+	},
+	"mixed-crlf-first": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-crlf-first.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n 2 b\n-3 c\n+3 C",
+			"patch": "--- mixed-crlf-first.txt\n+++ mixed-crlf-first.txt\n@@ -1,3 +1,3 @@\n a\n b\n-c\n\\ No newline at end of file\n+C\n\\ No newline at end of file\n",
+			"firstChangedLine": 3
+		},
+		"after": "a\r\nb\nC",
+		"bytesHex": "610d0a620a43"
+	},
+	"mixed-lone-cr": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-lone-cr.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n 2 b\n-3 X = 1\n+3 X = 2",
+			"patch": "--- mixed-lone-cr.txt\n+++ mixed-lone-cr.txt\n@@ -1,3 +1,3 @@\n a\n b\n-X = 1\n+X = 2\n",
+			"firstChangedLine": 3
+		},
+		"after": "a\rb\nX = 2\n",
+		"bytesHex": "610d620a58203d20320a"
+	},
+	"classic-cr-only": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in classic-cr-only.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 first\n-2 second\n+2 2a\n+3 2b\n 3 third",
+			"patch": "--- classic-cr-only.txt\n+++ classic-cr-only.txt\n@@ -1,3 +1,4 @@\n first\n-second\n+2a\n+2b\n third\n\\ No newline at end of file\n",
+			"firstChangedLine": 2
+		},
+		"after": "first\r2a\r2b\rthird",
+		"bytesHex": "66697273740d32610d32620d7468697264"
+	},
+	"mixed-multi": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 2 block(s) in mixed-multi.txt."
+			}
+		],
+		"details": {
+			"diff": "-1 lf1\n+1 A\n+2 B\n 2 lf2\n-3 cr1\n+4 C\n+5 D\n 4 cr2",
+			"patch": "--- mixed-multi.txt\n+++ mixed-multi.txt\n@@ -1,4 +1,6 @@\n-lf1\n+A\n+B\n lf2\n-cr1\n+C\n+D\n cr2\n",
+			"firstChangedLine": 1
+		},
+		"after": "A\nB\nlf2\nC\r\nD\r\ncr2\r\n",
+		"bytesHex": "410a420a6c66320a430d0a440d0a6372320d0a"
+	},
+	"mixed-fuzzy": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-fuzzy.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n-2 foo   \n+2 FOO\n 3 b",
+			"patch": "--- mixed-fuzzy.txt\n+++ mixed-fuzzy.txt\n@@ -1,3 +1,3 @@\n a\n-foo   \n+FOO\n b\n",
+			"firstChangedLine": 2
+		},
+		"after": "a\r\nFOO\r\nb\n",
+		"bytesHex": "610d0a464f4f0d0a620a"
+	},
+	"mixed-cr-seam-insert": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-cr-seam-insert.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n-2 b\n+2 \n+3 B\n 3 c",
+			"patch": "--- mixed-cr-seam-insert.txt\n+++ mixed-cr-seam-insert.txt\n@@ -1,3 +1,4 @@\n a\n-b\n+\n+B\n c\n\\ No newline at end of file\n",
+			"firstChangedLine": 2
+		},
+		"after": "a\r\n\nB\nc",
+		"bytesHex": "610d0a0a420a63"
+	},
+	"mixed-cr-seam-delete": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "Successfully replaced 1 block(s) in mixed-cr-seam-delete.txt."
+			}
+		],
+		"details": {
+			"diff": " 1 a\n-2 b\n+2 \n 3 c",
+			"patch": "--- mixed-cr-seam-delete.txt\n+++ mixed-cr-seam-delete.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+\n c\n\\ No newline at end of file\n",
+			"firstChangedLine": 2
+		},
+		"after": "a\r\n\nc",
+		"bytesHex": "610d0a0a63"
+	}
+}
