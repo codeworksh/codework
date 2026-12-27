@@ -1,4 +1,5 @@
 import type { Message } from "@codeworksh/aikit";
+import { resolveSchemaRef } from "./schema.ts";
 
 /** BM25 ranking over tool metadata: what `toolsearch` loads deferred tools by. */
 
@@ -162,26 +163,37 @@ export const rank = (query: string, documents: ReadonlyArray<Document>, limit: n
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** Schema descriptions and property names, recursively. */
-const schemaText = (schema: unknown, parts: string[]): void => {
+/**
+ * Schema descriptions and property names, recursively, following local `$ref`s into `root`. `seen` holds the
+ * subschemas already reached through a reference, so recursive and shared definitions are read once, and
+ * definitions no property references are not read.
+ */
+const schemaText = (schema: unknown, root: unknown, parts: string[], seen: Set<unknown>): void => {
 	if (!isObject(schema)) return;
+	if (typeof schema.$ref === "string") {
+		const target = resolveSchemaRef(schema.$ref, root);
+		if (target !== undefined && !seen.has(target)) {
+			seen.add(target);
+			schemaText(target, root, parts, seen);
+		}
+	}
 	if (typeof schema.description === "string") parts.push(schema.description);
 	if (isObject(schema.properties)) {
 		for (const [name, property] of Object.entries(schema.properties)) {
 			parts.push(name);
-			schemaText(property, parts);
+			schemaText(property, root, parts, seen);
 		}
 	}
-	schemaText(schema.items, parts);
+	schemaText(schema.items, root, parts, seen);
 	for (const key of ["anyOf", "oneOf", "allOf"]) {
 		const variants = schema[key];
-		if (Array.isArray(variants)) for (const variant of variants) schemaText(variant, parts);
+		if (Array.isArray(variants)) for (const variant of variants) schemaText(variant, root, parts, seen);
 	}
 };
 
 /** Search text of a tool: its description and its parameters' text. The ranker reads the name from `name`. */
 export const text = (tool: Message.Tool): string => {
 	const parts = [tool.description];
-	schemaText(tool.parameters, parts);
+	schemaText(tool.parameters, tool.parameters, parts, new Set([tool.parameters]));
 	return parts.filter((part) => part.trim() !== "").join(" ");
 };

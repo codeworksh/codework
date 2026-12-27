@@ -124,5 +124,24 @@
 		"loaded": [
 			"mcp__menu__order"
 		]
+	},
+	{
+		"query": "reconciliation",
+		"limit": 3,
+		"loaded": [
+			"mcp__ledger__inspect"
+		]
+	},
+	{
+		"query": "fiscal period",
+		"limit": 3,
+		"loaded": [
+			"mcp__ledger__inspect"
+		]
+	},
+	{
+		"query": "xylophone",
+		"limit": 3,
+		"loaded": []
 	}
 ]
