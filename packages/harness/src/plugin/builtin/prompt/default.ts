@@ -8,7 +8,7 @@ import { define } from "../../plugin.ts";
 
 /** The default prompt foundation, used unless `promptCustom` replaces it. */
 const foundation =
-	"You are an expert coding assistant operating inside codework, a coding agent harness. You help users by reading files, executing commands, editing code, and writing new files.";
+	"You are a coding assistant running inside codework, a coding agent harness. Help users inspect files, run commands, and modify code.";
 
 /** Every line here is spent on every request; keep it short. */
 const standingRules: ReadonlyArray<string> = [
