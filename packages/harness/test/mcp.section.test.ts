@@ -6,6 +6,7 @@ import { expect, it } from "vite-plus/test";
 import * as Harness from "../src/effect/harness.ts";
 import * as Session from "../src/effect/session.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
+import * as McpSection from "../src/mcp/section.ts";
 import { defaultPromptPlugin } from "../src/plugin/builtin/prompt/default.ts";
 import type * as LLM from "../src/runner/llm.ts";
 import { changes, scripted, stdio, toolSearch, waitFor, write } from "./fixtures/mcp/turns.ts";
@@ -96,4 +97,23 @@ it("mcp: a server that connects mid-run gets its summary in the mcpservers secti
 	]);
 	expect(result.mcpservers.at(-1)).toBeNull();
 	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/mcp.section.json");
+});
+
+it("mcp: section summary skips heading lines ending in a colon when a line follows", () => {
+	expect(
+		McpSection.render([
+			{
+				name: "azure",
+				description: undefined,
+				instructions: "Azure MCP server usage rules:\n- Use azd for deployments.",
+			},
+			{ name: "solo", description: undefined, instructions: "Only a heading:" },
+		]),
+	).toBe(
+		[
+			"MCP servers whose tools are not declared to you. Load the tools of `toolsearch` servers with `toolsearch`.",
+			"- mcp__azure (toolsearch): - Use azd for deployments.",
+			"- mcp__solo (toolsearch): Only a heading:",
+		].join("\n"),
+	);
 });

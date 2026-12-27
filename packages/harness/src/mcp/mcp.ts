@@ -60,6 +60,7 @@ import * as EventList from "../event/list.ts";
 import { ID as SessionId } from "../session/schema.ts";
 import { ID as ThreadId } from "../thread/schema.ts";
 import type { DeferredTool } from "../tool/offer.ts";
+import * as ToolSearch from "../tool/search.ts";
 import { type RegisteredTool, toAikitTool } from "../tool/tool.ts";
 import * as McpBridge from "./bridge.ts";
 import * as McpClient from "./client.ts";
@@ -68,6 +69,7 @@ import * as McpLog from "./log.ts";
 import * as McpOAuth from "./oauth.ts";
 import * as McpOutput from "./output.ts";
 import * as McpResources from "./resources.ts";
+import { isMcpInputSchemaDeclarable } from "./schema.ts";
 import * as McpSection from "./section.ts";
 import * as McpTool from "./tool.ts";
 import * as McpValue from "./value.ts";
@@ -135,6 +137,11 @@ export interface Reconciled {
 	readonly deferred: Effect.Effect<ReadonlyArray<DeferredTool>>;
 	/** The `mcpservers` prompt section, as the servers stand once the ones with declared tools were waited for. */
 	readonly section: string | undefined;
+	/**
+	 * Called once the turn's tool snapshot freezes, with the names of tools declared to the model.
+	 * Warns once per thread when enabled servers have tools no active reach path can call.
+	 */
+	readonly finalize: (declared: ReadonlyArray<string>) => Effect.Effect<void>;
 }
 
 export interface Interface {
@@ -243,8 +250,10 @@ interface Thread {
 	readonly names: ReturnType<typeof McpTool.names>;
 	readonly lock: Semaphore.Semaphore;
 	readonly reported: Set<string>;
-	/** Whether the thread was told its `codemode` tools cannot be reached. */
+	/** Whether the thread was told its `deferred` or `codemode` tools cannot be reached. */
 	warnedUnreachable: boolean;
+	/** Server tools (`<server>\0<tool>`) already reported as undeclarable in this thread. */
+	readonly warnedUndeclarable: Set<string>;
 	/** Running drains of this thread. */
 	leases: number;
 }
@@ -294,6 +303,12 @@ const endpointKey = (config: ResolvedConfig) =>
 
 const hasTools = (config: ResolvedConfig, exposure: Exposure) =>
 	exposureOf(config) === exposure || Object.values(config.toolExposure ?? {}).some((one) => one === exposure);
+
+/** Whether a tool that would be declared to the model has an input schema providers reject. */
+const isUndeclarable = (entry: Entry, tool: Tool) => {
+	const exposure = McpTool.exposure(entry.config, tool.name);
+	return (exposure === "direct" || exposure === "deferred") && !isMcpInputSchemaDeclarable(tool.inputSchema);
+};
 
 /** Whether a loaded tool name could belong to the server; its tools are not known before it connects. */
 const loadsFrom = (server: string, loaded: ReadonlyArray<string>) =>
@@ -904,6 +919,7 @@ export const layer = (options: {
 						lock: Semaphore.makeUnsafe(1),
 						reported: new Set(),
 						warnedUnreachable: false,
+						warnedUndeclarable: new Set(),
 					};
 					threads.set(threadId, thread);
 				}
@@ -927,6 +943,7 @@ export const layer = (options: {
 						server.tools.map((tool) => tool.name),
 					);
 					for (const tool of server.tools) {
+						if (isUndeclarable(entry, tool)) continue;
 						tools.push(
 							McpTool.make({
 								server: name,
@@ -972,6 +989,50 @@ export const layer = (options: {
 					Effect.suspend(() => (server.attempt === undefined ? Effect.void : Fiber.await(server.attempt))),
 				);
 
+			const warnUndeclarable = (thread: Thread) =>
+				Effect.forEach(
+					[...thread.servers],
+					([name, entry]) =>
+						Effect.suspend(() => {
+							const server = entry.server;
+							if (server === undefined || server.stopped || server.tools.length === 0) return Effect.void;
+							const fresh = server.tools.filter((tool) => {
+								if (!isUndeclarable(entry, tool)) return false;
+								const key = `${name}\0${tool.name}`;
+								if (thread.warnedUndeclarable.has(key)) return false;
+								thread.warnedUndeclarable.add(key);
+								return true;
+							});
+							if (fresh.length === 0) return Effect.void;
+							const list = fresh.map((tool) => `"${tool.name}"`).join(", ");
+							return Effect.logWarning(
+								`MCP server "${name}": skipped ${list} (input schema has property names providers reject).`,
+							);
+						}),
+					{ discard: true },
+				);
+
+			const warnUnreachable = (thread: Thread, declared: ReadonlyArray<string>) =>
+				Effect.suspend(() => {
+					if (thread.warnedUnreachable) return Effect.void;
+					const missing: Array<{ readonly exposure: string; readonly tool: string }> = [];
+					if (deferring(thread).length > 0 && !declared.includes(ToolSearch.name))
+						missing.push({ exposure: "deferred", tool: ToolSearch.name });
+					if (
+						[...thread.servers.values()].some(
+							(entry) => entry.server !== undefined && hasTools(entry.config, "codemode"),
+						)
+					)
+						missing.push({ exposure: "codemode", tool: "codemode" });
+					if (missing.length === 0) return Effect.void;
+					thread.warnedUnreachable = true;
+					const message =
+						missing.length === 1
+							? `MCP ${missing[0]!.exposure} tools are only reachable from the ${missing[0]!.tool} tool, which is not active; they cannot be called.`
+							: `MCP ${missing.map((one) => one.exposure).join(" and ")} tools are only reachable from the ${missing.map((one) => one.tool).join(" and ")} tools, which are not active; they cannot be called.`;
+					return Effect.logWarning(message);
+				});
+
 			const deferred = (thread: Thread) =>
 				Effect.gen(function* () {
 					const servers = deferring(thread);
@@ -979,6 +1040,7 @@ export const layer = (options: {
 						yield* Effect.forEach(servers, attempted, { concurrency: "unbounded", discard: true }).pipe(
 							Effect.timeoutOption(STARTUP_WAIT),
 						);
+					yield* warnUndeclarable(thread);
 					// A tool is searched by its server's namespace text too: its name, description and instructions.
 					const namespaces = new Map(
 						[...thread.servers].flatMap(([name, { config, server }]) => {
@@ -1166,16 +1228,7 @@ export const layer = (options: {
 						yield* Effect.logInfo("mcp servers are still connecting; their tools appear once connected");
 				}
 
-				// Until codemode exists, nothing reaches these tools; say so once.
-				const unreachable = [...thread.servers.values()].some(
-					(entry) => entry.server !== undefined && hasTools(entry.config, "codemode"),
-				);
-				if (unreachable && !thread.warnedUnreachable) {
-					thread.warnedUnreachable = true;
-					yield* Effect.logWarning(
-						"MCP tools exposed to codemode are only reachable from the codemode tool, which is not active; they cannot be called.",
-					);
-				}
+				yield* warnUndeclarable(thread);
 				return {
 					tools: toolsOf(thread),
 					defers: deferring(thread).length > 0,
@@ -1188,6 +1241,7 @@ export const layer = (options: {
 								: [{ name, description: config.description, instructions: server.instructions }],
 						),
 					),
+					finalize: (declared) => warnUnreachable(thread, declared),
 				} satisfies Reconciled;
 			});
 
@@ -1208,6 +1262,8 @@ export const layer = (options: {
 								thread.leases === 0 &&
 								thread.servers.size === 0 &&
 								thread.reported.size === 0 &&
+								!thread.warnedUnreachable &&
+								thread.warnedUndeclarable.size === 0 &&
 								threads.get(thread.id) === thread
 							)
 								threads.delete(thread.id);

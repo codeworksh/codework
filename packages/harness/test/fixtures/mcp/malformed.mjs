@@ -1,7 +1,8 @@
 // Hand-written stdio server sending list pages that stretch the spec; run as `node malformed.mjs`.
 // MCP_MALFORMED picks the variant: "null" / "empty" (tools/list ends with nextCursor null / ""),
 // "duplicate" (tools/list repeats its cursor), "skipped" (tools the SDK rejects among valid ones; calling
-// `fix` repairs one and breaks another), "resources" (well-formed entries with extra fields) or "unnamed"
+// `fix` repairs one and breaks another), "undeclarable" (tools with input schema property names providers
+// reject alongside a valid one), "resources" (well-formed entries with extra fields) or "unnamed"
 // (resources and templates without names).
 import { createInterface } from "node:readline";
 
@@ -25,6 +26,48 @@ const skipped = () => [
 	fixed ? tool("bad") : { name: "bad" },
 	...(fixed ? [{ name: "worse", inputSchema: { type: "string" } }] : []),
 	{ inputSchema: { type: "object" } },
+];
+const undeclarable = () => [
+	{
+		name: "echo",
+		description: "Echo text back.",
+		inputSchema: {
+			type: "object",
+			properties: { "a.b-c_1": { type: "string" }, op: { enum: ["$gt"], default: { $gt: 1 } } },
+		},
+	},
+	{
+		name: "vector",
+		description: "Vector search.",
+		inputSchema: { type: "object", properties: { $vectorSearch: { type: "object" } } },
+	},
+	{
+		name: "query",
+		description: "Query with nested invalid property name.",
+		inputSchema: {
+			type: "object",
+			properties: { filter: { type: "object", properties: { "StartTime<": { type: "string" } } } },
+		},
+	},
+	{
+		name: "defs",
+		description: "Invalid property name inside $defs.",
+		inputSchema: {
+			type: "object",
+			properties: {},
+			$defs: { x: { type: "object", properties: { "a b": { type: "string" } } } },
+		},
+	},
+	{
+		name: "longprop",
+		description: "Property name longer than 64 characters.",
+		inputSchema: { type: "object", properties: { ["x".repeat(65)]: { type: "string" } } },
+	},
+	{
+		name: "secret",
+		description: "Hidden undeclarable tool.",
+		inputSchema: { type: "object", properties: { $hidden: { type: "string" } } },
+	},
 ];
 const call = (name) => {
 	switch (name) {
@@ -51,6 +94,7 @@ const answer = (method, params) => {
 			};
 		case "tools/list":
 			if (variant === "skipped") return { tools: skipped() };
+			if (variant === "undeclarable") return { tools: undeclarable() };
 			if (variant === "duplicate") return { tools: [tool(`t-${params?.cursor ?? "start"}`)], nextCursor: "again" };
 			return params?.cursor === "p2"
 				? { tools: [tool("second")], nextCursor: end }

@@ -1,5 +1,5 @@
 import "./utils/env.ts";
-import { Deferred, Effect, Fiber } from "effect";
+import { Deferred, Effect, Fiber, Logger } from "effect";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { join } from "node:path";
@@ -839,4 +839,171 @@ it("mcp: toolsearch matches a server's description and instructions, not only it
 	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot(
 		"./__artifacts__/mcp.toolsearch.namespace.json",
 	);
+}, 60_000);
+
+it("mcp: unreachable deferred and codemode tools warn once per thread, and stay quiet while toolsearch is active", async () => {
+	const formatMessage = (message: unknown) =>
+		Array.isArray(message) ? message.map(String).join(" ") : String(message);
+	const runCase = async (options: {
+		readonly mcpServers: Record<string, unknown>;
+		readonly plugins?: ReadonlyArray<Record<string, unknown>>;
+	}) => {
+		await using dir = await tmpdir();
+		const home = join(dir.path, "home");
+		const work = join(dir.path, "work");
+		await fs.mkdir(work, { recursive: true });
+		await write(join(home, "mcp.json"), { mcpServers: options.mcpServers });
+		if (options.plugins !== undefined) await write(join(home, "settings.jsonc"), { plugins: options.plugins });
+		const warnings: string[] = [];
+		const collector = Logger.make(({ logLevel, message }) => {
+			if (logLevel === "Warn") warnings.push(formatMessage(message));
+		});
+		const model = scripted();
+		const declared = await Effect.gen(function* () {
+			const session = yield* Session.create({ directory: work, model: { provider: "openai", id: "gpt-5.6-luna" } });
+			const main = session.main;
+			yield* main.run("one");
+			yield* main.run("two");
+			return {
+				toolsearch: model.declared().includes(TOOL_SEARCH_NAME),
+				mcpservers: model.requests.some((request) =>
+					request.context.messages.some(
+						(message) => message.role === "system" && message.sections?.mcpservers !== undefined,
+					),
+				),
+			};
+		}).pipe(
+			Effect.provide(Harness.layer({ home, hostCwd: dir.path, database: ":memory:", llm: model.open })),
+			Effect.scoped,
+			Effect.provide(Logger.layer([collector])),
+			Effect.runPromise,
+		);
+		return {
+			...declared,
+			warnings: warnings.filter((line) => line.includes("only reachable from")),
+		};
+	};
+
+	const deferredWithoutToolsearch = await runCase({
+		mcpServers: { lazy: stdio({ exposure: "deferred" }) },
+		plugins: [{ plugin: toolSearchPlugin.id, enabled: false }],
+	});
+	const deferredWithToolsearch = await runCase({
+		mcpServers: { lazy: stdio({ exposure: "deferred" }) },
+	});
+	const deferredAndCodemode = await runCase({
+		mcpServers: {
+			lazy: stdio({ exposure: "deferred" }),
+			scripted: stdio({ exposure: "codemode" }),
+		},
+		plugins: [{ plugin: toolSearchPlugin.id, enabled: false }],
+	});
+	const codemodeOnly = await runCase({
+		mcpServers: { scripted: stdio({ exposure: "codemode" }) },
+	});
+
+	expect(deferredWithoutToolsearch).toEqual({
+		toolsearch: false,
+		mcpservers: false,
+		warnings: [
+			"MCP deferred tools are only reachable from the toolsearch tool, which is not active; they cannot be called.",
+		],
+	});
+	expect(deferredWithToolsearch).toEqual({
+		toolsearch: true,
+		mcpservers: true,
+		warnings: [],
+	});
+	expect(deferredAndCodemode).toEqual({
+		toolsearch: false,
+		mcpservers: false,
+		warnings: [
+			"MCP deferred and codemode tools are only reachable from the toolsearch and codemode tools, which are not active; they cannot be called.",
+		],
+	});
+	expect(codemodeOnly).toEqual({
+		toolsearch: false,
+		mcpservers: false,
+		warnings: [
+			"MCP codemode tools are only reachable from the codemode tool, which is not active; they cannot be called.",
+		],
+	});
+
+	await expect(
+		`${JSON.stringify(
+			{
+				deferredWithoutToolsearch,
+				deferredWithToolsearch,
+				deferredAndCodemode,
+				codemodeOnly,
+			},
+			null,
+			"\t",
+		)}\n`,
+	).toMatchFileSnapshot("./__artifacts__/mcp.unreachable.json");
+}, 60_000);
+
+it("mcp: undeclarable tool input schemas are filtered from declaration and search with a once-per-thread warning", async () => {
+	await using dir = await tmpdir();
+	const home = join(dir.path, "home");
+	const work = join(dir.path, "work");
+	await fs.mkdir(work, { recursive: true });
+	await write(join(home, "mcp.json"), {
+		mcpServers: {
+			direct: stdio({ toolExposure: { secret: "hidden" } }, { MCP_MALFORMED: "undeclarable" }, "malformed.mjs"),
+			lazy: stdio(
+				{ exposure: "deferred", toolExposure: { secret: "hidden" } },
+				{ MCP_MALFORMED: "undeclarable" },
+				"malformed.mjs",
+			),
+		},
+	});
+
+	const warnings: string[] = [];
+	const collector = Logger.make(({ logLevel, message }) => {
+		if (logLevel === "Warn") warnings.push(Array.isArray(message) ? message.map(String).join(" ") : String(message));
+	});
+	const model = scripted();
+	const result = await Effect.gen(function* () {
+		const session = yield* Session.create({ directory: work, model: { provider: "openai", id: "gpt-5.6-luna" } });
+		const main = session.main;
+		model.turn(
+			main.id,
+			[
+				pendingCall("mcp__direct__echo", { "a.b-c_1": "ok" }, "echo"),
+				pendingCall(TOOL_SEARCH_NAME, { query: "vector query defs longprop echo", limit: 10 }, "search"),
+			],
+			[pendingCall("mcp__lazy__echo", { "a.b-c_1": "deferred-ok" }, "lazy-echo")],
+		);
+		yield* main.run("one");
+		const firstDeclared = (model.requests[0]?.context.tools ?? [])
+			.map((tool) => tool.name)
+			.filter((name) => name.startsWith("mcp__"));
+		// Second prompt on the same thread must not repeat the undeclarable warnings.
+		yield* main.run("two");
+		const secondDeclared = model.declared().filter((name) => name.startsWith("mcp__"));
+		return {
+			firstDeclared,
+			secondDeclared,
+			loaded: (yield* Document.Service.use((documents) => documents.agent(main.id))).modelTools,
+			calls: yield* results(main),
+			warnings: warnings.filter((line) => line.includes("property names providers reject")).sort(),
+		};
+	}).pipe(
+		Effect.provide(Harness.layer({ home, hostCwd: dir.path, database: ":memory:", llm: model.open })),
+		Effect.scoped,
+		Effect.provide(Logger.layer([collector])),
+		Effect.runPromise,
+	);
+
+	expect(result.firstDeclared).toEqual(["mcp__direct__echo"]);
+	expect(result.secondDeclared).toEqual(["mcp__direct__echo"]);
+	expect(result.loaded?.add).toEqual(["mcp__lazy__echo"]);
+	expect(result.calls.echo).toBe("echo");
+	expect(result.calls["lazy-echo"]).toBe("echo");
+	expect(result.warnings).toEqual([
+		'MCP server "direct": skipped "vector", "query", "defs", "longprop" (input schema has property names providers reject).',
+		'MCP server "lazy": skipped "vector", "query", "defs", "longprop" (input schema has property names providers reject).',
+	]);
+	await expect(`${JSON.stringify(result, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/mcp.undeclarable.json");
 }, 60_000);

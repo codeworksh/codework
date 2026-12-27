@@ -1,0 +1,22 @@
+{
+	"firstDeclared": [
+		"mcp__direct__echo"
+	],
+	"secondDeclared": [
+		"mcp__direct__echo"
+	],
+	"loaded": {
+		"add": [
+			"mcp__lazy__echo"
+		]
+	},
+	"calls": {
+		"echo": "echo",
+		"search": "Loaded 1 tool. They are available from your next call:\n- mcp__lazy__echo: Echo text back.",
+		"lazy-echo": "echo"
+	},
+	"warnings": [
+		"MCP server \"direct\": skipped \"vector\", \"query\", \"defs\", \"longprop\" (input schema has property names providers reject).",
+		"MCP server \"lazy\": skipped \"vector\", \"query\", \"defs\", \"longprop\" (input schema has property names providers reject)."
+	]
+}
