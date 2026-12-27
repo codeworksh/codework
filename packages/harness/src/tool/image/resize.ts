@@ -43,7 +43,8 @@ const base64 = (bytes: Uint8Array) => {
 /**
  * Fit an image within the dimensions and encoded size, in this thread. `null`
  * when Photon is unavailable or nothing fits. Fits by: scaling to the max
- * dimensions, keeping the smaller of PNG and JPEG, lowering JPEG quality, then
+ * dimensions, keeping the smaller fitting encoding of PNG and JPEG at the
+ * configured quality, trying lower JPEG qualities if neither fits, then
  * shrinking by a quarter at a time down to 1x1.
  */
 export const resizeInProcess = (
@@ -83,18 +84,24 @@ export const resizeInProcess = (
 				height = options.maxHeight;
 			}
 
-			const qualities = [...new Set([options.jpegQuality, 85, 70, 55, 40])];
+			const fallbackQualities = [85, 70, 55, 40].filter((quality) => quality !== options.jpegQuality);
 			while (true) {
 				const resized = photon.resize(image, width, height, photon.SamplingFilter.Lanczos3);
 				try {
-					const candidates = [
-						{ ...base64(resized.get_bytes()), mimeType: "image/png" },
-						...qualities.map((quality) => ({
-							...base64(resized.get_bytes_jpeg(quality)),
-							mimeType: "image/jpeg",
-						})),
-					];
-					const fit = candidates.find((candidate) => candidate.size < options.maxBytes);
+					const png = { ...base64(resized.get_bytes()), mimeType: "image/png" };
+					const jpeg = { ...base64(resized.get_bytes_jpeg(options.jpegQuality)), mimeType: "image/jpeg" };
+					// Prefer the smaller of PNG and JPEG at the configured quality; try fallback JPEG qualities only if neither fits.
+					const preferred = jpeg.size < png.size ? [jpeg, png] : [png, jpeg];
+					let fit = preferred.find((candidate) => candidate.size < options.maxBytes);
+					if (fit === undefined) {
+						for (const quality of fallbackQualities) {
+							const candidate = { ...base64(resized.get_bytes_jpeg(quality)), mimeType: "image/jpeg" };
+							if (candidate.size < options.maxBytes) {
+								fit = candidate;
+								break;
+							}
+						}
+					}
 					if (fit !== undefined) {
 						return {
 							data: fit.data,

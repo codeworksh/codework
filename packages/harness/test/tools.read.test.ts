@@ -75,6 +75,29 @@ const rotatedJpeg = (width: number, height: number) => {
 	return new Uint8Array(Buffer.concat([jpeg.subarray(0, 2), app1, jpeg.subarray(2)]));
 };
 
+/** Photo-like JPEG: smooth gradients with light deterministic noise, so PNG compresses it poorly. */
+const photoLikeJpeg = (width: number, height: number) => {
+	const pixels = new Uint8Array(width * height * 4);
+	let seed = 1;
+	for (let y = 0; y < height; y++) {
+		for (let x = 0; x < width; x++) {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			const noise = seed % 6;
+			const index = (y * width + x) * 4;
+			pixels[index] = ((x / width) * 200 + noise) | 0;
+			pixels[index + 1] = ((y / height) * 200 + noise) | 0;
+			pixels[index + 2] = (128 + Math.sin(x / 30) * 60 + noise) | 0;
+			pixels[index + 3] = 255;
+		}
+	}
+	const image = new PhotonImage(pixels, width, height);
+	try {
+		return new Uint8Array(image.get_bytes_jpeg(85));
+	} finally {
+		image.free();
+	}
+};
+
 const numbered = (count: number, width = 0) =>
 	Array.from({ length: count }, (_, index) => `line ${index + 1}`.padEnd(width, ".")).join("\n") + "\n";
 
@@ -133,7 +156,11 @@ const cases: ReadonlyArray<{
 ];
 
 /** Every case as one turn of parallel `read` calls through plugin setup, the local mount, and durable settlement. */
-const readAll = (root: string, custom: string) =>
+const readAll = (
+	root: string,
+	custom: string,
+	entries: ReadonlyArray<{ readonly name: string; readonly args: Record<string, unknown> }> = cases,
+) =>
 	Effect.gen(function* () {
 		const { main: session } = yield* Session.create({
 			directory: root,
@@ -152,7 +179,7 @@ const readAll = (root: string, custom: string) =>
 				userConfigDir: custom,
 				database: ":memory:",
 				plugins: [readPlugin, defaultPromptPlugin],
-				llm: toolTurn(...cases.map((entry) => pendingCall("read", entry.args, entry.name))),
+				llm: toolTurn(...entries.map((entry) => pendingCall("read", entry.args, entry.name))),
 			}),
 		),
 		Effect.scoped,
@@ -205,5 +232,44 @@ describe("read plugin through the local harness", () => {
 				.replaceAll(await realpath(root), "<root>")
 				.replaceAll(root, "<root>");
 			await expect(json + "\n").toMatchFileSnapshot("./__artifacts__/tools.read.json");
+		}));
+
+	it("picks the smaller of PNG and JPEG when resizing a photo-like image", () =>
+		withSettings(async ({ root, custom }) => {
+			const photo = photoLikeJpeg(2400, 1600);
+			const flat = png(2400, 1600);
+			await writeFile(join(root, "photo.jpg"), photo);
+			await writeFile(join(root, "flat.png"), flat);
+
+			const entries = [
+				{ name: "photo-resized", args: { path: "photo.jpg" } },
+				{ name: "flat-resized", args: { path: "flat.png" } },
+			];
+			const calls = await readAll(root, custom, entries);
+			const report = Object.fromEntries(
+				entries.map(({ name }) => {
+					const call = calls.find((part) => part.type === "toolCall" && part.callID === name);
+					if (call?.type !== "toolCall" || call.status !== "completed")
+						throw new Error(`${name} did not complete`);
+					const image = call.result.content.find((part) => part.type === "image");
+					if (image?.type !== "image") throw new Error(`${name} returned no image`);
+					return [
+						name,
+						{
+							mimeType: image.mimeType,
+							base64Bytes: image.data.length,
+							content: summarise(call.result.content),
+						},
+					];
+				}),
+			);
+
+			expect(report["photo-resized"]!.mimeType).toBe("image/jpeg");
+			expect(report["photo-resized"]!.base64Bytes).toBeLessThan(Math.ceil(photo.byteLength / 3) * 4 * 2);
+			expect(report["flat-resized"]!.mimeType).toBe("image/png");
+
+			await expect(`${JSON.stringify(report, null, "\t")}\n`).toMatchFileSnapshot(
+				"./__artifacts__/image-resize.json",
+			);
 		}));
 });

@@ -1,0 +1,32 @@
+{
+	"photo-resized": {
+		"mimeType": "image/jpeg",
+		"base64Bytes": 247100,
+		"content": [
+			{
+				"type": "text",
+				"text": "Read image file [image/jpeg]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
+			},
+			{
+				"type": "image",
+				"mimeType": "image/jpeg",
+				"base64Bytes": 247100
+			}
+		]
+	},
+	"flat-resized": {
+		"mimeType": "image/png",
+		"base64Bytes": 71036,
+		"content": [
+			{
+				"type": "text",
+				"text": "Read image file [image/png]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
+			},
+			{
+				"type": "image",
+				"mimeType": "image/png",
+				"base64Bytes": 71036
+			}
+		]
+	}
+}
