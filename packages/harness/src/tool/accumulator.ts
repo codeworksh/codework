@@ -31,6 +31,68 @@ function byteLength(text: string): number {
 	return Buffer.byteLength(text, "utf-8");
 }
 
+function isBlankLine(line: string): boolean {
+	return line.trim().length === 0;
+}
+
+function sliceBytesFromEnd(text: string, maxBytes: number): string {
+	const buf = Buffer.from(text, "utf-8");
+	if (buf.length <= maxBytes) return text;
+	let start = buf.length - maxBytes;
+	while (start < buf.length && (buf[start]! & 0xc0) === 0x80) {
+		start++;
+	}
+	return buf.subarray(start).toString("utf-8");
+}
+
+/**
+ * When `truncateTail` stopped at an over-long line because only blank line(s)
+ * followed it, include the tail of that line rather than returning blank output.
+ */
+function keepPartialOverlongBeforeBlanks(
+	content: string,
+	tailTruncation: TruncationResult,
+	maxLines: number,
+	maxBytes: number,
+): TruncationResult {
+	if (
+		!tailTruncation.truncated ||
+		tailTruncation.truncatedBy !== "bytes" ||
+		tailTruncation.lastLinePartial ||
+		tailTruncation.content.trim().length > 0
+	) {
+		return tailTruncation;
+	}
+	const lines = content.split("\n");
+	if (content.endsWith("\n")) lines.pop();
+
+	const outputLinesArr: string[] = [];
+	let outputBytesCount = 0;
+	for (let i = lines.length - 1; i >= 0 && outputLinesArr.length < maxLines; i--) {
+		const line = lines[i] ?? "";
+		const lineBytes = byteLength(line) + (outputLinesArr.length > 0 ? 1 : 0);
+		if (outputBytesCount + lineBytes > maxBytes) {
+			const remainingBytes = maxBytes - outputBytesCount - (outputLinesArr.length > 0 ? 1 : 0);
+			if (!isBlankLine(line) && outputLinesArr.every(isBlankLine) && remainingBytes > 0) {
+				const truncatedLine = sliceBytesFromEnd(line, remainingBytes);
+				outputLinesArr.unshift(truncatedLine);
+				const outputContent = outputLinesArr.join("\n");
+				return {
+					...tailTruncation,
+					content: outputContent,
+					outputLines: outputLinesArr.length,
+					outputBytes: byteLength(outputContent),
+					lastLinePartial: true,
+				};
+			}
+			break;
+		}
+		outputLinesArr.unshift(line);
+		outputBytesCount += lineBytes;
+	}
+	return tailTruncation;
+}
+
 export class Accumulator {
 	private readonly maxLines: number;
 	private readonly maxBytes: number;
@@ -82,10 +144,19 @@ export class Accumulator {
 	}
 
 	snapshot(): OutputSnapshot {
-		const tailTruncation = truncateTail(this.getSnapshotText(), {
-			maxLines: this.maxLines,
-			maxBytes: this.maxBytes,
-		});
+		// Clipping drops the partial first line of the retained tail. When the tail is only the
+		// end of one over-long line (plus blank lines), nothing is left, so show that line instead.
+		const clippedText = this.getSnapshotText();
+		const snapshotText = clippedText.trim().length === 0 ? this.tailText : clippedText;
+		const tailTruncation = keepPartialOverlongBeforeBlanks(
+			snapshotText,
+			truncateTail(snapshotText, {
+				maxLines: this.maxLines,
+				maxBytes: this.maxBytes,
+			}),
+			this.maxLines,
+			this.maxBytes,
+		);
 		// Raw bytes, the measure the sandbox applies when it decides to keep the output file.
 		const beyondLimits = this.totalLines > this.maxLines || this.totalRawBytes > this.maxBytes;
 		const truncated = beyondLimits || tailTruncation.truncated;

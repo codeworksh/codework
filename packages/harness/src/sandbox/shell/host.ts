@@ -1,5 +1,6 @@
-import { Duration, Effect, Exit, Layer, Stream } from "effect";
+import { Clock, Duration, Effect, Exit, Layer, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { constants as osConstants } from "node:os";
 import * as HostPty from "../pty/host.ts";
 import * as Process from "../utils/process.ts";
 import { type ExecChunk, type ExecResult, Shell, ShellError, type ShellOptions } from "./shell.ts";
@@ -29,6 +30,35 @@ export interface Options {
 const DEFAULT_SHELL = "sh";
 const DEFAULT_FORCE_KILL_AFTER: Duration.Input = Duration.seconds(1);
 
+const signalExitCode = (error: unknown): number | undefined => {
+	// `@effect/platform-node`'s `handle.exitCode` fails when Node's `exit` event
+	// reports `(null, signal)` rather than a numeric code. Map to the POSIX shell
+	// convention (128 + signal) so signal termination is never mistaken for an infra crash.
+	const seen = new Set<unknown>();
+	let current: unknown = error;
+	while (current !== undefined && current !== null && !seen.has(current)) {
+		seen.add(current);
+		const message =
+			current instanceof Error
+				? current.message
+				: typeof current === "object" && "message" in current && typeof current.message === "string"
+					? current.message
+					: undefined;
+		if (message !== undefined) {
+			const match = /Process interrupted due to receipt of signal: '([^']+)'/.exec(message);
+			if (match !== null) {
+				const signal = match[1] as NodeJS.Signals;
+				const code = osConstants.signals[signal];
+				return code !== undefined ? 128 + code : 1;
+			}
+		}
+		if (typeof current === "object" && "cause" in current) current = current.cause;
+		else if (typeof current === "object" && "reason" in current) current = current.reason;
+		else break;
+	}
+	return undefined;
+};
+
 export const layer = (options: Options = {}): Layer.Layer<Shell, never, ChildProcessSpawner.ChildProcessSpawner> =>
 	Layer.effect(
 		Shell,
@@ -46,29 +76,53 @@ export const layer = (options: Options = {}): Layer.Layer<Shell, never, ChildPro
 			// Registered after the spawn, the finalizer runs before the spawner's own
 			// release, and only when the command was cut short (interrupt or
 			// timeout). A command that completes keeps its background jobs.
-			const spawn = (file: string, args: ReadonlyArray<string>, opts?: ShellOptions) =>
-				Effect.gen(function* () {
-					const spawned = yield* spawner.spawn(
-						ChildProcess.make(file, [...args], {
-							cwd: opts?.cwd,
-							env: { ...options.env, ...opts?.env },
-							extendEnv: true,
-							stdin: "ignore",
-							stdout: "pipe",
-							stderr: "pipe",
-						}),
+			const spawn = Effect.fnUntraced(function* (file: string, args: ReadonlyArray<string>, opts?: ShellOptions) {
+				const spawned = yield* spawner.spawn(
+					ChildProcess.make(file, [...args], {
+						cwd: opts?.cwd,
+						env: { ...options.env, ...opts?.env },
+						extendEnv: true,
+						stdin: "ignore",
+						stdout: "pipe",
+						stderr: "pipe",
+					}),
+				);
+				// The process runs once spawn() returns: its run time and deadline count
+				// from here, not from after the setup below and not the work of spawn() itself.
+				const startedAt = yield* Clock.monotonicTimeNanos;
+				opts?.onSpawn?.(startedAt);
+				const exitCode = spawned.exitCode.pipe(
+					Effect.map(Number),
+					Effect.catch((cause) => {
+						const code = signalExitCode(cause);
+						return code !== undefined ? Effect.succeed(code) : Effect.fail(cause);
+					}),
+				);
+				if (opts?.onExit !== undefined) {
+					const onExit = opts.onExit;
+					yield* exitCode.pipe(
+						Effect.tap((code) =>
+							Clock.monotonicTimeNanos.pipe(
+								Effect.tap((now) =>
+									Effect.sync(() => onExit({ exitCode: code, afterMs: Number(now - startedAt) / 1_000_000 })),
+								),
+							),
+						),
+						Effect.ignore,
+						Effect.forkScoped,
 					);
-					let openPipes = 2;
-					const track = <A, E>(stream: Stream.Stream<A, E>) =>
-						stream.pipe(Stream.ensuring(Effect.sync(() => openPipes--)));
-					const output = { stdout: track(spawned.stdout), stderr: track(spawned.stderr) };
-					yield* Effect.addFinalizer((exit) =>
-						Exit.isSuccess(exit)
-							? Effect.void
-							: Effect.suspend(() => Process.terminate(spawned, { forceKillAfter, pipesOpen: openPipes > 0 })),
-					);
-					return { exitCode: spawned.exitCode, ...output };
-				});
+				}
+				let openPipes = 2;
+				const track = <A, E>(stream: Stream.Stream<A, E>) =>
+					stream.pipe(Stream.ensuring(Effect.sync(() => openPipes--)));
+				const output = { stdout: track(spawned.stdout), stderr: track(spawned.stderr) };
+				yield* Effect.addFinalizer((exit) =>
+					Exit.isSuccess(exit)
+						? Effect.void
+						: Effect.suspend(() => Process.terminate(spawned, { forceKillAfter, pipesOpen: openPipes > 0 })),
+				);
+				return { exitCode, ...output };
+			});
 
 			const run = (label: string, file: string, args: ReadonlyArray<string>, opts?: ShellOptions) =>
 				Effect.scoped(

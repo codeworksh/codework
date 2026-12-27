@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect";
+import { Clock, Effect, Layer, Stream } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 import { bashTool } from "../src/plugin/builtin/tool/bash.ts";
 import { SandboxIO } from "../src/sandbox/io.ts";
@@ -46,6 +46,25 @@ describe("bash tool error reconciliation (stub backend)", () => {
 		expect(outcome.status).toBe("error");
 		expect(outcome.result.details).toMatchObject({ _tag: "BashTimedOut", timeoutSeconds: 12.5 });
 	});
+
+	it("reports shell exit code and run time from ToolShellTimeout.exited when cleanup cannot inspect", async () => {
+		const layer = stubToolShell((command) =>
+			Effect.fail(new ToolShellTimeout({ command, timeoutMillis: 1_000, exited: { exitCode: 3, afterMs: 240 } })),
+		);
+
+		const outcome = await Effect.runPromise(bashExec(layer).handle(call({ command: "anything", timeout: 1 })));
+		const text = outcome.result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+
+		expect(outcome.status).toBe("error");
+		expect(outcome.result.details).toMatchObject({
+			_tag: "BashTimedOut",
+			timeoutSeconds: 1,
+			exited: { exitCode: 3, afterMs: 240 },
+		});
+		expect(text).toBe(
+			"Command timed out after 1 seconds. The shell exited with code 3 after 0.2 seconds, but background processes it started kept writing output until the timeout.",
+		);
+	});
 });
 
 describe("bash handler in isolation — streaming (variant B)", () => {
@@ -67,5 +86,47 @@ describe("bash handler in isolation — streaming (variant B)", () => {
 
 		expect(reports.length).toBeGreaterThan(0);
 		expect(reports.at(-1)).toContain("second");
+	});
+
+	it("anchors elapsed run time and deadline to onSpawn when post-spawn setup is slow", async () => {
+		const layer = Layer.succeed(
+			ToolShell,
+			ToolShell.of({
+				exec: () => Effect.succeed({ stdout: "", stderr: "", exitCode: 0 }),
+				stream: (_command, options) =>
+					Stream.unwrap(
+						Effect.gen(function* () {
+							const spawnedAt = yield* Clock.monotonicTimeNanos;
+							options?.onSpawn?.(spawnedAt);
+							// Simulate slow post-spawn setup before the exit notice arrives.
+							yield* Effect.sleep("250 millis");
+							return Stream.concat(
+								Stream.succeed<ToolShellEvent>({
+									_tag: "Output",
+									channel: "stderr",
+									bytes: utf8.encode("codework-exited 3\n"),
+								}),
+								Stream.fromEffect(Effect.never),
+							);
+						}),
+					),
+			}),
+		);
+
+		const started = Date.now();
+		const outcome = await Effect.runPromise(bashExec(layer).handle(call({ command: "x", timeout: 0.6 })));
+		const elapsed = Date.now() - started;
+
+		expect(outcome.status).toBe("error");
+		expect(outcome.result.details).toMatchObject({
+			_tag: "BashTimedOut",
+			timeoutSeconds: 0.6,
+			exited: { exitCode: 3 },
+		});
+		const afterMs = (outcome.result.details as { exited?: { afterMs?: number } }).exited?.afterMs ?? 0;
+		expect(afterMs).toBeGreaterThanOrEqual(200);
+		expect(afterMs).toBeLessThan(600);
+		// Deadline counted from onSpawn, not from after the 250ms post-spawn setup.
+		expect(elapsed).toBeLessThan(800);
 	});
 });

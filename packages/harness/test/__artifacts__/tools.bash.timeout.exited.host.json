@@ -1,0 +1,9 @@
+{
+	"backend": "host",
+	"status": "error",
+	"_tag": "BashTimedOut",
+	"timeoutSeconds": 1,
+	"exitedCode": 3,
+	"exitedHasTiming": true,
+	"text": "<ticks>\nboom\n<ticks>\n\nCommand timed out after 1 seconds. The shell exited with code 3 after <elapsed> seconds, but background processes it started kept writing output until the timeout."
+}
