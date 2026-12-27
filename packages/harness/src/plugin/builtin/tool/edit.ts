@@ -118,45 +118,52 @@ const editHandler: Tool.Handler<
 		}
 		const fs = yield* SandboxIO.FileSystem;
 		const mutation = yield* SandboxIO.Mutation;
-		const resolved = ToolPath.normalize(path);
-		return yield* mutation.withFile(
-			resolved,
-			Effect.gen(function* () {
-				const stat = yield* fs.stat(resolved);
-				if (!stat.isFile) return yield* fail(`Could not edit file: ${path}. Path is not a file.`);
+		const found = yield* ToolPath.lookup(fs, path);
+		if (found.kind === "failed" || found.kind === "missing") {
+			return yield* accessFailure(found.candidate.spelling)(found.error);
+		}
+		const resolved = found.candidate.path;
+		const shown = found.candidate.spelling;
+		return yield* mutation
+			.withFile(
+				resolved,
+				Effect.gen(function* () {
+					const stat = yield* fs.stat(resolved);
+					if (!stat.isFile) return yield* fail(`Could not edit file: ${shown}. Path is not a file.`);
 
-				const { bom, text: content } = EditDiff.stripBom(yield* fs.readFile(resolved));
-				const normalizedContent = EditDiff.normalizeToLF(content);
-				const { baseContent, newContent, replacements } = yield* Effect.try({
-					try: () => EditDiff.applyEditsToNormalizedContent(normalizedContent, edits, path),
-					catch: (cause) => new EditFailed({ message: cause instanceof Error ? cause.message : String(cause) }),
-				});
-				// Compute the diff before writing so a diff failure leaves the file unchanged.
-				const { diff, patch, firstChangedLine } = EditDiff.generateEditDiff(
-					path,
-					baseContent,
-					newContent,
-					replacements,
-				);
-				// Splice into the original bytes so untouched lines keep their line endings.
-				// Without any CR, normalizedContent equals content and newContent is already final.
-				const finalContent =
-					bom +
-					(content === normalizedContent
-						? newContent
-						: EditDiff.applyReplacementsToOriginal(content, replacements));
-				yield* fs.writeFile(resolved, finalContent);
+					const { bom, text: content } = EditDiff.stripBom(yield* fs.readFile(resolved));
+					const normalizedContent = EditDiff.normalizeToLF(content);
+					const { baseContent, newContent, replacements } = yield* Effect.try({
+						try: () => EditDiff.applyEditsToNormalizedContent(normalizedContent, edits, shown),
+						catch: (cause) => new EditFailed({ message: cause instanceof Error ? cause.message : String(cause) }),
+					});
+					// Compute the diff before writing so a diff failure leaves the file unchanged.
+					const { diff, patch, firstChangedLine } = EditDiff.generateEditDiff(
+						shown,
+						baseContent,
+						newContent,
+						replacements,
+					);
+					// Splice into the original bytes so untouched lines keep their line endings.
+					// Without any CR, normalizedContent equals content and newContent is already final.
+					const finalContent =
+						bom +
+						(content === normalizedContent
+							? newContent
+							: EditDiff.applyReplacementsToOriginal(content, replacements));
+					yield* fs.writeFile(resolved, finalContent);
 
-				return {
-					path,
-					replaced: edits.length,
-					diff,
-					patch,
-					...(firstChangedLine === undefined ? {} : { firstChangedLine }),
-				};
-			}),
-		);
-	}).pipe(Effect.catchTag("SandboxFileSystemError", accessFailure(params.path)));
+					return {
+						path: shown,
+						replaced: edits.length,
+						diff,
+						patch,
+						...(firstChangedLine === undefined ? {} : { firstChangedLine }),
+					};
+				}),
+			)
+			.pipe(Effect.catchTag("SandboxFileSystemError", accessFailure(shown)));
+	});
 
 /** The edit tool: definition + handler, wired the testable (def/exec split) way. */
 export const editTool = Tool.implement(editDef, editHandler);

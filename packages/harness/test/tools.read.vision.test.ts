@@ -5,6 +5,7 @@ import { copyFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
+import * as ContextCodec from "../src/context/codec.ts";
 import * as Harness from "../src/effect/harness.ts";
 import * as Session from "../src/effect/session.ts";
 import type * as LLM from "../src/runner/llm.ts";
@@ -62,7 +63,7 @@ const view = (input: LLM.Input) =>
 	});
 
 describe("read on a text-only model, then a model switch", () => {
-	it("tells a text-only model each image is omitted and sends them once the model sees images", () =>
+	it("keeps non-vision warnings out of model output, records details, and sends images after a model switch", () =>
 		withSettings(async ({ root, custom }) => {
 			await copyFile(image, join(root, "red-circle.png"));
 			await writeFile(join(root, "broken.bmp"), truncatedBmp());
@@ -106,8 +107,16 @@ describe("read on a text-only model, then a model switch", () => {
 					yield* handle.run("read the image");
 					yield* Effect.promise(() => select(vision));
 					yield* handle.run("what do you see now?");
+					const history = yield* handle.history();
+					const messages = yield* Effect.forEach(history, ContextCodec.decodeMessage);
+					const details = Object.fromEntries(
+						messages
+							.flatMap((message) => ContextCodec.parts(message))
+							.filter((part) => part.type === "toolCall" && "result" in part)
+							.map((part) => [part.callID, part.result.details ?? null]),
+					);
 					yield* Effect.promise(() =>
-						expect(JSON.stringify(requests, null, "\t")).toMatchFileSnapshot(
+						expect(JSON.stringify({ requests, details }, null, "\t") + "\n").toMatchFileSnapshot(
 							"./__artifacts__/tools.read.vision.json",
 						),
 					);

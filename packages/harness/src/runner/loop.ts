@@ -314,6 +314,7 @@ export const layer = (options: Options = {}) =>
 									sessionId: snapshot.sessionId,
 									threadId: snapshot.threadId,
 									messageId,
+									modelId: snapshot.resolvedModel.id,
 									modelInput: snapshot.resolvedModel.input,
 									onProgress: (progress) =>
 										events

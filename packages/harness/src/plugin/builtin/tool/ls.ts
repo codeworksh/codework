@@ -51,12 +51,21 @@ const lsHandler: Tool.Handler<
 	Effect.gen(function* () {
 		const fs = yield* SandboxIO.FileSystem;
 		const sandbox = yield* SandboxIO.Current;
-		const dirPath = posix.resolve(sandbox.cwd, ToolPath.normalize(params.path || "."));
+		const found = yield* ToolPath.lookup(fs, params.path || ".", sandbox.cwd);
+		if (found.kind === "failed") return yield* fail(ToolPath.lookupFailureMessage(found.candidate, found.error));
+		const dirPath = found.candidate.path;
+		if (found.kind === "missing") return yield* fail(`Path not found: ${dirPath}`);
 		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
 
-		const stat = yield* fs.stat(dirPath).pipe(Effect.option);
-		if (stat._tag === "None") return yield* fail(`Path not found: ${dirPath}`);
-		if (!stat.value.isDirectory) return yield* fail(`Not a directory: ${dirPath}`);
+		const stat = yield* fs.stat(dirPath).pipe(Effect.result);
+		if (stat._tag === "Failure") {
+			return yield* fail(
+				ToolPath.isAbsence(stat.failure.cause)
+					? `Path not found: ${dirPath}`
+					: ToolPath.lookupFailureMessage(found.candidate, stat.failure),
+			);
+		}
+		if (!stat.success.isDirectory) return yield* fail(`Not a directory: ${dirPath}`);
 
 		const read = yield* fs.readdir(dirPath).pipe(Effect.result);
 		if (read._tag === "Failure") {

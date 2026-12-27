@@ -153,7 +153,7 @@ describe("mcp client", () => {
 			};
 			expect(connection.instructions).toBe("Use the echo tool.");
 			expect(converted.echo).toEqual([{ type: "text", text: "hi" }]);
-			const saved = /saved to (.+)\]$/.exec((converted.mixed[4] as { readonly text: string }).text)?.[1];
+			const saved = /saved to (.+)\]$/.exec((converted.mixed[5] as { readonly text: string }).text)?.[1];
 			expect(saved).toBeDefined();
 			onTestFinished(() => rmSync(saved!, { force: true }));
 			expect(yield* Effect.promise(() => readFile(saved!))).toEqual(Buffer.from([0, 1, 2]));
@@ -161,6 +161,7 @@ describe("mcp client", () => {
 				{ type: "text", text: "hello" },
 				{ type: "image", data: expect.any(String), mimeType: "image/png" },
 				{ type: "text", text: "embedded notes" },
+				{ type: "text", text: "[Image resource file:///pixel.png (image/png)]" },
 				{ type: "image", data: expect.any(String), mimeType: "image/png" },
 				{ type: "text", text: `[Binary resource file:///data.bin (unknown type, 3B) saved to ${saved}]` },
 				{ type: "text", text: "[audio audio/wav omitted]" },

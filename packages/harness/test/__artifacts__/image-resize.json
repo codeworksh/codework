@@ -5,7 +5,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/jpeg]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
+				"text": "Read image file photo.jpg [image/jpeg]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
 			},
 			{
 				"type": "image",
@@ -20,7 +20,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
+				"text": "Read image file flat.png [image/png]\n[Image: original 2400x1600, displayed at 2000x1333. Multiply coordinates by 1.20 to map to original image.]"
 			},
 			{
 				"type": "image",
