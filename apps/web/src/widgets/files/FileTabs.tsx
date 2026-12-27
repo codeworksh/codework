@@ -1,39 +1,13 @@
-import { createFileTreeIconResolver, getBuiltInSpriteSheet } from "@pierre/trees";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
+import { FileGlyph } from "@/components/file-glyph";
 import { observeResize } from "../../lib/observers";
 import { cn } from "../../lib/utils";
 import { focusTab, handOffTabFocus, tabBar, tabButton, tabClose, tabGroup, tabStripKey, toolButton } from "../toolbar";
 import { basenamePosix, parentPosix } from "./navigation";
 
-const { resolveIcon } = createFileTreeIconResolver();
-let sprite: Document | undefined;
-
-// Use the tree's bundled artwork, not file contents. Clone just the chosen glyph to avoid global sprite IDs.
-export const FileGlyph = memo(function FileGlyph({ path }: { path: string }) {
-	const icon = resolveIcon("file-tree-icon-file", path);
-	return (
-		<svg
-			aria-hidden
-			viewBox="0 0 16 16"
-			className={cn(
-				"pointer-events-none size-3.5 shrink-0 fill-current text-ink-muted",
-				["typescript", "react", "css"].includes(icon.token ?? "") && "text-info-foreground",
-				["javascript", "json", "svg"].includes(icon.token ?? "") && "text-warning-foreground",
-				icon.token === "markdown" && "text-success-foreground",
-				icon.token === "image" && "text-destructive-foreground",
-			)}
-			ref={(node) => {
-				if (!node) return;
-				sprite ??= new DOMParser().parseFromString(getBuiltInSpriteSheet("complete"), "text/html");
-				const symbol = sprite.getElementById(icon.name);
-				if (symbol) node.replaceChildren(...Array.from(symbol.children, (child) => child.cloneNode(true)));
-			}}
-		/>
-	);
-});
-
+export { FileGlyph };
 export { toolButton } from "../toolbar";
 
 export function FileTabs({

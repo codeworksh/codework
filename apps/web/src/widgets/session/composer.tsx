@@ -6,6 +6,8 @@ import { Square, Terminal as TerminalIcon } from "lucide-react";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { Composer, ComposerButton, type ComposerHandle, ComposerSubmit, type Submit } from "@/components/composer";
+import { fileMentionLabel } from "@/components/draft";
+import type { ComposerFileTarget } from "@/components/file-mention";
 import { ModelPicker, type ModelRef, ThinkingPicker } from "@/components/model";
 import { draftFromPrompt, extractPrompt, isDraftEmpty, type SkillOption } from "@/components/skill";
 import type { Delivery, ThinkingLevel } from "@codeworksh/widget/codework";
@@ -125,6 +127,8 @@ export const SessionComposer = memo(function SessionComposer({
 	onUnsent,
 	restored,
 	skills,
+	spaceRoot,
+	onOpenFile,
 }: {
 	readonly thread: ThreadRef;
 	readonly paneId: string;
@@ -148,6 +152,8 @@ export const SessionComposer = memo(function SessionComposer({
 		| { readonly text: string; readonly skills?: ReadonlyArray<string>; readonly key: number }
 		| undefined;
 	readonly skills: ReadonlyArray<SkillOption>;
+	readonly spaceRoot?: string | undefined;
+	readonly onOpenFile?: ((path: string, kind: "file" | "directory") => void) | undefined;
 }) {
 	const input = useRef<ComposerHandle>(null);
 	const registry = useContext(RegistryContext);
@@ -363,7 +369,13 @@ export const SessionComposer = memo(function SessionComposer({
 					setText((current) => (current.trim() === "" ? snippet : `${current}\n\n${snippet}`));
 				},
 				attach: (filePath) => {
-					setText((current) => (current.trim() === "" ? `@${filePath} ` : `${current} @${filePath} `));
+					const isDir = filePath.endsWith("/") && filePath.length > 1;
+					const normalized = isDir ? filePath.slice(0, -1) : filePath;
+					input.current?.insertToken({
+						type: isDir ? "directory" : "file",
+						value: normalized,
+						label: fileMentionLabel(normalized),
+					});
 				},
 				send: (promptText) => {
 					setText(promptText);
@@ -420,6 +432,15 @@ export const SessionComposer = memo(function SessionComposer({
 		[info.hostDir, info.machineId, model, thinkingLevel],
 	);
 	const tray = useMemo(() => <SessionPlace thread={thread} info={info} />, [thread, info]);
+	const filesTarget = useMemo<ComposerFileTarget>(
+		() => ({
+			machineId: info.machineId,
+			spaceId: info.spaceId,
+			...(info.directory === undefined ? {} : { directory: info.directory }),
+			...(spaceRoot === undefined ? {} : { spaceRoot }),
+		}),
+		[info.machineId, info.spaceId, info.directory, spaceRoot],
+	);
 
 	const empty = isDraftEmpty(text);
 	const currentPromptText = empty ? "" : buildOutgoingPrompt(text, terminalContexts).prompt;
@@ -430,6 +451,8 @@ export const SessionComposer = memo(function SessionComposer({
 			value={text}
 			onChange={setText}
 			skills={skills}
+			filesTarget={filesTarget}
+			onOpenFile={onOpenFile}
 			renderToken={renderToken}
 			onSubmit={(submit) => void send(submit)}
 			placeholder={

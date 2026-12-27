@@ -3,7 +3,7 @@ import { RegistryContext, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { type HistoryEntry, type LiveDelta, Part, type QueuedPrompt, type ToolCall } from "@codeworksh/widget/codework";
 import { Slot, useBus, useEvents, useKv, useShell, useViewMeta, type ViewRenderProps } from "@codeworksh/widget/view";
 import { Option, Schema } from "effect";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { LegendList, type LegendListRenderItemProps } from "@legendapp/list/react";
 import {
 	createContext,
@@ -12,6 +12,7 @@ import {
 	type ReactNode,
 	Suspense,
 	use,
+	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -28,6 +29,8 @@ import {
 	type Notice,
 	useDismissibleNotice,
 } from "@/components/banner";
+import { splitFileMentions } from "@/components/draft";
+import { FileMentionBadge } from "@/components/file-mention";
 import { useModelNameResolver, useModelsNotice } from "@/components/model";
 import { SkillInspectPopover, type SkillOption, splitSkillMentions, useSpaceSkills } from "@/components/skill";
 import { parsePromptTerminalContexts, splitTerminalContextMentions } from "../terminal/context";
@@ -38,7 +41,10 @@ import { useFollow } from "./follow";
 import { Markdown } from "./markdown";
 import { changesAtom, inspectedSkillAtom, useSettings } from "./menu";
 import { changesAddress } from "../changes/address";
-import { filesTargetAtom } from "../files/data";
+import { spaceAtom } from "../changes/data";
+import { filesAddress } from "../files/address";
+import { filesTargetAtom, requestOpenFile } from "../files/data";
+import { joinPosix } from "../files/navigation";
 import { createTerminalClient, terminalCapabilityAtom, terminalSpaceKey, terminalTargetAtom } from "../terminal/data";
 import { Message } from "./message";
 import { Queue } from "./queue";
@@ -667,10 +673,12 @@ function useConversation(thread: ThreadRef) {
 }
 
 const emptySkillMap: ReadonlyMap<string, SkillOption> = new Map();
+const emptySpaceAtom: ReturnType<typeof spaceAtom> = Atom.make(AsyncResult.initial()) as ReturnType<typeof spaceAtom>;
 const SkillsContext = createContext<ReadonlyMap<string, SkillOption>>(emptySkillMap);
 const InspectSkillContext = createContext<((entryId: string, name: string, hidden: boolean) => void) | undefined>(
 	undefined,
 );
+const OpenFileContext = createContext<((path: string, kind: "file" | "directory") => void) | undefined>(undefined);
 
 /** A sent prompt as the conversation shows it until the backend echoes it. */
 const standIn = (thread: ThreadRef, prompt: Handoff): HistoryEntry => ({
@@ -726,12 +734,28 @@ function Conversation({
 	const spaceId = run?.info.spaceId;
 	const skills = useSpaceSkills(machineId, projectId, spaceId);
 	const skillMap = useMemo(() => new Map(skills.map((skill) => [skill.name, skill] as const)), [skills]);
+	const spaceKey = machineId !== undefined && spaceId !== undefined ? `${machineId}/${spaceId}` : undefined;
+	const currentSpaceAtom = useMemo(() => (spaceKey === undefined ? emptySpaceAtom : spaceAtom(spaceKey)), [spaceKey]);
+	const space = Option.getOrNull(AsyncResult.value(useAtomValue(currentSpaceAtom)));
+	const spaceRoot = space?.location;
 	const atomRegistry = use(RegistryContext);
+	const shell = useShell();
 	const setChanges = useAtomSet(changesAtom(threadKey(thread)));
 	const setFilesTarget = useAtomSet(filesTargetAtom(threadKey(thread)));
 	const setTerminalTarget = useAtomSet(terminalTargetAtom(threadKey(thread)));
 	const setInspectedSkill = useAtomSet(inspectedSkillAtom(threadKey(thread)));
 	const directory = run?.info.directory;
+	const hostDir = run?.info.hostDir;
+	const openFile = useCallback(
+		(relPath: string, entryKind: "file" | "directory") => {
+			if (machineId === undefined || spaceId === undefined || spaceKey === undefined) return;
+			const base = directory ?? spaceRoot ?? hostDir ?? "/";
+			const resolved = joinPosix(base, relPath);
+			requestOpenFile(atomRegistry, { spaceKey, paneId, path: resolved, kind: entryKind });
+			shell.open(filesAddress(machineId, spaceId), { focus: false });
+		},
+		[atomRegistry, directory, hostDir, machineId, paneId, shell, spaceId, spaceKey, spaceRoot],
+	);
 	useEffect(() => {
 		if (machineId !== undefined && spaceId !== undefined) {
 			setChanges(changesAddress(machineId, spaceId));
@@ -802,7 +826,6 @@ function Conversation({
 	const unsent = (id: string) => setSent((current) => current.filter((message) => message.id !== id));
 	// A fork opens in a frame of its own once the backend answers, by then in app.db.
 	const bus = useBus();
-	const shell = useShell();
 	const inspectSkill = useStableCallback((entryId: string, name: string, hidden: boolean) => {
 		if (sent.some((message) => message.id === entryId)) return;
 		setInspectedSkill({
@@ -1009,29 +1032,31 @@ function Conversation({
 			)}
 			<SkillsContext value={skillMap}>
 				<InspectSkillContext value={inspectSkill}>
-					<StreamedContext value={message}>
-						<ForkContext
-							value={
-								readOnly
-									? undefined
-									: {
-											fork: (entry) => forkAt(entry, false),
-											...(view.info.hostDir === undefined
-												? {}
-												: { forkWorktree: (entry) => forkAt(entry, true) }),
-										}
-							}
-						>
-							<Transcript
-								key={stand === undefined ? "own" : "stand"}
-								state={view}
-								running={running}
-								phase={stand === undefined ? phase : view.info.runState}
-								loadOlder={loadOlder}
-								inset={inset}
-							/>
-						</ForkContext>
-					</StreamedContext>
+					<OpenFileContext value={openFile}>
+						<StreamedContext value={message}>
+							<ForkContext
+								value={
+									readOnly
+										? undefined
+										: {
+												fork: (entry) => forkAt(entry, false),
+												...(view.info.hostDir === undefined
+													? {}
+													: { forkWorktree: (entry) => forkAt(entry, true) }),
+											}
+								}
+							>
+								<Transcript
+									key={stand === undefined ? "own" : "stand"}
+									state={view}
+									running={running}
+									phase={stand === undefined ? phase : view.info.runState}
+									loadOlder={loadOlder}
+									inset={inset}
+								/>
+							</ForkContext>
+						</StreamedContext>
+					</OpenFileContext>
 				</InspectSkillContext>
 			</SkillsContext>
 			{/* Feathered fade behind the docked composer without backdrop-filter so live streaming never re-blurs every frame. */}
@@ -1077,6 +1102,8 @@ function Conversation({
 							onUnsent={unsent}
 							restored={restored}
 							skills={skills}
+							spaceRoot={spaceRoot}
+							onOpenFile={openFile}
 						/>
 					</>
 				)}
@@ -1403,6 +1430,7 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 	const shell = useShell();
 	const skillMap = use(SkillsContext);
 	const inspectSkill = use(InspectSkillContext);
+	const openFile = use(OpenFileContext);
 	const canInspectSkill = inspectSkill !== undefined && entry.seq !== Number.MAX_SAFE_INTEGER;
 	const liveProvenance = useAtomValue(handoffProvenanceAtom, (map) => map.get(entry.id));
 	const [storedProvenance, setStoredProvenance] = useState<HandoffProvenance | undefined>(undefined);
@@ -1497,23 +1525,36 @@ function UserMessage({ entry }: { readonly entry: HistoryEntry }) {
 								<TerminalContextPopover key={`term-${segment.entry.label}-${segIndex}`} item={segment.entry} />
 							);
 						}
-						if (skillNames.length === 0) return segment.value;
 						const nested = splitSkillMentions(segment.value, skillNames);
 						return nested.segments.map((part, partIndex) => {
-							if (part.kind === "text") return part.value;
-							const skill = skillMap.get(part.name);
-							return (
-								<SkillInspectPopover
-									key={`${part.name}-${segIndex}-${partIndex}`}
-									name={part.name}
-									skill={skill}
-									{...(canInspectSkill
-										? {
-												onViewInstructions: () => inspectSkill(entry.id, part.name, skill?.hidden === true),
-											}
-										: {})}
-								/>
-							);
+							if (part.kind === "skill") {
+								const skill = skillMap.get(part.name);
+								return (
+									<SkillInspectPopover
+										key={`${part.name}-${segIndex}-${partIndex}`}
+										name={part.name}
+										skill={skill}
+										{...(canInspectSkill
+											? {
+													onViewInstructions: () =>
+														inspectSkill(entry.id, part.name, skill?.hidden === true),
+												}
+											: {})}
+									/>
+								);
+							}
+							const files = splitFileMentions(part.value);
+							return files.map((filePart, fileIndex) => {
+								if (filePart.kind === "text") return filePart.value;
+								return (
+									<FileMentionBadge
+										key={`${filePart.path}-${segIndex}-${partIndex}-${fileIndex}`}
+										path={filePart.path}
+										entryKind={filePart.entryKind}
+										onOpen={openFile}
+									/>
+								);
+							});
 						});
 					})}
 				</p>

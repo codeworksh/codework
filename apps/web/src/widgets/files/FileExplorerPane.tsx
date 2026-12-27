@@ -13,6 +13,11 @@ import {
 	useState,
 } from "react";
 
+import {
+	encodeFileMentionDragPayload,
+	FILE_MENTION_DRAG_MIME,
+	type DraggedFileMention,
+} from "@/components/file-mention";
 import { cn } from "../../lib/utils";
 import { complete, directoryOf, filterFolders, leafOf, pastedPath } from "../../shell/paths";
 import { buildGitStatusEntries, type FilesClient } from "./data";
@@ -87,6 +92,7 @@ const TREE_UNSAFE_CSS = `
 export interface FileExplorerPaneProps {
 	readonly rootPath: string;
 	readonly spaceRoot: string;
+	readonly sessionCwd: string;
 	readonly selectedFile: string | null;
 	readonly snapshot: DirectoryStoreSnapshot;
 	readonly status: SpaceChanges | undefined;
@@ -105,6 +111,7 @@ export interface FileExplorerPaneProps {
 export function FileExplorerPane({
 	rootPath,
 	spaceRoot,
+	sessionCwd,
 	selectedFile,
 	snapshot,
 	status,
@@ -154,16 +161,34 @@ export function FileExplorerPane({
 
 	const entryIndexRef = useRef(entryIndex);
 	const rootPathRef = useRef(rootPath);
+	const spaceRootRef = useRef(spaceRoot);
+	const sessionCwdRef = useRef(sessionCwd);
 	const onLoadDirRef = useRef(onLoadDir);
 	const onSaveExpandedRef = useRef(onSaveExpanded);
 	const onSelectFileRef = useRef(onSelectFile);
 	useLayoutEffect(() => {
 		entryIndexRef.current = entryIndex;
 		rootPathRef.current = rootPath;
+		spaceRootRef.current = spaceRoot;
+		sessionCwdRef.current = sessionCwd;
 		onLoadDirRef.current = onLoadDir;
 		onSaveExpandedRef.current = onSaveExpanded;
 		onSelectFileRef.current = onSelectFile;
 	});
+
+	// Track tree selection & active drag state so dragging a row to the composer never opens a preview tab.
+	const dragStateRef = useRef<{
+		selection: ReadonlyArray<string>;
+		dragged: ReadonlyArray<string>;
+	}>({ selection: [], dragged: [] });
+
+	const mentionPathFor = useCallback((absPath: string): string => {
+		const fromCwd = relativeInside(sessionCwdRef.current, absPath);
+		if (fromCwd !== null && fromCwd !== "") return fromCwd;
+		const fromSpace = relativeInside(spaceRootRef.current, absPath);
+		if (fromSpace !== null && fromSpace !== "") return fromSpace;
+		return absPath;
+	}, []);
 
 	// Single-child auto-expand tracker (capped at depth 16 to guard against symlink loops).
 	const autoExpandDepthRef = useRef(new Map<string, number>());
@@ -186,6 +211,7 @@ export function FileExplorerPane({
 
 	const { model } = useFileTree({
 		paths: [],
+		dragAndDrop: { canDrop: () => false },
 		flattenEmptyDirectories: false,
 		initialExpansion: "closed",
 		stickyFolders: false,
@@ -205,7 +231,8 @@ export function FileExplorerPane({
 			}
 		},
 		onSelectionChange: (selectedPaths) => {
-			if (syncingSelectionRef.current) return;
+			dragStateRef.current.selection = selectedPaths;
+			if (syncingSelectionRef.current || dragStateRef.current.dragged.length > 0) return;
 			const picked = selectedPaths[selectedPaths.length - 1];
 			if (picked === undefined) return;
 			const clean = picked.endsWith("/") ? picked.slice(0, -1) : picked;
@@ -639,6 +666,18 @@ export function FileExplorerPane({
 								<button
 									key={`${match.kind}:${match.path}`}
 									type="button"
+									draggable
+									onDragStart={(event) => {
+										const mention: DraggedFileMention = {
+											path: mentionPathFor(abs),
+											kind: match.kind,
+										};
+										event.dataTransfer.setData(
+											FILE_MENTION_DRAG_MIME,
+											encodeFileMentionDragPayload([mention]),
+										);
+										event.dataTransfer.effectAllowed = "copyMove";
+									}}
 									onClick={() => {
 										setQuery("");
 										if (match.kind === "directory") onNavCommand({ kind: "jump", path: abs });
@@ -673,9 +712,54 @@ export function FileExplorerPane({
 					<FileTree
 						model={model}
 						className="block h-full w-full"
+						onDragStartCapture={(event) => {
+							const row = event.nativeEvent
+								.composedPath()
+								.find(
+									(node): node is HTMLElement =>
+										node instanceof HTMLElement && node.hasAttribute("data-item-path"),
+								);
+							const itemPath = row?.getAttribute("data-item-path");
+							if (!itemPath) return;
+							const currentSelection = dragStateRef.current.selection;
+							const dragged = currentSelection.includes(itemPath) ? currentSelection : [itemPath];
+							const mentions: DraggedFileMention[] = [];
+							for (const treePath of dragged) {
+								const isDirPath = treePath.endsWith("/");
+								const clean = isDirPath ? treePath.slice(0, -1) : treePath;
+								if (clean === "") continue;
+								const meta = entryIndexRef.current.get(clean);
+								const kind = isDirPath || meta?.kind === "directory" ? "directory" : "file";
+								mentions.push({ path: mentionPathFor(joinPosix(rootPathRef.current, clean)), kind });
+							}
+							if (mentions.length === 0) return;
+							dragStateRef.current.dragged = dragged;
+							event.dataTransfer.setData(FILE_MENTION_DRAG_MIME, encodeFileMentionDragPayload(mentions));
+							event.dataTransfer.effectAllowed = "copyMove";
+						}}
+						onDragEnd={() => {
+							const dragged = dragStateRef.current.dragged;
+							if (dragged.length === 0) return;
+							dragStateRef.current.dragged = [];
+							const currentSelected = selectedFileRef.current
+								? relativeInside(rootPathRef.current, selectedFileRef.current)
+								: null;
+							for (const treePath of dragged) {
+								if (treePath !== currentSelected) model.getItem(treePath)?.deselect();
+							}
+						}}
 						onClickCapture={(event) => {
 							// Pierre doesn't emit a selection change for a second click on the selected row.
-							if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+							if (
+								dragStateRef.current.dragged.length > 0 ||
+								event.button !== 0 ||
+								event.ctrlKey ||
+								event.metaKey ||
+								event.shiftKey ||
+								event.altKey
+							) {
+								return;
+							}
 							const row = event.nativeEvent
 								.composedPath()
 								.find(
