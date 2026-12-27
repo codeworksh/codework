@@ -4,6 +4,7 @@ import type * as Mcp from "../mcp/mcp.ts";
 import type { Prepared } from "./catalog.ts";
 import type { SharedPluginContext } from "./context.ts";
 import type { Selection } from "../tool/registry.ts";
+import { declared } from "../tool/tool.ts";
 import { rank } from "./plugin.ts";
 import { make } from "./registry.ts";
 
@@ -92,8 +93,8 @@ export const run = Effect.fn("PluginHost.run")(function* (
 			yield* apply(prepared);
 		}
 		yield* flush(Infinity);
-		const { deferred, section } = yield* settle;
-		return yield* Effect.try({
+		const { deferred, section, finalize } = yield* settle;
+		const frozen = yield* Effect.try({
 			try: () =>
 				buckets.freeze(input.location.directory, tools, deferred, section, {
 					id: input.model.id,
@@ -106,6 +107,8 @@ export const run = Effect.fn("PluginHost.run")(function* (
 					cause,
 				}),
 		});
+		yield* finalize(frozen.tools.defs.filter(declared).map((def) => def.name));
+		return frozen;
 	});
 	return yield* setup.pipe(Effect.ensuring(Effect.sync(buckets.close)));
 });

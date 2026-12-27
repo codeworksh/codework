@@ -1,0 +1,28 @@
+{
+	"deferredWithoutToolsearch": {
+		"toolsearch": false,
+		"mcpservers": false,
+		"warnings": [
+			"MCP deferred tools are only reachable from the toolsearch tool, which is not active; they cannot be called."
+		]
+	},
+	"deferredWithToolsearch": {
+		"toolsearch": true,
+		"mcpservers": true,
+		"warnings": []
+	},
+	"deferredAndCodemode": {
+		"toolsearch": false,
+		"mcpservers": false,
+		"warnings": [
+			"MCP deferred and codemode tools are only reachable from the toolsearch and codemode tools, which are not active; they cannot be called."
+		]
+	},
+	"codemodeOnly": {
+		"toolsearch": false,
+		"mcpservers": false,
+		"warnings": [
+			"MCP codemode tools are only reachable from the codemode tool, which is not active; they cannot be called."
+		]
+	}
+}
