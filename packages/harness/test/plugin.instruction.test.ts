@@ -103,15 +103,15 @@ const instrumented = (
 	return { fs, stats };
 };
 
-const plain = (directory: string) =>
+const plain = (directory: string, env: SandboxInstance.ID = SandboxInstance.ID.local) =>
 	new Location.Info({
 		directory: AbsolutePath.make(directory),
 		space: new SpaceSchema.Info({
-			id: Space.id(SandboxInstance.ID.local, directory),
+			id: Space.id(env, directory),
 			projectId: ProjectSchema.ID.make("local"),
 			location: AbsolutePath.make(directory),
 			kind: "plain",
-			env: SandboxInstance.ID.local,
+			env,
 			status: "active",
 		}),
 		project: new ProjectSchema.Info({ id: ProjectSchema.ID.make("local"), name: "local", status: "active" }),
@@ -233,6 +233,60 @@ describe("codework.prompt.instruction", () => {
 			const text = await prompt({ root, directory: join(root, "repo"), hostCwd: root });
 			expect(text).toContain("<cwd>");
 			expect(context(text)).toBeUndefined();
+		}));
+
+	it("deduplicates instruction files reached via symlinks or differing platform casing, while keeping distinct identical files", () =>
+		withSettings(async ({ root }) => {
+			const shared = join(root, "repo", "AGENTS.md");
+			await write(shared, "Shared repo instructions.\n");
+			await mkdir(join(root, "repo", "sub", "distinct"), { recursive: true });
+			// Child AGENTS.md symlinks directly to the ancestor's AGENTS.md: must inject once.
+			await symlink(shared, join(root, "repo", "sub", "AGENTS.md"));
+			// A distinct file with identical content must still be kept.
+			await write(join(root, "repo", "sub", "distinct", "AGENTS.md"), "Shared repo instructions.\n");
+
+			const text = context(await prompt({ root, directory: join(root, "repo", "sub", "distinct"), hostCwd: root }));
+			expect(text).toContain('<project_instructions path="<root>/repo/AGENTS.md">');
+			expect(text).not.toContain('<project_instructions path="<root>/repo/sub/AGENTS.md">');
+			expect(text).toContain('<project_instructions path="<root>/repo/sub/distinct/AGENTS.md">');
+			await expect(text).toMatchFileSnapshot("./__artifacts__/prompt.instruction.dedupe.txt");
+
+			// Platform casing: on Windows local sandboxes, differing case for the same realpath dedupes;
+			// remote sandboxes remain case-sensitive even when the host is Windows.
+			const files: Record<string, string> = {
+				"/Repo/AGENTS.md": "Case-aliased instructions.",
+				"/Repo/sub/AGENTS.md": "Case-aliased instructions.",
+			};
+			const unused = () => Promise.reject(new Error("unused"));
+			const caseFs = SandboxFileSystem.fromProvider({
+				readFile: async (path) => files[path] ?? unused(),
+				readFileBuffer: unused,
+				readBytes: unused,
+				writeFile: unused,
+				stat: async (path) => {
+					if (!(path in files)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+					return { isFile: true, isDirectory: false };
+				},
+				readdir: unused,
+				exists: async (path) => path in files,
+				mkdir: unused,
+				rm: unused,
+				realpath: async (path) => (path === "/Repo/sub/AGENTS.md" ? "/repo/AGENTS.md" : path),
+				scanLines: unused,
+			});
+			const originalPlatform = process.platform;
+			Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+			try {
+				const localFound = await Effect.runPromise(discover(caseFs, plain("/Repo/sub")));
+				expect(localFound.map((file) => file.path)).toEqual(["/Repo/AGENTS.md"]);
+
+				const remoteFound = await Effect.runPromise(
+					discover(caseFs, plain("/Repo/sub", SandboxInstance.ID.make("sbx_remote"))),
+				);
+				expect(remoteFound.map((file) => file.path)).toEqual(["/Repo/AGENTS.md", "/Repo/sub/AGENTS.md"]);
+			} finally {
+				Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
+			}
 		}));
 
 	it(

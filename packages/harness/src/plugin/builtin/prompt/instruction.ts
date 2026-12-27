@@ -8,11 +8,12 @@
 import * as Section from "@codeworksh/plugin/plugin/section";
 import { Effect, Option } from "effect";
 import type { SandboxFileSystem } from "../../../sandbox/fs/filesystem.ts";
+import { SandboxInstance } from "../../../sandbox/instance.ts";
 import { SandboxIO } from "../../../sandbox/io.ts";
 import { posix } from "../../../util/posix.ts";
 import type { SharedPluginContext } from "../../context.ts";
 import { define } from "../../plugin.ts";
-import { ancestors, present, stripBom } from "./walk.ts";
+import { ancestors, present, realPathKey, stripBom } from "./walk.ts";
 
 /** First readable match per directory wins. */
 const names: ReadonlyArray<string> = [
@@ -89,14 +90,32 @@ export const discover = Effect.fnUntraced(function* (
 	});
 
 	// The worktree root is always on the chain, since the cwd is at or beneath it.
+	const caseInsensitive = process.platform === "win32" && location.space.env === SandboxInstance.ID.local;
+	const sameName = (left: string | undefined, right: string | undefined) =>
+		left !== undefined &&
+		right !== undefined &&
+		(caseInsensitive ? left.toLowerCase() === right.toLowerCase() : left === right);
 	const main = shadowing(location);
 	const worktree = main === undefined ? undefined : found[chain.indexOf(location.space.location)];
 	const walked: Found[] = [];
 	for (const [index, here] of found.entries()) {
-		const shadowed = chain[index] === main && worktree !== undefined && here?.name === worktree.name;
+		const shadowed = chain[index] === main && worktree !== undefined && sameName(here?.name, worktree.name);
 		if (here !== undefined && !shadowed) walked.push(here);
 	}
-	return walked.reverse();
+	const ordered = walked.reverse();
+	if (ordered.length <= 1) return ordered;
+
+	// Dedupe by realpath and platform casing so symlinks or case-differing aliases inject once.
+	const keys = yield* Effect.forEach(ordered, (file) => realPathKey(fs, file.path, caseInsensitive), {
+		concurrency: "unbounded",
+	});
+	const seen = new Set<string>();
+	return ordered.filter((_, index) => {
+		const key = keys[index]!;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 });
 
 export const instructionPlugin = define({

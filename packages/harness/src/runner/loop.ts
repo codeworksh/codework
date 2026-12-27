@@ -15,6 +15,7 @@ import * as EventList from "../event/list.ts";
 import * as Inbox from "../inbox/inbox.ts";
 import * as McpSection from "../mcp/section.ts";
 import * as SkillPrompt from "../plugin/builtin/prompt/skill.ts";
+import * as PromptRender from "../plugin/prompt/render.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import * as SessionMessageSchema from "../session/message/schema.ts";
 import * as SessionSchema from "../session/schema.ts";
@@ -379,13 +380,18 @@ export const layer = (options: Options = {}) =>
 			const declareSystemChanges = Effect.fn("Loop.declareSystemChanges")(function* (
 				snapshot: State.Snapshot,
 				messages: ReadonlyArray<Message.Message>,
+				rebaseline: boolean,
 			) {
 				const previous = Transcript.resolveTranscriptTools(
 					{ messages: [...messages], tools: [...snapshot.tools.wire] },
 					"none",
 				).requestTools;
 				const tools = Transcript.getToolStateChanges(previous, snapshot.tools.offered);
-				const sections = Transcript.diffSections(Transcript.getCurrentSections(messages), snapshot.prompt.sections);
+				const sections = PromptRender.planSections(
+					Transcript.getCurrentSections(messages),
+					snapshot.prompt.sections,
+					rebaseline,
+				);
 				if (sections === undefined && tools.toolsAdded.length === 0 && tools.toolsRemoved.length === 0) return [];
 				const changes = { ...(sections === undefined ? {} : { sections }), ...tools };
 				const messageId = SessionMessageSchema.ID.create();
@@ -424,7 +430,10 @@ export const layer = (options: Options = {}) =>
 
 				const assembled = yield* context.assemble(threadId);
 				if (leafAnswered(assembled)) return undefined;
-				const messages = [...assembled.messages, ...(yield* declareSystemChanges(snapshot, assembled.messages))];
+				const messages = [
+					...assembled.messages,
+					...(yield* declareSystemChanges(snapshot, assembled.messages, assembled.rebaseline)),
+				];
 
 				// The latest attempt's publisher; a retried turn has one per provider request.
 				let publisher: LLMEventPublisher.Publisher | undefined;

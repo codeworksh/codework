@@ -96,7 +96,8 @@ describe("third-party plugins", () => {
 			expect(contexts[0]?.tools ?? []).toEqual([]);
 			// No plugin set a foundation, so the registry floor stands in; the harness-owned
 			// sections still render.
-			expect(prompts[0]?.startsWith(`${fallback}\n\n<tools>\n(none)\n</tools>\n\n<cwd>\n`)).toBe(true);
+			expect(prompts[0]?.startsWith(`${fallback}\n\n<tools>\n(none)\n</tools>\n\n<model>\n`)).toBe(true);
+			expect(prompts[0]).toContain("</model>\n\n<cwd>\n");
 		}));
 
 	it("reports preparation failures from settings before calling the model", () =>

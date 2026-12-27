@@ -9,6 +9,8 @@ import * as Session from "../src/effect/session.ts";
 import { defaultPromptPlugin } from "../src/plugin/builtin/prompt/default.ts";
 import { bashPlugin } from "../src/plugin/builtin/tool/bash.ts";
 import { define, Section } from "../src/plugin/index.ts";
+import { make as makePromptRegistry } from "../src/plugin/prompt/registry.ts";
+import { render as renderPrompt } from "../src/plugin/prompt/render.ts";
 import { immediateOpen } from "./fixtures/llm.ts";
 import { withSettings } from "./fixtures/settings.ts";
 import * as Tool from "../src/tool/tool.ts";
@@ -64,6 +66,7 @@ describe("codework.prompt.default", () => {
 					"<tools>\n(none)\n</tools>",
 					"<rules>\n- Be concise in your responses\n- Show file paths clearly when working with files\n</rules>",
 					"<addendum>\nExtra section.\n</addendum>",
+					"<model>\nYou are powered by the model GPT-5.6 Luna (id: gpt-5.6-luna, provider: openai).\n</model>",
 					`<cwd>\n${await realpath(root)}\n</cwd>`,
 				].join("\n\n"),
 			);
@@ -169,5 +172,43 @@ describe("codework.prompt.default", () => {
 			expect(withGrep.observed[0]).not.toContain(rule);
 			const noBash = await prompts(root, { plugins: [defaultPromptPlugin] });
 			expect(noBash.observed[0]).not.toContain(rule);
+		}));
+
+	it("accepts any non-empty key for untagged sections, renders them verbatim, and rejects empty or reserved keys", () =>
+		withSettings(async ({ root }) => {
+			expect(() => Section.define("", { tag: false })).toThrow(/non-empty/);
+			expect(() => Section.define("Bad Key")).toThrow(/lowercase/);
+			expect(() => Section.define("model")).toThrow(/reserved/);
+			expect(() => Section.define("model", { tag: false })).toThrow(/reserved/);
+
+			const FileSection = Section.define("/repo/AGENTS.md", { tag: false });
+			const { observed } = await prompts(root, {
+				plugins: [
+					defaultPromptPlugin,
+					define({
+						id: "acme.prompt.untagged",
+						kind: "prompt",
+						setup: (ctx) => {
+							ctx.plugin.prompt.sections.append(FileSection, "<file>Follow the guide.</file>");
+						},
+					}),
+				],
+			});
+			expect(observed[0]).toContain("\n\n<file>Follow the guide.</file>");
+			expect(observed[0]).not.toContain("</repo/AGENTS.md>");
+
+			// When model name equals id, the id is not repeated in `<model>`.
+			const bucket = makePromptRegistry();
+			bucket.registry.foundation.set("Exact.");
+			const rendered = renderPrompt({
+				prompt: bucket.snapshot(),
+				tools: [],
+				directory: "/work",
+				mcpservers: undefined,
+				model: { id: "qwen/qwen4-35b-a3b", name: "qwen/qwen4-35b-a3b", provider: "openrouter" },
+			});
+			expect(rendered.sections.model).toBe(
+				"<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>",
+			);
 		}));
 });

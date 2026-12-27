@@ -89,7 +89,7 @@ it("mcp: a server that connects mid-run gets its summary in the mcpservers secti
 
 	expect(result.systems).toEqual([1, 2, 3, 4]);
 	expect(result.changes.map((change) => change.sections)).toEqual([
-		["tools", "rules", "cwd", "mcpservers"],
+		["tools", "rules", "model", "cwd", "mcpservers"],
 		[],
 		["mcpservers"],
 		["mcpservers"],

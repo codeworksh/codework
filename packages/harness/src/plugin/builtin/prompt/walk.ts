@@ -1,8 +1,27 @@
 import { Effect } from "effect";
 import { SandboxFileSystem } from "../../../sandbox/fs/filesystem.ts";
+import * as SandboxFs from "../../../sandbox/fs/util.ts";
 import { posix } from "../../../util/posix.ts";
 
 export const stripBom = (raw: string): string => (raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+
+/**
+ * Comparison key for a discovered path: normalizes and folds case when `caseInsensitive`
+ * (defaults to Windows, read at call time so tests can exercise it).
+ */
+const pathKey = (path: string, caseInsensitive = process.platform === "win32"): string => {
+	const normalized = posix.normalize(path);
+	return caseInsensitive ? normalized.toLowerCase() : normalized;
+};
+
+/** Realpath-backed comparison key for deduplicating discovered prompt files. */
+export const realPathKey = Effect.fnUntraced(function* (
+	fs: SandboxFileSystem.Interface,
+	path: string,
+	caseInsensitive = process.platform === "win32",
+) {
+	return pathKey(yield* SandboxFs.realpath(fs, path), caseInsensitive);
+});
 
 /** `directory` and every ancestor up to the sandbox root, closest first. */
 export const ancestors = (directory: string): string[] => {

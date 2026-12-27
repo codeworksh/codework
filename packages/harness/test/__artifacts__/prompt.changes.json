@@ -9,6 +9,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				}
@@ -27,6 +28,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},
@@ -51,6 +53,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},
@@ -80,6 +83,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},
@@ -111,6 +115,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},
@@ -145,6 +150,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},
@@ -172,6 +178,7 @@
 				{
 					"tools": "…",
 					"rules": "…",
+					"model": "…",
 					"cwd": "…",
 					"mode": "<mode>\nPlan only.\n</mode>"
 				},

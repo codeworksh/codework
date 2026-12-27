@@ -331,7 +331,7 @@ const ledger = Effect.fnUntraced(function* (sessionId: SessionSchema.ID, threadI
 type Ledger = Effect.Success<ReturnType<typeof ledger>>;
 
 /** The first request's system message: every prompt section, no tool change. */
-const prompt = { sections: ["tools", "rules", "cwd"], added: [], removed: [] };
+const prompt = { sections: ["tools", "rules", "model", "cwd"], added: [], removed: [] };
 
 const systemEntries = (book: Ledger) => book.entries.filter((entry) => entry.type === "system");
 const settledSeqs = (book: Ledger) =>

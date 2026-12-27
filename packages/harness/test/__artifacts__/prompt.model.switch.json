@@ -1,0 +1,79 @@
+{
+	"observedPluginModels": [
+		{
+			"provider": "openai",
+			"id": "gpt-5.6-luna"
+		},
+		{
+			"provider": "anthropic",
+			"id": "claude-sonnet-4-6"
+		},
+		{
+			"provider": "anthropic",
+			"id": "claude-sonnet-4-6"
+		}
+	],
+	"requests": [
+		{
+			"initialOrder": [
+				"tools",
+				"rules",
+				"model",
+				"cwd"
+			],
+			"patches": [
+				{
+					"tools": "…",
+					"rules": "…",
+					"model": "<model>\nYou are powered by the model GPT-5.6 Luna (id: gpt-5.6-luna, provider: openai).\n</model>",
+					"cwd": "…"
+				}
+			],
+			"activeModel": "You are powered by the model GPT-5.6 Luna (id: gpt-5.6-luna, provider: openai)."
+		},
+		{
+			"initialOrder": [
+				"tools",
+				"rules",
+				"model",
+				"cwd"
+			],
+			"patches": [
+				{
+					"tools": "…",
+					"rules": "…",
+					"model": "<model>\nYou are powered by the model GPT-5.6 Luna (id: gpt-5.6-luna, provider: openai).\n</model>",
+					"cwd": "…"
+				},
+				{
+					"model": "<model>\nYou are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic).\n</model>"
+				}
+			],
+			"activeModel": "You are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic)."
+		},
+		{
+			"initialOrder": [
+				"tools",
+				"rules",
+				"model",
+				"cwd"
+			],
+			"patches": [
+				{
+					"tools": "…",
+					"rules": "…",
+					"model": "<model>\nYou are powered by the model GPT-5.6 Luna (id: gpt-5.6-luna, provider: openai).\n</model>",
+					"cwd": "…"
+				},
+				{
+					"model": "<model>\nYou are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic).\n</model>"
+				}
+			],
+			"activeModel": "You are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic)."
+		}
+	],
+	"prefixKept": [
+		true,
+		true
+	]
+}

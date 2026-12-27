@@ -1,0 +1,147 @@
+[
+	{
+		"systemCount": 1,
+		"lastPatch": {
+			"tools": "…",
+			"rules": "…",
+			"model": "…",
+			"cwd": "…",
+			"alpha": "<alpha>\nA1\n</alpha>",
+			"beta": "<beta>\nB1\n</beta>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"alpha",
+			"beta"
+		]
+	},
+	{
+		"systemCount": 1,
+		"lastPatch": {
+			"tools": "…",
+			"rules": "…",
+			"model": "…",
+			"cwd": "…",
+			"alpha": "<alpha>\nA1\n</alpha>",
+			"beta": "<beta>\nB1\n</beta>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"alpha",
+			"beta"
+		]
+	},
+	{
+		"systemCount": 2,
+		"lastPatch": {
+			"gamma": "<gamma>\nG1\n</gamma>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"alpha",
+			"beta",
+			"gamma"
+		]
+	},
+	{
+		"systemCount": 3,
+		"lastPatch": {
+			"alpha": null
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"beta",
+			"gamma"
+		]
+	},
+	{
+		"systemCount": 4,
+		"lastPatch": {
+			"alpha": "<alpha>\nA1\n</alpha>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"beta",
+			"gamma",
+			"alpha"
+		]
+	},
+	{
+		"systemCount": 1,
+		"lastPatch": {
+			"tools": "…",
+			"rules": "…",
+			"model": "…",
+			"cwd": "…",
+			"gamma": "<gamma>\nG1\n</gamma>",
+			"alpha": "<alpha>\nA1\n</alpha>",
+			"beta": "<beta>\nB1\n</beta>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"gamma",
+			"alpha",
+			"beta"
+		]
+	},
+	{
+		"systemCount": 1,
+		"lastPatch": {
+			"tools": "…",
+			"rules": "…",
+			"model": "…",
+			"cwd": "…",
+			"gamma": "<gamma>\nG1\n</gamma>",
+			"alpha": "<alpha>\nA1\n</alpha>",
+			"beta": "<beta>\nB1\n</beta>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"gamma",
+			"alpha",
+			"beta"
+		]
+	},
+	{
+		"systemCount": 1,
+		"lastPatch": {
+			"tools": "…",
+			"rules": "…",
+			"model": "…",
+			"cwd": "…",
+			"gamma": "<gamma>\nG1\n</gamma>",
+			"alpha": "<alpha>\nA1\n</alpha>",
+			"beta": "<beta>\nB1\n</beta>"
+		},
+		"shownOrder": [
+			"tools",
+			"rules",
+			"model",
+			"cwd",
+			"gamma",
+			"alpha",
+			"beta"
+		]
+	}
+]

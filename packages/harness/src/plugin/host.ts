@@ -94,7 +94,12 @@ export const run = Effect.fn("PluginHost.run")(function* (
 		yield* flush(Infinity);
 		const { deferred, section } = yield* settle;
 		return yield* Effect.try({
-			try: () => buckets.freeze(input.location.directory, tools, deferred, section),
+			try: () =>
+				buckets.freeze(input.location.directory, tools, deferred, section, {
+					id: input.model.id,
+					name: input.model.name,
+					provider: input.model.provider.id,
+				}),
 			catch: (cause) =>
 				new SetupError({
 					message: `plugin snapshot freeze failed: ${cause instanceof Error ? cause.message : String(cause)}`,
