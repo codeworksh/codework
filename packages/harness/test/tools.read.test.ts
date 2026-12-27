@@ -139,8 +139,16 @@ const cases: ReadonlyArray<{
 	{ name: "apng", file: ["moving.png", apng()], args: { path: "moving.png" } },
 	{ name: "jpeg-exif-rotated", file: ["photo.jpg", rotatedJpeg(3000, 1000)], args: { path: "photo.jpg" } },
 	{ name: "unreadable", file: ["secret.txt", "hidden\n"], args: { path: "secret.txt" } },
-	{ name: "at-prefix", args: { path: "@hello.txt" } },
-	{ name: "unicode-space", file: ["two words.txt", "spaced\n"], args: { path: "two words.txt" } },
+	{ name: "at-prefix-missing", args: { path: "@hello.txt" } },
+	{
+		name: "at-prefix-existing",
+		file: ["@types/global.d.ts", "export type Global = true;\n"],
+		args: { path: "@types/global.d.ts" },
+	},
+	{ name: "unicode-space", file: ["two words.txt", "spaced\n"], args: { path: "two\u00A0words.txt" } },
+	{ name: "unicode-space-plain", file: ["exact space.txt", "plain\n"], args: { path: "exact space.txt" } },
+	{ name: "unicode-space-exact", file: ["exact\u00A0space.txt", "exact\n"], args: { path: "exact\u00A0space.txt" } },
+	{ name: "unicode-space-cjk", file: ["会議\u3000メモ.md", "notes\n"], args: { path: "会議\u3000メモ.md" } },
 	{ name: "nfd-name", file: ["cafe\u0301.txt", "accented\n"], args: { path: "caf\u00e9.txt" } },
 	{ name: "curly-quote-name", file: ["it\u2019s.txt", "quoted\n"], args: { path: "it's.txt" } },
 	{
@@ -270,6 +278,61 @@ describe("read plugin through the local harness", () => {
 
 			await expect(`${JSON.stringify(report, null, "\t")}\n`).toMatchFileSnapshot(
 				"./__artifacts__/image-resize.json",
+			);
+		}));
+
+	it("counts UTF-8 bytes linearly on a large multi-byte file", () =>
+		withSettings(async ({ root, custom }) => {
+			// 20,000 multi-byte lines (~2.6 MB UTF-8): exceeds both line and byte caps by orders of magnitude.
+			const line = "café 日本語 🚀 ".repeat(6);
+			const content = Array.from({ length: 20_000 }, (_, i) => `${i + 1}: ${line}`).join("\n") + "\n";
+			await writeFile(join(root, "large.txt"), content);
+
+			const calls = await Effect.gen(function* () {
+				const { main: session } = yield* Session.create({
+					directory: root,
+					model: { provider: "openai", id: "gpt-5.6-luna" },
+				});
+				yield* session.run("Read large file.");
+				const path = yield* session.history();
+				const messages = yield* Effect.forEach(path, ContextCodec.decodeMessage);
+				return messages.flatMap((message) =>
+					ContextCodec.parts(message).filter((part) => part.type === "toolCall"),
+				);
+			}).pipe(
+				Effect.provide(
+					Harness.layer({
+						home: join(root, "home"),
+						hostCwd: root,
+						userConfigDir: custom,
+						database: ":memory:",
+						plugins: [readPlugin, defaultPromptPlugin],
+						llm: toolTurn(
+							pendingCall("read", { path: "large.txt" }, "head"),
+							pendingCall("read", { path: "large.txt", offset: 19_995, limit: 10 }, "tail"),
+						),
+					}),
+				),
+				Effect.scoped,
+				Effect.runPromise,
+			);
+
+			const report = Object.fromEntries(
+				["head", "tail"].map((name) => {
+					const call = calls.find((part) => part.type === "toolCall" && part.callID === name);
+					if (call?.type !== "toolCall" || call.status !== "completed")
+						throw new Error(`${name} did not complete`);
+					return [
+						name,
+						{
+							content: summarise(call.result.content),
+							...(call.result.details === undefined ? {} : { details: call.result.details }),
+						},
+					];
+				}),
+			);
+			await expect(JSON.stringify(report, null, "\t") + "\n").toMatchFileSnapshot(
+				"./__artifacts__/tools.read.large.json",
 			);
 		}));
 });

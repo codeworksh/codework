@@ -117,14 +117,14 @@
 		}
 	},
 	"files": {
+		"@mention.txt": "via mention\n",
 		"blocker": "a file\n",
 		"cleared.txt": "",
 		"dir/inside.txt": "x",
 		"existing.txt": "new\n",
-		"mention.txt": "via mention\n",
 		"nested/dir/file.txt": "deep\n",
 		"new.txt": "hello\n",
-		"two words.txt": "spaced\n",
+		"two words.txt": "spaced\n",
 		"unicode.txt": "héllo wörld 🚀\r\nline two"
 	}
 }

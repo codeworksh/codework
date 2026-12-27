@@ -1,0 +1,30 @@
+{
+	"head": {
+		"content": [
+			{
+				"type": "text",
+				"text": "1: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n2: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café …fé 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n388: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n\n[Showing lines 1-388 of 20000 (50.0KB limit). Use offset=389 to continue.]"
+			}
+		],
+		"details": {
+			"truncation": {
+				"truncated": true,
+				"truncatedBy": "bytes",
+				"totalLines": 20000,
+				"outputLines": 388,
+				"outputBytes": 51107,
+				"firstLineExceedsLimit": false,
+				"maxLines": 2000,
+				"maxBytes": 51200
+			}
+		}
+	},
+	"tail": {
+		"content": [
+			{
+				"type": "text",
+				"text": "19995: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n19996: café 日本語 🚀 café 日本語 🚀 café 日本語 … 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n19999: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 \n20000: café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 café 日本語 🚀 "
+			}
+		]
+	}
+}

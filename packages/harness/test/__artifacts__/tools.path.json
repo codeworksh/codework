@@ -1,0 +1,182 @@
+{
+	"results": {
+		"write-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "Successfully wrote to @scoped/new.ts"
+				}
+			]
+		},
+		"write-cjk": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "Successfully wrote to 会議　メモ.md"
+				}
+			]
+		},
+		"read-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "export type AtMarker = 1;"
+				}
+			]
+		},
+		"read-unicode-exact": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "exact-marker"
+				}
+			]
+		},
+		"read-unicode-fallback": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "fallback-marker"
+				}
+			]
+		},
+		"read-file-url": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "url-marker"
+				}
+			]
+		},
+		"read-dangling-link": {
+			"status": "error",
+			"content": [
+				{
+					"type": "text",
+					"text": "ENOENT: no such file or directory, open 'link a.txt'"
+				}
+			]
+		},
+		"read-enotdir": {
+			"status": "error",
+			"content": [
+				{
+					"type": "text",
+					"text": "ENOTDIR: not a directory, lstat '<root>/block dir/child.txt'"
+				}
+			]
+		},
+		"edit-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "Successfully replaced 1 block(s) in @types/global.d.ts."
+				}
+			]
+		},
+		"edit-unicode-exact": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "Successfully replaced 1 block(s) in exact space.txt."
+				}
+			]
+		},
+		"edit-unicode-fallback": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "Successfully replaced 1 block(s) in fallback space.txt."
+				}
+			]
+		},
+		"ls-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "global.d.ts"
+				}
+			]
+		},
+		"ls-cjk": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "note.txt"
+				}
+			]
+		},
+		"grep-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "global.d.ts:1: export type AtMarker = 2;"
+				}
+			]
+		},
+		"grep-cjk": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "note.txt:1: cjk-needle"
+				}
+			]
+		},
+		"grep-file-url": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "100% #a\t10 AM.txt:1: url-marker"
+				}
+			]
+		},
+		"grep-enotdir": {
+			"status": "error",
+			"content": [
+				{
+					"type": "text",
+					"text": "Could not check <root>/block dir/child.txt: ENOTDIR: not a directory, lstat '<root>/block dir/child.txt'"
+				}
+			]
+		},
+		"find-at": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "global.d.ts"
+				}
+			]
+		},
+		"find-cjk": {
+			"status": "completed",
+			"content": [
+				{
+					"type": "text",
+					"text": "note.txt"
+				}
+			]
+		}
+	},
+	"disk": {
+		"atCreated": "export const ok = true;\n",
+		"cjkCreated": "memo\n",
+		"exactAfter": "exact-edited\n",
+		"plainUntouched": "plain-marker\n",
+		"fallbackAfter": "fallback-edited\n"
+	}
+}

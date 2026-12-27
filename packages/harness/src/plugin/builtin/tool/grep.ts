@@ -180,10 +180,19 @@ const grepHandler: Tool.Handler<
 		const fs = yield* SandboxIO.FileSystem;
 		const shell = yield* SandboxIO.Shell;
 		const sandbox = yield* SandboxIO.Current;
-		const searchPath = posix.resolve(sandbox.cwd, ToolPath.normalize(params.path || "."));
-		const stat = yield* fs.stat(searchPath).pipe(Effect.option);
-		if (stat._tag === "None") return yield* fail(`Path not found: ${searchPath}`);
-		const isDirectory = stat.value.isDirectory;
+		const found = yield* ToolPath.lookup(fs, params.path || ".", sandbox.cwd);
+		if (found.kind === "failed") return yield* fail(ToolPath.lookupFailureMessage(found.candidate, found.error));
+		const searchPath = found.candidate.path;
+		if (found.kind === "missing") return yield* fail(`Path not found: ${searchPath}`);
+		const stat = yield* fs.stat(searchPath).pipe(Effect.result);
+		if (stat._tag === "Failure") {
+			return yield* fail(
+				ToolPath.isAbsence(stat.failure.cause)
+					? `Path not found: ${searchPath}`
+					: ToolPath.lookupFailureMessage(found.candidate, stat.failure),
+			);
+		}
+		const isDirectory = stat.success.isDirectory;
 
 		const context = params.context && params.context > 0 ? Math.trunc(params.context) : 0;
 		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
