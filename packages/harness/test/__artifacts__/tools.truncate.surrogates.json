@@ -1,0 +1,100 @@
+{
+	"grep": {
+		"straddling-surrogate": {
+			"status": "completed",
+			"text": "split.txt:1: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... [truncated]\n\n[Some lines truncated to 500 chars. Use read tool to see full lines]",
+			"details": {
+				"linesTruncated": true
+			}
+		},
+		"boundary-surrogate": {
+			"status": "completed",
+			"text": "exact.txt:1: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀... [truncated]\n\n[Some lines truncated to 500 chars. Use read tool to see full lines]",
+			"details": {
+				"linesTruncated": true
+			}
+		}
+	},
+	"helpers": {
+		"truncateSplit": {
+			"text": "aaaaaaaaa... [truncated]",
+			"wasTruncated": true
+		},
+		"truncateExact": {
+			"text": "aaaaaaaa😀... [truncated]",
+			"wasTruncated": true
+		},
+		"truncateFits": {
+			"text": "aaaaaaaa😀",
+			"wasTruncated": false
+		},
+		"sliceHeadCases": [
+			{
+				"n": 0,
+				"value": ""
+			},
+			{
+				"n": 1,
+				"value": "a"
+			},
+			{
+				"n": 2,
+				"value": "a"
+			},
+			{
+				"n": 3,
+				"value": "a😀"
+			},
+			{
+				"n": 4,
+				"value": "a😀b"
+			},
+			{
+				"n": 5,
+				"value": "a😀b"
+			},
+			{
+				"n": 6,
+				"value": "a😀b𠀀"
+			},
+			{
+				"n": 7,
+				"value": "a😀b𠀀c"
+			}
+		],
+		"sliceTailCases": [
+			{
+				"n": 0,
+				"value": ""
+			},
+			{
+				"n": 1,
+				"value": "c"
+			},
+			{
+				"n": 2,
+				"value": "c"
+			},
+			{
+				"n": 3,
+				"value": "𠀀c"
+			},
+			{
+				"n": 4,
+				"value": "b𠀀c"
+			},
+			{
+				"n": 5,
+				"value": "b𠀀c"
+			},
+			{
+				"n": 6,
+				"value": "😀b𠀀c"
+			},
+			{
+				"n": 7,
+				"value": "a😀b𠀀c"
+			}
+		]
+	}
+}

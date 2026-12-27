@@ -16,7 +16,8 @@ import { define } from "../../plugin.ts";
 
 const FindParams = Schema.Struct({
 	pattern: Schema.String.annotate({
-		description: "Glob pattern to match files, e.g. '*.ts', '**/*.json', or 'src/**/*.spec.ts'",
+		description:
+			"Glob pattern relative to the search directory, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth",
 	}),
 	path: Schema.optional(
 		Schema.String.annotate({ description: "Directory to search in (default: current directory)" }),
@@ -77,7 +78,7 @@ const findHandler: Tool.Handler<
 		const shell = yield* SandboxIO.Shell;
 		const sandbox = yield* SandboxIO.Current;
 		const searchPath = posix.resolve(sandbox.cwd, ToolPath.normalize(params.path || "."));
-		const limit = Math.max(1, Math.trunc(params.limit ?? DEFAULT_LIMIT));
+		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
 		if (!(yield* fs.exists(searchPath).pipe(Effect.orElseSucceed(() => false))))
 			return yield* fail(`Path not found: ${searchPath}`);
 
@@ -85,13 +86,21 @@ const findHandler: Tool.Handler<
 		// git awareness stops a parent's rules at a nested repo.
 		const repo = yield* insideGitRepo(fs, searchPath);
 		const argv = ["--glob", "--color=never", "--hidden", ...(repo ? [] : ["--no-require-git"])];
-		argv.push("--max-results", String(limit));
-		// fd matches a glob against the basename unless `--full-path`, which matches the
-		// absolute path, so a pattern with a directory in it needs a leading `**/`.
-		let pattern = params.pattern;
-		if (pattern.includes("/")) {
-			argv.push("--full-path");
-			if (!pattern.startsWith("/") && !pattern.startsWith("**/") && pattern !== "**") pattern = `**/${pattern}`;
+		// One result past the limit tells "exactly N matches" apart from "more than N".
+		argv.push("--max-results", String(limit + 1));
+		// fd's full paths never contain "/./", so drop any leading "./".
+		let pattern = params.pattern.replace(/^(?:\.\/)+/, "");
+		const isPathPattern = pattern.includes("/");
+		// fd's smart case: an all-lowercase pattern matches case-insensitively.
+		const ignoreCase = pattern === pattern.toLowerCase();
+		const isRelativePathPattern = isPathPattern && !posix.isAbsolute(pattern);
+		if (isPathPattern) argv.push("--full-path");
+		if (isRelativePathPattern) {
+			// fd matches the absolute path, so anchor relative path patterns at searchPath
+			// and decide smart case from the user's pattern rather than searchPath's casing.
+			const escapedRoot = searchPath.replace(/\/+$/, "").replace(/[\\*?[\]{}]/g, "\\$&");
+			pattern = `${escapedRoot}/${pattern}`;
+			if (ignoreCase) argv.push("--ignore-case");
 		}
 		argv.push("--", pattern, searchPath);
 
@@ -112,9 +121,12 @@ const findHandler: Tool.Handler<
 		if (run.exitCode !== 0 && lines.length === 0) return yield* fail(errors || `fd exited with code ${run.exitCode}`);
 		if (lines.length === 0) return { text: "No files found matching pattern" };
 
+		const resultLimitReached = lines.length > limit;
 		// fd reports in thread order; sorting keeps the result repeatable.
-		const results = lines.map((line) => relativize(line, searchPath)).sort();
-		const resultLimitReached = results.length >= limit;
+		const results = lines
+			.map((line) => relativize(line, searchPath))
+			.sort()
+			.slice(0, limit);
 		const truncation = truncateHead(results.join("\n"), { maxLines: Number.MAX_SAFE_INTEGER });
 		const notices: Array<string> = [];
 		const details: { truncation?: unknown; resultLimitReached?: number } = {};

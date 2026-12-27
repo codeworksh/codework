@@ -1,0 +1,16 @@
+{
+	"lsRace": {
+		"skipVanished": {
+			"status": "completed",
+			"text": "a.txt\nb.txt"
+		},
+		"exactAtLimit": {
+			"status": "completed",
+			"text": "a.txt\nb.txt"
+		}
+	},
+	"findAbort": {
+		"interrupted": true,
+		"shellExecCalls": 0
+	}
+}

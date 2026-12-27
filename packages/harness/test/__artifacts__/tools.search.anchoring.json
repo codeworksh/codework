@@ -1,0 +1,86 @@
+{
+	"grep": {
+		"anchored": {
+			"status": "completed",
+			"text": "migrations/main/a.js:1: hello\nmigrations/main/ctx.js:2: hello"
+		},
+		"dot-slash": {
+			"status": "completed",
+			"text": "migrations/main/a.js:1: hello\nmigrations/main/ctx.js:2: hello"
+		},
+		"negated-dot-slash": {
+			"status": "completed",
+			"text": "nested/migrations/main/b.js:1: hello"
+		},
+		"subdir-context": {
+			"status": "completed",
+			"text": "migrations/main/ctx.js-1- before\nmigrations/main/ctx.js:2: hello\nmigrations/main/ctx.js-3- after"
+		},
+		"single-file": {
+			"status": "completed",
+			"text": "a.js:1: hello"
+		},
+		"any-depth": {
+			"host": {
+				"status": "completed",
+				"text": "migrations/main/a.js:1: hello\nmigrations/main/ctx.js:2: hello\nnested/migrations/main/b.js:1: hello"
+			},
+			"memory": {
+				"status": "completed",
+				"text": "nested/migrations/main/b.js:1: hello"
+			}
+		}
+	},
+	"find": {
+		"host": {
+			"anchored-globstar": {
+				"status": "completed",
+				"text": "src/Upper.ts\nsrc/a.ts"
+			},
+			"anchored-direct": {
+				"status": "completed",
+				"text": "src/Upper.ts\nsrc/a.ts"
+			},
+			"any-depth": {
+				"status": "completed",
+				"text": "pkg/src/b.ts\nsrc/Upper.ts\nsrc/a.ts"
+			},
+			"dot-slash": {
+				"status": "completed",
+				"text": "src/Upper.ts\nsrc/a.ts"
+			},
+			"double-dot-slash": {
+				"status": "completed",
+				"text": "src/Upper.ts\nsrc/a.ts"
+			},
+			"dot-slash-basename": {
+				"status": "completed",
+				"text": "package.json\nsrc/sub.json"
+			},
+			"smart-case-lower": {
+				"status": "completed",
+				"text": "src/Upper.ts"
+			},
+			"smart-case-upper": {
+				"status": "completed",
+				"text": "src/Upper.ts"
+			},
+			"smart-case-mismatch": {
+				"status": "completed",
+				"text": "No files found matching pattern"
+			},
+			"meta-root-anchored": {
+				"status": "completed",
+				"text": "src/item.ts"
+			}
+		},
+		"memory": {
+			"status": "error",
+			"text": "fd is not available in this sandbox",
+			"details": {
+				"_tag": "FindFailed",
+				"message": "fd is not available in this sandbox"
+			}
+		}
+	}
+}
