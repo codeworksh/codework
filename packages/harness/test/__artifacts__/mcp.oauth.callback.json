@@ -1,0 +1,10 @@
+{
+	"callback": {
+		"badStatusLine": "HTTP/1.1 400 Bad Request",
+		"pageStatus": 200,
+		"code": "ok-code",
+		"closedWithin2s": true,
+		"spareClosed": true
+	},
+	"dcrApplicationType": "native"
+}

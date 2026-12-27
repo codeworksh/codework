@@ -1,0 +1,43 @@
+{
+	"httpLimits": {
+		"oversizedJson": {
+			"tag": "Mcp.RequestError",
+			"message": "MCP JSON response exceeds 16777216 bytes"
+		},
+		"endlessError": {
+			"tag": "Mcp.RequestError",
+			"hasHttp500": true,
+			"boundedTo8KiB": true,
+			"streamCancelled": true
+		},
+		"oversizedSse": {
+			"tag": "Mcp.RequestError",
+			"message": "MCP SSE event exceeds 16777216 bytes",
+			"streamCancelled": true
+		}
+	},
+	"httpStringIdsAndTeardownToken": {
+		"listedTools": [
+			"good"
+		],
+		"skippedNames": [
+			"broken"
+		],
+		"callText": "matched-string-id",
+		"progressUpdates": 1,
+		"resumeGetCount": 0,
+		"noExtraTokenCallOnClose": true,
+		"deleteReusedLastToken": true
+	},
+	"stdioLargeChunked": {
+		"byteLength": 2097156,
+		"charLength": 1572867,
+		"prefix": "héllo-🚀-"
+	},
+	"stdioLauncherAndDeadline": {
+		"wrapperGroupKilled": true,
+		"exitedHelperKilled": true,
+		"escapingCloseBoundedUnder6s": true,
+		"helperStillAliveAtDeadline": true
+	}
+}

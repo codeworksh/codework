@@ -3,7 +3,9 @@
 /* @effect-diagnostics newPromise:off -- loopback HTTP server exposes Promise callbacks for Promise.race with stdin. */
 /* @effect-diagnostics preferSchemaOverJson:off -- CLI --json prints formatted JSON to stdout. */
 /* @effect-diagnostics abortControllerInEffect:off -- Promise.race aborts the losing loopback callback wait. */
-import { createServer, type ServerResponse } from "node:http";
+import type * as Http from "node:http";
+import type { ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import { oauthErrorHtml, oauthSuccessHtml, openBrowser, promptLine } from "@codeworksh/aikit/oauth/interactive";
 import type {
 	ConnectionSummary,
@@ -151,10 +153,18 @@ export const withConnectApi = <A, R = never>(
 		}).pipe(Effect.provide(layer));
 	});
 
-const replyHtml = (res: ServerResponse, status: number, html: string) =>
-	res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
+const replyHtml = (res: ServerResponse, status: number, html: string, onFlushed?: () => void) => {
+	res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+	// Flush the response bytes to the OS before settling the caller so closeAllConnections() never drops the page.
+	if (onFlushed === undefined) res.end(html);
+	else res.end(html, onFlushed);
+};
 
 const PER_SERVER_CALLBACK = /^\/oauth\/callback\/[A-Za-z0-9_-]{12}$/;
+
+let createServerFn: (typeof Http)["createServer"] | undefined;
+const createHttpServer = () =>
+	(createServerFn ??= (createRequire(import.meta.url)("node:http") as typeof Http).createServer);
 
 const startLoopback = (opts: {
 	readonly host: string;
@@ -167,7 +177,7 @@ const startLoopback = (opts: {
 		readonly wait: (expectedState: string, expectedPath: string, signal: AbortSignal) => Promise<string>;
 		readonly close: () => void;
 	}>((resolve, reject) => {
-		const server = createServer();
+		const server = createHttpServer()();
 		let pending:
 			| {
 					readonly state: string;
@@ -187,7 +197,10 @@ const startLoopback = (opts: {
 				...(opts.redirectHost === "127.0.0.1" ? [`localhost:${port}`] : []),
 			]);
 			const effectiveHost = rawHost !== undefined && allowedHosts.has(rawHost) ? rawHost : defaultHost;
-			const url = new URL(req.url ?? "/", `http://${effectiveHost}`);
+			const rawUrl = req.url ?? "/";
+			const base = `http://${effectiveHost}`;
+			if (!URL.canParse(rawUrl, base)) return replyHtml(res, 400, oauthErrorHtml("Bad request."));
+			const url = new URL(rawUrl, base);
 			const pathAccepted =
 				url.pathname === opts.path || (opts.path === "/oauth/callback" && PER_SERVER_CALLBACK.test(url.pathname));
 			if (!pathAccepted) return replyHtml(res, 404, oauthErrorHtml("Not found."));
@@ -198,22 +211,26 @@ const startLoopback = (opts: {
 			const current = pending;
 			pending = undefined;
 			if (url.pathname !== current.expectedPath) {
-				current.fail(new Error("The authorization response arrived on another redirect URI"));
-				return replyHtml(res, 400, oauthErrorHtml("Unexpected redirect URI."));
+				return replyHtml(res, 400, oauthErrorHtml("Unexpected redirect URI."), () =>
+					current.fail(new Error("The authorization response arrived on another redirect URI")),
+				);
 			}
 			const error = url.searchParams.get("error");
 			const code = url.searchParams.get("code");
 			if (error !== null) {
 				const desc = url.searchParams.get("error_description") ?? error;
-				current.fail(new Error(desc));
-				return replyHtml(res, 200, oauthErrorHtml("Sign-in failed. You may close this window.", desc));
+				return replyHtml(res, 200, oauthErrorHtml("Sign-in failed. You may close this window.", desc), () =>
+					current.fail(new Error(desc)),
+				);
 			}
 			if (code === null || code.length === 0) {
-				current.fail(new Error("Missing authorization code"));
-				return replyHtml(res, 400, oauthErrorHtml("Missing authorization code."));
+				return replyHtml(res, 400, oauthErrorHtml("Missing authorization code."), () =>
+					current.fail(new Error("Missing authorization code")),
+				);
 			}
-			current.done(url.href);
-			return replyHtml(res, 200, oauthSuccessHtml("Connected to CodeWork. You may close this window."));
+			return replyHtml(res, 200, oauthSuccessHtml("Connected to CodeWork. You may close this window."), () =>
+				current.done(url.href),
+			);
 		});
 
 		server.once("error", (err) => reject(err));
@@ -252,7 +269,9 @@ const startLoopback = (opts: {
 					}),
 				close: () => {
 					server.close();
-					server.closeIdleConnections();
+					// close() only stops accepting new connections; a browser may hold an unused preconnect or
+					// keep-alive socket that Node does not count as idle, so drop them all.
+					server.closeAllConnections();
 				},
 			});
 		});

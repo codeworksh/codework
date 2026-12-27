@@ -3,6 +3,7 @@ import {
 	type AuthProvider,
 	type CallToolResult,
 	Client,
+	type FetchLike,
 	type Implementation,
 	InsufficientScopeError,
 	isJSONRPCErrorResponse,
@@ -32,6 +33,8 @@ import * as McpStdio from "./stdio.ts";
 
 const DEFAULT_REQUEST_TIMEOUT = Duration.seconds(60);
 const TERMINATE_TIMEOUT = Duration.seconds(1);
+const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+const MAX_ERROR_BODY_BYTES = 8 * 1024;
 
 export interface Stdio {
 	readonly _tag: "Stdio";
@@ -170,6 +173,158 @@ const cancelled = (message: unknown) =>
 	isJSONRPCNotification(message) && message.method === "notifications/cancelled"
 		? (message.params as { readonly requestId?: RequestId } | undefined)?.requestId
 		: undefined;
+
+/**
+ * The client's request IDs and progress tokens are integers. Some servers echo them back as decimal
+ * strings ("1" for 1); map canonical integer strings back to numbers so responses and progress match.
+ */
+const normalizeOwnRequestId = (id: RequestId): RequestId =>
+	typeof id === "string" && /^(0|[1-9]\d*)$/.test(id) ? Number(id) : id;
+
+/** Normalizes echoed numeric IDs on inbound responses and progress notifications ahead of downstream handlers. */
+const normalizeInboundIds = (transport: Transport) => {
+	const receive = transport.onmessage;
+	transport.onmessage = (message, extra) => {
+		if ((isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) && message.id !== undefined) {
+			message.id = normalizeOwnRequestId(message.id);
+		} else if (isJSONRPCNotification(message) && message.method === "notifications/progress") {
+			const params = message.params as { progressToken?: RequestId } | undefined;
+			if (params?.progressToken !== undefined) params.progressToken = normalizeOwnRequestId(params.progressToken);
+		}
+		receive?.(message, extra);
+	};
+};
+
+const mediaType = (contentType: string | null) => contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
+
+const isNullBodyStatus = (status: number) => status < 200 || status === 204 || status === 205 || status === 304;
+
+/**
+ * Reads a response body as text up to `maxBytes`, decoding chunks as they arrive. Once the body
+ * exceeds `maxBytes`, cancels the remainder of the stream and returns only the kept prefix.
+ */
+// oxlint-disable-next-line effecttsgo/async-function -- SDK FetchLike boundary reads a Web ReadableStream.
+const readBodyText = async (
+	response: Response,
+	maxBytes: number,
+): Promise<{ readonly text: string; readonly truncated: boolean }> => {
+	if (response.body === null) return { text: "", truncated: false };
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let text = "";
+	let remaining = maxBytes;
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) return { text: text + decoder.decode(), truncated: false };
+			if (value.byteLength > remaining) {
+				await reader.cancel().catch(() => {});
+				return {
+					text: text + decoder.decode(value.subarray(0, remaining), { stream: true }),
+					truncated: true,
+				};
+			}
+			remaining -= value.byteLength;
+			text += decoder.decode(value, { stream: true });
+		}
+	} finally {
+		reader.releaseLock();
+	}
+};
+
+/**
+ * Wraps an SSE byte stream to bound every line and event to `maxBytes` in linear time (scanning only
+ * newly arrived bytes). Exceeding the limit cancels the upstream response immediately and errors the stream.
+ */
+const boundedSseStream = (
+	stream: ReadableStream<Uint8Array>,
+	maxBytes: number,
+	onLimit: (error: Error) => void,
+): ReadableStream<Uint8Array> => {
+	const reader = stream.getReader();
+	let lineBytes = 0;
+	let lineIsComment = false;
+	let eventBytes = 0;
+	let skipLeadingLf = false;
+
+	return new ReadableStream<Uint8Array>({
+		// oxlint-disable-next-line effecttsgo/async-function -- Web ReadableStream pull contract.
+		async pull(controller) {
+			try {
+				const { done, value } = await reader.read();
+				if (done) {
+					controller.close();
+					return;
+				}
+				let offset = 0;
+				if (skipLeadingLf && value.byteLength > 0) {
+					skipLeadingLf = false;
+					if (value[0] === 0x0a) offset = 1;
+				}
+				for (let i = offset; i < value.byteLength; i++) {
+					const byte = value[i]!;
+					if (byte === 0x0a || byte === 0x0d) {
+						if (lineBytes === 0) {
+							eventBytes = 0;
+						} else if (!lineIsComment) {
+							eventBytes += lineBytes + 1;
+							if (eventBytes > maxBytes) {
+								const error = new Error(`MCP SSE event exceeds ${maxBytes} bytes`);
+								await reader.cancel().catch(() => {});
+								onLimit(error);
+								controller.error(error);
+								return;
+							}
+						}
+						lineBytes = 0;
+						lineIsComment = false;
+						if (byte === 0x0d) {
+							if (i + 1 < value.byteLength) {
+								if (value[i + 1] === 0x0a) i++;
+							} else {
+								skipLeadingLf = true;
+							}
+						}
+					} else {
+						if (lineBytes === 0) lineIsComment = byte === 0x3a;
+						lineBytes++;
+						if (lineBytes > maxBytes || (!lineIsComment && eventBytes + lineBytes > maxBytes)) {
+							const error = new Error(`MCP SSE event exceeds ${maxBytes} bytes`);
+							await reader.cancel().catch(() => {});
+							onLimit(error);
+							controller.error(error);
+							return;
+						}
+					}
+				}
+				controller.enqueue(value);
+			} catch (error) {
+				await reader.cancel().catch(() => {});
+				controller.error(error);
+			}
+		},
+		cancel(reason) {
+			return reader.cancel(reason).catch(() => {});
+		},
+	});
+};
+
+const requestIdsFromBody = (body: unknown): RequestId[] => {
+	if (typeof body !== "string") return [];
+	try {
+		const parsed: unknown = JSON.parse(body);
+		const items = Array.isArray(parsed) ? parsed : [parsed];
+		const ids: RequestId[] = [];
+		for (const item of items) {
+			if (isRecord(item) && (typeof item.id === "number" || typeof item.id === "string")) {
+				ids.push(item.id);
+			}
+		}
+		return ids;
+	} catch {
+		return [];
+	}
+};
 
 /**
  * Runs `answered` with the id of each response the transport receives, and `closed` once it closes.
@@ -321,17 +476,83 @@ export const connect = Effect.fn("McpClient.connect")(function* (input: ConnectI
 			),
 		);
 
+	// Last bearer token obtained for this connection; teardown DELETE reuses it without triggering a refresh.
+	let lastToken: string | undefined;
+
 	const http = (endpoint: Http, sessionId?: string) => {
+		const pending = new Map<RequestId, AbortController>();
+		let terminating = false;
+		const authProvider: AuthProvider | undefined =
+			input.authProvider === undefined
+				? undefined
+				: {
+						token: () => {
+							if (terminating) return Promise.resolve(lastToken);
+							return input.authProvider!.token().then((token) => {
+								lastToken = token;
+								return token;
+							});
+						},
+						...(input.authProvider.onUnauthorized === undefined
+							? {}
+							: { onUnauthorized: (ctx) => input.authProvider!.onUnauthorized!(ctx) }),
+					};
+		const boundedFetch: FetchLike =
+			// oxlint-disable-next-line effecttsgo/async-function -- SDK StreamableHTTPClientTransport takes a FetchLike callback.
+			async (url, init) => {
+				// @effect-diagnostics-next-line globalFetch:off -- wraps the platform fetch passed to StreamableHTTPClientTransport.
+				const response = await globalThis.fetch(url, init);
+				if (response.type === "opaqueredirect" || isNullBodyStatus(response.status) || response.body === null)
+					return response;
+				const headers = new Headers(response.headers);
+				headers.delete("content-length");
+				headers.delete("content-encoding");
+				if (!response.ok) {
+					const { text } = await readBodyText(response, MAX_ERROR_BODY_BYTES);
+					return new Response(text, { status: response.status, statusText: response.statusText, headers });
+				}
+				const type = mediaType(response.headers.get("content-type"));
+				if (type === "application/json") {
+					const { text, truncated } = await readBodyText(response, MAX_MESSAGE_BYTES);
+					if (truncated) throw new Error(`MCP JSON response exceeds ${MAX_MESSAGE_BYTES} bytes`);
+					return new Response(text, {
+						status: response.status,
+						statusText: response.statusText,
+						headers,
+					});
+				}
+				if (type === "text/event-stream") {
+					const body = boundedSseStream(response.body, MAX_MESSAGE_BYTES, (error) => {
+						if ((init?.method ?? "GET").toUpperCase() !== "POST") return;
+						for (const id of requestIdsFromBody(init?.body)) {
+							pending.get(id)?.abort();
+							transport.onmessage?.({
+								jsonrpc: "2.0",
+								id,
+								error: { code: ProtocolErrorCode.InternalError, message: error.message },
+							});
+						}
+					});
+					return new Response(body, { status: response.status, statusText: response.statusText, headers });
+				}
+				const { text } = await readBodyText(response, MAX_ERROR_BODY_BYTES);
+				return new Response(text, { status: response.status, statusText: response.statusText, headers });
+			};
 		const transport = new StreamableHTTPClientTransport(endpoint.url, {
+			fetch: boundedFetch,
 			requestInit: { headers: endpoint.headers },
-			...(input.authProvider === undefined ? {} : { authProvider: input.authProvider }),
+			...(authProvider === undefined ? {} : { authProvider }),
 			...(sessionId === undefined ? {} : { sessionId }),
 		});
+		const terminateSession = transport.terminateSession.bind(transport);
+		transport.terminateSession = () => {
+			terminating = true;
+			return terminateSession();
+		};
 		// The SDK passes no request signal to the transport in the legacy wire era, so a request cancelled
 		// while it waits for a token or an authorization retry would still be sent afterwards. Each request
 		// gets one, aborted when its cancellation is sent. `send` settles once an SSE response opens, while
 		// the request is still pending, so the signal is kept until its response arrives.
-		const pending = new Map<RequestId, AbortController>();
 		const send = transport.send.bind(transport);
 		transport.send = (message, options) => {
 			const id = cancelled(message);
@@ -437,6 +658,7 @@ export const connect = Effect.fn("McpClient.connect")(function* (input: ConnectI
 			capabilities: input.roots ? { roots: {} } : {},
 		});
 		screening(client, transport);
+		normalizeInboundIds(transport);
 		// Background work such as the standalone SSE stream reports failures only here; aborts come from close.
 		client.onerror = (error) => {
 			if (error.name === "AbortError") return;

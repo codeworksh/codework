@@ -172,6 +172,19 @@ const registerDynamicClient = async (
 					})(),
 				]
 			: [redirectUrl];
+	const applicationType = redirectUris.some((uri) => {
+		if (!URL.canParse(uri)) return false;
+		const url = new URL(uri);
+		return (
+			(url.protocol !== "http:" && url.protocol !== "https:") ||
+			url.hostname === "localhost" ||
+			url.hostname === "127.0.0.1" ||
+			url.hostname === "::1" ||
+			url.hostname === "[::1]"
+		);
+	})
+		? "native"
+		: "web";
 	const response = await fetcher(registrationEndpoint, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -180,6 +193,7 @@ const registerDynamicClient = async (
 			client_uri: OAuthCimd.CLIENT_URI,
 			logo_uri: OAuthCimd.LOGO_URI,
 			redirect_uris: redirectUris,
+			application_type: applicationType,
 			grant_types: ["authorization_code", "refresh_token"],
 			response_types: ["code"],
 			token_endpoint_auth_method: "none",

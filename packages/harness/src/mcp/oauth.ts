@@ -351,8 +351,23 @@ const provider = (input: {
 		}
 		return [input.redirectUrl];
 	})();
+	// OIDC servers assume "web" without application_type and reject http loopback redirect URIs.
+	const applicationType = dcrRedirectUris.some((uri) => {
+		if (!URL.canParse(uri)) return false;
+		const url = new URL(uri);
+		return (
+			(url.protocol !== "http:" && url.protocol !== "https:") ||
+			url.hostname === "localhost" ||
+			url.hostname === "127.0.0.1" ||
+			url.hostname === "::1" ||
+			url.hostname === "[::1]"
+		);
+	})
+		? "native"
+		: "web";
 	const clientMetadata: OAuthClientMetadata = {
 		redirect_uris: dcrRedirectUris,
+		application_type: applicationType,
 		client_name: oauth.clientName ?? CLIENT_NAME,
 		client_uri: CLIENT_URI,
 		logo_uri: LOGO_URI,
