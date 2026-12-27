@@ -966,3 +966,449 @@ describe("mcp client", () => {
 		}),
 	);
 });
+
+describe("mcp transport hardening", () => {
+	const hardening: Record<string, unknown> = {};
+	const hardeningKeys = [
+		"httpLimits",
+		"httpStringIdsAndTeardownToken",
+		"stdioLargeChunked",
+		"stdioLauncherAndDeadline",
+	];
+
+	it(
+		"http: refuses JSON and SSE messages over 16 MiB, bounds HTTP error excerpts to 8 KiB, and cancels remaining streams",
+		Effect.gen(function* () {
+			let errorStreamClosed = false;
+			let errorChunksWritten = 0;
+			let sseStreamClosed = false;
+			let sseHeartbeatsAfterOverflow = 0;
+
+			const readReq = async (req: import("node:http").IncomingMessage) => {
+				const chunks: Buffer[] = [];
+				for await (const c of req) chunks.push(c as Buffer);
+				return Buffer.concat(chunks).toString("utf8");
+			};
+
+			const url = yield* listen(async (req, res) => {
+				if (req.method === "GET") return void res.writeHead(405).end();
+				if (req.method === "DELETE") return void res.writeHead(200).end();
+				const body = JSON.parse(await readReq(req)) as {
+					id?: number | string;
+					method?: string;
+					params?: { protocolVersion?: string; name?: string };
+				};
+				if (body.id === undefined) return void res.writeHead(202).end();
+				if (body.method === "initialize") {
+					res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "limits-session" });
+					return void res.end(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: body.id,
+							result: {
+								protocolVersion: body.params?.protocolVersion,
+								capabilities: { tools: {} },
+								serverInfo: { name: "limits-fixture", version: "1.0.0" },
+							},
+						}),
+					);
+				}
+				if (body.method === "tools/call" && body.params?.name === "oversized-json") {
+					res.writeHead(200, { "content-type": "application/json" });
+					const prefix = `{"jsonrpc":"2.0","id":${JSON.stringify(body.id)},"result":{"content":[{"type":"text","text":"`;
+					res.write(prefix);
+					const chunk = "a".repeat(64 * 1024);
+					// Stream 17 MiB in chunks, stopping as soon as the client cancels.
+					let closed = false;
+					res.on("close", () => {
+						closed = true;
+					});
+					for (let i = 0; i < 275 && !closed; i++) {
+						if (!res.write(chunk)) {
+							await new Promise<void>((r) => {
+								const done = () => {
+									res.off("drain", done);
+									res.off("close", done);
+									r();
+								};
+								res.once("drain", done);
+								res.once("close", done);
+							});
+						}
+					}
+					if (!closed) res.end('"}]}}');
+					return;
+				}
+				if (body.method === "tools/call" && body.params?.name === "endless-error") {
+					res.writeHead(500, { "content-type": "text/plain" });
+					res.on("close", () => {
+						errorStreamClosed = true;
+					});
+					const chunk = "E".repeat(1024);
+					// Endless 500 body: without an 8 KiB cap + cancel this would hang until request timeout.
+					await new Promise<void>((resolve) => {
+						const timer = setInterval(() => {
+							if (errorStreamClosed || res.destroyed) {
+								clearInterval(timer);
+								resolve();
+								return;
+							}
+							errorChunksWritten++;
+							res.write(chunk);
+							if (errorChunksWritten >= 1024) {
+								clearInterval(timer);
+								res.end();
+								resolve();
+							}
+						}, 5);
+						res.once("close", () => {
+							errorStreamClosed = true;
+							clearInterval(timer);
+							resolve();
+						});
+					});
+					return;
+				}
+				if (body.method === "tools/call" && body.params?.name === "oversized-sse") {
+					res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+					res.on("close", () => {
+						sseStreamClosed = true;
+					});
+					res.write(
+						`data: {"jsonrpc":"2.0","id":${JSON.stringify(body.id)},"result":{"content":[{"type":"text","text":"`,
+					);
+					const chunk = "b".repeat(64 * 1024);
+					for (let i = 0; i < 275 && !sseStreamClosed; i++) {
+						if (!res.write(chunk)) {
+							await new Promise<void>((r) => {
+								const done = () => {
+									res.off("drain", done);
+									res.off("close", done);
+									r();
+								};
+								res.once("drain", done);
+								res.once("close", done);
+							});
+						}
+					}
+					// Keep sending heartbeats while the client keeps the stream open.
+					await new Promise<void>((resolve) => {
+						const timer = setInterval(() => {
+							if (sseStreamClosed || res.destroyed) {
+								clearInterval(timer);
+								resolve();
+								return;
+							}
+							sseHeartbeatsAfterOverflow++;
+							res.write(": heartbeat\n\n");
+							if (sseHeartbeatsAfterOverflow >= 50) {
+								clearInterval(timer);
+								res.end();
+								resolve();
+							}
+						}, 20);
+						res.once("close", () => {
+							sseStreamClosed = true;
+							clearInterval(timer);
+							resolve();
+						});
+					});
+					return;
+				}
+				res.writeHead(404).end();
+			});
+
+			const connection = yield* McpClient.connect({
+				server: "limits",
+				endpoint: http(url),
+				timeout: { request: "10 seconds" },
+			});
+			const oversizedJson = yield* connection.callTool({ name: "oversized-json" }).pipe(Effect.flip);
+			const endlessError = yield* connection.callTool({ name: "endless-error" }).pipe(Effect.flip);
+			const oversizedSse = yield* connection.callTool({ name: "oversized-sse" }).pipe(Effect.flip);
+
+			// Give the loopback FIN a moment to land on the fake server.
+			for (let i = 0; i < 30 && (!errorStreamClosed || !sseStreamClosed); i++) yield* Effect.sleep("20 millis");
+
+			expect(oversizedJson._tag).toBe("Mcp.RequestError");
+			expect(oversizedJson.message).toContain("MCP JSON response exceeds 16777216 bytes");
+			expect(endlessError._tag).toBe("Mcp.RequestError");
+			expect(endlessError.message).toContain("HTTP 500");
+			// 8 KiB excerpt + SDK error prefix must stay bounded.
+			expect(Buffer.byteLength(endlessError.message)).toBeLessThanOrEqual(8 * 1024 + 128);
+			expect(errorStreamClosed).toBe(true);
+			expect(errorChunksWritten).toBeLessThan(1024);
+			expect(oversizedSse._tag).toBe("Mcp.RequestError");
+			expect(oversizedSse.message).toContain("MCP SSE event exceeds 16777216 bytes");
+			expect(sseStreamClosed).toBe(true);
+			expect(sseHeartbeatsAfterOverflow).toBeLessThan(50);
+
+			hardening.httpLimits = {
+				oversizedJson: failure(oversizedJson),
+				endlessError: {
+					tag: endlessError._tag,
+					hasHttp500: endlessError.message.includes("HTTP 500"),
+					boundedTo8KiB: Buffer.byteLength(endlessError.message) <= 8 * 1024 + 128,
+					streamCancelled: errorStreamClosed,
+				},
+				oversizedSse: {
+					tag: oversizedSse._tag,
+					message: normalise(oversizedSse.message),
+					streamCancelled: sseStreamClosed,
+				},
+			};
+		}),
+		30_000,
+	);
+
+	it(
+		"http: matches responses and progress echoing numeric ids as strings, and reuses the last token on teardown DELETE",
+		Effect.gen(function* () {
+			const seenDeletes: Array<{ readonly auth: string | undefined; readonly session: string | undefined }> = [];
+			let resumeGetCount = 0;
+
+			const readReq = async (req: import("node:http").IncomingMessage) => {
+				const chunks: Buffer[] = [];
+				for await (const c of req) chunks.push(c as Buffer);
+				return Buffer.concat(chunks).toString("utf8");
+			};
+
+			const url = yield* listen(async (req, res) => {
+				if (req.method === "GET") {
+					if (req.headers["last-event-id"]) resumeGetCount++;
+					return void res.writeHead(405).end();
+				}
+				if (req.method === "DELETE") {
+					seenDeletes.push({
+						auth: typeof req.headers.authorization === "string" ? req.headers.authorization : undefined,
+						session:
+							typeof req.headers["mcp-session-id"] === "string" ? req.headers["mcp-session-id"] : undefined,
+					});
+					return void res.writeHead(200).end();
+				}
+				const body = JSON.parse(await readReq(req)) as {
+					id?: number | string;
+					method?: string;
+					params?: { protocolVersion?: string; _meta?: { progressToken?: number | string } };
+				};
+				if (body.id === undefined) return void res.writeHead(202).end();
+				// Deliberately echo every numeric request id as a string.
+				const stringId = String(body.id);
+				if (body.method === "initialize") {
+					res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "string-id-session" });
+					return void res.end(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: stringId,
+							result: {
+								protocolVersion: body.params?.protocolVersion,
+								capabilities: { tools: {} },
+								serverInfo: { name: "string-id-fixture", version: "1.0.0" },
+							},
+						}),
+					);
+				}
+				if (body.method === "tools/list") {
+					res.writeHead(200, { "content-type": "application/json" });
+					return void res.end(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							id: stringId,
+							result: {
+								tools: [
+									{ name: "good", inputSchema: { type: "object" } },
+									// Malformed tool entry: proves screening() matches string-echoed ids too.
+									{ name: "broken", inputSchema: "not-an-object" },
+								],
+							},
+						}),
+					);
+				}
+				if (body.method === "tools/call") {
+					res.writeHead(200, { "content-type": "text/event-stream" });
+					const token = body.params?._meta?.progressToken;
+					if (token !== undefined) {
+						res.write(
+							`event: message\ndata: ${JSON.stringify({
+								jsonrpc: "2.0",
+								method: "notifications/progress",
+								params: { progressToken: String(token), progress: 1, total: 1 },
+							})}\n\n`,
+						);
+					}
+					res.write(
+						`event: message\ndata: ${JSON.stringify({
+							jsonrpc: "2.0",
+							id: stringId,
+							result: { content: [{ type: "text", text: "matched-string-id" }] },
+						})}\n\n`,
+					);
+					return void res.end();
+				}
+				res.writeHead(404).end();
+			});
+
+			let tokenCalls = 0;
+			const authProvider: AuthProvider = { token: async () => `token-${++tokenCalls}` };
+			let tokenCallsBeforeClose = 0;
+			let progressUpdates = 0;
+			let listedTools: string[] = [];
+			let skippedNames: Array<string | undefined> = [];
+			let callText = "";
+
+			yield* Effect.gen(function* () {
+				const connection = yield* McpClient.connect({
+					server: "string-id",
+					endpoint: http(url),
+					authProvider,
+				});
+				const listed = yield* connection.listing();
+				listedTools = listed.tools.map((t) => t.name);
+				skippedNames = listed.skipped.map((s) => s.name);
+				const called = yield* connection.callTool({
+					name: "good",
+					onProgress: () => {
+						progressUpdates++;
+					},
+				});
+				callText = text(called);
+				tokenCallsBeforeClose = tokenCalls;
+			}).pipe(Effect.scoped);
+
+			expect(listedTools).toEqual(["good"]);
+			expect(skippedNames).toEqual(["broken"]);
+			expect(callText).toBe("matched-string-id");
+			expect(progressUpdates).toBe(1);
+			expect(resumeGetCount).toBe(0);
+			// Teardown DELETE must reuse the last sent token without calling authProvider.token() again.
+			expect(tokenCalls).toBe(tokenCallsBeforeClose);
+			expect(seenDeletes).toEqual([{ auth: `Bearer token-${tokenCallsBeforeClose}`, session: "string-id-session" }]);
+
+			hardening.httpStringIdsAndTeardownToken = {
+				listedTools,
+				skippedNames,
+				callText,
+				progressUpdates,
+				resumeGetCount,
+				noExtraTokenCallOnClose: tokenCalls === tokenCallsBeforeClose,
+				deleteReusedLastToken:
+					seenDeletes.length === 1 &&
+					seenDeletes[0]?.auth === `Bearer token-${tokenCallsBeforeClose}` &&
+					seenDeletes[0]?.session === "string-id-session",
+			};
+		}),
+		20_000,
+	);
+
+	it(
+		"stdio: reads a large multi-chunk UTF-8 CRLF result in linear time",
+		Effect.gen(function* () {
+			const connection = yield* McpClient.connect({
+				server: "chunked",
+				endpoint: stdio("chunked.mjs"),
+				timeout: { request: "15 seconds" },
+			});
+			const targetBytes = 2 * 1024 * 1024;
+			const result = yield* connection.callTool({ name: "large", args: { bytes: targetBytes } });
+			const payload = text(result);
+			const byteLength = Buffer.byteLength(payload, "utf8");
+			expect(byteLength).toBeGreaterThanOrEqual(targetBytes);
+			expect(payload.startsWith("héllo-🚀-")).toBe(true);
+			hardening.stdioLargeChunked = {
+				byteLength,
+				charLength: payload.length,
+				prefix: payload.slice(0, 9),
+			};
+		}),
+		20_000,
+	);
+
+	it(
+		"stdio: cleans up an exited launcher wrapper's process group and enforces the close deadline when an escaping helper holds pipes open",
+		Effect.gen(function* () {
+			const outer = yield* Effect.scope;
+
+			// 1. Launcher wrapper exits immediately while its child server + helper keep running in its process group.
+			const wrapperPids = yield* Effect.gen(function* () {
+				const connection = yield* McpClient.connect({
+					server: "wrapper",
+					endpoint: stdio("launcher.mjs", { MCP_LAUNCHER: "wrapper" }),
+				});
+				const info = JSON.parse(connection.instructions ?? "{}") as {
+					readonly child: number;
+					readonly helper: number;
+				};
+				yield* Scope.addFinalizer(outer, reap([info.child, info.helper]));
+				expect(alive(info.child) && alive(info.helper)).toBe(true);
+				return [info.child, info.helper];
+			}).pipe(Effect.scoped);
+			const wrapperGroupKilled = yield* gone(wrapperPids);
+			expect(wrapperGroupKilled).toBe(true);
+
+			// 2. Server exits on its own while leaving a stdio:ignore helper in its process group; killed before scope close.
+			const exitedHelperKilled = yield* Effect.gen(function* () {
+				const connection = yield* McpClient.connect({
+					server: "exited",
+					endpoint: stdio("launcher.mjs", { MCP_LAUNCHER: "exited" }),
+				});
+				const closed = yield* Deferred.make<void>();
+				connection.onClose(() => Deferred.succeed(closed, undefined).pipe(Effect.asVoid));
+				const info = JSON.parse(connection.instructions ?? "{}") as {
+					readonly server: number;
+					readonly helper: number;
+				};
+				yield* Scope.addFinalizer(outer, reap([info.server, info.helper]));
+				yield* gone([info.server]);
+				yield* Deferred.await(closed).pipe(Effect.timeout("5 seconds"));
+				return yield* gone([info.helper]);
+			}).pipe(Effect.scoped);
+			expect(exitedHelperKilled).toBe(true);
+
+			// 3. Escaping detached helper holds stdout & stderr open outside the process group; close must finish at the deadline.
+			let closeStarted = 0;
+			const escapingHelper = yield* Effect.gen(function* () {
+				const connection = yield* McpClient.connect({
+					server: "escaping",
+					endpoint: stdio("launcher.mjs", { MCP_LAUNCHER: "escaping" }),
+				});
+				const info = JSON.parse(connection.instructions ?? "{}") as {
+					readonly server: number;
+					readonly helper: number;
+				};
+				yield* Scope.addFinalizer(outer, reap([info.server, info.helper]));
+				expect(alive(info.helper)).toBe(true);
+				yield* Effect.addFinalizer(() =>
+					Effect.sync(() => {
+						closeStarted = Date.now();
+					}),
+				);
+				return info.helper;
+			}).pipe(Effect.scoped);
+			const closeElapsed = Date.now() - closeStarted;
+			expect(closeElapsed).toBeLessThan(6_000);
+			// The detached helper escaped the process group (proving the pipes really stayed open past the deadline).
+			const helperStillAliveAtDeadline = alive(escapingHelper);
+			expect(helperStillAliveAtDeadline).toBe(true);
+
+			hardening.stdioLauncherAndDeadline = {
+				wrapperGroupKilled,
+				exitedHelperKilled,
+				escapingCloseBoundedUnder6s: closeElapsed < 6_000,
+				helperStillAliveAtDeadline,
+			};
+		}),
+		30_000,
+	);
+
+	it(
+		"writes the transport hardening artifact",
+		Effect.gen(function* () {
+			expect(Object.keys(hardening).sort()).toEqual([...hardeningKeys].sort());
+			yield* Effect.promise(() =>
+				expect(`${JSON.stringify(hardening, null, "\t")}\n`).toMatchFileSnapshot(
+					"./__artifacts__/mcp.client.hardening.json",
+				),
+			);
+		}),
+	);
+});

@@ -204,6 +204,7 @@ describe("connectors & connections", () => {
 	it("runs OAuth 2.1 + PKCE + RFC 9728/8414 discovery + DCR and deduplicates concurrent refresh rotations", async () => {
 		const home = makeHome();
 		let registerCalls = 0;
+		let registerApplicationType: string | undefined;
 		let tokenExchanges = 0;
 		let refreshCalls = 0;
 
@@ -232,9 +233,15 @@ describe("connectors & connections", () => {
 			}
 			if (reqUrl.pathname === "/register" && req.method === "POST") {
 				registerCalls++;
-				res.writeHead(201, { "content-type": "application/json" }).end(
-					JSON.stringify({ client_id: "dcr-client-123" }),
-				);
+				const chunks: Array<Buffer> = [];
+				req.on("data", (chunk: Buffer) => chunks.push(chunk));
+				req.on("end", () => {
+					const parsed = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as { application_type?: string };
+					registerApplicationType = parsed.application_type;
+					res.writeHead(201, { "content-type": "application/json" }).end(
+						JSON.stringify({ client_id: "dcr-client-123" }),
+					);
+				});
 				return;
 			}
 			if (reqUrl.pathname === "/token" && req.method === "POST") {
@@ -337,6 +344,7 @@ describe("connectors & connections", () => {
 		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
 
 		expect(artifact.registerCalls).toBe(1);
+		expect(registerApplicationType).toBe("native");
 		expect(artifact.tokenExchanges).toBe(1);
 		expect(artifact.refreshCalls).toBe(1);
 		expect(artifact.hijackedTag).toBe("Connector.AuthError");

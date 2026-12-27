@@ -4,9 +4,17 @@
  * calling scope and hands each authorization response to the sign-in waiting for its `state`.
  */
 
-import { createServer, type ServerResponse } from "node:http";
+import type * as Http from "node:http";
+import type { ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import { oauthErrorHtml, oauthSuccessHtml } from "@codeworksh/aikit/oauth/interactive";
 import { Deferred, Effect, Schema } from "effect";
+
+// Loaded lazily via createRequire so importing this module avoids loading node:http (and its ESM
+// facade's lazy undici getters) in processes that never start an OAuth callback listener.
+let createServerFn: (typeof Http)["createServer"] | undefined;
+const createHttpServer = () =>
+	(createServerFn ??= (createRequire(import.meta.url)("node:http") as typeof Http).createServer);
 
 /** The listener could not start, or the authorization server answered with an error. */
 export class CallbackError extends Schema.TaggedError<CallbackError>()("Mcp.CallbackError", {
@@ -40,13 +48,18 @@ export interface Callback {
 	readonly wait: (state: string, expectedPath?: string) => Effect.Effect<Response, CallbackError>;
 }
 
-const reply = (response: ServerResponse, status: number, html: string) =>
-	response.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
+const reply = (response: ServerResponse, status: number, html: string, onFlushed?: () => void) => {
+	response.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+	// Defer waking the caller until the response bytes are handed to the OS, so closeAllConnections()
+	// during immediate scope teardown never resets the browser's callback page mid-write.
+	if (onFlushed === undefined) response.end(html);
+	else response.end(html, onFlushed);
+};
 
 const bind = (settings: Settings, port: number) =>
 	Effect.acquireRelease(
-		Effect.callback<{ server: ReturnType<typeof createServer>; port: number }, CallbackError>((resume) => {
-			const server = createServer();
+		Effect.callback<{ server: Http.Server; port: number }, CallbackError>((resume) => {
+			const server = createHttpServer()();
 			server.once("error", (error) =>
 				resume(Effect.fail(new CallbackError({ message: `OAuth callback could not listen: ${error.message}` }))),
 			);
@@ -62,7 +75,10 @@ const bind = (settings: Settings, port: number) =>
 		({ server }) =>
 			Effect.callback<void>((resume) => {
 				server.close(() => resume(Effect.void));
-				server.closeIdleConnections();
+				// close() only stops accepting new connections and calls back once every connection has ended.
+				// A browser may keep a spare connection open (a preconnect or unused keep-alive socket), and
+				// Node does not count it as idle. The callback page has been sent by now, so drop them all.
+				server.closeAllConnections();
 			}),
 	);
 
@@ -91,7 +107,11 @@ export const listen = Effect.fn("McpCallback.listen")(function* (settings: Setti
 		const rawHost = request.headers.host?.trim();
 		const effectiveHost =
 			rawHost !== undefined && allowedHosts.has(rawHost.toLowerCase()) ? rawHost.toLowerCase() : defaultHostHeader;
-		const url = new URL(request.url ?? "/", `http://${effectiveHost}`);
+		const rawUrl = request.url ?? "/";
+		const base = `http://${effectiveHost}`;
+		// Any local process can send a request target `URL` refuses; it must not throw out of the handler.
+		if (!URL.canParse(rawUrl, base)) return reply(response, 400, oauthErrorHtml("Bad request."));
+		const url = new URL(rawUrl, base);
 		if (!allowedPaths.has(url.pathname)) return reply(response, 404, oauthErrorHtml("Not found."));
 		const state = url.searchParams.get("state");
 		const waiting = state === null ? undefined : pending.get(state);
@@ -99,40 +119,46 @@ export const listen = Effect.fn("McpCallback.listen")(function* (settings: Setti
 			return reply(response, 400, oauthErrorHtml("Invalid or expired OAuth state."));
 		pending.delete(state);
 		if (waiting.expectedPath !== undefined && url.pathname !== waiting.expectedPath) {
-			Deferred.doneUnsafe(
-				waiting.deferred,
-				Effect.fail(new CallbackError({ message: "The authorization response arrived on another redirect URI" })),
+			return reply(response, 400, oauthErrorHtml("Unexpected redirect URI."), () =>
+				Deferred.doneUnsafe(
+					waiting.deferred,
+					Effect.fail(
+						new CallbackError({ message: "The authorization response arrived on another redirect URI" }),
+					),
+				),
 			);
-			return reply(response, 400, oauthErrorHtml("Unexpected redirect URI."));
 		}
 		const error = url.searchParams.get("error");
 		const code = url.searchParams.get("code");
 		if (error !== null) {
 			const description = url.searchParams.get("error_description") ?? error;
-			Deferred.doneUnsafe(waiting.deferred, Effect.fail(new CallbackError({ message: description })));
-			return reply(response, 200, oauthErrorHtml("Sign-in failed. You may close this window.", description));
+			return reply(response, 200, oauthErrorHtml("Sign-in failed. You may close this window.", description), () =>
+				Deferred.doneUnsafe(waiting.deferred, Effect.fail(new CallbackError({ message: description }))),
+			);
 		}
 		if (code === null) {
+			return reply(response, 400, oauthErrorHtml("Missing authorization code."), () =>
+				Deferred.doneUnsafe(
+					waiting.deferred,
+					Effect.fail(new CallbackError({ message: "The authorization response has no code" })),
+				),
+			);
+		}
+		reply(response, 200, oauthSuccessHtml("Signed in to the MCP server. You may close this window."), () =>
 			Deferred.doneUnsafe(
 				waiting.deferred,
-				Effect.fail(new CallbackError({ message: "The authorization response has no code" })),
-			);
-			return reply(response, 400, oauthErrorHtml("Missing authorization code."));
-		}
-		Deferred.doneUnsafe(
-			waiting.deferred,
-			Effect.succeed({
-				code,
-				iss: url.searchParams.get("iss") ?? undefined,
-				redirectUrl: `${url.origin}${url.pathname}`,
-			}),
+				Effect.succeed({
+					code,
+					iss: url.searchParams.get("iss") ?? undefined,
+					redirectUrl: `${url.origin}${url.pathname}`,
+				}),
+			),
 		);
-		reply(response, 200, oauthSuccessHtml("Signed in to the MCP server. You may close this window."));
 	});
 
 	return {
 		redirectUrl,
-		wait: (state, expectedPath) => {
+		wait: (state: string, expectedPath?: string) => {
 			// Register synchronously so callers can arm before opening the browser.
 			const deferred = Deferred.makeUnsafe<Response, CallbackError>();
 			pending.set(state, { deferred, expectedPath });

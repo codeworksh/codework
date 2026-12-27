@@ -1,8 +1,11 @@
+import { once } from "node:events";
 import { readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { Deferred, Effect, Exit, Fiber, Schedule } from "effect";
 import { expect } from "vite-plus/test";
+import * as McpCallback from "../src/mcp/callback.ts";
 import * as OAuthCimd from "../src/mcp/cimd.ts";
 import * as McpClient from "../src/mcp/client.ts";
 import * as McpOAuth from "../src/mcp/oauth.ts";
@@ -140,6 +143,7 @@ interface MockAuthServerOptions {
 const mockAuthServer = (opts: MockAuthServerOptions) => {
 	const state = {
 		registerCalls: 0,
+		registerApplicationTypes: [] as Array<string | undefined>,
 		authorizeClientIds: [] as string[],
 		authorizeRedirectPaths: [] as string[],
 		tokenClientIds: [] as string[],
@@ -170,7 +174,12 @@ const mockAuthServer = (opts: MockAuthServerOptions) => {
 		}
 		if (url.pathname === "/register" && req.method === "POST") {
 			state.registerCalls += 1;
-			const body = JSON.parse(await readBody(req)) as { redirect_uris?: string[]; client_name?: string };
+			const body = JSON.parse(await readBody(req)) as {
+				redirect_uris?: string[];
+				client_name?: string;
+				application_type?: string;
+			};
+			state.registerApplicationTypes.push(body.application_type);
 			return sendJson(res, 201, {
 				client_id: `dcr-client-${state.registerCalls}`,
 				client_name: body.client_name,
@@ -287,6 +296,7 @@ it(
 				error: Exit.isFailure(exit) ? String(exit.cause) : undefined,
 				expectedId: OAuthCimd.callbackId(serverUrl),
 				registerCalls: mock.state.registerCalls,
+				registerApplicationType: mock.state.registerApplicationTypes[0],
 				authorizeClientId: mock.state.authorizeClientIds[0],
 				authorizeRedirectPath: mock.state.authorizeRedirectPaths[0],
 				tokenClientId: mock.state.tokenClientIds[0],
@@ -324,6 +334,7 @@ it(
 		const dcrFallback = yield* runScenario("dcr-fallback", { cimd: false, includeDcr: true });
 		expect(dcrFallback.ok).toBe(true);
 		expect(dcrFallback.registerCalls).toBe(1);
+		expect(dcrFallback.registerApplicationType).toBe("native");
 		expect(dcrFallback.authorizeClientId).toBe("dcr-client-1");
 		expect(dcrFallback.storedClientInformation).toBe("dcr-client-1");
 		expect(dcrFallback.storedTokenClientId).toBeNull();
@@ -438,6 +449,104 @@ it(
 
 		yield* Effect.promise(() =>
 			expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot("./__artifacts__/mcp.oauth.cimd.json"),
+		);
+	}),
+	30_000,
+);
+
+it(
+	"mcp oauth callback: answers 400 to invalid request targets, closes immediately with a spare keep-alive socket, and sends application_type native on DCR",
+	Effect.gen(function* () {
+		let badStatusLine = "";
+		let pageStatus = 0;
+		let code = "";
+		let spareClosed = false;
+		let spareSocket: ReturnType<typeof createConnection> | undefined;
+		let closeStarted = 0;
+
+		yield* Effect.gen(function* () {
+			const listener = yield* McpCallback.listen(
+				{ host: "127.0.0.1", redirectHost: "127.0.0.1", path: "/oauth/callback" },
+				false,
+			);
+			const url = new URL(listener.redirectUrl);
+
+			// 1. Send an invalid request target over a raw TCP socket; server must answer 400 and stay up.
+			badStatusLine = yield* Effect.promise(async () => {
+				const socket = createConnection({ host: url.hostname, port: Number(url.port) });
+				try {
+					await once(socket, "connect");
+					socket.write("GET http://[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+					let raw = "";
+					socket.on("data", (chunk: Buffer) => {
+						raw += chunk.toString("utf8");
+					});
+					await once(socket, "end");
+					return raw.split("\r\n")[0] ?? "";
+				} finally {
+					socket.destroy();
+				}
+			});
+
+			// 2. Hold open a spare unused TCP connection (browser preconnect / spare keep-alive socket).
+			const spare = createConnection({ host: url.hostname, port: Number(url.port) });
+			spareSocket = spare;
+			spare.on("close", () => {
+				spareClosed = true;
+			});
+			yield* Effect.promise(() => once(spare, "connect"));
+
+			// 3. Complete a valid OAuth callback while the spare socket stays open.
+			const waiting = yield* listener.wait("state-1").pipe(Effect.forkChild);
+			const response = yield* Effect.promise(() => fetch(`${listener.redirectUrl}?code=ok-code&state=state-1`));
+			pageStatus = response.status;
+			yield* Effect.promise(() => response.text());
+			const result = yield* Fiber.join(waiting);
+			code = result.code;
+
+			yield* Effect.addFinalizer(() =>
+				Effect.sync(() => {
+					closeStarted = Date.now();
+				}),
+			);
+		}).pipe(Effect.scoped);
+
+		const closeElapsedMs = Date.now() - closeStarted;
+		// Wait briefly for the OS FIN on the spare socket to surface.
+		for (let i = 0; i < 20 && !spareClosed; i++) yield* Effect.sleep("10 millis");
+		spareSocket?.destroy();
+		const callbackOutcome = { badStatusLine, pageStatus, code, closedWithin2s: closeElapsedMs < 2_000, spareClosed };
+
+		expect(callbackOutcome.badStatusLine).toBe("HTTP/1.1 400 Bad Request");
+		expect(callbackOutcome.pageStatus).toBe(200);
+		expect(callbackOutcome.code).toBe("ok-code");
+		expect(callbackOutcome.closedWithin2s).toBe(true);
+		expect(callbackOutcome.spareClosed).toBe(true);
+
+		// Verify DCR registration payload carries application_type: "native" for loopback redirect_uris.
+		const dir = yield* Effect.acquireRelease(
+			Effect.promise(() => tmpdir()),
+			(d) => Effect.promise(() => d[Symbol.asyncDispose]()),
+		);
+		const mock = mockAuthServer({ cimd: false, includeDcr: true });
+		const baseUrl = yield* listen(mock.handler);
+		const server: McpOAuth.Server = { name: "dcr-native", url: `${baseUrl.origin}/mcp` };
+		const store = McpOAuth.store(dir.path);
+		yield* McpOAuth.signIn({
+			store,
+			server,
+			prompt: { show: (authUrl) => mock.completeBrowser(authUrl), paste: Effect.never },
+		});
+		expect(mock.state.registerApplicationTypes).toEqual(["native"]);
+
+		const artifact = {
+			callback: callbackOutcome,
+			dcrApplicationType: mock.state.registerApplicationTypes[0],
+		};
+		yield* Effect.promise(() =>
+			expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+				"./__artifacts__/mcp.oauth.callback.json",
+			),
 		);
 	}),
 	30_000,
