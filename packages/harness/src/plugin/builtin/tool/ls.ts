@@ -52,7 +52,7 @@ const lsHandler: Tool.Handler<
 		const fs = yield* SandboxIO.FileSystem;
 		const sandbox = yield* SandboxIO.Current;
 		const dirPath = posix.resolve(sandbox.cwd, ToolPath.normalize(params.path || "."));
-		const limit = params.limit ?? DEFAULT_LIMIT;
+		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
 
 		const stat = yield* fs.stat(dirPath).pipe(Effect.option);
 		if (stat._tag === "None") return yield* fail(`Path not found: ${dirPath}`);
@@ -68,13 +68,13 @@ const lsHandler: Tool.Handler<
 		const results: Array<string> = [];
 		let entryLimitReached = false;
 		for (const entry of entries) {
+			// An entry removed between readdir and stat (or a dangling link) is left out.
+			const entryStat = yield* fs.stat(posix.join(dirPath, entry)).pipe(Effect.option);
+			if (entryStat._tag === "None") continue;
 			if (results.length >= limit) {
 				entryLimitReached = true;
 				break;
 			}
-			// An entry that cannot be stat'ed (a dangling link) is left out.
-			const entryStat = yield* fs.stat(posix.join(dirPath, entry)).pipe(Effect.option);
-			if (entryStat._tag === "None") continue;
 			results.push(entryStat.value.isDirectory ? `${entry}/` : entry);
 		}
 

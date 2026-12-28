@@ -99,7 +99,7 @@ const findCases: Cases = {
 	"sibling-gitignore": { pattern: "*.txt", path: "b" },
 	negated: { pattern: "*.log" },
 	directory: { pattern: "nested" },
-	// fd stops at whichever match a thread finds first, so the limit is hit by the only match.
+	// Only one match exists, so limit=1 returns it without a limit-reached notice.
 	limit: { pattern: "*.log", limit: 1 },
 	none: { pattern: "*.nothing" },
 	// A flag-like pattern is a pattern; a glob fd cannot parse is reported.

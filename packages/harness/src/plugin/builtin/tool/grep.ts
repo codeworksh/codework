@@ -29,7 +29,10 @@ const GrepParams = Schema.Struct({
 		Schema.String.annotate({ description: "Directory or file to search (default: current directory)" }),
 	),
 	glob: Schema.optional(
-		Schema.String.annotate({ description: "Filter files by glob pattern, e.g. '*.ts' or '**/*.spec.ts'" }),
+		Schema.String.annotate({
+			description:
+				"Filter files by glob pattern relative to path, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth",
+		}),
 	),
 	ignoreCase: Schema.optional(Schema.Boolean.annotate({ description: "Case-insensitive search (default: false)" })),
 	literal: Schema.optional(
@@ -183,7 +186,7 @@ const grepHandler: Tool.Handler<
 		const isDirectory = stat.value.isDirectory;
 
 		const context = params.context && params.context > 0 ? Math.trunc(params.context) : 0;
-		const limit = Math.max(1, Math.trunc(params.limit ?? DEFAULT_LIMIT));
+		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
 		const errors = yield* Output.path(sandbox.spillPath, "codework-grep");
 
 		const run = yield* Binary.withCommand("rg", sandbox, shell, fs, (command) =>
@@ -194,9 +197,17 @@ const grepHandler: Tool.Handler<
 				const argv = [command, "--json", "--line-number", "--hidden", "--sort", "path"];
 				argv.push(params.ignoreCase ? "--ignore-case" : "-s");
 				if (params.literal) argv.push("--fixed-strings");
-				if (params.glob) argv.push("--glob", params.glob);
-				argv.push("-e", params.pattern, searchPath);
-				const result = yield* shell.exec(pipeline(argv, limit, errors));
+				// rg ignores --glob for explicitly named files (skip it for single-file searches so
+				// just-bash matches), and never matches a leading "./", so drop it while keeping "!".
+				if (params.glob && isDirectory) argv.push("--glob", params.glob.replace(/^(!?)(?:\.\/)+/, "$1"));
+				// rg roots --glob at its own cwd, so directory searches run inside searchPath
+				// against ".". Using "." avoids mismatches when searchPath traverses a symlink.
+				argv.push("-e", params.pattern, isDirectory ? "." : searchPath);
+				// Ask for one match past the limit to distinguish exactly `limit` from strictly more.
+				const result = yield* shell.exec(
+					pipeline(argv, limit + 1, errors),
+					isDirectory ? { cwd: searchPath } : undefined,
+				);
 				const parsed = parse(result.stdout, result.stderr);
 				return { ...parsed, exitCode: parsed.status ?? result.exitCode };
 			}),
@@ -204,12 +215,14 @@ const grepHandler: Tool.Handler<
 		if ("_tag" in run) return yield* fail(run.message);
 
 		const { matches } = run;
-		const matchLimitReached = matches.length >= limit;
+		const matchLimitReached = matches.length > limit;
+		const shownMatches = matchLimitReached ? matches.slice(0, limit) : matches;
 		// Stopped at the limit, ripgrep dies of a closed pipe; that is not a failure.
 		if (!matchLimitReached && run.exitCode !== 0 && run.exitCode !== 1)
 			return yield* fail(run.errors || `ripgrep exited with code ${run.exitCode}`);
-		if (matches.length === 0) return { text: "No matches found" };
+		if (shownMatches.length === 0) return { text: "No matches found" };
 
+		const resolveMatchPath = (path: string) => (isDirectory ? posix.resolve(searchPath, path) : path);
 		const label = (path: string) => {
 			if (isDirectory) {
 				const relative = posix.relative(searchPath, path);
@@ -220,13 +233,14 @@ const grepHandler: Tool.Handler<
 
 		const output: Array<string> = [];
 		let linesTruncated = false;
-		for (const match of matches) {
+		for (const match of shownMatches) {
+			const filePath = resolveMatchPath(match.path);
 			if (context === 0) {
 				const { text, wasTruncated } = shown(match.text);
 				if (wasTruncated) linesTruncated = true;
-				output.push(`${label(match.path)}:${match.line}: ${text}`);
+				output.push(`${label(filePath)}:${match.line}: ${text}`);
 			} else {
-				const block = yield* contextBlock(fs, match, context, label(match.path));
+				const block = yield* contextBlock(fs, { ...match, path: filePath }, context, label(filePath));
 				if (block.truncated) linesTruncated = true;
 				output.push(...block.lines);
 			}

@@ -1,0 +1,146 @@
+{
+	"grep": {
+		"exact": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\nb.txt:1: hit two\nc.txt:1: hit three"
+		},
+		"exceeded": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\nb.txt:1: hit two\n\n[2 matches limit reached. Use limit=4 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 2
+			}
+		},
+		"limit-zero": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\n\n[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 1
+			}
+		},
+		"limit-negative": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\n\n[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 1
+			}
+		},
+		"limit-fractional-low": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\n\n[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 1
+			}
+		},
+		"limit-fractional-high": {
+			"status": "completed",
+			"text": "a.txt:1: hit one\n\n[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 1
+			}
+		},
+		"context-exact": {
+			"status": "completed",
+			"text": "pair.txt-1- before\npair.txt:2: hit alpha\npair.txt-3- middle\npair.txt-3- middle\npair.txt:4: hit beta\npair.txt-5- after"
+		},
+		"context-exceeded": {
+			"status": "completed",
+			"text": "pair.txt-1- before\npair.txt:2: hit alpha\npair.txt-3- middle\n\n[1 matches limit reached. Use limit=2 for more, or refine pattern]",
+			"details": {
+				"matchLimitReached": 1
+			}
+		}
+	},
+	"ls": {
+		"exact": {
+			"status": "completed",
+			"text": "a.txt\nb.txt\nc.txt"
+		},
+		"exceeded": {
+			"status": "completed",
+			"text": "a.txt\nb.txt\n\n[2 entries limit reached. Use limit=4 for more]",
+			"details": {
+				"entryLimitReached": 2
+			}
+		},
+		"limit-zero": {
+			"status": "completed",
+			"text": "a.txt\n\n[1 entries limit reached. Use limit=2 for more]",
+			"details": {
+				"entryLimitReached": 1
+			}
+		},
+		"limit-negative": {
+			"status": "completed",
+			"text": "a.txt\n\n[1 entries limit reached. Use limit=2 for more]",
+			"details": {
+				"entryLimitReached": 1
+			}
+		},
+		"limit-fractional-low": {
+			"status": "completed",
+			"text": "a.txt\n\n[1 entries limit reached. Use limit=2 for more]",
+			"details": {
+				"entryLimitReached": 1
+			}
+		},
+		"limit-fractional-high": {
+			"status": "completed",
+			"text": "a.txt\n\n[1 entries limit reached. Use limit=2 for more]",
+			"details": {
+				"entryLimitReached": 1
+			}
+		}
+	},
+	"find": {
+		"host": {
+			"exact": {
+				"status": "completed",
+				"text": "a.txt\nb.txt\nc.txt"
+			},
+			"exceeded": {
+				"status": "completed",
+				"text": "a.txt\nb.txt\n\n[2 results limit reached. Use limit=4 for more, or refine pattern]",
+				"details": {
+					"resultLimitReached": 2
+				}
+			},
+			"limit-zero": {
+				"status": "completed",
+				"text": "a.txt\n\n[1 results limit reached. Use limit=2 for more, or refine pattern]",
+				"details": {
+					"resultLimitReached": 1
+				}
+			},
+			"limit-negative": {
+				"status": "completed",
+				"text": "a.txt\n\n[1 results limit reached. Use limit=2 for more, or refine pattern]",
+				"details": {
+					"resultLimitReached": 1
+				}
+			},
+			"limit-fractional-low": {
+				"status": "completed",
+				"text": "a.txt\n\n[1 results limit reached. Use limit=2 for more, or refine pattern]",
+				"details": {
+					"resultLimitReached": 1
+				}
+			},
+			"limit-fractional-high": {
+				"status": "completed",
+				"text": "a.txt\n\n[1 results limit reached. Use limit=2 for more, or refine pattern]",
+				"details": {
+					"resultLimitReached": 1
+				}
+			}
+		},
+		"memory": {
+			"status": "error",
+			"text": "fd is not available in this sandbox",
+			"details": {
+				"_tag": "FindFailed",
+				"message": "fd is not available in this sandbox"
+			}
+		}
+	}
+}
