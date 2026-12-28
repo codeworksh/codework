@@ -28,6 +28,8 @@ export const ToolCallContext = Schema.Struct({
 	callID: Schema.String,
 	toolName: Schema.String,
 	rawArgs: Schema.Record(Schema.String, Schema.Unknown),
+	/** Id of the model the call answers, when known. */
+	modelId: Schema.optional(Schema.String),
 	/** Input modalities of the model the call answers, e.g. `["text", "image"]`. */
 	modelInput: Schema.optional(Schema.Array(Schema.Literals(["text", "image"]))),
 });

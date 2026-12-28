@@ -39,16 +39,18 @@ const extensionOf = (uri: string) => {
  * An image as the model can take it inline, as the read tool does: in a supported format and within
  * the provider's limits, or a note saying why it was left out.
  */
-const image = (data: string, mimeType: string) =>
+const image = (data: string, mimeType: string, label?: string) =>
 	Image.inline(Buffer.from(data, "base64"), mimeType).pipe(
-		Effect.map((inline): ReadonlyArray<Content> =>
-			inline.ok
+		Effect.map((inline): ReadonlyArray<Content> => {
+			const prefix: ReadonlyArray<Content> = label === undefined ? [] : [{ type: "text", text: label }];
+			return inline.ok
 				? [
+						...prefix,
 						{ type: "image", data: inline.data, mimeType: inline.mimeType },
 						...inline.hints.map((text): Content => ({ type: "text", text })),
 					]
-				: [{ type: "text", text: inline.message }],
-		),
+				: [...prefix, { type: "text", text: inline.message }];
+		}),
 	);
 
 /** Blocks that need neither a file nor the server's name. */
@@ -62,9 +64,10 @@ const plain = (block: ContentBlock): Effect.Effect<ReadonlyArray<Content>> => {
 			return Effect.succeed([{ type: "text", text: `[audio ${block.mimeType} omitted]` }]);
 		case "resource": {
 			const resource = block.resource;
-			return "text" in resource
-				? Effect.succeed([{ type: "text", text: resource.text }])
-				: image(resource.blob, resource.mimeType ?? "image/png");
+			if ("text" in resource) return Effect.succeed([{ type: "text", text: resource.text }]);
+			const mimeType = resource.mimeType ?? "image/png";
+			// Name the image so the model can tell embedded image resources apart across calls.
+			return image(resource.blob, mimeType, `[Image resource ${resource.uri} (${mimeType})]`);
 		}
 		default:
 			return Effect.succeed([{ type: "text", text: `[unsupported MCP content ${block.type}]` }]);

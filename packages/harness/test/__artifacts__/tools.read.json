@@ -213,7 +213,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]"
+				"text": "Read image file dot.png [image/png]"
 			},
 			{
 				"type": "image",
@@ -227,7 +227,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]\n[Image: original 3000x1000, displayed at 2000x667. Multiply coordinates by 1.50 to map to original image.]"
+				"text": "Read image file wide.png [image/png]\n[Image: original 3000x1000, displayed at 2000x667. Multiply coordinates by 1.50 to map to original image.]"
 			},
 			{
 				"type": "image",
@@ -241,7 +241,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]\n[Image: original 5000x1, displayed at 2000x1. Multiply coordinates by 2.50 to map to original image.]"
+				"text": "Read image file thin.png [image/png]\n[Image: original 5000x1, displayed at 2000x1. Multiply coordinates by 2.50 to map to original image.]"
 			},
 			{
 				"type": "image",
@@ -255,7 +255,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]\n[Image converted from image/bmp to image/png.]"
+				"text": "Read image file tiny.bmp [image/png]\n[Image converted from image/bmp to image/png.]"
 			},
 			{
 				"type": "image",
@@ -282,7 +282,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]\n[Image: original 1000x3000, displayed at 667x2000. Multiply coordinates by 1.50 to map to original image.]"
+				"text": "Read image file photo.jpg [image/png]\n[Image: original 1000x3000, displayed at 667x2000. Multiply coordinates by 1.50 to map to original image.]"
 			},
 			{
 				"type": "image",
@@ -304,12 +304,25 @@
 			"message": "EACCES: permission denied, open '<root>/secret.txt'"
 		}
 	},
-	"at-prefix": {
+	"at-prefix-missing": {
+		"status": "error",
+		"content": [
+			{
+				"type": "text",
+				"text": "ENOENT: no such file or directory, open '@hello.txt'"
+			}
+		],
+		"details": {
+			"_tag": "ReadFailed",
+			"message": "ENOENT: no such file or directory, open '@hello.txt'"
+		}
+	},
+	"at-prefix-existing": {
 		"status": "completed",
 		"content": [
 			{
 				"type": "text",
-				"text": "alpha\nbeta"
+				"text": "export type Global = true;"
 			}
 		]
 	},
@@ -319,6 +332,33 @@
 			{
 				"type": "text",
 				"text": "spaced"
+			}
+		]
+	},
+	"unicode-space-plain": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "plain"
+			}
+		]
+	},
+	"unicode-space-exact": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "exact"
+			}
+		]
+	},
+	"unicode-space-cjk": {
+		"status": "completed",
+		"content": [
+			{
+				"type": "text",
+				"text": "notes"
 			}
 		]
 	},
@@ -354,7 +394,7 @@
 		"content": [
 			{
 				"type": "text",
-				"text": "Read image file [image/png]"
+				"text": "Read image file Screenshot 2026-10-10 at 9.41.12 AM.png [image/png]"
 			},
 			{
 				"type": "image",

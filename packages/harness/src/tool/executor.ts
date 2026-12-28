@@ -67,6 +67,7 @@ export interface HandleOptions<RProgress = never, EProgress = never> {
 	readonly sessionId?: ToolBefore["sessionId"];
 	readonly threadId?: ToolBefore["threadId"];
 	readonly messageId?: ToolBefore["messageId"];
+	readonly modelId?: ToolCallContext["modelId"];
 	readonly modelInput?: ToolCallContext["modelInput"];
 	/** Sliding-queue capacity for best-effort progress. Bounded default (64); tunable. */
 	readonly progressBuffer?: number;
@@ -373,6 +374,7 @@ export const make = (tools: ReadonlyArray<RegisteredTool | ToolRegistration>, op
 				callID: call.callID,
 				toolName: call.name,
 				rawArgs: call.arguments,
+				...(options?.modelId === undefined ? {} : { modelId: options.modelId }),
 				...(options?.modelInput === undefined ? {} : { modelInput: options.modelInput }),
 			};
 

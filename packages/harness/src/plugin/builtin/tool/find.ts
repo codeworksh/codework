@@ -77,10 +77,19 @@ const findHandler: Tool.Handler<
 		const fs = yield* SandboxIO.FileSystem;
 		const shell = yield* SandboxIO.Shell;
 		const sandbox = yield* SandboxIO.Current;
-		const searchPath = posix.resolve(sandbox.cwd, ToolPath.normalize(params.path || "."));
+		const found = yield* ToolPath.lookup(fs, params.path || ".", sandbox.cwd);
+		if (found.kind === "failed") return yield* fail(ToolPath.lookupFailureMessage(found.candidate, found.error));
+		const searchPath = found.candidate.path;
+		if (found.kind === "missing") return yield* fail(`Path not found: ${searchPath}`);
 		const limit = Math.max(1, Math.floor(params.limit ?? DEFAULT_LIMIT));
-		if (!(yield* fs.exists(searchPath).pipe(Effect.orElseSucceed(() => false))))
-			return yield* fail(`Path not found: ${searchPath}`);
+		const stat = yield* fs.stat(searchPath).pipe(Effect.result);
+		if (stat._tag === "Failure") {
+			return yield* fail(
+				ToolPath.isAbsence(stat.failure.cause)
+					? `Path not found: ${searchPath}`
+					: ToolPath.lookupFailureMessage(found.candidate, stat.failure),
+			);
+		}
 
 		// fd honours .gitignore outside a repo only when told to. Inside one, its own
 		// git awareness stops a parent's rules at a nested repo.
