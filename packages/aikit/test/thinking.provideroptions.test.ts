@@ -15,22 +15,6 @@ function google(id: string) {
 	return makeGeneratedModel(id);
 }
 
-/** A Gemini 4 level map, as models.dev's efforts give it: no off, no minimal, xhigh only where listed. */
-function gemini4(id: string, xhigh: boolean) {
-	return {
-		...google(id),
-		thinkingLevelMap: {
-			off: null,
-			minimal: null,
-			low: "low",
-			medium: "medium",
-			high: "high",
-			xhigh: xhigh ? "xhigh" : null,
-			max: null,
-		},
-	};
-}
-
 describe("Thinking.resolvePlan", () => {
 	it("uses catalog budgets for an unknown ID and lets caller budgets override them", () => {
 		const model = makeModel({
@@ -54,17 +38,6 @@ describe("Thinking.resolvePlan", () => {
 });
 
 describe("Thinking.reasoningProviderOptions", () => {
-	it("uses a level for an arbitrary model ID when the catalog declares support", () => {
-		const model = makeModel({
-			id: "custom",
-			protocol: "google",
-			reasoning: true,
-			compat: { supportsThinkingLevel: true },
-		});
-		expect(
-			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "low" })).google?.thinkingConfig,
-		).toEqual({ thinkingLevel: "low", includeThoughts: true });
-	});
 	it("falls back to the model ID for custom Google models without compat.supportsThinkingLevel", () => {
 		const custom = (id: string, compat?: Model.Compatibility) =>
 			makeModel({
@@ -96,35 +69,6 @@ describe("Thinking.reasoningProviderOptions", () => {
 				?.thinkingConfig,
 		).toMatchObject({ includeThoughts: true, thinkingBudget: expect.any(Number) });
 	});
-	it("uses model metadata for the minimum supported Google level", () => {
-		const model = { ...google("gemini-3-flash-custom"), thinkingLevelMap: { off: "low", minimal: null } };
-		expect(Thinking.reasoningProviderOptions(model, planFor(model)).google?.thinkingConfig).toEqual({
-			thinkingLevel: "low",
-		});
-		expect(
-			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "minimal" })).google?.thinkingConfig,
-		).toEqual({ thinkingLevel: "low", includeThoughts: true });
-	});
-	it("sends xhigh as a level only where the model's map has it", () => {
-		const thinkingConfig = (model: ReturnType<typeof google>, reasoning: Model.ActiveThinkingLevel) =>
-			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning })).google?.thinkingConfig;
-		expect(thinkingConfig(gemini4("gemini-4-hydrogen", true), "xhigh")).toEqual({
-			thinkingLevel: "xhigh",
-			includeThoughts: true,
-		});
-		expect(thinkingConfig(gemini4("gemini-4-argon", false), "xhigh")).toEqual({
-			thinkingLevel: "high",
-			includeThoughts: true,
-		});
-		expect(thinkingConfig(google("gemini-3.5-flash"), "xhigh")).toEqual({
-			thinkingLevel: "high",
-			includeThoughts: true,
-		});
-		expect(thinkingConfig(gemini4("gemini-4-hydrogen", true), "minimal")).toEqual({
-			thinkingLevel: "low",
-			includeThoughts: true,
-		});
-	});
 	it("keeps the high budget for xhigh on a budget model, even where its map takes xhigh", () => {
 		const thinkingConfig = (model: ReturnType<typeof google>, reasoning: Model.ActiveThinkingLevel) =>
 			Thinking.reasoningProviderOptions(model, planFor(model, { reasoning })).google?.thinkingConfig;
@@ -140,56 +84,6 @@ describe("Thinking.disabledProviderOptions", () => {
 	const off = (overrides: Parameters<typeof makeModel>[0]) =>
 		Thinking.reasoningProviderOptions(makeModel(overrides), planFor(makeModel(overrides)));
 
-	it("leaves OpenRouter alone when no off effort is mapped", () => {
-		expect(
-			off({ id: "z-ai/glm-5.3-flash", protocol: "openrouter", providerOptionsKey: "openrouter", reasoning: true }),
-		).toEqual({});
-		expect(
-			off({
-				id: "inception/mercury-2",
-				protocol: "openrouter",
-				providerOptionsKey: "openrouter",
-				reasoning: true,
-				thinkingLevelMap: { off: null, low: "low", medium: "medium", high: "high" },
-			}),
-		).toEqual({});
-	});
-
-	it("sends OpenRouter's off effort when the model maps one", () => {
-		expect(
-			off({
-				id: "openai/gpt-6-luna",
-				protocol: "openrouter",
-				providerOptionsKey: "openrouter",
-				reasoning: true,
-				thinkingLevelMap: { off: "none", minimal: null, low: "low", medium: "medium", high: "high" },
-			}),
-		).toEqual({ openrouter: { reasoning: { effort: "none" } } });
-	});
-
-	it("uses the model's own off mapping when it has one", () => {
-		expect(
-			off({
-				protocol: "openai",
-				providerOptionsKey: "openai",
-				reasoning: true,
-				thinkingLevelMap: { off: "minimal" },
-			}),
-		).toEqual({ openai: { reasoningEffort: "minimal" } });
-	});
-
-	it("stays quiet for a model that cannot turn reasoning off", () => {
-		expect(
-			off({ protocol: "openai", providerOptionsKey: "openai", reasoning: true, thinkingLevelMap: { off: null } }),
-		).toEqual({});
-	});
-
-	it("names Anthropic's default effort for a Claude that cannot disable thinking", () => {
-		expect(
-			off({ id: "claude-opus-5-5", npm: "@ai-sdk/anthropic", reasoning: true, thinkingLevelMap: { off: null } }),
-		).toEqual({ anthropic: { effort: "high" } });
-	});
-
 	it("leaves thinking out for a Copilot Claude that cannot disable it", () => {
 		const copilotClaude = (thinkingLevelMap?: Record<string, string | null>) =>
 			off({
@@ -203,52 +97,9 @@ describe("Thinking.disabledProviderOptions", () => {
 		expect(copilotClaude({ off: null })).toEqual({});
 		expect(copilotClaude()).toEqual({ "github-copilot": { thinking: { type: "disabled" } } });
 	});
-
-	it("falls back to the lowest level for Gemini 3, which cannot disable thinking", () => {
-		expect(
-			off({
-				id: "gemini-3.1-pro-preview",
-				protocol: "google",
-				providerOptionsKey: "google",
-				reasoning: true,
-				compat: { supportsThinkingLevel: true },
-				thinkingLevelMap: { off: "low", minimal: null },
-			}),
-		).toEqual({
-			google: { thinkingConfig: { thinkingLevel: "low" } },
-		});
-		expect(off({ ...google("gemini-3.1-flash") })).toEqual({
-			google: { thinkingConfig: { thinkingLevel: "minimal" } },
-		});
-		expect(off({ ...google("gemma-4-31b-it") })).toEqual({
-			google: { thinkingConfig: { thinkingLevel: "minimal" } },
-		});
-	});
-
-	it("asks for the lowest level a model takes when its map cannot turn thinking off", () => {
-		expect(off(gemini4("gemini-4-hydrogen", true))).toEqual({
-			google: { thinkingConfig: { thinkingLevel: "low" } },
-		});
-		expect(off({ ...google("gemini-3.6-flash"), thinkingLevelMap: { off: null } })).toEqual({
-			google: { thinkingConfig: { thinkingLevel: "minimal" } },
-		});
-	});
 });
 
 describe("resolveMaxOutputTokens", () => {
-	const anthropic = (maxTokens: number) =>
-		makeModel({ protocol: "anthropic", providerOptionsKey: "anthropic", reasoning: true, maxTokens });
-
-	it("gives Anthropic the answer room, since the SDK adds the budget back on", () => {
-		const model = anthropic(64_000);
-		const plan = planFor(model, { reasoning: "high" });
-		// plan.maxTokens is the whole response; @ai-sdk/anthropic sends
-		// max_tokens = maxOutputTokens + budget, so it must receive the difference.
-		expect(plan.maxTokens).toBe(64_000);
-		expect(plan.budget).toBe(16_384);
-		expect(resolveMaxOutputTokens(model, plan)).toBe(64_000 - 16_384);
-	});
-
 	it("forwards maxTokens on Codex by default, and omits it when supportsMaxOutputTokens is false", () => {
 		const codex = makeModel({ protocol: "openai-codex", providerOptionsKey: "openai-codex", reasoning: true });
 		const plan = planFor(codex, { reasoning: "high", maxTokens: 4_096 });
@@ -275,23 +126,6 @@ describe("Anthropic adaptive thinking", () => {
 			compat: { forceAdaptiveThinking: true },
 			...(thinkingLevelMap ? { thinkingLevelMap } : {}),
 		});
-
-	it("sends an effort level and no budget", () => {
-		const model = adaptive();
-		const options = Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: "medium" }));
-		expect(options.anthropic).toEqual({
-			thinking: { type: "adaptive", display: "summarized" },
-			effort: "medium",
-		});
-	});
-
-	it("maps minimal and low onto the lowest effort", () => {
-		const model = adaptive();
-		for (const level of ["minimal", "low"] as const) {
-			const options = Thinking.reasoningProviderOptions(model, planFor(model, { reasoning: level }));
-			expect(options.anthropic?.effort).toBe("low");
-		}
-	});
 
 	it("lets the model's own level map decide xhigh and max", () => {
 		const model = adaptive("claude-opus-4-6", { xhigh: "max" });

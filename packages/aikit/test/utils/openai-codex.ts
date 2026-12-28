@@ -165,16 +165,6 @@ export const openAICodexLoadableTools: LanguageModelV3FunctionTool[] = [
 	},
 ];
 
-/** A `changes` transcript that removes `base_tool` and then adds `late_tool`. */
-export const openAICodexToolRemovalPrompt: LanguageModelV3Prompt = [
-	toolChangeMessage("changes", [openAICodexLoadableTools[0]!]),
-	{ role: "user", content: [{ type: "text", text: "Use the tools" }] },
-	toolChangeMessage("changes", [], ["base_tool"]),
-	{ role: "user", content: [{ type: "text", text: "Next" }] },
-	toolChangeMessage("changes", [openAICodexLoadableTools[1]!]),
-	{ role: "user", content: [{ type: "text", text: "Continue" }] },
-];
-
 export const openAICodexTextEvents: Array<Record<string, unknown>> = [
 	{ type: "response.created", response: { id: "resp_1", model: "gpt-5.4" } },
 	{

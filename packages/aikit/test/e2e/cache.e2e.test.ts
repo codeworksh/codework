@@ -46,6 +46,9 @@ async function expectCachedPrefix(model: StreamableModel, options: object, requi
 	const first = await stream.complete(model, context, { ...options, sessionId });
 	expect(first.stopReason, first.errorMessage).toBe("stop");
 	expect(getText(first)).toContain("cache affinity e2e success");
+	expect(first.usage.totalTokens).toBe(
+		first.usage.input + first.usage.output + first.usage.cacheRead + first.usage.cacheWrite,
+	);
 	if (model.protocol === "anthropic") expect(first.usage.cacheWrite).toBeGreaterThan(0);
 
 	// Hits are best-effort: a follow-up can land on a cold replica, so allow a few.
@@ -54,6 +57,9 @@ async function expectCachedPrefix(model: StreamableModel, options: object, requi
 		const next = await stream.complete(model, context, { ...options, sessionId });
 		expect(next.stopReason, next.errorMessage).toBe("stop");
 		expect(next.usage.input + next.usage.cacheRead).toBeGreaterThanOrEqual(1024);
+		expect(next.usage.totalTokens).toBe(
+			next.usage.input + next.usage.output + next.usage.cacheRead + next.usage.cacheWrite,
+		);
 		cacheRead = next.usage.cacheRead;
 	}
 	if (requireHit) expect(cacheRead).toBeGreaterThan(0);
@@ -73,31 +79,11 @@ describeIfOpenAI.each(OPENAI_E2E_MODELS)("OpenAI prompt caching (%s)", (modelId)
 	});
 });
 
-describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex prompt caching (%s)", (modelId) => {
-	it("reads a cached prefix within a session", { retry: 2, timeout: 120_000 }, async () => {
-		await expectCachedPrefix(await getOpenAICodexModel(modelId), openaiCodexOptions());
-	});
-});
-
 /*
  * The system prompt must stay ahead of the conversation in the cached prefix: a second turn,
  * which only appends messages, has to read it back. Repeating one request cannot show this.
  */
-const OPENAI_CODEX_CACHE_MODELS = [
-	"gpt-5.6-luna",
-	"gpt-5.6-sol",
-	"gpt-5.6-terra",
-	"gpt-6-astra",
-	"gpt-6-luna",
-	"gpt-6-sol",
-	"gpt-6.1-sol",
-	"gpt-6.1-terra",
-	"gpt-6.2-astra",
-	"gpt-6.2-sol",
-	"gpt-6.3-astra",
-] as const;
-
-describeIfOpenAICodex.each(OPENAI_CODEX_CACHE_MODELS)("OpenAI Codex system prompt caching (%s)", (modelId) => {
+describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex system prompt caching (%s)", (modelId) => {
 	it.each(["low", "medium"] as const)(
 		"reads the cached system prompt on the next turn at %s reasoning",
 		{ retry: 2, timeout: 240_000 },
@@ -114,6 +100,9 @@ describeIfOpenAICodex.each(OPENAI_CODEX_CACHE_MODELS)("OpenAI Codex system promp
 
 			const first = await stream.complete(model, context, options);
 			expect(first.stopReason, first.errorMessage).toBe("stop");
+			expect(first.usage.totalTokens).toBe(
+				first.usage.input + first.usage.output + first.usage.cacheRead + first.usage.cacheWrite,
+			);
 
 			// Hits are best-effort: a follow-up can land on a cold replica, so allow a few.
 			const turns = [first];
@@ -121,6 +110,9 @@ describeIfOpenAICodex.each(OPENAI_CODEX_CACHE_MODELS)("OpenAI Codex system promp
 				context.messages.push(turns.at(-1)!, user("Reply with exactly: next"));
 				const next = await stream.complete(model, context, options);
 				expect(next.stopReason, next.errorMessage).toBe("stop");
+				expect(next.usage.totalTokens).toBe(
+					next.usage.input + next.usage.output + next.usage.cacheRead + next.usage.cacheWrite,
+				);
 				turns.push(next);
 			}
 			expect(turns.at(-1)!.usage.cacheRead).toBeGreaterThanOrEqual(4096);

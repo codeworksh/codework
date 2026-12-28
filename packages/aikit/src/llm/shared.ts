@@ -86,7 +86,7 @@ export function clampMaxTokensToContext(
 }
 
 /** Tokens always left for the answer when a thinking budget shares the response ceiling. */
-export const MIN_ANSWER_TOKENS = 1024;
+const MIN_ANSWER_TOKENS = 1024;
 
 /**
  * Default thinking budget per level, in tokens.

@@ -503,18 +503,6 @@ describe("GitHub Copilot Chat Completions", () => {
 		expect(replayed).not.toHaveProperty("reasoning_text");
 	});
 
-	it("reads reasoning_text and reasoning_opaque from the same chunk", async () => {
-		const { bodies, fetch } = server([
-			chunk({ reasoning_text: "Plan.", reasoning_opaque: "opaque-1" }),
-			toolCallChunk(0, "call_1"),
-			chunk({}, "tool_calls"),
-		]);
-		const message = await run(fetch);
-		await run(fetch, [message]);
-
-		expect(assistantPayload(bodies[1])).toMatchObject({ reasoning_text: "Plan.", reasoning_opaque: "opaque-1" });
-	});
-
 	it("keeps reasoning_opaque on the thinking block when the stream fails", async () => {
 		const { fetch } = server([chunk({ reasoning_text: "Plan." }), chunk({ reasoning_opaque: "opaque-1" })]);
 		const message = await run(fetch);

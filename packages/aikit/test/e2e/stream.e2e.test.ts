@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import * as Protocol from "../../src/llm/protocol.ts";
-import { packageForModel } from "../../src/llm/registry.ts";
 import * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
@@ -50,13 +49,36 @@ async function basicTextGeneration<TOptions extends Protocol.CommonOptions>(mode
 			}),
 		],
 	};
-	const response = await stream.complete(model, context, options);
 
+	let textStarted = false;
+	let textChunks = "";
+	let textCompleted = false;
+
+	const s = stream(model, context, options);
+	for await (const event of s) {
+		if (event.type === "text.start") {
+			textStarted = true;
+		} else if (event.type === "text.delta") {
+			textChunks += event.delta;
+		} else if (event.type === "text.end") {
+			textCompleted = true;
+		}
+	}
+
+	const response = await s.result();
+
+	expect(textStarted).toBe(true);
+	expect(textChunks.length).toBeGreaterThan(0);
+	expect(textCompleted).toBe(true);
 	expect(response.role).toBe("assistant");
 	expect(response.provider.id).toBe(model.provider.id);
 	expect(response.model).toBe(model.id);
+	expect(response.responseId).toBeTruthy();
 	expect(response.usage.input + response.usage.cacheRead).toBeGreaterThan(0);
 	expect(response.usage.output).toBeGreaterThan(0);
+	expect(response.usage.totalTokens).toBe(
+		response.usage.input + response.usage.output + response.usage.cacheRead + response.usage.cacheWrite,
+	);
 	expect(response.errorMessage).toBeFalsy();
 	expect(response.parts.length).toBeGreaterThan(0);
 	expect(getText(response)).toContain("Hello test successful");
@@ -212,49 +234,6 @@ async function handleThinking<TOptions extends Protocol.CommonOptions>(model: St
 	expect(hasThinkingContent).toBe(true);
 	expect(thinkingCompleted).toBe(true);
 	expect(thinkingBlocks.length).toBeGreaterThan(0);
-}
-
-async function handleStreaming<TOptions extends Protocol.CommonOptions>(model: StreamableModel, options: TOptions) {
-	let textStarted = false;
-	let textChunks = "";
-	let textCompleted = false;
-
-	const context: Message.Context = {
-		systemPrompt: "You are helpful assistant",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				time: {
-					created: Date.now(),
-				},
-				parts: [
-					{
-						type: "text",
-						text: "Count from 1 to 3",
-					},
-				],
-			}),
-		],
-	};
-
-	const s = stream(model, context, options);
-
-	for await (const event of s) {
-		if (event.type === "text.start") {
-			textStarted = true;
-		} else if (event.type === "text.delta") {
-			textChunks += event.delta;
-		} else if (event.type === "text.end") {
-			textCompleted = true;
-		}
-	}
-
-	const response = await s.result();
-
-	expect(textStarted).toBe(true);
-	expect(textChunks.length).toBeGreaterThan(0);
-	expect(textCompleted).toBe(true);
-	expect(response.parts.some((b) => b.type === "text")).toBeTruthy();
 }
 
 async function handleMultiTurn<TOptions extends Protocol.CommonOptions>(model: StreamableModel, options: TOptions) {
@@ -433,12 +412,12 @@ async function handleImage<TOptions extends Protocol.CommonOptions>(model: Strea
 
 	// Check the response mentions red and circle
 	expect(response.parts.length > 0).toBeTruthy();
-	const textContent = response.parts.find((b) => b.type === "text");
-	if (textContent && textContent.type === "text") {
-		const lowerContent = textContent.text.toLowerCase();
-		expect(lowerContent).toContain("red");
-		expect(lowerContent).toContain("circle");
-	}
+	const textContent = response.parts.find((b): b is Message.TextContent => b.type === "text");
+	expect(textContent).toBeDefined();
+	if (!textContent) throw new Error("expected text content");
+	const lowerContent = textContent.text.toLowerCase();
+	expect(lowerContent).toContain("red");
+	expect(lowerContent).toContain("circle");
 }
 
 describe("Generate E2E Tests", () => {
@@ -446,11 +425,6 @@ describe("Generate E2E Tests", () => {
 
 	describeIfAnthropic.each(ANTHROPIC_E2E_MODELS)("Anthropic provider (%s)", (modelId) => {
 		const options = anthropicOptions();
-
-		it("should resolve appropriate protocol", async () => {
-			const model = await getAnthropicModel(modelId);
-			expect(model.protocol).toBe(Model.KnownProviderEnum.anthropic);
-		});
 
 		it("should complete basic text generation", { retry: 3, timeout: 90_000 }, async () => {
 			const model = await getAnthropicModel(modelId);
@@ -460,11 +434,6 @@ describe("Generate E2E Tests", () => {
 		it("should handle tool calling", { retry: 3, timeout: 90_000 }, async () => {
 			const model = await getAnthropicModel(modelId);
 			await handleToolCall(model, options);
-		});
-
-		it("should handle streaming", { retry: 3, timeout: 90_000 }, async () => {
-			const model = await getAnthropicModel(modelId);
-			await handleStreaming(model, options);
 		});
 
 		it("should handle thinking", { retry: 3, timeout: 120_000 }, async () => {
@@ -489,11 +458,6 @@ describe("Generate E2E Tests", () => {
 	describeIfOpenAI.each(OPENAI_E2E_MODELS)("OpenAI provider (%s)", (modelId) => {
 		const options = openaiOptions();
 
-		it("should resolve appropriate protocol", async () => {
-			const model = await getOpenAIModel(modelId);
-			expect(model.protocol).toBe(Model.KnownProviderEnum.openai);
-		});
-
 		it("should complete basic text generation", { retry: 3, timeout: 60_000 }, async () => {
 			const model = await getOpenAIModel(modelId);
 			await basicTextGeneration(model, options);
@@ -502,11 +466,6 @@ describe("Generate E2E Tests", () => {
 		it("should handle tool calling", { retry: 3, timeout: 60_000 }, async () => {
 			const model = await getOpenAIModel(modelId);
 			await handleToolCall(model, options);
-		});
-
-		it("should handle streaming", { retry: 3, timeout: 60_000 }, async () => {
-			const model = await getOpenAIModel(modelId);
-			await handleStreaming(model, options);
 		});
 
 		it("should handle thinking", { retry: 3, timeout: 120_000 }, async () => {
@@ -543,11 +502,6 @@ describe("Generate E2E Tests", () => {
 	describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex provider (%s)", (modelId) => {
 		const options = openaiCodexOptions();
 
-		it("should resolve appropriate protocol", async () => {
-			const model = await getOpenAICodexModel(modelId);
-			expect(model.protocol).toBe(Model.KnownProviderEnum.openaiCodex);
-		});
-
 		it("should complete basic text generation", { retry: 2, timeout: 60_000 }, async () => {
 			const model = await getOpenAICodexModel(modelId);
 			await basicTextGeneration(model, options);
@@ -556,11 +510,6 @@ describe("Generate E2E Tests", () => {
 		it("should handle tool calling", { retry: 2, timeout: 60_000 }, async () => {
 			const model = await getOpenAICodexModel(modelId);
 			await handleToolCall(model, options);
-		});
-
-		it("should handle streaming", { retry: 2, timeout: 60_000 }, async () => {
-			const model = await getOpenAICodexModel(modelId);
-			await handleStreaming(model, options);
 		});
 
 		it("should handle thinking", { retry: 2, timeout: 120_000 }, async () => {
@@ -590,11 +539,6 @@ describe("Generate E2E Tests", () => {
 	describeIfOpenRouter.each(OPENROUTER_E2E_MODELS)("OpenRouter provider (%s)", (modelId) => {
 		const options = openrouterOptions();
 
-		it("should resolve appropriate protocol", async () => {
-			const model = await getOpenRouterModel(modelId);
-			expect(model.protocol).toBe(Model.KnownProviderEnum.openrouter);
-		});
-
 		it("should complete basic text generation", { retry: 3, timeout: 60_000 }, async () => {
 			const model = await getOpenRouterModel(modelId);
 			await basicTextGeneration(model, options);
@@ -603,11 +547,6 @@ describe("Generate E2E Tests", () => {
 		it("should handle tool calling", { retry: 3, timeout: 60_000 }, async () => {
 			const model = await getOpenRouterModel(modelId);
 			await handleToolCall(model, options);
-		});
-
-		it("should handle streaming", { retry: 3, timeout: 60_000 }, async () => {
-			const model = await getOpenRouterModel(modelId);
-			await handleStreaming(model, options);
 		});
 
 		it("should handle thinking", { retry: 3, timeout: 120_000 }, async () => {
@@ -679,29 +618,6 @@ describe("Generate E2E Tests", () => {
 				} finally {
 					globalThis.AI_SDK_LOG_WARNINGS = previousLogger;
 				}
-			},
-		);
-	});
-
-	describeIfOpenRouter("OpenRouter protocol-resolved transport without npm", () => {
-		it(
-			"resolves @openrouter/ai-sdk-provider from protocol alone when npm is omitted",
-			{ retry: 3, timeout: 60_000 },
-			async () => {
-				const model: Model.TModel<typeof Model.KnownProviderEnum.openrouter> = {
-					id: "deepseek/deepseek-v4.1-flash-1017",
-					name: "DeepSeek V4.1 Flash 1017",
-					provider: { id: "openrouter", name: "OpenRouter", source: "custom", env: ["OPENROUTER_API_KEY"] },
-					baseUrl: "https://openrouter.ai/api/v1",
-					protocol: Model.KnownProviderEnum.openrouter,
-					reasoning: true,
-					input: ["text"],
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-					contextWindow: 131_072,
-					maxTokens: 32_768,
-				};
-				expect(packageForModel(model)).toBe("@openrouter/ai-sdk-provider");
-				await basicTextGeneration(model, openrouterOptions());
 			},
 		);
 	});

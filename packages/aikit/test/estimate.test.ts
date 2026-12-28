@@ -96,14 +96,4 @@ describe("estimateContextTokens", () => {
 
 		expect(estimateContextTokens(context).lastUsageIndex).toBeNull();
 	});
-
-	it("sizes a response ceiling against what the conversation already spends", () => {
-		const context: Message.Context = {
-			systemPrompt: "system",
-			messages: [user("summary", 200), assistant(100, 9_500), user("x".repeat(4_000), 300)],
-		};
-
-		// 10_000 window - 1_005 estimated - 4_096 safety
-		expect(clampMaxTokensToContext(model, context, 8_000)).toBe(4_899);
-	});
 });

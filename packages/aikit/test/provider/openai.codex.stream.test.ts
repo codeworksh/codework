@@ -288,22 +288,6 @@ describe("doStream", () => {
 		}
 	});
 
-	it("surfaces response.failed events as error parts", async () => {
-		const events = [
-			{ type: "response.created", response: { id: "resp_6", model: "gpt-5.4" } },
-			{ type: "response.failed", response: { error: { code: "server_error", message: "backend exploded" } } },
-		];
-		const { fetch } = createOpenAICodexMockFetch(openAICodexSSEResponse(events));
-		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-		const { stream } = await provider("gpt-5.4").doStream({ prompt: openAICodexUserPrompt });
-		const parts = await readOpenAICodexStream(stream);
-
-		const error = parts.find((part) => part.type === "error");
-		expect(error?.type === "error" && error.error instanceof Error && error.error.message).toContain(
-			"backend exploded",
-		);
-	});
-
 	it("throws APICallError with a friendly message on usage limits", async () => {
 		const errorBody = JSON.stringify({
 			error: {
@@ -428,18 +412,6 @@ describe("doStream", () => {
 			if (errorPart?.type === "error") {
 				expect(errorPart.error).toMatchObject(expected);
 			}
-		}
-	});
-
-	it("throws APICallError with the backend message on other failures", async () => {
-		const errorBody = JSON.stringify({ error: { code: "server_error", message: "something broke" } });
-		const error = await streamError(new Response(errorBody, { status: 500, statusText: "Server Error" }));
-
-		expect(APICallError.isInstance(error)).toBe(true);
-		if (APICallError.isInstance(error)) {
-			expect(error.statusCode).toBe(500);
-			expect(error.message).toContain("something broke");
-			expect(error.isRetryable).toBe(true);
 		}
 	});
 

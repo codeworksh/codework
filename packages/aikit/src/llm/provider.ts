@@ -25,7 +25,7 @@ function resolveBaseURL(model: Model.Info, options: Options): string | undefined
  * so an endpoint-specific budget field cannot travel that way. `transformRequestBody`
  * is the SDK's own hook for exactly this: the last edit before the body is sent.
  */
-export function thinkingTokenBudgetTransform(
+function thinkingTokenBudgetTransform(
 	field: string,
 	budget: number,
 	existing: unknown,
