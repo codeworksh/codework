@@ -44,7 +44,10 @@ interface Details {
 	readonly output: string;
 	readonly truncated: boolean;
 	readonly fullOutputPath?: string;
+	readonly fullOutputError?: string;
 	readonly exitCode?: number;
+	readonly timeoutSeconds?: number;
+	readonly exited?: { readonly exitCode: number; readonly afterMs?: number };
 }
 
 const utf8 = new TextEncoder();
@@ -220,6 +223,19 @@ describe.each([
 			await fs.rm(result.details.fullOutputPath!);
 		});
 
+	if (backend !== "justbash")
+		it("shows the end of an over-long line followed by a blank line", async () => {
+			const { dir, layer } = await mount();
+			await using _ = dir;
+			const result = await run(
+				layer,
+				`awk 'BEGIN { print "first line"; s = sprintf("%219000s", ""); gsub(/ /, "y", s); printf "%sEND\\n\\n", s }'`,
+			);
+			expect(result.details.truncated).toBe(true);
+			expect(result.details.output).toMatch(/^y+END\n\n\[showing last 50\.0KB of line 2 /);
+			await fs.rm(result.details.fullOutputPath!);
+		});
+
 	if (backend !== "justbash") {
 		it("says it cut output that decodes larger than it is, without a file it removed", async () => {
 			const { dir, layer } = await mount();
@@ -253,12 +269,69 @@ describe.each([
 			const heartbeat = `${dir.path}/heartbeat`;
 			const result = await run(layer, `while :; do echo tick >> ${quote(heartbeat)}; sleep 0.1; done`, 1);
 			expect(result.details).toMatchObject({ _tag: "BashTimedOut", timeoutSeconds: 1 });
+			expect(result.details.exited).toBeUndefined();
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			const settled = await fs.readFile(heartbeat, "utf8");
 			expect(settled.length).toBeGreaterThan(0);
 			await new Promise((resolve) => setTimeout(resolve, 500));
 			expect(await fs.readFile(heartbeat, "utf8")).toBe(settled);
 			await expectNothingAdded(before);
+		});
+
+		it.skipIf(process.platform === "win32")(
+			"reports the shell exit code and run time when background processes keep writing until timeout",
+			async () => {
+				const { dir, layer } = await mount();
+				await using _ = dir;
+				const before = await fs.readdir("/tmp");
+				const result = await run(
+					layer,
+					"(while true; do echo tick; sleep 0.02; done) & sleep 0.2; echo boom >&2; exit 3",
+					1,
+				);
+				expect(result.status).toBe("error");
+				expect(result.details).toMatchObject({
+					_tag: "BashTimedOut",
+					timeoutSeconds: 1,
+					exited: { exitCode: 3 },
+				});
+				expect(result.details.exited?.afterMs).toBeGreaterThanOrEqual(150);
+				expect(result.details.exited?.afterMs).toBeLessThan(1_000);
+				const statusPattern =
+					/Command timed out after 1 seconds\. The shell exited with code 3 after \d+\.\d seconds, but background processes it started kept writing output until the timeout\.$/;
+				expect(result.text).toMatch(statusPattern);
+				if (backend !== "hostBuffered") expect(result.text).toContain("boom");
+				if (backend === "host" || backend === "hostBuffered") {
+					const normalizedText = result.text
+						.replace(/after \d+\.\d seconds/, "after <elapsed> seconds")
+						.replace(/(?:^|\n)(?:tick\n)+/g, (match) => (match.startsWith("\n") ? "\n<ticks>\n" : "<ticks>\n"));
+					const artifact = {
+						backend,
+						status: result.status,
+						_tag: result.details._tag,
+						timeoutSeconds: result.details.timeoutSeconds,
+						exitedCode: result.details.exited?.exitCode,
+						exitedHasTiming:
+							typeof result.details.exited?.afterMs === "number" &&
+							result.details.exited.afterMs >= 150 &&
+							result.details.exited.afterMs < 1_000,
+						text: normalizedText,
+					};
+					await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+						`./__artifacts__/tools.bash.timeout.exited.${backend}.json`,
+					);
+				}
+				await expectNothingAdded(before);
+			},
+		);
+
+		it.skipIf(process.platform === "win32")("reports signal-terminated commands as failed", async () => {
+			const { dir, layer } = await mount();
+			await using _ = dir;
+			const result = await run(layer, "kill -9 $$");
+			expect(result.status).toBe("error");
+			expect(result.details).toMatchObject({ _tag: "BashFailed", exitCode: 137 });
+			expect(result.text).toMatch(/Command exited with code 137$/);
 		});
 	}
 
@@ -349,6 +422,47 @@ describe.each([
 	});
 });
 
+describe.each([
+	["host", HostExe.layer()],
+	["hostBuffered", buffered],
+] as const)("bash unsaved output file fallbacks (%s)", (_name, shell) => {
+	const withBlockedSpill = async () => {
+		const dir = await tmpdir();
+		const blocker = `${dir.path}/not-a-dir`;
+		await fs.writeFile(blocker, "keep");
+		const identity = { ...SandboxIO.host(dir.path), spillPath: blocker };
+		const layer = SandboxIO.mount(identity).pipe(
+			Layer.provide(Layer.provideMerge(Layer.merge(Local.layer, shell), EnvNodeJSDefault.layer())),
+		);
+		return { dir, blocker, layer };
+	};
+
+	it("keeps small output clean and leaves the existing path untouched when the spill dir cannot be created", async () => {
+		const { dir, blocker, layer } = await withBlockedSpill();
+		await using _ = dir;
+		const result = await run(layer, "echo ok");
+		expect(result.status).toBe("completed");
+		expect(result.details).toMatchObject({ output: "ok\n", truncated: false, exitCode: 0 });
+		expect(result.details.fullOutputPath).toBeUndefined();
+		expect(result.details.fullOutputError).toBeUndefined();
+		expect(await fs.readFile(blocker, "utf8")).toBe("keep");
+	});
+
+	it("keeps the truncated tail and explains why the full output could not be saved", async () => {
+		const { dir, blocker, layer } = await withBlockedSpill();
+		await using _ = dir;
+		const result = await run(layer, "seq 1 2500");
+		expect(result.status).toBe("completed");
+		expect(result.details.truncated).toBe(true);
+		expect(result.details.fullOutputPath).toBeUndefined();
+		expect(result.details.fullOutputError).toContain("cannot create");
+		expect(result.details.output).toContain(
+			"2500\n\n[showing lines 501-2500 of 2500. Could not save the full output:",
+		);
+		expect(await fs.readFile(blocker, "utf8")).toBe("keep");
+	});
+});
+
 describe("ToolShell over the host sandbox shell", () => {
 	it("force-kills a command that ignores SIGTERM at its deadline", async () => {
 		await using dir = await tmpdir();
@@ -362,6 +476,42 @@ describe("ToolShell over the host sandbox shell", () => {
 		expect(error._tag).toBe("ToolShellTimeout");
 		expect(Date.now() - started).toBeLessThan(2_500);
 	});
+
+	it.skipIf(process.platform === "win32")(
+		"reports shell exit code and run time on ToolShellTimeout when background jobs keep pipes open",
+		async () => {
+			await using dir = await tmpdir();
+			const error = await Effect.runPromise(
+				Effect.gen(function* () {
+					const shell = yield* ToolShell;
+					return yield* shell.exec(
+						"(trap '' TERM; while true; do echo tick; sleep 0.02; done) & sleep 0.2; exit 3",
+						{ timeout: "1 second" },
+					);
+				}).pipe(Effect.provide(fromSandboxShell.pipe(Layer.provide(backends.host(dir.path)))), Effect.flip),
+			);
+			expect(error._tag).toBe("ToolShellTimeout");
+			if (error._tag === "ToolShellTimeout") {
+				expect(error.exited?.exitCode).toBe(3);
+				expect(error.exited?.afterMs).toBeGreaterThanOrEqual(150);
+				expect(error.exited?.afterMs).toBeLessThan(1_000);
+			}
+		},
+	);
+
+	it.skipIf(process.platform === "win32")(
+		"reports signal-terminated host commands with 128 + signal instead of failing",
+		async () => {
+			await using dir = await tmpdir();
+			const result = await Effect.runPromise(
+				Effect.gen(function* () {
+					const shell = yield* Shell;
+					return yield* shell.execArgv([process.execPath, "-e", 'process.kill(process.pid, "SIGKILL")']);
+				}).pipe(Effect.provide(backends.host(dir.path))),
+			);
+			expect(result.exitCode).toBe(137);
+		},
+	);
 });
 
 describe("tool output accumulator", () => {
@@ -392,5 +542,20 @@ describe("tool output accumulator", () => {
 		expect(snapshot.content).toBe("🙂".repeat(4));
 		expect(Buffer.byteLength(snapshot.content)).toBeLessThanOrEqual(17);
 		expect(snapshot.truncation).toMatchObject({ truncated: true, truncatedBy: "bytes", lastLinePartial: true });
+	});
+
+	it.each([
+		[60_000, "\n"],
+		[219_000, "\n"],
+		[219_000, "\r\n"],
+	])("keeps the tail of an over-long line followed by a blank line (%i bytes, %j)", (length, eol) => {
+		const acc = new Accumulator();
+		const data = Buffer.from(`first line${eol}${"y".repeat(length)}END${eol}${eol}`, "utf-8");
+		for (let i = 0; i < data.length; i += 8192) acc.append(data.subarray(i, i + 8192));
+		acc.finish();
+		const snapshot = acc.snapshot();
+		expect(snapshot.truncation.lastLinePartial).toBe(true);
+		expect(snapshot.content).toMatch(/^y+END\r?\n/);
+		expect(snapshot.truncation.totalLines - snapshot.truncation.outputLines + 1).toBe(2);
 	});
 });

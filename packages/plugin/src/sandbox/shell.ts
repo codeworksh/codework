@@ -21,6 +21,15 @@ export interface ExecResult {
 }
 
 /**
+ * Recorded when the spawned process itself exited before its stdout/stderr pipes
+ * closed (because background descendants kept them open until a deadline).
+ */
+export interface ShellExited {
+	readonly exitCode: number;
+	readonly afterMs: number;
+}
+
+/**
  * One options shape for every entry point. `cwd` is the operation-level
  * override: it wins over the mount's working directory, and a relative value
  * resolves against it. Neither mutates shared state, so concurrent commands in
@@ -29,6 +38,10 @@ export interface ExecResult {
 export interface ShellOptions {
 	readonly env?: Record<string, string>;
 	readonly cwd?: string;
+	/** Called right after the underlying process spawns (monotonic nanosecond timestamp from Effect's `Clock`). */
+	readonly onSpawn?: (startedAtNanos: bigint) => void;
+	/** Called when the underlying process exits, even if background jobs keep its pipes open. */
+	readonly onExit?: (exited: ShellExited) => void;
 }
 
 /**

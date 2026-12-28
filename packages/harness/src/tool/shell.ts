@@ -1,5 +1,5 @@
-import { Context, Duration, Effect, Layer, Option, Schema, Stream } from "effect";
-import { Shell } from "../sandbox/shell/shell.ts";
+import { Clock, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect";
+import { Shell, type ShellExited } from "../sandbox/shell/shell.ts";
 
 /**
  * `ToolShell` — the tool-owned, cancellable command-execution capability the bash tool depends on.
@@ -11,6 +11,11 @@ import { Shell } from "../sandbox/shell/shell.ts";
  * at the deadline either way.
  */
 
+const ShellExitedSchema = Schema.Struct({
+	exitCode: Schema.Finite,
+	afterMs: Schema.Finite,
+});
+
 /** Infra/spawn failure — not model-actionable; handlers should treat it as a defect. */
 class ToolShellError extends Schema.TaggedError<ToolShellError>()("ToolShellError", {
 	command: Schema.String,
@@ -21,6 +26,8 @@ class ToolShellError extends Schema.TaggedError<ToolShellError>()("ToolShellErro
 export class ToolShellTimeout extends Schema.TaggedError<ToolShellTimeout>()("ToolShellTimeout", {
 	command: Schema.String,
 	timeoutMillis: Schema.Finite,
+	/** Set when the command's own process exited before the deadline while background jobs kept its pipes open. */
+	exited: Schema.optional(ShellExitedSchema),
 }) {}
 
 export interface ToolShellResult {
@@ -33,12 +40,24 @@ export interface ToolShellExecOptions {
 	readonly cwd?: string;
 	readonly env?: Record<string, string>;
 	readonly timeout?: Duration.Input;
+	readonly onSpawn?: (startedAtNanos: bigint) => void;
+	readonly onExit?: (exited: ShellExited) => void;
 }
 
 const widenExecError = <A>(
 	effect: Effect.Effect<A, ToolShellError>,
 ): Effect.Effect<A, ToolShellError | ToolShellTimeout> =>
 	effect.pipe(Effect.mapError((error): ToolShellError | ToolShellTimeout => error));
+
+const pollDeferred = <A>(deferred: Deferred.Deferred<A>): Effect.Effect<A | void> =>
+	Deferred.poll(deferred).pipe(
+		Effect.flatMap(
+			Option.match({
+				onNone: () => Effect.void,
+				onSome: (value) => value,
+			}),
+		),
+	);
 
 /**
  * A streamed shell event: interleaved output chunks, terminated by a single
@@ -76,9 +95,8 @@ export class ToolShell extends Context.Service<ToolShell, IToolShell>()("@codewo
  *
  * `cwd` and `env` both pass through to the backing `sandbox/Shell`, which
  * resolves a relative `cwd` against its mount. The buffered `exec`
- * timeout is enforced here with `Effect.timeoutOption` (interruption always
- * returns control; the underlying command is only truly killed mid-flight on
- * signal-aware backends, handled in the provider layer). When the backend exposes
+ * timeout is enforced here and anchored to `onSpawn` when the backend reports
+ * it (falling back to call start otherwise). When the backend exposes
  * `stream` (e.g. Vercel `Command.logs`), it is bridged to {@link IToolShell.stream}
  * so the bash tool streams over it too.
  */
@@ -88,26 +106,69 @@ export const fromSandboxShell: Layer.Layer<ToolShell, never, Shell> = Layer.effe
 		const shell = yield* Shell;
 
 		const exec: IToolShell["exec"] = (command, options) => {
-			const run = shell
-				.exec(command, {
-					...(options?.env ? { env: options.env } : {}),
-					...(options?.cwd ? { cwd: options.cwd } : {}),
-				})
-				.pipe(Effect.mapError((cause) => new ToolShellError({ command, cause })));
-
-			if (options?.timeout === undefined) return widenExecError(run);
+			if (options?.timeout === undefined) {
+				return widenExecError(
+					shell
+						.exec(command, {
+							...(options?.env ? { env: options.env } : {}),
+							...(options?.cwd ? { cwd: options.cwd } : {}),
+							...(options?.onSpawn ? { onSpawn: options.onSpawn } : {}),
+							...(options?.onExit ? { onExit: options.onExit } : {}),
+						})
+						.pipe(Effect.mapError((cause) => new ToolShellError({ command, cause }))),
+				);
+			}
 
 			const timeout = options.timeout;
-			return run.pipe(
-				Effect.timeoutOption(timeout),
-				Effect.flatMap(
-					Option.match({
-						onNone: () =>
-							Effect.fail(new ToolShellTimeout({ command, timeoutMillis: Duration.toMillis(timeout) })),
-						onSome: Effect.succeed,
-					}),
-				),
-			);
+			const timeoutMillis = Duration.toMillis(timeout);
+			return Effect.gen(function* () {
+				const spawned = yield* Deferred.make<bigint>();
+				const exited = yield* Deferred.make<ShellExited>();
+				const fiber = yield* Effect.forkChild(
+					shell
+						.exec(command, {
+							...(options.env ? { env: options.env } : {}),
+							...(options.cwd ? { cwd: options.cwd } : {}),
+							onSpawn: (startedAt) => {
+								options.onSpawn?.(startedAt);
+								Deferred.doneUnsafe(spawned, Exit.succeed(startedAt));
+							},
+							onExit: (info) => {
+								Deferred.doneUnsafe(exited, Exit.succeed(info));
+								options.onExit?.(info);
+							},
+						})
+						.pipe(Effect.mapError((cause) => new ToolShellError({ command, cause }))),
+				);
+
+				// Anchor the deadline to `spawn()` when the backend reports it, so post-spawn
+				// setup is not dropped from elapsed time and a process that exited before the
+				// deadline never reports a run time longer than the timeout.
+				const waitDeadline = Effect.gen(function* () {
+					const startedAt = yield* Deferred.await(spawned).pipe(Effect.timeoutOption(timeout));
+					if (Option.isNone(startedAt)) return;
+					const now = yield* Clock.monotonicTimeNanos;
+					const elapsedMillis = Number(now - startedAt.value) / 1_000_000;
+					const remaining = Math.max(0, timeoutMillis - elapsedMillis);
+					if (remaining > 0) yield* Effect.sleep(Duration.millis(remaining));
+				});
+
+				const outcome = yield* Effect.raceFirst(
+					Fiber.await(fiber).pipe(Effect.map((exit) => ({ _tag: "Done" as const, exit }))),
+					waitDeadline.pipe(Effect.as({ _tag: "Timeout" as const })),
+				);
+
+				if (outcome._tag === "Done") {
+					return yield* outcome.exit;
+				}
+				const exitedBeforeDeadline = yield* pollDeferred(exited);
+				yield* Fiber.interrupt(fiber);
+				return yield* new ToolShellTimeout({
+					command,
+					timeoutMillis,
+					...(exitedBeforeDeadline === undefined ? {} : { exited: exitedBeforeDeadline }),
+				});
+			});
 		};
 
 		// Bridge the backend's optional streaming (e.g. Vercel `Command.logs`) into
@@ -119,6 +180,8 @@ export const fromSandboxShell: Layer.Layer<ToolShell, never, Shell> = Layer.effe
 					sandboxStream(command, {
 						...(options?.env ? { env: options.env } : {}),
 						...(options?.cwd ? { cwd: options.cwd } : {}),
+						...(options?.onSpawn ? { onSpawn: options.onSpawn } : {}),
+						...(options?.onExit ? { onExit: options.onExit } : {}),
 					}).pipe(
 						Stream.map((chunk): ToolShellEvent =>
 							chunk._tag === "exit"

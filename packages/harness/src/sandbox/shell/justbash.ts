@@ -262,7 +262,12 @@ const fromBash = (bash: Bash): ISandboxExe => {
 			// through, an interrupted command keeps running in-process to
 			// completion: the fiber unwinds promptly and the work leaks behind it,
 			// still writing to the sandbox filesystem long after its caller is gone.
-			try: (signal) => bash.exec(command, { ...options, signal }),
+			try: (signal) =>
+				bash.exec(command, {
+					...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
+					...(options?.env === undefined ? {} : { env: options.env }),
+					signal,
+				}),
 			catch: (cause) => new ShellError({ command, cause }),
 		});
 	});
