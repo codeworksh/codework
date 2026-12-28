@@ -1,41 +1,135 @@
-import { type JSONRPCMessage, ReadBuffer, serializeMessage, type Transport } from "@modelcontextprotocol/client";
-import { Cause, Duration, Effect, Fiber, Option, Queue, Scope, Stream } from "effect";
+/* @effect-diagnostics nodeBuiltinImport:off -- sync process.once("exit") hook kills Windows process trees via taskkill. */
+import { spawnSync } from "node:child_process";
+import {
+	deserializeMessage,
+	type JSONRPCMessage,
+	serializeMessage,
+	type Transport,
+} from "@modelcontextprotocol/client";
+import { Cause, Deferred, Duration, Effect, Exit, Fiber, Option, Queue, Schema, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as Process from "../sandbox/utils/process.ts";
 import { StdioError } from "./error.ts";
 
 /** How long a server gets to exit on its own after stdin closes, before it is terminated. */
 const CLOSE_GRACE = Duration.seconds(2);
 /** Escalate SIGTERM to SIGKILL after this long. */
 const FORCE_KILL_AFTER = Duration.seconds(2);
+const KILL_BOUND = Duration.seconds(4);
 const OUTGOING_CAPACITY = 64;
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 // An unexpected exit is reported with its exit code and the end of stderr, which usually names the cause.
 const EXIT_WAIT = Duration.seconds(1);
 const STDERR_TAIL = 2_000;
+const USE_PROCESS_GROUPS = process.platform !== "win32";
 
-/** Process groups of running servers, terminated if the host exits without closing them. */
+/**
+ * Running servers, terminated if the host exits without closing them: process group ids on POSIX,
+ * server pids on Windows.
+ */
 const live = new Set<number>();
 let exitHook = false;
+
+const killLiveServers = () => {
+	if (live.size === 0) return;
+	if (!USE_PROCESS_GROUPS) {
+		const pidArgs = [...live].flatMap((pid) => ["/PID", String(pid)]);
+		spawnSync("taskkill", ["/F", "/T", ...pidArgs], { stdio: "ignore", timeout: 2_000, windowsHide: true });
+		return;
+	}
+	for (const group of live) {
+		try {
+			process.kill(-group, "SIGTERM");
+		} catch {
+			// the group is already gone
+		}
+	}
+};
+
 const track = (pid: number) => {
-	if (process.platform === "win32") return () => {};
 	if (!exitHook) {
 		exitHook = true;
-		process.once("exit", () => {
-			for (const group of live) {
-				try {
-					process.kill(-group, "SIGTERM");
-				} catch {
-					// the group is already gone
-				}
-			}
-		});
+		process.once("exit", killLiveServers);
 	}
 	live.add(pid);
 	return () => {
 		live.delete(pid);
 	};
 };
+
+const groupAlive = (pid: number): boolean => {
+	if (!USE_PROCESS_GROUPS) return false;
+	try {
+		process.kill(-pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const signalGroup = (pid: number, signal: NodeJS.Signals) =>
+	Effect.sync(() => {
+		if (!USE_PROCESS_GROUPS) return;
+		try {
+			process.kill(-pid, signal);
+		} catch {
+			// the group is already gone
+		}
+	});
+
+/**
+ * Linear-time newline-delimited JSON-RPC framer. Keeps bytes of an incomplete line as a chunk list
+ * and searches only newly arrived bytes for `\n`, joining once when a line completes.
+ */
+class LineFramer {
+	private readonly maxBytes: number;
+	private chunks: Buffer[] = [];
+	private pendingBytes = 0;
+
+	constructor(maxBytes: number) {
+		this.maxBytes = maxBytes;
+	}
+
+	push(chunk: Uint8Array): string[] {
+		const data = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+		const lines: string[] = [];
+		let start = 0;
+		while (start < data.length) {
+			const newline = data.indexOf(0x0a, start);
+			if (newline < 0) {
+				const tail = data.subarray(start);
+				this.pendingBytes += tail.length;
+				if (this.pendingBytes > this.maxBytes) {
+					this.clear();
+					throw new StdioError({ message: "mcp stdio frame exceeded 16 MiB" });
+				}
+				// Copy the slice so a caller reusing the underlying buffer cannot overwrite queued bytes.
+				this.chunks.push(Buffer.from(tail));
+				return lines;
+			}
+			let line = data.subarray(start, newline);
+			const total = this.pendingBytes + line.length;
+			if (total > this.maxBytes) {
+				this.clear();
+				throw new StdioError({ message: "mcp stdio frame exceeded 16 MiB" });
+			}
+			if (this.chunks.length > 0) {
+				this.chunks.push(line);
+				line = Buffer.concat(this.chunks, total);
+				this.chunks = [];
+				this.pendingBytes = 0;
+			}
+			start = newline + 1;
+			if (line.length > 0 && line[line.length - 1] === 0x0d) line = line.subarray(0, line.length - 1);
+			if (line.length > 0) lines.push(line.toString("utf8"));
+		}
+		return lines;
+	}
+
+	clear(): void {
+		this.chunks = [];
+		this.pendingBytes = 0;
+	}
+}
 
 export interface Options {
 	/** Server name; only used to attribute logs. */
@@ -60,13 +154,16 @@ export const make = Effect.fn("McpStdio.make")(function* (options: Options) {
 	// Outgoing frames are queued rather than written to `handle.stdin` directly: the sink closes the
 	// stream it is run with, and stdin must stay open across the whole connection.
 	const outgoing = yield* Queue.bounded<string, Cause.Done>(OUTGOING_CAPACITY);
-	const buffer = new ReadBuffer({ maxBufferSize: MAX_FRAME_BYTES });
+	const framer = new LineFramer(MAX_FRAME_BYTES);
+	const stdoutClosed = yield* Deferred.make<void>();
 	const state: {
 		phase: "ready" | "starting" | "open" | "closed";
 		handle?: ChildProcessSpawner.ChildProcessHandle | undefined;
 		stdoutOpen: boolean;
 		stderrOpen: boolean;
 	} = { phase: "ready", stdoutOpen: false, stderrOpen: false };
+	let stdoutFiber: Fiber.Fiber<void, never> | undefined;
+	let stderrFiber: Fiber.Fiber<void, never> | undefined;
 	let startup: Promise<void> | undefined;
 	let closing: Promise<void> | undefined;
 	let untrack = () => {};
@@ -75,20 +172,32 @@ export const make = Effect.fn("McpStdio.make")(function* (options: Options) {
 	let broken = false;
 	let stderr = "";
 
-	const stop = (handle: ChildProcessSpawner.ChildProcessHandle) =>
-		Effect.timeoutOption(handle.exitCode, CLOSE_GRACE).pipe(
-			Effect.ignore,
-			Effect.andThen(
-				Effect.suspend(() =>
-					Process.terminate(handle, {
-						forceKillAfter: FORCE_KILL_AFTER,
-						pipesOpen: state.stdoutOpen || state.stderrOpen,
-						graceful: true,
-					}),
-				),
-			),
-			Effect.ensuring(Effect.sync(() => untrack())),
-		);
+	const stop = Effect.fnUntraced(function* (handle: ChildProcessSpawner.ChildProcessHandle) {
+		const pid = Number(handle.pid);
+		yield* Effect.gen(function* () {
+			if (state.stdoutOpen) {
+				const running = yield* handle.isRunning.pipe(Effect.orElseSucceed(() => false));
+				// Give a running leader or a child behind an exited launcher wrapper time to exit on stdin EOF.
+				yield* (running ? handle.exitCode : Deferred.await(stdoutClosed)).pipe(
+					Effect.timeoutOption(CLOSE_GRACE),
+					Effect.ignore,
+				);
+			}
+			const running = yield* handle.isRunning.pipe(Effect.orElseSucceed(() => false));
+			if (running || groupAlive(pid) || state.stdoutOpen || state.stderrOpen) {
+				// Signals the process group (-pgid on POSIX, taskkill /T on Windows) even when a launcher
+				// wrapper already exited ahead of its children, escalating SIGTERM to SIGKILL.
+				yield* handle
+					.kill({ killSignal: "SIGTERM", forceKillAfter: FORCE_KILL_AFTER })
+					.pipe(Effect.timeoutOption(KILL_BOUND), Effect.ignore);
+				if (groupAlive(pid)) yield* signalGroup(pid, "SIGKILL");
+			}
+			// At the close deadline, stop waiting on pipes held open by an unreachable helper (another
+			// process group on POSIX, or a child of an already-exited wrapper on Windows).
+			if (state.stderrOpen && stderrFiber !== undefined) yield* Fiber.interrupt(stderrFiber);
+			if (state.stdoutOpen && stdoutFiber !== undefined) yield* Fiber.interrupt(stdoutFiber);
+		}).pipe(Effect.ensuring(Effect.sync(() => untrack())));
+	});
 
 	const close = () =>
 		(closing ??= runPromise(
@@ -104,7 +213,7 @@ export const make = Effect.fn("McpStdio.make")(function* (options: Options) {
 				}
 				state.handle = undefined;
 				yield* stop(handle);
-			}).pipe(Effect.ensuring(Queue.shutdown(outgoing)), Effect.ensuring(Effect.sync(() => buffer.clear()))),
+			}).pipe(Effect.ensuring(Queue.shutdown(outgoing)), Effect.ensuring(Effect.sync(() => framer.clear()))),
 		));
 
 	const transport: Transport = {
@@ -140,6 +249,12 @@ export const make = Effect.fn("McpStdio.make")(function* (options: Options) {
 					state.stderrOpen = true;
 					untrack = track(Number(handle.pid));
 					yield* Effect.addFinalizer(() => Effect.sync(() => untrack()));
+					if (!USE_PROCESS_GROUPS) {
+						// On Windows taskkill /T cannot reach children through an exited pid, which may be reused.
+						yield* Effect.forkScoped(
+							handle.exitCode.pipe(Effect.ignore, Effect.andThen(Effect.sync(() => untrack()))),
+						);
+					}
 					if (state.phase === "closed") {
 						state.handle = undefined;
 						return yield* stop(handle);
@@ -163,94 +278,95 @@ export const make = Effect.fn("McpStdio.make")(function* (options: Options) {
 		close,
 	};
 
-	const deliver = (chunk: Uint8Array) =>
-		Effect.gen(function* () {
-			yield* Effect.try({
-				try: () => buffer.append(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)),
-				catch: () => new StdioError({ message: "mcp stdio frame exceeded 16 MiB" }),
-			});
-			while (true) {
-				// `undefined` means the frame failed to parse: the buffer has already advanced past it, so
-				// keep draining. `null` means the buffer holds no complete frame yet.
-				const message = yield* Effect.try({
-					try: () => buffer.readMessage(),
-					catch: (cause) => new StdioError({ message: cause instanceof Error ? cause.message : String(cause) }),
-				}).pipe(
-					Effect.catch((error) =>
-						Effect.sync(() => {
-							transport.onerror?.(error);
-							return undefined;
-						}),
-					),
-				);
-				if (message === undefined) continue;
-				if (message === null) return;
-				transport.onmessage?.(message);
-			}
+	const deliver = Effect.fnUntraced(function* (chunk: Uint8Array) {
+		const lines = yield* Effect.try({
+			try: () => framer.push(chunk),
+			catch: (cause) =>
+				Schema.is(StdioError)(cause) ? cause : new StdioError({ message: "mcp stdio frame exceeded 16 MiB" }),
 		});
-
-	const startOutput = (handle: ChildProcessSpawner.ChildProcessHandle) =>
-		Effect.gen(function* () {
-			outputStarted = true;
-			// Drain stderr into the debug log so chatty servers cannot stall on a full pipe.
-			const drain = yield* Effect.forkScoped(
-				handle.stderr.pipe(
-					Stream.decodeText(),
-					Stream.tap((output) => Effect.sync(() => (stderr = (stderr + output).slice(-STDERR_TAIL)))),
-					Stream.runForEach((output) =>
-						output.trim() === ""
-							? Effect.void
-							: Effect.logDebug("mcp server stderr", { server: options.server, output }),
-					),
-					Effect.ignore,
-					// A descendant holding only stderr keeps the group alive, and the group id ours.
-					Effect.ensuring(
-						Effect.sync(() => {
-							state.stderrOpen = false;
-						}),
-					),
+		for (const line of lines) {
+			const message = yield* Effect.try({
+				try: () => deserializeMessage(line),
+				catch: (cause) =>
+					cause instanceof SyntaxError
+						? undefined
+						: new StdioError({ message: cause instanceof Error ? cause.message : String(cause) }),
+			}).pipe(
+				Effect.catch((error) =>
+					Effect.sync(() => {
+						// Non-JSON stdout noise (like a banner) is skipped; valid JSON failing the schema is reported.
+						if (error !== undefined) transport.onerror?.(error);
+						return undefined;
+					}),
 				),
 			);
+			if (message !== undefined) transport.onmessage?.(message);
+		}
+	});
 
-			yield* Effect.forkScoped(
-				Stream.runForEach(handle.stdout, deliver).pipe(
-					Effect.tapCause((cause) =>
-						Effect.sync(() => {
-							if (Cause.hasInterruptsOnly(cause)) return;
-							broken = true;
-							const error = Cause.squash(cause);
-							transport.onerror?.(error instanceof Error ? error : new StdioError({ message: String(error) }));
-						}),
-					),
-					Effect.ignore,
-					// stdout ending means the server is gone.
-					Effect.ensuring(
-						Effect.gen(function* () {
-							state.stdoutOpen = false;
-							if (state.phase !== "closed") {
-								if (!broken) {
-									// stdout can end before the final stderr output has been read. A grandchild holding
-									// stderr open must not cost the exit code, so each wait is bounded separately.
-									yield* Fiber.await(drain).pipe(Effect.timeoutOption(EXIT_WAIT), Effect.ignore);
-									const code = yield* handle.exitCode.pipe(
-										Effect.timeoutOption(EXIT_WAIT),
-										Effect.orElseSucceed(() => Option.none()),
-									);
-									const exited = Option.match(code, {
-										onNone: () => "mcp server process exited",
-										onSome: (code) => `mcp server process exited with code ${code}`,
-									});
-									const output = stderr.trim();
-									transport.onerror?.(new StdioError({ message: output ? `${exited}: ${output}` : exited }));
-								}
-								yield* Effect.promise(close);
+	const startOutput = Effect.fnUntraced(function* (handle: ChildProcessSpawner.ChildProcessHandle) {
+		outputStarted = true;
+		// Drain stderr into the debug log so chatty servers cannot stall on a full pipe.
+		const drain = yield* Effect.forkScoped(
+			handle.stderr.pipe(
+				Stream.decodeText(),
+				Stream.tap((output) => Effect.sync(() => (stderr = (stderr + output).slice(-STDERR_TAIL)))),
+				Stream.runForEach((output) =>
+					output.trim() === ""
+						? Effect.void
+						: Effect.logDebug("mcp server stderr", { server: options.server, output }),
+				),
+				Effect.ignore,
+				// A descendant holding only stderr keeps the group alive, and the group id ours.
+				Effect.ensuring(
+					Effect.sync(() => {
+						state.stderrOpen = false;
+					}),
+				),
+			),
+		);
+		stderrFiber = drain;
+
+		stdoutFiber = yield* Effect.forkScoped(
+			Stream.runForEach(handle.stdout, deliver).pipe(
+				Effect.tapCause((cause) =>
+					Effect.sync(() => {
+						if (Cause.hasInterruptsOnly(cause)) return;
+						broken = true;
+						const error = Cause.squash(cause);
+						transport.onerror?.(error instanceof Error ? error : new StdioError({ message: String(error) }));
+					}),
+				),
+				Effect.ignore,
+				// stdout ending means the server is gone (or close() interrupted the pipe reader at its deadline).
+				Effect.ensuring(
+					Effect.gen(function* () {
+						state.stdoutOpen = false;
+						Deferred.doneUnsafe(stdoutClosed, Exit.void);
+						if (state.phase !== "closed") {
+							if (!broken) {
+								// stdout can end before the final stderr output has been read. A grandchild holding
+								// stderr open must not cost the exit code, so each wait is bounded separately.
+								yield* Fiber.await(drain).pipe(Effect.timeoutOption(EXIT_WAIT), Effect.ignore);
+								const code = yield* handle.exitCode.pipe(
+									Effect.timeoutOption(EXIT_WAIT),
+									Effect.orElseSucceed(() => Option.none()),
+								);
+								const exited = Option.match(code, {
+									onNone: () => "mcp server process exited",
+									onSome: (code) => `mcp server process exited with code ${code}`,
+								});
+								const output = stderr.trim();
+								transport.onerror?.(new StdioError({ message: output ? `${exited}: ${output}` : exited }));
 							}
-							transport.onclose?.();
-						}),
-					),
+							yield* Effect.promise(close);
+						}
+						transport.onclose?.();
+					}),
 				),
-			);
-		});
+			),
+		);
+	});
 
 	return { transport, stderr: () => stderr };
 });
