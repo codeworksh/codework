@@ -124,19 +124,32 @@ const editHandler: Tool.Handler<
 				if (!stat.isFile) return yield* fail(`Could not edit file: ${path}. Path is not a file.`);
 
 				const { bom, text: content } = EditDiff.stripBom(yield* fs.readFile(resolved));
-				const originalEnding = EditDiff.detectLineEnding(content);
-				const { baseContent, newContent } = yield* Effect.try({
-					try: () => EditDiff.applyEditsToNormalizedContent(EditDiff.normalizeToLF(content), edits, path),
+				const normalizedContent = EditDiff.normalizeToLF(content);
+				const { baseContent, newContent, replacements } = yield* Effect.try({
+					try: () => EditDiff.applyEditsToNormalizedContent(normalizedContent, edits, path),
 					catch: (cause) => new EditFailed({ message: cause instanceof Error ? cause.message : String(cause) }),
 				});
-				yield* fs.writeFile(resolved, bom + EditDiff.restoreLineEndings(newContent, originalEnding));
+				// Compute the diff before writing so a diff failure leaves the file unchanged.
+				const { diff, patch, firstChangedLine } = EditDiff.generateEditDiff(
+					path,
+					baseContent,
+					newContent,
+					replacements,
+				);
+				// Splice into the original bytes so untouched lines keep their line endings.
+				// Without any CR, normalizedContent equals content and newContent is already final.
+				const finalContent =
+					bom +
+					(content === normalizedContent
+						? newContent
+						: EditDiff.applyReplacementsToOriginal(content, replacements));
+				yield* fs.writeFile(resolved, finalContent);
 
-				const { diff, firstChangedLine } = EditDiff.generateDiffString(baseContent, newContent);
 				return {
 					path,
 					replaced: edits.length,
 					diff,
-					patch: EditDiff.generateUnifiedPatch(path, baseContent, newContent),
+					patch,
 					...(firstChangedLine === undefined ? {} : { firstChangedLine }),
 				};
 			}),
