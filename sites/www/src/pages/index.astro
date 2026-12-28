@@ -1,306 +1,574 @@
 ---
-import { AppWindow, ArrowRight, ArrowUpRight, BookOpen, Download, History, Newspaper, SquareTerminal } from "lucide-react";
+import { ArrowDown, Menu, X } from "lucide-react";
 import Layout from "@/components/layout.astro";
-import { about, community, gallery, install, models, plugins, sandbox, showcase } from "@/components/landing/content";
-import { Field } from "@/components/landing/field";
-import Footer from "@/components/landing/footer.astro";
-import { GithubIcon } from "@/components/landing/github";
-import { Header } from "@/components/landing/header";
-import { Hero } from "@/components/landing/hero";
-import { Install } from "@/components/landing/install";
-import { Picker } from "@/components/landing/picker";
-import { Pixels } from "@/components/landing/pixels";
-import { Scene } from "@/components/landing/scene";
-import { Screens } from "@/components/landing/screens";
-import { Typewriter } from "@/components/landing/typewriter";
-import { Videos } from "@/components/landing/videos";
-import { HEART } from "@/components/landing/wordmark";
-import { getPosts, postUrl } from "@/lib/posts";
-import "@/styles/site.css";
+import Keycaps from "@/components/landing/keycaps.astro";
+import Parallel from "@/components/landing/parallel.astro";
+import Environments from "@/components/landing/environments.astro";
+import Remote from "@/components/landing/remote.astro";
+import { GITHUB_URL, install } from "@/components/landing/content";
+import "@fontsource-variable/geist";
 
-const section = "mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-24";
-const heading = "text-2xl font-semibold tracking-tight text-text text-balance sm:text-[1.75rem]";
-const lede = "mt-2 max-w-xl text-[15px] leading-relaxed text-text-secondary text-pretty";
-const card =
-	"group flex flex-col border border-border-subtle bg-surface p-5 transition-colors duration-150 ease-out hover:border-border-strong";
-const command =
-	"block border border-border-subtle bg-bg px-3 py-2.5 font-mono text-xs break-words text-text sm:text-[13px]";
-const link = "group mt-6 inline-flex items-center gap-1 text-[13px] font-medium text-brand";
-const step = "grid gap-5 border-b border-border-subtle py-8 lg:grid-cols-[20rem_1fr] lg:gap-12";
-const stepTitle = "flex items-center gap-2.5 font-mono text-sm font-medium tracking-wider text-text uppercase";
-const stepBody = "mt-3 text-sm leading-relaxed text-text-secondary text-pretty";
-const featured = (await getPosts()).find((post) => post.data.callout);
-const callout = featured && { text: featured.data.callout!, href: postUrl(featured) };
-const communityIcons = [GithubIcon, BookOpen, Newspaper, History];
+const { platforms, channel } = install.desktop;
+const links = [
+	{ label: "Docs", href: "/docs/" },
+	{ label: "GitHub", href: GITHUB_URL },
+	{ label: "Changelog", href: "/changelog/" },
+];
 ---
 
 <Layout
 	title="CodeWork: Open Source AI Coding Agent"
-	description="CodeWork is an open source AI coding agent built for humans. Bring any model and run it on your machine or in a sandbox."
+	description="Run coding tasks in parallel across your machines with the models you choose. Download CodeWork for macOS and Linux."
 >
-	<Header client:load />
-	<Picker client:load />
-	<main>
-		<Hero callout={callout} client:load />
-
-		<section id="about">
-			<div class={section}>
-				<div class="grid items-center gap-8 lg:grid-cols-2 lg:gap-12">
-					<div>
-						<h2 data-typed-block class={`${heading} max-sm:text-[22px]`}>
-							<span class="sr-only">
-								{about.lead.trim()}: {about.phrases.map((phrase) => phrase.replace(/\.$/, "")).join("; ")}.
-							</span>
-							{/* The lead holds its own line and the options type on the line below, so nothing reflows. */}
-							<span aria-hidden="true">
-								<span class="block">{about.lead.trim()}</span>
-								<span class="block text-brand">
-									<Typewriter phrases={about.phrases} client:visible />
-								</span>
-							</span>
-						</h2>
-						{about.paragraphs.map((text) => (
-							<p class="mt-5 max-w-142 text-[15px] leading-relaxed text-text-secondary text-pretty first-of-type:mt-6">
-								{text}
-							</p>
-						))}
-					</div>
-					<div class="overflow-hidden border border-border-subtle">
-						<Scene client:visible />
-					</div>
-				</div>
-			</div>
-		</section>
-
-		<section id="watch" class="border-t border-border-subtle py-12 lg:py-24">
-			<Videos title={showcase.title} videos={showcase.videos} client:visible>
-				{`${showcase.description[0]} `}
-				<span class="sr-only">love</span>
-				<Pixels glyph={HEART} className="heartbeat inline-block h-3 w-auto align-[-0.05em] text-brand" />
-				{` ${showcase.description[1]}`}
-			</Videos>
-		</section>
-
-		<section id="install" class="border-t border-border-subtle">
-			<div class={section}>
-				<div class="flex flex-wrap items-end justify-between gap-x-8">
-					<div>
-						<h2 class={heading}>{install.title}</h2>
-						<p class={lede}>{install.description}</p>
-					</div>
-					<a href={install.cta.href} class={link}>
-						{install.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
-				</div>
-				<ol class="mt-8 border-t border-border-subtle lg:mt-12">
-					<li class={step}>
-						<div>
-							<h3 class={stepTitle}>
-								<span class="text-text-muted">01</span>
-								<SquareTerminal className="size-4 text-brand" />
-								{install.cli.title}
-							</h3>
-							<p class={stepBody}>{install.cli.body}</p>
-							<a href={install.cli.docs.href} class={link}>
-								{install.cli.docs.label}
-								<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-							</a>
-						</div>
-						<div class="min-w-0">
-							<Install client:visible />
-							<p class="mt-3 text-[13px] leading-relaxed text-text-muted text-pretty">{install.cli.note}</p>
-						</div>
-					</li>
-					<li class={step}>
-						<div>
-							<h3 class={stepTitle}>
-								<span class="text-text-muted">02</span>
-								<AppWindow className="size-4 text-brand" />
-								{install.desktop.title}
-								<span class="border border-brand/40 px-1.5 text-[10px] leading-4 text-brand">{install.desktop.channel}</span>
-							</h3>
-							<p class={stepBody}>{install.desktop.body}</p>
-						</div>
-						<div class="min-w-0">
-							<ul class="grid max-w-xl gap-px border border-border-subtle bg-border-subtle sm:grid-cols-3">
-								{
-									install.desktop.platforms.map((platform) => (
-										<li class="flex flex-col bg-surface">
-											<a
-												href={platform.files[0]!.href}
-												class="group flex items-start justify-between gap-3 px-4 pt-4 pb-2 transition-colors hover:bg-surface-2"
-											>
-												<span>
-													<span class="block font-mono text-sm text-text">{platform.name}</span>
-													<span class="mt-0.5 block font-mono text-[11px] text-text-muted">{platform.detail}</span>
-												</span>
-												<Download className="mt-0.5 size-4 shrink-0 text-text-muted transition-colors group-hover:text-brand" />
-											</a>
-											<span class="flex flex-wrap gap-1.5 px-4 pt-1 pb-4">
-												{platform.files.map((file) => (
-													<a
-														href={file.href}
-														class="border border-border-subtle px-1.5 font-mono text-[11px] leading-5 text-text-secondary transition-colors hover:border-brand/60 hover:text-brand"
-													>
-														{file.label}
-													</a>
-												))}
-											</span>
-										</li>
-									))
-								}
-							</ul>
-							<p class="mt-3 text-[13px] leading-relaxed text-text-muted">
-								Verify the files with{" "}
-								<a href={install.desktop.checksums} class="text-text-secondary underline underline-offset-2 hover:text-text">
-									SHA256SUMS
-								</a>
-								, or browse{" "}
-								<a
-									href={install.desktop.releases}
-									class="inline-flex items-center gap-0.5 text-text-secondary underline underline-offset-2 hover:text-text"
-								>
-									the release
-									<ArrowUpRight className="size-3" />
-								</a>
-								.
-							</p>
-						</div>
-					</li>
-				</ol>
-			</div>
-		</section>
-
-		<section id="gallery" class="border-t border-border-subtle py-12 lg:py-24">
-			<Screens label={gallery.label} screens={gallery.screens} client:visible />
-		</section>
-
-		<section id="models" class="border-t border-border-subtle">
-			<div class={`${section} grid items-center gap-8 lg:grid-cols-2 lg:gap-16`}>
+	<header>
+		<a class="brand" href="#top"><img src="/brand/logo.svg" alt="" />CodeWork</a>
+		<button class="menu" popovertarget="navigation" aria-label="Menu"><Menu size={20} /></button>
+		<nav id="navigation" popover="auto" aria-label="Main">
+			{links.map(({ label, href }) => <a href={href}>{label}</a>)}
+		</nav>
+		<button class="download" popovertarget="downloads"><ArrowDown aria-hidden="true" size="1.15em" />Download</button>
+	</header>
+	<main id="top">
+		<div class="hero">
+			<section class="intro">
 				<div>
-					<h2 class={heading}>{models.title}</h2>
-					<p class={lede}>{models.description}</p>
-					<a href={models.cta.href} class={link}>
-						{models.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
+					<img class="icon" src="/brand/icon.png" width="256" height="256" alt="" />
+					<h1>Meet CodeWork. <span>An open-source AI coding agent.</span></h1>
+					<div class="actions">
+						<button popovertarget="downloads"><ArrowDown aria-hidden="true" size="1.15em" />Download</button>
+						<a href="/docs/">Docs</a>
+					</div>
+					<p>macOS &nbsp;·&nbsp; Linux</p>
 				</div>
-				<ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-					{
-						models.providers.map((name) => (
-							<li class="border border-border-subtle bg-surface px-3 py-2.5 font-mono text-[13px] text-text-secondary">
-								{name}
-							</li>
-						))
-					}
-				</ul>
+			</section>
+			<div class="desktop">
+				<img
+					src="/images/landing/app/canary.webp"
+					width="1672"
+					height="1794"
+					alt="CodeWork adding search to a notes API and running tests"
+				/>
 			</div>
-		</section>
-
-		<section id="plugins" class="border-t border-border-subtle">
-			<div class={`${section} grid items-center gap-8 lg:grid-cols-[1.2fr_1fr] lg:gap-16`}>
-				<figure class="order-last min-w-0 border border-border-subtle bg-surface lg:order-first">
-					<figcaption class="border-b border-border-subtle px-4 py-2.5 font-mono text-xs text-text-muted">
-						{plugins.file}
-					</figcaption>
-					<pre class="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-text"><code>{
-						plugins.snippet.split("\n").map((line) =>
-							line.trim().startsWith("//") ? (
-								<span class="text-text-muted">{line}</span>
-							) : (
-								line.split(/("[^"]*")/).map((part) => (part.startsWith('"') ? <span class="text-brand">{part}</span> : part))
-							),
-						).flatMap((line) => [line, "\n"])
-					}</code></pre>
-				</figure>
+			<div class="sessions">
 				<div>
-					<h2 class={heading}>{plugins.title}</h2>
-					<p class={lede}>{plugins.description}</p>
-					<ul class="mt-6 space-y-2.5 text-sm text-text-secondary">
-						{
-							plugins.points.map((point) => (
-								<li class="flex gap-3">
-									<span class="mt-[0.45em] size-1.5 shrink-0 bg-brand" />
-									{point}
-								</li>
-							))
-						}
-					</ul>
-					<a href={plugins.cta.href} class={link}>
-						{plugins.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
+					<img
+						src="/images/landing/app/canary.webp"
+						width="1672"
+						height="1794"
+						alt="CodeWork sessions grouped by project on a MacBook Pro and a build server"
+					/>
 				</div>
+			</div>
+		</div>
+		<section class="overview">
+			<h2>Your&nbsp;models. Your&nbsp;machines. Your&nbsp;workflow.</h2>
+			<p>
+				CodeWork brings your projects, models, and machines together in one desktop app. Run tasks in parallel,
+				pick the right model for each job, and continue working from anywhere.
+			</p>
+			<p>Open source, from the harness to the desktop.</p>
+			<div class="picker">
+				<img
+					src="/images/landing/app/picker.webp"
+					width="1056"
+					height="432"
+					alt="CodeWork’s model picker"
+					loading="lazy"
+				/>
 			</div>
 		</section>
-
-		<section id="sandbox" class="relative isolate overflow-hidden border-t border-border-subtle bg-field">
-			<div aria-hidden="true" class="pointer-events-none absolute inset-0">
-				<Field variant="field" client:visible />
-			</div>
-			<div class={`${section} relative`}>
-				<div data-quiet class="mx-auto max-w-2xl text-center">
-					<h2 class={heading}>{sandbox.title}</h2>
-					<p class={`${lede} mx-auto`}>{sandbox.description}</p>
-				</div>
-				<code data-quiet class={`${command} mx-auto mt-8 max-w-xl`}>
-					<span class="text-text-muted select-none">$ </span>
-					{sandbox.command}
-				</code>
-				<div class="mt-8 grid gap-4 lg:mt-12 lg:grid-cols-3">
-					{
-						sandbox.tiers.map((tier) => (
-							<a data-quiet href={tier.href} class="group flex flex-col border border-border-subtle bg-bg p-6 transition-colors hover:border-border-strong">
-								<h3 class="flex items-center gap-1 font-mono text-sm font-medium tracking-wider text-text uppercase">
-									{tier.name}
-									<ArrowRight className="size-3.5 text-text-muted transition-transform group-hover:translate-x-0.5" />
-								</h3>
-								<p class="mt-3 text-sm leading-relaxed text-text-secondary text-pretty">{tier.body}</p>
-								<ul class="mt-auto flex flex-wrap gap-2 pt-5">
-									{tier.drivers.map((driver) => (
-										<li class="border border-brand/40 px-2 font-mono text-xs leading-6 text-brand">{driver}</li>
-									))}
-								</ul>
-							</a>
-						))
-					}
-				</div>
-				<div data-quiet class="mx-auto mt-8 flex max-w-xl flex-col items-center text-center">
-					<p class="text-[13px] leading-relaxed text-text-muted text-pretty">{sandbox.note}</p>
-					<a href={sandbox.cta.href} class={link}>
-						{sandbox.cta.label}
-						<ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-					</a>
-				</div>
-			</div>
-		</section>
-
-		<section id="community" class="border-t border-border-subtle">
-			<div class={section}>
-				<h2 class={heading}>{community.title}</h2>
-				<div class="mt-8 grid gap-px border border-border-subtle bg-border-subtle sm:grid-cols-2 lg:grid-cols-4">
-					{
-						community.links.map((item, i) => {
-							const Icon = communityIcons[i]!;
-							return (
-								<a href={item.href} class="group flex items-start gap-3 bg-bg p-5 transition-colors hover:bg-surface">
-									<Icon className="mt-0.5 size-5 shrink-0 text-brand" />
-									<span>
-										<span class="flex items-center gap-1 text-[15px] font-medium text-text">
-											{item.label}
-											<ArrowRight className="size-3.5 text-text-muted transition-transform group-hover:translate-x-0.5" />
-										</span>
-										<span class="mt-1 block text-[13px] leading-relaxed text-text-secondary">{item.body}</span>
-									</span>
-								</a>
-							);
-						})
-					}
-				</div>
-			</div>
-		</section>
+		<Keycaps />
+		<Parallel />
+		<Environments />
+		<Remote />
 	</main>
 
-	<Footer />
+	<footer id="footer">
+		<div class="orbit">
+			<img class="rings" src="/images/landing/saturn.webp" alt="" loading="lazy" width="1672" height="941" />
+			<img class="car" src="/images/landing/car.webp" alt="" loading="lazy" width="1774" height="887" />
+		</div>
+		<div>
+			<h2>Go build something.</h2>
+			<button popovertarget="downloads"><ArrowDown aria-hidden="true" size="1.15em" />Download</button>
+			<p>macOS &nbsp;·&nbsp; Linux</p>
+		</div>
+		<nav aria-label="Footer">
+			<a href="#top">CodeWork</a>
+			{links.map(({ label, href }) => <a href={href}>{label}</a>)}
+		</nav>
+	</footer>
+
+	<div id="downloads" popover="auto" role="dialog" aria-labelledby="download-title">
+		<button popovertarget="downloads" popovertargetaction="hide" aria-label="Close downloads"><X size={18} /></button>
+		<h2 id="download-title">CodeWork {channel}</h2>
+		<p>Preview builds · <a href="/docs/desktop/">Setup guide</a></p>
+		{
+			platforms.map(({ name, detail, files }) => (
+				<div class="platform">
+					<div>
+						{name}
+						<small>{detail}</small>
+					</div>
+					{files.map(({ label, href }) => (
+						<a href={href} aria-label={`Download ${name} ${label}`}>{label}</a>
+					))}
+				</div>
+			))
+		}
+	</div>
 </Layout>
+
+<style>
+	:global(html) {
+		--header-height: clamp(62px, 5vw, 86px);
+		scroll-padding-top: var(--header-height);
+	}
+
+	:global(body) {
+		margin: 0;
+		font-family: "Geist Variable", sans-serif;
+		color: #111;
+		background: white;
+	}
+
+	header, .brand, #navigation {
+		display: flex;
+		align-items: center;
+	}
+
+	header {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+		background: rgb(255 255 255 / 82%);
+		backdrop-filter: blur(18px) saturate(130%);
+		box-shadow: 0 1px 0 rgb(0 0 0 / 6%);
+		height: var(--header-height);
+		padding: 0 calc(3.4vw + 7px);
+		gap: 2em;
+		font-size: clamp(15px, 1.15vw, 20px);
+		font-weight: 500;
+		letter-spacing: -0.025em;
+	}
+
+	header a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.brand {
+		margin-right: auto;
+		gap: 0.4em;
+		font-size: 1.4em;
+		font-weight: 600;
+		letter-spacing: -0.045em;
+	}
+
+	.brand img { width: 1.1em; }
+	#navigation {
+		position: static;
+		background: transparent;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		gap: 2em;
+		font: inherit;
+		color: inherit;
+	}
+	#navigation a:hover { text-decoration: underline; }
+	.menu { display: none; }
+
+	@media (max-width: 650px) {
+		header { gap: 0.45em; }
+		.brand { font-size: 1.2em; }
+		.menu { display: flex; padding: 0.55em; order: 1; background: #f2f2f0; }
+		#navigation:not(:popover-open) { display: none; }
+		#navigation {
+			position: fixed;
+			background: white;
+			inset: var(--header-height) calc(3.4vw + 7px) auto auto;
+			flex-direction: column;
+			align-items: stretch;
+			gap: 0;
+			padding: 0.4em;
+			border-radius: 16px;
+			box-shadow: 0 8px 40px #0003;
+		}
+		#navigation a { padding: 0.85em 2em 0.85em 1em; }
+	}
+
+	.hero {
+		display: grid;
+		grid-template-columns: 31fr 44fr 25fr;
+		min-height: calc(100svh - var(--header-height));
+		padding: 7px;
+		gap: 7px;
+		box-sizing: border-box;
+	}
+
+	.hero > *,
+	.overview {
+		overflow: hidden;
+		border-radius: 18px;
+		display: grid;
+		align-items: center;
+		position: relative;
+	}
+
+	.intro {
+		background: #f2f2f0;
+		padding: 3.4vw;
+		font-size: clamp(16px, 1.4vw, 26px);
+	}
+
+	.icon {
+		display: block;
+		width: 5em;
+		height: auto;
+		border-radius: 24%;
+		box-shadow: 0 8px 16px #0003;
+	}
+
+	h1 {
+		font-size: 3vw;
+		line-height: 1.05;
+		letter-spacing: -0.055em;
+		font-weight: 620;
+		margin: 0.9em 0;
+	}
+
+	span {
+		display: block;
+		color: #70706e;
+	}
+
+	.actions, button, .actions a, .platform {
+		display: flex;
+		align-items: center;
+		gap: 0.5em;
+	}
+
+	button, .actions a {
+		font: inherit;
+		font-weight: 550;
+		letter-spacing: -0.035em;
+		border: none;
+		border-radius: 99px;
+		padding: 0.55em 1em;
+		background: #e3e3e1;
+		color: inherit;
+		cursor: pointer;
+		text-decoration: none;
+	}
+
+	.actions button, .download {
+		background: #141414;
+		color: white;
+		gap: 0.25em;
+	}
+
+	button:hover, .actions a:hover {
+		opacity: 0.8;
+	}
+
+	p {
+		color: #666;
+		font-size: 0.9em;
+		margin: 1.2em 0 0;
+	}
+
+	.desktop {
+		background: linear-gradient(130deg, #d9fa90, #9cdedc 48%, #86baf9);
+	}
+
+	.desktop img, .sessions div {
+		position: absolute;
+		border-radius: 14px;
+		box-shadow: 0 24px 44px -10px #11203680, 0 2px 6px #0003;
+	}
+
+	.desktop img {
+		justify-self: center;
+		width: min(92%, 74svh);
+		height: auto;
+	}
+
+	.sessions {
+		background: linear-gradient(155deg, #8dc7ff, #cec0ff 55%, #a6baff);
+	}
+
+	.sessions div {
+		left: 7%;
+		width: min(98%, 49svh);
+		aspect-ratio: 0.58;
+		overflow: hidden;
+		transform: perspective(1000px) rotateY(-13deg) rotateZ(-6deg);
+		border-radius: 7%;
+	}
+
+	.sessions img {
+		display: block;
+		width: 349%;
+		height: auto;
+		margin-top: -65%;
+	}
+
+	.overview {
+		display: block;
+		margin: 0 7px 7px;
+		padding: clamp(36px, 4.5vw, 100px) 3.4vw 0;
+		background: #090909;
+		color: #fafafa;
+		font-size: clamp(18px, 1.8vw, 36px);
+		letter-spacing: -0.025em;
+	}
+
+	.overview h2 {
+		font-size: 1.6em;
+		line-height: 1.1;
+		font-weight: 550;
+	}
+
+	.overview p {
+		color: #bcbcbc;
+		font-size: inherit;
+		max-width: 34em;
+		line-height: 1.35;
+		margin-top: 0.9em;
+	}
+
+	.picker {
+		position: relative;
+		height: 35vw;
+		margin: 0 -3.4vw;
+		mask-image: linear-gradient(transparent, black 26%);
+	}
+
+	.picker img {
+		position: absolute;
+		width: 69%;
+		height: auto;
+		top: 5%;
+		left: 18%;
+		transform-origin: center top;
+		transform: perspective(100vw) rotateZ(-8deg) rotateX(42deg) skewX(-10deg);
+		border-radius: 2vw;
+	}
+
+	#downloads {
+		width: min(25rem, 90vw);
+		box-sizing: border-box;
+		padding: 1.5rem;
+		border: none;
+		border-radius: 20px;
+		box-shadow: 0 16px 60px #0003;
+	}
+
+	#downloads::backdrop {
+		background: #1115;
+	}
+
+	#downloads button {
+		float: right;
+		padding: 0.5rem;
+	}
+
+	h2 {
+		margin: 0;
+		letter-spacing: -0.04em;
+	}
+
+	#downloads p {
+		margin: 0.4rem 0 1rem;
+	}
+
+	.platform {
+		border-top: 1px solid #ddd;
+		padding: 0.8rem 0;
+		font-size: 0.9rem;
+	}
+
+	.platform div {
+		margin-right: auto;
+	}
+
+	small {
+		display: block;
+		color: #666;
+	}
+
+	#downloads a {
+		color: inherit;
+		text-underline-offset: 3px;
+	}
+
+	footer {
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		aspect-ratio: 16 / 9;
+		box-sizing: border-box;
+		margin: 7px;
+		padding: 8vw 3.4vw 0;
+		border-radius: 18px;
+		background: #090f2c;
+		color: white;
+		font-size: clamp(16px, 1.4vw, 26px);
+		letter-spacing: -0.025em;
+	}
+
+	.orbit {
+		position: absolute;
+		z-index: -1;
+		inset: 0;
+		overflow: hidden;
+	}
+
+	.rings {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.car {
+		position: absolute;
+		width: 38%;
+		height: auto;
+		left: 52%;
+		top: 45%;
+		transform-origin: 50% 85%;
+	}
+
+	@supports (animation-range: entry-crossing 100%) {
+		@media (prefers-reduced-motion: no-preference) {
+			footer { view-timeline-name: --drive; }
+			.car, .rings {
+				animation: drive auto linear both;
+				animation-timeline: --drive;
+				animation-range: entry-crossing 0% entry-crossing 100%;
+			}
+			.rings { animation-name: drift; }
+		}
+	}
+
+	@keyframes drive {
+		from { transform: translate(42%, 35%) scale(1.22) rotate(4deg); }
+		70% { transform: translate(9%, 7%) scale(1.06) rotate(1deg); }
+		to { transform: translate(-17%, -9%) scale(0.9) rotate(-2deg); }
+	}
+
+	@keyframes drift {
+		from { transform: translateY(-3%) scale(1.07); }
+		to { transform: translateY(2%) scale(1.07); }
+	}
+
+	footer h2 {
+		font-size: clamp(29px, 3vw, 58px);
+		font-weight: 550;
+		line-height: 1.1;
+		margin-bottom: 0.7em;
+	}
+
+	footer button {
+		background: white;
+		color: #141414;
+		gap: 0.25em;
+	}
+
+	footer p {
+		color: inherit;
+		margin: 0.6em 0 0;
+	}
+
+	footer nav {
+		display: flex;
+		align-items: center;
+		gap: 1.8em;
+		padding: 1.5vw 0;
+		border-top: 1px solid #ffffff60;
+		font-size: clamp(14px, 1.2vw, 22px);
+	}
+
+	footer a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	footer a:first-child {
+		margin-right: auto;
+		font-weight: 600;
+		font-size: 1.4em;
+		letter-spacing: -0.04em;
+	}
+
+	footer a:hover { text-decoration: underline; }
+
+	@media (max-width: 760px) {
+		footer {
+			aspect-ratio: auto;
+			padding: 8vw 6vw 0;
+			gap: 54vw;
+		}
+
+		.orbit {
+			inset: auto -6% 3rem auto;
+			width: 140%;
+			aspect-ratio: 16 / 9;
+			mask-image: linear-gradient(transparent, black 28%, black 85%, transparent);
+		}
+
+		footer nav {
+			flex-wrap: wrap;
+			gap: 0.8em;
+			padding: 1.2em 0;
+		}
+	}
+
+	@media (max-width: 900px), (orientation: portrait) {
+		.hero {
+			grid-template-columns: 1fr;
+			grid-template-rows: auto 108vw;
+		}
+
+		.intro {
+			padding: 10vw 8vw;
+			font-size: clamp(18px, 3vw, 24px);
+		}
+
+		h1 {
+			font-size: min(10vw, 64px);
+			max-width: 7.6em;
+		}
+
+		.icon {
+			width: 4em;
+		}
+
+		.desktop img {
+			width: 90%;
+		}
+
+		.overview {
+			padding: 10vw 8vw 0;
+		}
+
+		.picker {
+			height: 51vw;
+			margin: 0 -8vw;
+		}
+
+		.picker img {
+			top: 12%;
+			width: 80%;
+			left: 14%;
+		}
+
+		.hero > .sessions {
+			display: none;
+		}
+	}
+</style>

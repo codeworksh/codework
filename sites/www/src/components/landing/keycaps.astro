@@ -1,0 +1,259 @@
+---
+import { ArrowUpRight } from "lucide-react";
+import { GithubIcon } from "./github";
+
+const keys = [
+	{
+		id: "openai",
+		name: "OpenAI",
+		description: "Use GPT models with your ChatGPT subscription or an OpenAI API key.",
+		href: "/docs/models/openai-codex/",
+	},
+	{
+		id: "anthropic",
+		name: "Claude",
+		description: "Choose Claude Opus, Sonnet, or Haiku with your Anthropic API key.",
+		href: "/docs/models/#api-keys",
+	},
+	{
+		id: "gemini",
+		name: "Gemini",
+		description: "Use Gemini Pro or Flash with a Google AI API key.",
+		href: "/docs/models/#api-keys",
+	},
+	{
+		id: "github",
+		name: "GitHub Copilot",
+		description: "Sign in with GitHub to use the GPT, Claude, and Gemini models available on your Copilot plan.",
+		href: "/docs/models/github-copilot/",
+	},
+	{
+		id: "openrouter",
+		name: "OpenRouter",
+		description: "Access models from multiple providers, including DeepSeek and Qwen, with one OpenRouter key.",
+		href: "/docs/models/openrouter/",
+	},
+];
+---
+
+<section aria-labelledby="models-title">
+	<div class="models">
+		<h2 id="models-title">The right model for every task.</h2>
+		<p>Choose from hundreds of models.<br />Switch mid-session and keep your conversation going.</p>
+		<div class="keys">
+			{
+				keys.map(({ id, name }) => (
+					<button type="button" aria-expanded="false" aria-controls={`about-${id}`}>
+						<span aria-hidden="true">
+							{id === "github" ? <GithubIcon /> : <img src={`/images/landing/keys/${id}.svg`} alt="" />}
+						</span>
+						{name}
+					</button>
+				))
+			}
+		</div>
+		<div aria-live="polite">
+			{
+				keys.map(({ id, name, description, href }) => (
+					<div class="detail" id={`about-${id}`} hidden>
+						{description}
+						<a href={href}>Set up {name} <ArrowUpRight size="1em" aria-hidden="true" /></a>
+					</div>
+				))
+			}
+		</div>
+	</div>
+	<a class="guide" href="/docs/models/#subscriptions">
+		<h3>Bring your subscriptions. <ArrowUpRight size="1em" aria-hidden="true" /></h3>
+		<p>Sign in with ChatGPT or GitHub Copilot.</p>
+	</a>
+	<a class="guide" href="/docs/models/#api-keys">
+		<h3>Use your own keys. <ArrowUpRight size="1em" aria-hidden="true" /></h3>
+		<p>Connect to your preferred providers directly.</p>
+	</a>
+</section>
+
+<script>
+	const keys = document.querySelectorAll<HTMLButtonElement>(".keys button");
+	function selectKey(selected?: HTMLButtonElement) {
+		for (const key of keys) {
+			const expanded = key === selected && key.getAttribute("aria-expanded") !== "true";
+			key.setAttribute("aria-expanded", String(expanded));
+			const detail = document.getElementById(key.getAttribute("aria-controls")!)!;
+			detail.hidden = !expanded;
+			if (expanded) detail.scrollIntoView({ block: "nearest" });
+		}
+	}
+
+	for (const key of keys) {
+		key.addEventListener("click", () => selectKey(key));
+	}
+	document.querySelector<HTMLElement>(".models")?.addEventListener("keydown", (event) => {
+		if (event.key === "Escape") {
+			document.querySelector<HTMLButtonElement>(".keys [aria-expanded=true]")?.focus();
+			selectKey();
+		}
+	});
+</script>
+
+<style>
+	section {
+		margin: 7px;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 7px;
+		font-size: clamp(18px, 1.8vw, 36px);
+		letter-spacing: -0.025em;
+	}
+
+	.models, .guide {
+		background: #f2f2f0;
+		border-radius: 18px;
+		padding: 3.4vw;
+	}
+
+	.models {
+		grid-column: 1 / -1;
+		padding-top: clamp(36px, 4.5vw, 100px);
+	}
+
+	h2, h3 {
+		margin: 0;
+		line-height: 1.1;
+		font-weight: 550;
+		letter-spacing: -0.04em;
+	}
+
+	h2 {
+		font-size: 1.6em;
+	}
+
+	h3 {
+		display: flex;
+		justify-content: space-between;
+		font-size: 1.3em;
+	}
+
+	p {
+		margin: 0.75em 0 0;
+		color: #565653;
+		line-height: 1.35;
+	}
+
+	.keys {
+		display: flex;
+		justify-content: center;
+		margin-top: 4vw;
+	}
+
+	button {
+		border: 0;
+		background: none;
+		padding: 0;
+		width: 20%;
+		font: inherit;
+		font-size: clamp(14px, 1.45vw, 28px);
+		letter-spacing: inherit;
+		cursor: pointer;
+		color: #555;
+		border-radius: 12px;
+	}
+
+	span {
+		display: grid;
+		place-items: center;
+		aspect-ratio: 1;
+		margin-bottom: 1.2em;
+		background: url("/images/landing/keys/key.webp") center / contain no-repeat;
+		filter: drop-shadow(0 2px 2px #30241155) drop-shadow(0.4vw 0.9vw 0.6vw #46351e40);
+		transition: transform 150ms ease-out, filter 150ms ease-out;
+	}
+
+	span img, span :global(svg) {
+		color: #181818;
+		width: 40%;
+		transform: translateY(-31%);
+		mix-blend-mode: multiply;
+	}
+
+	@media (hover: hover) {
+		button:hover span {
+			transform: translateY(-3%);
+		}
+	}
+
+	button:active span, button[aria-expanded="true"] span {
+		transform: translateY(3%) scaleY(0.94);
+		filter: drop-shadow(0 2px 3px #30241166);
+	}
+
+	button[aria-expanded="true"] {
+		color: #111;
+		font-weight: 600;
+	}
+
+	.detail {
+		scroll-margin-bottom: 2em;
+		line-height: 1.4;
+		border-top: 1px solid #d5d5d1;
+		padding-top: 1.2em;
+		margin-top: 1.8em;
+		font-size: 0.9em;
+	}
+
+	a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.detail a {
+		display: flex;
+		width: fit-content;
+		gap: 0.15em;
+		align-items: center;
+		margin-top: 0.7em;
+		font-weight: 550;
+	}
+
+	.detail a:hover, .guide:hover h3 {
+		text-decoration: underline;
+		text-underline-offset: 0.15em;
+	}
+
+	.guide p {
+		font-size: 0.9em;
+	}
+
+	@media (max-width: 900px), (orientation: portrait) {
+		.models, .guide {
+			padding: 8vw;
+		}
+	}
+
+	@media (max-width: 680px) {
+		section {
+			grid-template-columns: 1fr;
+		}
+
+		.keys {
+			flex-wrap: wrap;
+			align-items: start;
+			row-gap: 1.6em;
+			margin: 2em -4vw 0;
+		}
+
+		button {
+			width: 33.33%;
+		}
+
+		span {
+			margin-bottom: 0.6em;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		span {
+			transition: none;
+		}
+	}
+</style>

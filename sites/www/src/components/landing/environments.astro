@@ -1,0 +1,223 @@
+---
+import { Folder } from "lucide-react";
+
+const sandboxes = [
+	{ name: "Local", detail: "Work directly in your project folder with your own shell." },
+	{ name: "Virtual", detail: "Try changes in an isolated filesystem with an emulated shell." },
+	{ name: "Remote", detail: "Run commands on a separate Linux machine with Daytona or Vercel Sandbox." },
+];
+
+const machines = [
+	{ name: "MacBook Pro", project: "storefront", task: "Fix checkout bug", status: "Done" },
+	{ name: "Mac mini", project: "notes-api", task: "Write API tests", status: "Running" },
+	{ name: "Linux server", project: "backend", task: "Add authentication", status: "Review" },
+];
+---
+
+<div class="environments">
+	<section class="sandbox" aria-labelledby="sandbox-title">
+		<h2 id="sandbox-title">Give your agent a sandbox.</h2>
+		<p>Work locally, try a virtual sandbox, or run code remotely with Daytona or Vercel Sandbox.</p>
+		<div class="cube" aria-hidden="true"></div>
+		<div class="selector" role="group" aria-label="Sandbox environment">
+			{sandboxes.map(({ name }, index) => <button aria-pressed={index === 1}>{name}</button>)}
+		</div>
+		<div class="detail" role="status">
+			{sandboxes.map(({ detail }, index) => <span hidden={index !== 1}>{detail}</span>)}
+		</div>
+	</section>
+
+	<section class="machines" aria-labelledby="machines-title">
+		<h2 id="machines-title">All your machines. One app.</h2>
+		<p>Connect your laptop, workstation, and remote servers. Manage their projects and sessions from CodeWork.</p>
+		<div class="devices" role="group" aria-label="Example machines">
+			<svg viewBox="0 0 300 100" fill="none" aria-hidden="true">
+				<path d="M65 55 Q110 -15 150 57 Q190 -15 235 55" stroke="#399d60" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0 5" />
+			</svg>
+			{machines.map(({ name }, index) => (
+				<button aria-pressed={index === 1}>
+					<span class="hardware" aria-hidden="true"></span>
+					<span class="label">{name}</span>
+				</button>
+			))}
+		</div>
+		<div class="session" role="status">
+			<Folder size="1.25em" aria-hidden="true" />
+			{machines.map(({ project, task, status }, index) => (
+				<div hidden={index !== 1}>
+					<span class="project">{project} /</span>
+					{task}
+					<span class="state" data-state={status}>{status}</span>
+				</div>
+			))}
+		</div>
+	</section>
+</div>
+
+<script>
+	for (const panel of document.querySelectorAll(".environments section")) {
+		const buttons = panel.querySelectorAll("button");
+		const results = panel.querySelectorAll<HTMLElement>('[role="status"] > :not(svg)');
+		buttons.forEach((button, index) => {
+			button.addEventListener("click", () => {
+				buttons.forEach((option) => option.ariaPressed = String(option === button));
+				results.forEach((result, i) => result.hidden = i !== index);
+			});
+		});
+	}
+</script>
+
+<style>
+	.environments {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		margin: 7px;
+		gap: 7px;
+	}
+
+	section {
+		display: flex;
+		flex-direction: column;
+		padding: 3.4vw;
+		border-radius: 18px;
+		font-size: clamp(18px, 1.8vw, 36px);
+		letter-spacing: -0.025em;
+	}
+
+	h2 {
+		scroll-margin-top: 3.4vw;
+		margin: 0;
+		font-size: 1.6em;
+		font-weight: 550;
+		letter-spacing: -0.04em;
+		line-height: 1.1;
+		text-wrap: balance;
+	}
+
+	p {
+		margin: 0.75em 0 0;
+		color: #39393e;
+		line-height: 1.35;
+	}
+
+	button {
+		border: 0;
+		background: none;
+		color: inherit;
+		cursor: pointer;
+		font: inherit;
+		letter-spacing: inherit;
+		padding: 0;
+		border-radius: 0.75em;
+	}
+
+	button:focus-visible { outline: 3px solid #3550bc; outline-offset: 2px; }
+
+	.sandbox { background: #daf4e8; }
+	.cube {
+		width: 69%;
+		aspect-ratio: 1;
+		margin: auto;
+		background: url("/images/landing/sandboxes.webp") center / 300% auto no-repeat;
+		mask-image: linear-gradient(to right, transparent, black 10% 90%, transparent),
+			linear-gradient(transparent, black 9% 89%, transparent);
+		mask-composite: intersect;
+	}
+	.sandbox:has(button:first-child[aria-pressed="true"]) .cube { background-position-x: 1.6%; }
+	.sandbox:has(button:last-child[aria-pressed="true"]) .cube { background-position-x: 98.4%; }
+
+	.selector {
+		display: flex;
+		align-self: center;
+		padding: 0.25em;
+		background: #ffffff50;
+		border: 1px solid #fffb;
+		border-radius: 1em;
+		font-size: clamp(15px, 1.35vw, 28px);
+		font-weight: 500;
+	}
+
+	.selector button { flex: 1; padding: 0.6em 1.25em; }
+	.selector button:hover { background: #fff6; }
+	.selector [aria-pressed="true"], .devices [aria-pressed="true"] .label {
+		background: white;
+		box-shadow: 0 2px 7px #253b3426;
+	}
+	.detail {
+		margin: 0.85em auto 0;
+		text-align: center;
+		font-size: clamp(14px, 1.15vw, 22px);
+		line-height: 1.4;
+		color: #345147;
+		max-width: 33em;
+		min-height: 2.8em;
+		text-wrap: balance;
+	}
+
+	.machines { background: #ebe6fc; }
+	.devices {
+		position: relative;
+		display: flex;
+		margin: auto -2.5vw;
+		padding: 1em 0;
+		font-size: clamp(13px, 1.18vw, 24px);
+		font-weight: 500;
+	}
+	.devices svg { position: absolute; width: 100%; pointer-events: none; }
+	.devices button { position: relative; flex: 1; }
+	.hardware {
+		display: block;
+		aspect-ratio: 1;
+		background: url("/images/landing/machines.webp") center / 300% auto no-repeat;
+		transition: transform 200ms ease;
+	}
+	.devices button:first-of-type .hardware { background-position-x: 3%; }
+	.devices button:nth-of-type(2) .hardware { clip-path: inset(0 8%); }
+	.devices button:last-of-type .hardware { background-position-x: 99%; }
+	.devices button:is(:hover, [aria-pressed="true"]) .hardware { transform: translateY(-4%); }
+	.label { display: inline-block; padding: 0.45em 0.65em; border-radius: 2em; }
+	.label::before, .state::before {
+		content: "";
+		display: inline-block;
+		width: 0.55em;
+		height: 0.55em;
+		border-radius: 50%;
+		margin-right: 0.4em;
+		background: #20b658;
+		vertical-align: 0.05em;
+	}
+	.session {
+		display: flex;
+		align-items: center;
+		gap: 0.8em;
+		background: linear-gradient(115deg, #202024, #333339);
+		color: white;
+		padding: 1.1em 1.2em;
+		border-radius: 0.8em;
+		box-shadow: 0 0.65em 1.2em #2318471a;
+		font-size: clamp(14px, 1.25vw, 24px);
+		margin-bottom: 1em;
+	}
+	.session div:not([hidden]) { flex: 1; display: flex; gap: 0.4em; align-items: center; }
+	.project { color: #d3d3d9; }
+	.state { margin-left: auto; font-size: 0.94em; white-space: nowrap; }
+	[data-state="Running"]::before { background: #fcb33c; }
+	[data-state="Review"]::before { background: #b9abff; }
+
+	@media (max-width: 900px) {
+		.environments { grid-template-columns: 1fr; }
+		section { padding: 8vw; }
+		.devices { margin: 1.5em -5vw; font-size: clamp(12px, 3vw, 18px); }
+		.cube { width: min(90%, 360px); }
+		.session { margin-bottom: 0; }
+	}
+	@media (max-width: 520px) {
+		.selector button { padding-inline: 0.85em; }
+		.session { gap: 0.5em; padding: 1em 0.75em; }
+		.project { display: none; }
+		.label { padding-inline: 0.35em; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.hardware { transition: none; }
+	}
+</style>

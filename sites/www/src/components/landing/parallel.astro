@@ -1,0 +1,366 @@
+---
+import { ArrowUp, Brain, ChevronDown, Columns2, Folder, GitBranch, Laptop, Layers, Square } from "lucide-react";
+
+const sessions = [
+	{
+		project: "storefront",
+		title: "Fix checkout bug",
+		prompt: "Fix the checkout total when a discount code is applied.",
+		model: "Claude Sonnet",
+		icon: "anthropic",
+		branch: "fix/checkout",
+		reply: "Tax was applied before the discount. I updated the calculation and added a regression test.",
+	},
+	{
+		project: "backend",
+		title: "Add authentication",
+		prompt: "Add email and password sign-in with session support.",
+		model: "GPT",
+		icon: "openai",
+		branch: "feat/auth",
+		reply: "I’ll check the user schema and routes before adding session middleware.",
+	},
+	{
+		project: "notes-api",
+		title: "Write API tests",
+		prompt: "Test the notes API, including search and permissions.",
+		model: "Gemini Pro",
+		icon: "gemini",
+		branch: "test/notes",
+		reply: "Added tests for search, empty results, and access to another user’s notes.",
+	},
+];
+---
+
+<section aria-labelledby="parallel-title">
+	<header>
+		<div>
+			<h2 id="parallel-title">Work in parallel. Stay in control.</h2>
+			<p>
+				Run multiple sessions across projects, each with its own model and context.
+				Follow progress, review changes, and steer tasks as they run.
+			</p>
+		</div>
+		<div class="toggle" role="group" aria-label="Session layout">
+			<button aria-pressed="true" data-layout="stack"><Layers size="1.2em" />Stack</button>
+			<button aria-pressed="false" data-layout="split"><Columns2 size="1.2em" />Split</button>
+		</div>
+	</header>
+
+	<div class="workspace" role="group" aria-label="Example CodeWork sessions">
+		{
+			sessions.map(({ project, title, prompt, reply, model, icon, branch }, index) => (
+				<article style={`--index: ${index}`}>
+					<div class="titlebar">
+						<span class="lights" />
+						<Folder size="1.1em" />
+						<span>{project} /</span> {title}
+						<button aria-label={`Bring ${title} to front`} aria-pressed={index === 2} />
+					</div>
+					<div class="body">
+						<div class="prompt">{prompt}</div>
+						<p>{reply}</p>
+						{project === "storefront" && (
+							<div class="output">
+								<div>src/lib/checkout.ts</div>
+								<code class="removed">− tax = subtotal * rate</code>
+								<code class="added">+ net = subtotal - discount</code>
+								<code class="added">+ tax = net * rate</code>
+							</div>
+						)}
+						{project === "backend" && (
+							<div class="activity">
+								Read <code>src/db/schema.ts</code>
+								Read <code>src/routes/index.ts</code>
+								Edit <code>src/routes/auth.ts</code>
+								Edit <code>src/lib/session.ts</code>
+							</div>
+						)}
+						{project === "notes-api" && (
+							<div class="output">
+								<code>› pnpm test</code>
+								<code>✓ tests/notes.test.ts</code>
+								<code class="passed">✓ 12 tests passed</code>
+							</div>
+						)}
+						<div class="composer">
+							{project === "backend" ? "Steer the agent, or queue a follow-up…" : "Ask anything, @ files, $ skills, / commands"}
+							<div class="controls">
+								<span><img src={`/images/landing/keys/${icon}.svg`} alt="" />{model}<ChevronDown size="1em" /></span>
+								<span><Brain size="1.1em" /> High <ChevronDown size="1em" /></span>
+								<span>{project === "backend" ? <Square size="1em" fill="currentColor" /> : <ArrowUp size="1.2em" />}</span>
+							</div>
+						</div>
+						<footer><Laptop size="1.1em" /> MacBook Pro <i /> <GitBranch size="1em" /> {branch}</footer>
+					</div>
+				</article>
+			))
+		}
+	</div>
+</section>
+
+<script>
+	const workspace = document.querySelector<HTMLElement>("[aria-labelledby=parallel-title] .workspace")!;
+	const layouts = workspace.closest("section")!.querySelectorAll<HTMLButtonElement>("[data-layout]");
+	const windows = [...workspace.querySelectorAll("button")];
+
+	for (const layout of layouts) {
+		layout.addEventListener("click", () => {
+			const split = layout.dataset.layout === "split";
+			for (const option of layouts) option.ariaPressed = String(option === layout);
+			for (const button of windows) button.hidden = split;
+			workspace.classList.toggle("split", split);
+			workspace.scrollLeft = 0;
+		});
+	}
+
+	function focusWindow(active: HTMLButtonElement) {
+		for (const button of windows) button.ariaPressed = String(button === active);
+	}
+
+	for (const button of windows) button.addEventListener("click", () => focusWindow(button));
+
+	let start: Touch | undefined;
+	workspace.addEventListener("touchstart", (event) => {
+		start = event.touches.length === 1 ? event.touches[0] : undefined;
+	});
+	workspace.addEventListener("touchend", (event) => {
+		if (!start || workspace.classList.contains("split")) return;
+		const end = event.changedTouches[0];
+		const dx = end.clientX - start.clientX;
+		if (Math.abs(dx) < Math.max(45, Math.abs(end.clientY - start.clientY))) return;
+		const current = windows.findIndex((button) => button.ariaPressed === "true");
+		focusWindow(windows[(current + (dx < 0 ? 1 : -1) + windows.length) % windows.length]);
+	});
+</script>
+
+<style>
+	section {
+		margin: 7px;
+		padding: clamp(36px, 4.5vw, 100px) 3.4vw;
+		border-radius: 18px;
+		background: linear-gradient(110deg, #d2d3ff, #f6e2f4 49%, #ffd7be);
+		font-size: clamp(18px, 1.8vw, 36px);
+		letter-spacing: -0.025em;
+		overflow: hidden;
+	}
+
+	header, .toggle, .toggle button, .titlebar, .controls, .controls span, footer {
+		display: flex;
+		align-items: center;
+		gap: 0.5em;
+	}
+
+	header {
+		align-items: start;
+		justify-content: space-between;
+		gap: 1.4em;
+	}
+
+	h2 {
+		scroll-margin-top: 4vw;
+		margin: 0;
+		font-size: 1.6em;
+		font-weight: 550;
+		line-height: 1.1;
+		letter-spacing: -0.04em;
+	}
+
+	p { margin: 0; }
+
+	header p {
+		margin-top: 0.75em;
+		max-width: 35em;
+		line-height: 1.35;
+		color: #43414a;
+	}
+
+	.toggle {
+		background: #fff4;
+		border: 1px solid #fffa;
+		border-radius: 1em;
+		padding: 0.25em;
+		font-size: clamp(16px, 1.35vw, 28px);
+		gap: 0.15em;
+		box-shadow: 0 4px 16px #6634110c;
+	}
+
+	button {
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		color: inherit;
+		font: inherit;
+	}
+
+	.toggle button {
+		padding: 0.6em 1.1em;
+		border-radius: 0.78em;
+		font-weight: 500;
+	}
+
+	.toggle button:hover { background: #fff6; }
+
+	.toggle [aria-pressed="true"] {
+		background: white;
+		box-shadow: 0 2px 7px #55332220;
+	}
+
+	.workspace {
+		display: grid;
+		margin: 4vw 3vw 0;
+		box-sizing: border-box;
+		min-height: 37em;
+		padding-bottom: 6em;
+		font: clamp(13px, 1.12vw, 24px)/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+		letter-spacing: normal;
+		color: #efefef;
+		isolation: isolate;
+	}
+
+	article {
+		grid-area: 1 / 1;
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		width: 46%;
+		background: #141414;
+		box-sizing: border-box;
+		border: 1px solid #ffffff38;
+		border-radius: 0.9em;
+		box-shadow: 0 1.2em 2em -0.5em #23152d55, 0 0.2em 0.45em #0003;
+		left: calc(var(--index) * 27%);
+		transform: translateY(calc(var(--index) * 3em));
+		transition: left 320ms ease, transform 320ms ease, width 320ms ease, border-radius 320ms ease;
+	}
+
+	article:has([aria-pressed="true"]) { z-index: 1; }
+	article:has(:focus-visible) { outline: 3px solid #476aff; outline-offset: 2px; }
+	.titlebar button { position: absolute; inset: 0; width: 100%; border-radius: inherit; }
+	.titlebar button:focus-visible { outline: none; }
+
+	.titlebar {
+		padding: 0 1em;
+		height: 3.4em;
+		border-bottom: 1px solid #ffffff17;
+		font-size: 0.9em;
+		white-space: nowrap;
+	}
+
+	.titlebar span, footer { color: #aaa; }
+
+	.lights {
+		background: #ff5f57;
+		border-radius: 50%;
+		width: 0.86em;
+		height: 0.86em;
+		box-shadow: 1.35em 0 #febc2e, 2.7em 0 #28c840;
+		margin-right: 3.3em;
+	}
+
+	.body {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		padding: 1em 1em 0.75em;
+		gap: 1em;
+	}
+
+	.prompt, .composer {
+		background: #202020;
+		padding: 0.7em 0.85em;
+		border-radius: 0.8em;
+	}
+
+	.prompt {
+		align-self: end;
+		max-width: 82%;
+	}
+
+	.output, .composer {
+		border: 1px solid #ffffff20;
+		overflow: hidden;
+		font-size: 0.9em;
+	}
+
+	.output { border-radius: 0.65em; }
+	.output > * { display: block; padding: 0.35em 0.8em; }
+	.removed { background: #452024; color: #ffbeba; }
+	.added { background: #163929; }
+	.added, .passed { color: #a0e9b0; }
+
+	.activity {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.65em;
+		border-left: 1px solid #444;
+		padding-left: 1em;
+		color: #aaa;
+		font-size: 0.9em;
+	}
+
+	.activity code { color: #eee; }
+
+	.composer {
+		margin-top: auto;
+		background: #191919;
+		color: #aaa;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+
+	.controls { margin-top: 1.45em; color: #eee; }
+	.controls span { background: #242424; border-radius: 0.4em; padding: 0.45em; }
+	.controls img { width: 1.12em; }
+	.controls img[src$="openai.svg"] { filter: invert(1); }
+	.controls span:last-child { margin-left: auto; }
+	footer { font-size: 0.82em; }
+	footer i { background: #17b988; width: 0.5em; height: 0.5em; border-radius: 50%; margin-right: 0.65em; }
+
+	.split {
+		background: #141414;
+		border-radius: 0.9em;
+		box-shadow: 0 1.2em 2em -0.5em #23152d55;
+		padding-bottom: 0;
+		margin-inline: 0;
+	}
+
+	.split article {
+		left: calc(var(--index) * 100% / 3);
+		transform: none;
+		width: calc(100% / 3);
+		border-radius: 0;
+		box-shadow: none;
+		border-width: 0 0 0 1px;
+	}
+
+	.split article:first-child { border-radius: 0.9em 0 0 0.9em; border: 0; }
+	.split article:last-child { border-radius: 0 0.9em 0.9em 0; }
+	.split article:not(:first-child) .lights { display: none; }
+
+	@media (max-width: 900px) {
+		header { flex-direction: column; }
+		.workspace { margin: 2.5em 0 0; font-size: 13px; min-height: 40em; }
+		.split {
+			display: flex;
+			overflow-x: auto;
+			scroll-snap-type: x mandatory;
+		}
+		.split article { flex: 0 0 max(82%, 270px); scroll-snap-align: start; }
+		.workspace:not(.split) { display: flex; flex-direction: column; gap: 0.5em; padding-bottom: 0; touch-action: pan-y pinch-zoom; }
+		.workspace:not(.split) article { width: 100%; }
+		.workspace article, .workspace.split article { left: auto; transform: none; transition: none; }
+		.workspace:not(.split) article:has([aria-pressed="true"]) { flex: 1; }
+		.workspace:not(.split) article:not(:has([aria-pressed="true"])) .body { display: none; }
+	}
+
+	@media (max-width: 560px) {
+		section { padding: 8vw 5vw; }
+		header { margin-inline: 3vw; }
+		.controls span:nth-child(2) { display: none; }
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		article { transition: none; }
+	}
+</style>
