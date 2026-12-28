@@ -158,7 +158,15 @@ describe.each(cases)("loop retry against live $name", (live) => {
 									});
 								}),
 							);
-							const handle = yield* Session.create({ directory: root });
+							const apiKey = process.env[live.env];
+							const handle = yield* Session.create({
+								directory: root,
+								model: {
+									provider: live.provider,
+									id: live.id,
+									...(apiKey === undefined ? {} : { options: { apiKey } }),
+								},
+							});
 							yield* handle.main.run("Reply with the single word: retried");
 							return { journal, fragments, path: yield* handle.main.history() };
 						}).pipe(

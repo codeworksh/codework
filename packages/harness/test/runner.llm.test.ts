@@ -6,6 +6,7 @@ import { describe, expect } from "vite-plus/test";
 import * as Database from "../src/db/db.ts";
 import * as Event from "../src/event/event.ts";
 import * as EventList from "../src/event/list.ts";
+import * as Attribution from "../src/runner/attribution.ts";
 import * as LLMEventPublisher from "../src/runner/event.ts";
 import * as LLM from "../src/runner/llm.ts";
 import { assistant } from "./fixtures/llm.ts";
@@ -136,6 +137,42 @@ describe("runner LLM", () => {
 					"./__artifacts__/runner.llm.deltas.json",
 				),
 			);
+		}),
+	);
+
+	it(
+		"attaches OpenRouter attribution headers only for parsed openrouter.ai HTTPS hosts",
+		Effect.gen(function* () {
+			const openrouter = yield* LLM.resolve({ provider: "openrouter", model: "moonshotai/kimi-k2.7-code" });
+			const openai = yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" });
+
+			// Default OpenRouter host and subdomain get attribution headers.
+			expect(Attribution.withAttribution(openrouter).headers?.["X-OpenRouter-Title"]).toBe("CodeWork");
+			expect(
+				Attribution.withAttribution(openrouter, "https://api.openrouter.ai/api/v1").headers?.["X-OpenRouter-Title"],
+			).toBe("CodeWork");
+
+			// Overriding an OpenRouter model to a non-OpenRouter host omits attribution headers.
+			expect(
+				Attribution.withAttribution(openrouter, "https://proxy.example.com/v1").headers?.["X-OpenRouter-Title"],
+			).toBeUndefined();
+
+			// Spoofed substrings and HTTP downgrades do not receive attribution headers.
+			for (const spoof of [
+				"https://evil-openrouter.ai.example.com/v1",
+				"https://notopenrouter.ai/api/v1",
+				"https://evil.example.com/openrouter.ai/v1",
+				"http://openrouter.ai/api/v1",
+			]) {
+				const custom = { ...openai, baseUrl: spoof, api: { ...openai.api, url: spoof } };
+				expect(Attribution.withAttribution(custom).headers?.["X-OpenRouter-Title"]).toBeUndefined();
+				expect(Attribution.withAttribution(openrouter, spoof).headers?.["X-OpenRouter-Title"]).toBeUndefined();
+			}
+
+			// Explicit override pointing to openrouter.ai attaches attribution headers.
+			expect(
+				Attribution.withAttribution(openai, "https://openrouter.ai/api/v1").headers?.["X-OpenRouter-Title"],
+			).toBe("CodeWork");
 		}),
 	);
 });

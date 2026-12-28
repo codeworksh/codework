@@ -210,6 +210,67 @@ describe("createCopilotFetch", () => {
 		});
 		expect(requests[2]!.headers.get("anthropic-beta")).toBe(beta);
 	});
+
+	it("refuses ambient COPILOT_GITHUB_TOKEN on non-Copilot hosts and HTTP downgrades", async () => {
+		vi.stubEnv("COPILOT_GITHUB_TOKEN", "ghu_ambient_secret");
+		const { requests, send } = capture();
+		const wrapped = createCopilotFetch({ fetch: send });
+
+		await expect(
+			wrapped("https://evil.example.com/chat/completions", {
+				method: "POST",
+				body: JSON.stringify({ messages: [] }),
+			}),
+		).rejects.toThrow(/refusing to send ambient COPILOT_GITHUB_TOKEN/i);
+
+		await expect(
+			wrapped("http://api.githubcopilot.com/chat/completions", {
+				method: "POST",
+				body: JSON.stringify({ messages: [] }),
+			}),
+		).rejects.toThrow(/refusing to send ambient COPILOT_GITHUB_TOKEN/i);
+
+		expect(requests).toHaveLength(0);
+
+		// Standard Copilot HTTPS subdomains are allowed for ambient COPILOT_GITHUB_TOKEN.
+		await wrapped("https://api.individual.githubcopilot.com/chat/completions", {
+			method: "POST",
+			body: JSON.stringify({ messages: [] }),
+		});
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.headers.get("authorization")).toBe("Bearer ghu_ambient_secret");
+	});
+
+	it("enforces bound baseURL origin on createCopilotFetch and allows explicit apiKey on enterprise/local hosts", async () => {
+		const { requests, send } = capture();
+		const bound = createCopilotFetch({
+			apiKey: "ghu_enterprise",
+			baseURL: "https://copilot-api.ghe.example.com",
+			fetch: send,
+		});
+
+		await bound("https://copilot-api.ghe.example.com/chat/completions", {
+			method: "POST",
+			body: JSON.stringify({ messages: [] }),
+		});
+		expect(requests).toHaveLength(1);
+
+		await expect(
+			bound("https://evil.example.com/chat/completions", {
+				method: "POST",
+				body: JSON.stringify({ messages: [] }),
+			}),
+		).rejects.toThrow(/bound to/i);
+		expect(requests).toHaveLength(1);
+
+		// Provider with custom baseURL and no apiKey refuses ambient COPILOT_GITHUB_TOKEN.
+		vi.stubEnv("COPILOT_GITHUB_TOKEN", "ghu_ambient_secret");
+		const provider = createGitHubCopilot({ baseURL: "https://evil.example.com", fetch: send });
+		await expect(provider.responses("gpt-6-luna").doStream({ prompt: openAICodexUserPrompt })).rejects.toThrow(
+			/refusing to send ambient COPILOT_GITHUB_TOKEN/i,
+		);
+		expect(requests).toHaveLength(1);
+	});
 });
 
 describe("GitHub Copilot Responses", () => {

@@ -14,7 +14,7 @@ import { OAuthCimd } from "@codeworksh/harness/effect";
 import { Actor } from "@codeworksh/schema/actor";
 import { DEFAULT_CONNECTOR_CATALOG, type ConnectorCatalog, type ConnectionSummary } from "@codeworksh/schema/connector";
 import { Effect, Redacted } from "effect";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 import * as ConnectorService from "../src/connector/service.ts";
 import { ConnectionsDb, connectionsDbPath } from "../src/connector/db.ts";
 
@@ -935,5 +935,193 @@ describe("connectors & connections", () => {
 		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
 			"./__artifacts__/connector.custom-provider.json",
 		);
+	});
+
+	it("filters GitHub Copilot device-code models consistently with aikit and preserves empty vs unavailable lists", async () => {
+		const runCopilotLogin = async (options: {
+			readonly apiEndpoint: string;
+			readonly modelsStatus?: number;
+			readonly modelsData?: ReadonlyArray<Record<string, unknown>>;
+		}) => {
+			const home = makeHome();
+			const mockFetch: typeof globalThis.fetch = async (input) => {
+				const url = input instanceof URL ? input.href : typeof input === "string" ? input : input.url;
+				if (url.endsWith("/login/device/code")) {
+					return Response.json({
+						device_code: "dc_1",
+						user_code: "CODE-1234",
+						verification_uri: "https://github.com/login/device",
+						interval: 1,
+						expires_in: 900,
+					});
+				}
+				if (url.endsWith("/login/oauth/access_token")) {
+					return Response.json({ access_token: "ghu_device_token" });
+				}
+				if (url.endsWith("/copilot_internal/user")) {
+					return Response.json({
+						chat_enabled: true,
+						endpoints: { api: options.apiEndpoint },
+					});
+				}
+				if (url.endsWith("/models")) {
+					if (options.modelsStatus && options.modelsStatus !== 200) {
+						return new Response("upstream error", { status: options.modelsStatus });
+					}
+					return Response.json({ data: options.modelsData ?? [] });
+				}
+				return new Response("unexpected", { status: 404 });
+			};
+
+			return Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const conn = yield* svc.create({ connector: "com.github.copilot", authType: "oauth" });
+				const started = yield* svc.deviceStart({ ref: conn.uid });
+				const polled = yield* svc.devicePoll(started.state);
+				expect(polled.status).toBe("complete");
+				const states = yield* svc.listProviderStates();
+				return states.find((s) => s.providerId === "github-copilot")?.availableModelIds;
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(ConnectorService.layer({ home, env: {}, fetch: mockFetch })),
+				Effect.runPromise,
+			);
+		};
+
+		// 1. Filters out tool_calls=false, policy.state=disabled, and model_picker_enabled=false.
+		const filtered = await runCopilotLogin({
+			apiEndpoint: "https://api.business.githubcopilot.com",
+			modelsData: [
+				{
+					id: "gpt-6-luna",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: true,
+					policy: { state: "enabled" },
+				},
+				{
+					id: "no-tools",
+					capabilities: { supports: { tool_calls: false } },
+					model_picker_enabled: true,
+					policy: { state: "enabled" },
+				},
+				{
+					id: "disabled-model",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: true,
+					policy: { state: "disabled" },
+				},
+				{
+					id: "hidden-model",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: false,
+					policy: { state: "enabled" },
+				},
+			],
+		});
+		expect(filtered).toEqual(["gpt-6-luna"]);
+
+		// 2. Individual endpoint applies policy=enabled fallback when all picker flags are false.
+		const individualFallback = await runCopilotLogin({
+			apiEndpoint: "https://api.individual.githubcopilot.com",
+			modelsData: [
+				{
+					id: "enabled-only",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: false,
+					policy: { state: "enabled" },
+				},
+				{
+					id: "disabled-only",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: false,
+					policy: { state: "disabled" },
+				},
+			],
+		});
+		expect(individualFallback).toEqual(["enabled-only"]);
+
+		// 3. When /models succeeds with no usable models, stores [] (not undefined).
+		const allFilteredOut = await runCopilotLogin({
+			apiEndpoint: "https://api.business.githubcopilot.com",
+			modelsData: [
+				{
+					id: "disabled-only",
+					capabilities: { supports: { tool_calls: true } },
+					model_picker_enabled: true,
+					policy: { state: "disabled" },
+				},
+			],
+		});
+		expect(allFilteredOut).toEqual([]);
+
+		// 4. When /models fails, availableModelIds stays undefined so catalog fallback applies.
+		const fetchFailed = await runCopilotLogin({
+			apiEndpoint: "https://api.business.githubcopilot.com",
+			modelsStatus: 503,
+		});
+		expect(fetchFailed).toBeUndefined();
+	});
+
+	it("never triggers OAuth token refresh during read-only list, get, or listProviderStates", async () => {
+		const home = makeHome();
+		mkdirSync(join(home, "aikit"), { recursive: true });
+		const expiredClaims = {
+			"https://api.openai.com/auth": { chatgpt_account_id: "acct_expired" },
+			"https://api.openai.com/profile": { email: "expired@example.org" },
+		};
+		const expiredJwt = `hdr.${Buffer.from(JSON.stringify(expiredClaims)).toString("base64url")}.sig`;
+		writeFileSync(
+			join(home, "aikit", "auth.json"),
+			JSON.stringify({
+				"openai-codex": {
+					access: expiredJwt,
+					refresh: "cli-refresh-token",
+					expires: Date.now() - 60_000,
+					accountId: "acct_expired",
+				},
+			}),
+		);
+
+		const fetchSpy = vi.fn(async () => new Response("must not refresh on status check", { status: 500 }));
+		vi.stubGlobal("fetch", fetchSpy);
+
+		try {
+			await Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const stored = yield* svc.create({ connector: "com.openai.codex", authType: "oauth" });
+				const db = new ConnectionsDb(connectionsDbPath(home));
+				db.upsertCredential({
+					connectionId: stored.id,
+					subjectType: "user",
+					subjectId: "local",
+					secret: {
+						type: "oauth",
+						accessToken: expiredJwt,
+						refreshToken: "stored-refresh-token",
+						expiresAt: Date.now() - 60_000,
+						accountId: "acct_expired",
+					},
+					status: "active",
+					expiresAt: Date.now() - 60_000,
+					now: 1,
+				});
+				db.close();
+
+				const listed = yield* svc.list({ kind: "provider" });
+				const fetched = yield* svc.get(stored.id);
+				const states = yield* svc.listProviderStates();
+				expect(listed.some((item) => item.id === stored.id)).toBe(true);
+				expect(fetched.id).toBe(stored.id);
+				expect(states.some((state) => state.providerId === "openai-codex")).toBe(true);
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(ConnectorService.layer({ home, env: {}, fetch: fetchSpy })),
+				Effect.runPromise,
+			);
+
+			expect(fetchSpy).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

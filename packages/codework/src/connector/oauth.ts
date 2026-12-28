@@ -12,6 +12,7 @@ import {
 	gitHubCopilotEntitlementError,
 	gitHubCopilotHeaders,
 	normalizeGitHubDomain,
+	selectGitHubCopilotModelIds,
 	type GitHubCopilotOAuthCredentials,
 } from "@codeworksh/aikit/oauth/github/copilot";
 import {
@@ -759,7 +760,12 @@ export const pollDeviceCodeStep = (input: {
 						...(baseURL !== undefined ? { baseURL } : {}),
 						fetch: fetcher,
 					}).catch(() => undefined);
-					const availableModelIds = remoteModels?.map((m) => m.id);
+					const availableModelIds =
+						remoteModels === undefined
+							? undefined
+							: selectGitHubCopilotModelIds(remoteModels, {
+									apiEndpoint: baseURL ?? gitHubCopilotBaseUrl({ enterpriseUrl: pending.enterpriseUrl }),
+								}).availableModelIds;
 					return {
 						status: "complete",
 						connectionId: pending.connectionId,
@@ -769,7 +775,7 @@ export const pollDeviceCodeStep = (input: {
 							refreshToken: accessToken,
 							...(user?.apiEndpoint !== undefined ? { apiEndpoint: user.apiEndpoint } : {}),
 							...(pending.enterpriseUrl !== undefined ? { enterpriseUrl: pending.enterpriseUrl } : {}),
-							...(availableModelIds !== undefined && availableModelIds.length > 0 ? { availableModelIds } : {}),
+							...(availableModelIds !== undefined ? { availableModelIds } : {}),
 							accountLabel: pending.enterpriseUrl ?? "github.com",
 						},
 					};

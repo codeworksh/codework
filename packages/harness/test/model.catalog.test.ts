@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 import * as Global from "../src/global.ts";
 import * as ModelCatalog from "../src/model/catalog.ts";
 import * as LLM from "../src/runner/llm.ts";
@@ -129,6 +129,116 @@ describe("ModelCatalog", () => {
 			expect(resolved.id).toBe("sarvam-105b");
 			expect(resolved.provider.id).toBe("custom.sarvam");
 			expect(resolved.baseUrl).toBe("https://api.sarvam.ai/v2");
+		}),
+	);
+
+	it.live("prefers stored OAuth over ambient env in brokerless available() and never refreshes expired tokens", () =>
+		Effect.gen(function* () {
+			const catalogFile = join(home, "catalog.json");
+			writeFileSync(
+				catalogFile,
+				JSON.stringify({
+					"openai-codex": {
+						"gpt-6-luna": {
+							id: "gpt-6-luna",
+							name: "GPT-6 Luna",
+							provider: {
+								id: "openai-codex",
+								name: "OpenAI Codex",
+								source: "custom",
+								env: ["OPENAI_CODEX_API_KEY"],
+							},
+							baseUrl: "https://chatgpt.com/backend-api",
+							reasoning: true,
+							input: ["text"],
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+							contextWindow: 128_000,
+							maxTokens: 16_384,
+							protocol: "openai-codex",
+						},
+					},
+					"github-copilot": {
+						"gpt-6-luna": {
+							id: "gpt-6-luna",
+							name: "GPT-6 Luna",
+							provider: {
+								id: "github-copilot",
+								name: "GitHub Copilot",
+								source: "custom",
+								env: ["COPILOT_GITHUB_TOKEN"],
+							},
+							baseUrl: "https://api.githubcopilot.com",
+							reasoning: true,
+							input: ["text"],
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+							contextWindow: 128_000,
+							maxTokens: 16_384,
+							protocol: "github-copilot",
+						},
+						"gpt-6-sol": {
+							id: "gpt-6-sol",
+							name: "GPT-6 Sol",
+							provider: {
+								id: "github-copilot",
+								name: "GitHub Copilot",
+								source: "custom",
+								env: ["COPILOT_GITHUB_TOKEN"],
+							},
+							baseUrl: "https://api.githubcopilot.com",
+							reasoning: true,
+							input: ["text"],
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+							contextWindow: 128_000,
+							maxTokens: 16_384,
+							protocol: "github-copilot",
+						},
+					},
+				}),
+			);
+			process.env.CODEWORK_MODELS_FILE = catalogFile;
+			yield* ModelCatalog.sync(home);
+
+			const authFile = join(home, "auth.json");
+			writeFileSync(
+				authFile,
+				JSON.stringify({
+					"openai-codex": {
+						access: "expired-access",
+						refresh: "refresh-token",
+						expires: Date.now() - 60_000,
+						accountId: "acct_expired",
+					},
+					"github-copilot": {
+						access: "ghu_stored",
+						refresh: "ghu_stored",
+						expires: 0,
+						availableModelIds: ["gpt-6-luna"],
+					},
+				}),
+			);
+
+			vi.stubEnv("OPENAI_CODEX_API_KEY", "env-codex");
+			vi.stubEnv("COPILOT_GITHUB_TOKEN", "env-copilot");
+			const fetchSpy = vi.fn(async () => new Response("must not refresh", { status: 500 }));
+			vi.stubGlobal("fetch", fetchSpy);
+
+			try {
+				const usable = yield* ModelCatalog.available().pipe(
+					Effect.provideService(ModelCatalog.Credentials, { authFile }),
+					Effect.provide(
+						Settings.layer({}).pipe(Layer.provide(Layer.succeed(Global.Service, Global.make({ home })))),
+					),
+				);
+				const codex = usable.find((p) => p.id === "openai-codex");
+				const copilot = usable.find((p) => p.id === "github-copilot");
+				expect(codex?.credential).toBe("oauth");
+				expect(copilot?.credential).toBe("oauth");
+				expect(Object.keys(copilot?.models ?? {})).toEqual(["gpt-6-luna"]);
+				expect(fetchSpy).not.toHaveBeenCalled();
+			} finally {
+				vi.unstubAllGlobals();
+				vi.unstubAllEnvs();
+			}
 		}),
 	);
 });

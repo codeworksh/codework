@@ -126,6 +126,38 @@ export function gitHubApiDomain(domain: string): string {
 }
 
 /**
+ * Select the catalog model IDs usable by a GitHub Copilot account from its
+ * remote `/models` listing: keeps models supporting tool calls that are not
+ * policy-disabled, prefers `model_picker_enabled`, and applies the
+ * `policyState === "enabled"` fallback on `api.individual.githubcopilot.com`.
+ */
+export function selectGitHubCopilotModelIds(
+	models: readonly GitHubCopilotRemoteModel[],
+	options?: { apiEndpoint?: string | undefined },
+): { availableModelIds: string[]; unconfiguredModelIds: string[] } {
+	const usable = models.filter((model) => model.toolCalls && model.policyState !== "disabled");
+	const pickerIds = usable.filter((model) => model.pickerEnabled).map((model) => model.id);
+	// Some Individual accounts report picker=false for every model despite
+	// enabled policies; only that endpoint gets the policy fallback.
+	let host: string | undefined;
+	if (options?.apiEndpoint) {
+		try {
+			host = new URL(options.apiEndpoint).hostname.toLowerCase();
+		} catch {
+			host = undefined;
+		}
+	}
+	const policyFallback = pickerIds.length === 0 && host === "api.individual.githubcopilot.com";
+	const availableModelIds = pickerIds.length
+		? pickerIds
+		: policyFallback
+			? usable.filter((model) => model.policyState === "enabled").map((model) => model.id)
+			: [];
+	const unconfiguredModelIds = usable.filter((model) => model.policyState === "unconfigured").map((model) => model.id);
+	return { availableModelIds, unconfiguredModelIds };
+}
+
+/**
  * The catalog models a login can reach, by the `availableModelIds` it recorded at login.
  * A login that recorded none keeps every model.
  */
@@ -524,18 +556,9 @@ export class GitHubCopilotOAuthClient {
 				fetch: options.fetch,
 				...(options.signal !== undefined && { signal: options.signal }),
 			});
-			const usable = models.filter((model) => model.toolCalls && model.policyState !== "disabled");
-			const pickerIds = usable.filter((model) => model.pickerEnabled).map((model) => model.id);
-			// Some Individual accounts report picker=false for every model despite
-			// enabled policies; only that endpoint gets the policy fallback.
-			const host = new URL(apiEndpoint).hostname;
-			const policyFallback = pickerIds.length === 0 && host === "api.individual.githubcopilot.com";
-			availableModelIds = pickerIds.length
-				? pickerIds
-				: policyFallback
-					? usable.filter((model) => model.policyState === "enabled").map((model) => model.id)
-					: [];
-			unconfigured = usable.filter((model) => model.policyState === "unconfigured").map((model) => model.id);
+			const selected = selectGitHubCopilotModelIds(models, { apiEndpoint });
+			availableModelIds = selected.availableModelIds;
+			unconfigured = selected.unconfiguredModelIds;
 		} catch (error) {
 			if (options.signal?.aborted) throw error;
 			options.onProgress?.("Could not fetch the Copilot model catalog; continuing without it.");
@@ -557,7 +580,7 @@ export class GitHubCopilotOAuthClient {
 			expires: 0,
 			...(domain !== DEFAULT_DOMAIN && { enterpriseUrl: domain }),
 			apiEndpoint,
-			...(availableModelIds !== undefined && availableModelIds.length > 0 && { availableModelIds }),
+			...(availableModelIds !== undefined && { availableModelIds }),
 		};
 		await this.storage.set(credentials);
 		return credentials;
@@ -591,8 +614,8 @@ export function gitHubCopilotHeaders(credentials: GitHubCopilotOAuthCredentials)
 }
 
 /**
- * Resolve the GitHub Copilot API credential: `COPILOT_GITHUB_TOKEN` first, then
- * an explicit `auth --github-copilot` login from codework auth.json.
+ * Resolve the GitHub Copilot API credential: an explicit `auth --github-copilot`
+ * login from codework auth.json first, then `COPILOT_GITHUB_TOKEN`.
  *
  * Nothing else is consulted, by design. `GITHUB_TOKEN` and `GH_TOKEN` are
  * usually set for git or `gh` and carry no Copilot access — in GitHub Actions
@@ -607,8 +630,8 @@ export function gitHubCopilotHeaders(credentials: GitHubCopilotOAuthCredentials)
 export async function getGitHubCopilotApiKey(
 	options: GitHubCopilotOAuthClientOptions = {},
 ): Promise<string | undefined> {
-	const dedicated = readEnv(GITHUB_COPILOT_API_KEY_ENV);
-	if (dedicated) return dedicated;
+	const stored = await new GitHubCopilotOAuthClient(options).getApiKey();
+	if (stored) return stored;
 
-	return new GitHubCopilotOAuthClient(options).getApiKey();
+	return readEnv(GITHUB_COPILOT_API_KEY_ENV) || undefined;
 }
