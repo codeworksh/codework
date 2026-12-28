@@ -10,6 +10,8 @@ export interface Snapshot {
 	readonly threadId: string;
 	readonly leafEntryId: string | null;
 	readonly messages: ReadonlyArray<Message.Message>;
+	/** True when a compaction or reset has no later `system` entry yet, so the next turn writes a full baseline. */
+	readonly rebaseline: boolean;
 	readonly lastAssistant?: {
 		readonly entryId: string;
 		readonly message: Message.AssistantMessage;
@@ -138,8 +140,10 @@ export const assembleLine = Effect.fn("Context.assembleLine")(function* (
 	}
 
 	let effectivePath = committedPath;
+	let rebaseline = false;
 	if (latestStart !== undefined && !("compaction" in latestStart)) {
 		effectivePath = committedPath.slice(latestStart.index);
+		rebaseline = !committedPath.slice(latestStart.index + 1).some((item) => item.entry.type === "system");
 	} else if (latestStart !== undefined) {
 		const { index, compaction: data } = latestStart;
 		let kept: ReadonlyArray<Thread.HydratedEntry> = [];
@@ -153,9 +157,13 @@ export const assembleLine = Effect.fn("Context.assembleLine")(function* (
 					reason: `firstKeptEntryId "${data.firstKeptEntryId}" is not before the compaction on its path`,
 				});
 			}
-			kept = committedPath.slice(firstKeptIndex, index);
+			// Pre-compaction system entries are deltas against a compacted-away baseline; omit them so
+			// the next turn writes a full baseline in canonical section order.
+			kept = committedPath.slice(firstKeptIndex, index).filter((item) => item.entry.type !== "system");
 		}
-		effectivePath = [committedPath[index]!, ...kept, ...committedPath.slice(index + 1)];
+		const after = committedPath.slice(index + 1);
+		rebaseline = !after.some((item) => item.entry.type === "system");
+		effectivePath = [committedPath[index]!, ...kept, ...after];
 	}
 
 	const messages: Message.Message[] = [];
@@ -181,6 +189,7 @@ export const assembleLine = Effect.fn("Context.assembleLine")(function* (
 		threadId,
 		leafEntryId,
 		messages,
+		rebaseline,
 		...(lastAssistant === undefined ? {} : { lastAssistant }),
 	};
 });

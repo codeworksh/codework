@@ -15,7 +15,7 @@ import { SandboxIO } from "../../../sandbox/io.ts";
 import { declared } from "../../../tool/tool.ts";
 import { posix } from "../../../util/posix.ts";
 import { define } from "../../plugin.ts";
-import { ancestors, present, stripBom } from "./walk.ts";
+import { ancestors, present, realPathKey, stripBom } from "./walk.ts";
 
 /** Max name length per Agent Skills spec. */
 const MAX_NAME_LENGTH = 64;
@@ -144,6 +144,10 @@ const addIgnoreRules = Effect.fnUntraced(function* (
 	}
 });
 
+// V8 keeps long substrings as slices of their parent, so a parsed name or description would keep
+// the whole SKILL.md buffer alive as long as the skill lives. Slicing a concatenation forces a flat copy.
+const copyString = (value: string): string => ` ${value}`.slice(1);
+
 const loadSkillFromFile = Effect.fnUntraced(function* (fs: SandboxFileSystem.Interface, filePath: string) {
 	const isDeclaredSkill = posix.basename(filePath) === "SKILL.md";
 	const raw = yield* fs.readFile(filePath).pipe(
@@ -178,8 +182,8 @@ const loadSkillFromFile = Effect.fnUntraced(function* (fs: SandboxFileSystem.Int
 	if (!hasDescription) return undefined;
 
 	return {
-		name,
-		description,
+		name: copyString(name),
+		description: copyString(description),
 		filePath,
 		baseDir: skillDir,
 		disableModelInvocation: frontmatter["disable-model-invocation"] === true,
@@ -195,7 +199,7 @@ const scanDir = (
 	visited: ReadonlySet<string>,
 ): Effect.Effect<Skill[]> =>
 	Effect.gen(function* () {
-		const realDir = yield* SandboxFs.realpath(fs, dir);
+		const realDir = yield* realPathKey(fs, dir);
 		if (visited.has(realDir)) return [];
 		const nextVisited = new Set([...visited, realDir]);
 
@@ -314,7 +318,7 @@ export const discover = Effect.fnUntraced(function* (fs: SandboxFileSystem.Inter
 	const realPathSet = new Set<string>();
 
 	for (const skill of found.flat()) {
-		const realPath = yield* SandboxFs.realpath(fs, skill.filePath);
+		const realPath = yield* realPathKey(fs, skill.filePath);
 		if (realPathSet.has(realPath)) continue;
 
 		const existing = skillMap.get(skill.name);

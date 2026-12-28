@@ -13,6 +13,7 @@
 				"sections": [
 					"tools",
 					"rules",
+					"model",
 					"cwd"
 				],
 				"added": [],
@@ -72,6 +73,7 @@
 				"sections": [
 					"tools",
 					"rules",
+					"model",
 					"cwd"
 				],
 				"toolsAdded": [],

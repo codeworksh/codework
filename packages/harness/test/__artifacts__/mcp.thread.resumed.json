@@ -17,6 +17,7 @@
 				"sections": [
 					"tools",
 					"rules",
+					"model",
 					"cwd",
 					"mcpservers"
 				],

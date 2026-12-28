@@ -6,7 +6,7 @@ import { make as makeCatalog, type Selection } from "../tool/registry.ts";
 import { declared } from "../tool/tool.ts";
 import { make as makeMcp } from "./mcp/registry.ts";
 import { make as makePrompt } from "./prompt/registry.ts";
-import { render } from "./prompt/render.ts";
+import { type PromptModel, render } from "./prompt/render.ts";
 import { make as makeTools } from "./tool/registry.ts";
 
 /** The buckets a plugin writes into during `setup`. Declared in `@codeworksh/plugin`. */
@@ -36,13 +36,20 @@ export const make = (servers: ReadonlyArray<McpServer>) => {
 			selection?: Selection,
 			live?: Effect.Effect<ReadonlyArray<DeferredTool>>,
 			mcpservers?: string,
+			model?: PromptModel,
 		) => {
 			close();
 			const resolved = makeCatalog(tools.entries()).resolve(selection, live);
 			return {
 				tools: resolved,
 				// Only declared tools: loading a deferred one must not change the prompt.
-				prompt: render({ prompt: prompt.snapshot(), tools: resolved.defs.filter(declared), directory, mcpservers }),
+				prompt: render({
+					prompt: prompt.snapshot(),
+					tools: resolved.defs.filter(declared),
+					directory,
+					mcpservers,
+					...(model === undefined ? {} : { model }),
+				}),
 			};
 		},
 	};

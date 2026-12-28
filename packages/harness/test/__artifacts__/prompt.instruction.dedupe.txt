@@ -1,0 +1,13 @@
+<project_context>
+Project-Specific Instructions & Guidelines:
+
+<project_instructions path="<root>/repo/AGENTS.md">
+Shared repo instructions.
+
+</project_instructions>
+
+<project_instructions path="<root>/repo/sub/distinct/AGENTS.md">
+Shared repo instructions.
+
+</project_instructions>
+</project_context>
