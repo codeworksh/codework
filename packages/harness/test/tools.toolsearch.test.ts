@@ -2,7 +2,7 @@ import "./utils/env.ts";
 import { createAssistantMessageEventStream, type Message } from "@codeworksh/aikit";
 import { DateTime, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import * as ContextCodec from "../src/context/codec.ts";
 import * as Context from "../src/context/context.ts";
 import * as Control from "../src/control.ts";
@@ -30,6 +30,8 @@ import * as Settings from "../src/settings/settings.ts";
 import * as State from "../src/state/state.ts";
 import * as ThreadSchema from "../src/thread/schema.ts";
 import * as Thread from "../src/thread/thread.ts";
+import { resolveSchemaRef } from "../src/tool/schema.ts";
+import * as ToolSearch from "../src/tool/search.ts";
 import * as Tool from "../src/tool/tool.ts";
 import { assistant, sectionNames } from "./fixtures/llm.ts";
 import { pooled } from "./fixtures/pool.ts";
@@ -568,6 +570,19 @@ describe("toolsearch", () => {
 	);
 });
 
+const deferredJsonSchema = (name: string, description: string, parameters: Record<string, unknown>) =>
+	Tool.register(
+		Tool.make({
+			name,
+			description,
+			exposure: "deferred",
+			parameters: Tool.fromJsonSchema(parameters),
+			success: Schema.String,
+			encodeContent: (value: string) => [{ type: "text", text: value }],
+			handler: () => Effect.succeed(`${name} ran`),
+		}),
+	);
+
 /** Built-in-style tools and MCP-style `mcp__<server>__<tool>` tools, for ranking alone. */
 const rankingCatalog: Plugin = {
 	id: "test.tool.ranking",
@@ -619,6 +634,41 @@ const rankingCatalog: Plugin = {
 			}),
 			deferred("mcp__docs__search_cn", "搜索仓库问题和文档。", { query: text("搜索关键词") }),
 			deferred("mcp__menu__order", "Order a cafe\u0301 au lait or a résumé review.", {}),
+			deferredJsonSchema("mcp__ledger__inspect", "Inspect accounting entries.", {
+				type: "object",
+				properties: {
+					options: { $ref: "#/$defs/options" },
+					range: { $ref: "#/$defs/date~1range" },
+					root: { $ref: "#/$defs/node" },
+					other: { $ref: "#/$defs/node" },
+					self: { $ref: "#" },
+					remote: { $ref: "https://example.com/schema.json#/$defs/external" },
+					missing: { $ref: "#/$defs/missing" },
+					malformed: { $ref: "#/$defs/%E0%A4%A" },
+				},
+				$defs: {
+					options: {
+						type: "object",
+						properties: {
+							mode: { type: "string", description: "reconciliation" },
+						},
+					},
+					"date/range": {
+						type: "string",
+						description: "fiscal period",
+					},
+					node: {
+						type: "object",
+						description: "hierarchy node",
+						properties: {
+							children: { type: "array", items: { $ref: "#/$defs/node" } },
+						},
+					},
+					unused: {
+						description: "xylophone",
+					},
+				},
+			}),
 		];
 		for (const tool of tools) ctx.plugin.tools.add(tool);
 	},
@@ -648,6 +698,9 @@ describe("toolsearch ranking", () => {
 				{ query: "问题", limit: 3 },
 				{ query: "caf\u00e9", limit: 3 },
 				{ query: "re\u0301sume\u0301", limit: 3 },
+				{ query: "reconciliation", limit: 3 },
+				{ query: "fiscal period", limit: 3 },
+				{ query: "xylophone", limit: 3 },
 			];
 			// One step, so every search runs against the same candidates: the whole catalog.
 			yield* run(sessionId, main, "Find me tools", [
@@ -672,8 +725,45 @@ describe("toolsearch ranking", () => {
 			expect(first("问题")).toBe("mcp__docs__search_cn");
 			expect(first("caf\u00e9")).toBe("mcp__menu__order");
 			expect(first("re\u0301sume\u0301")).toBe("mcp__menu__order");
+			expect(first("reconciliation")).toBe("mcp__ledger__inspect");
+			expect(first("fiscal period")).toBe("mcp__ledger__inspect");
+			expect(ranked.find((one) => one.query === "xylophone")!.loaded).toEqual([]);
 
 			yield* artifact("toolsearch-ranking.json", ranked);
 		}),
 	);
+
+	test("resolves local schema references once and ignores remote, missing, malformed, and unused definitions", () => {
+		const item = { type: "string" };
+		const root = { $defs: { item, "a/b": item, "c~d": item, "e f": item } };
+		expect(resolveSchemaRef("#", root)).toBe(root);
+		expect(resolveSchemaRef("#/$defs/item", root)).toBe(item);
+		expect(resolveSchemaRef("#/$defs/a~1b", root)).toBe(item);
+		expect(resolveSchemaRef("#/$defs/c~0d", root)).toBe(item);
+		expect(resolveSchemaRef("#/$defs/e%20f", root)).toBe(item);
+		expect(resolveSchemaRef("other.json#/$defs/item", root)).toBeUndefined();
+		expect(resolveSchemaRef("#/$defs/missing", root)).toBeUndefined();
+		expect(resolveSchemaRef("#/$defs/%E0%A4%A", root)).toBeUndefined();
+		expect(resolveSchemaRef("#/$defs/toString", root)).toBeUndefined();
+
+		const toolText = (parameters: Record<string, unknown>) =>
+			ToolSearch.text({
+				name: "mcp__ledger__inspect",
+				description: "Inspect records",
+				parameters: parameters as unknown as Message.Tool["parameters"],
+			});
+		expect(
+			toolText({
+				type: "object",
+				properties: { root: { $ref: "#/$defs/node" }, other: { $ref: "#/$defs/node" }, self: { $ref: "#" } },
+				$defs: {
+					node: {
+						description: "tree node",
+						properties: { children: { type: "array", items: { $ref: "#/$defs/node" } } },
+					},
+					unused: { description: "reconciliation" },
+				},
+			}),
+		).toBe("Inspect records root tree node children other self");
+	});
 });
