@@ -28,10 +28,15 @@ export interface Listing {
 const truncate = (text: string, max: number) =>
 	text.length <= max ? text : max <= 1 ? "" : `${text.slice(0, max - 1).trimEnd()}…`;
 
-/** First line of the configured description, or of the server instructions once connected. */
+/**
+ * First meaningful line of the configured description, or of the server instructions once connected.
+ * Heading lines that end in `:` ("Azure MCP server usage rules:") are skipped when a line follows.
+ */
 const summary = (server: Listing) => {
-	const text = server.description?.trim() || server.instructions || "";
-	return (text.split("\n", 1)[0] ?? "").trim();
+	const lines = (server.description?.trim() || server.instructions?.trim() || "")
+		.split("\n")
+		.map((line) => line.trim());
+	return lines.find((line) => line !== "" && !line.endsWith(":")) ?? lines[0] ?? "";
 };
 
 /** Undefined when there are no servers. */
