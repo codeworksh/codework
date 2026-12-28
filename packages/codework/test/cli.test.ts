@@ -587,6 +587,9 @@ describe("codework CLI", () => {
 		// 1. Pre-reset date-prefixed database -> error[migration-diverged]
 		const file = join(home, "data", "codework.db");
 		const oldDb = new DatabaseSync(file);
+		const applied = oldDb
+			.prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id")
+			.all() as Array<{ readonly migration_id: number; readonly name: string }>;
 		oldDb.exec("DELETE FROM effect_sql_migrations");
 		oldDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (202610290001, 'init')");
 		oldDb.close();
@@ -596,10 +599,12 @@ describe("codework CLI", () => {
 		expect(oldResult.stderr).toContain(file);
 		expect(oldResult.stderr).toContain("codework cleanup store");
 
-		// 2. Newer database (1_init + 99_future_schema) -> error[database-newer]
+		// 2. Newer database (current migrations + 99_future_schema) -> error[database-newer]
 		const newerDb = new DatabaseSync(file);
 		newerDb.exec("DELETE FROM effect_sql_migrations");
-		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'init'), (99, 'future_schema')");
+		const insertMigration = newerDb.prepare("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (?, ?)");
+		for (const row of applied) insertMigration.run(row.migration_id, row.name);
+		insertMigration.run(99, "future_schema");
 		newerDb.close();
 		const newerResult = await runCli(args, options);
 
