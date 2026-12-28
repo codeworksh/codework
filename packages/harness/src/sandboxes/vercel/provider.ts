@@ -1,6 +1,5 @@
 /* oxlint-disable effecttsgo/async-function -- Vercel's sandbox SDK boundary is Promise-based. */
 import { Context, Effect, Layer, Schema, Stream } from "effect";
-import { Buffer } from "node:buffer";
 import { makeRedactor, type Redactor, sanitizeError as sanitizeSandboxError } from "../../sandbox/errors.ts";
 import { SandboxFileSystem } from "../../sandbox/fs/filesystem.ts";
 import { SandboxInstance } from "../../sandbox/instance.ts";
@@ -222,8 +221,11 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options): RemoteFilesyste
 	const filesystem: RemoteFilesystemProvider = {
 		readFile: (path: string) => sandbox.fs.readFile(path, "utf8"),
 		readFileBuffer: async (path: string) => new Uint8Array(await sandbox.fs.readFile(path)),
-		writeFile: (path: string, content: string | Uint8Array) =>
-			sandbox.fs.writeFile(path, typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content)),
+		writeFile: SandboxFileSystem.writeFileStagedViaShell({
+			stage: (path, data) => sandbox.fs.writeFile(path, data),
+			run,
+			cleanup: (path) => sandbox.fs.rm(path, { force: true }),
+		}),
 		stat: async (path: string) => statsFrom(await sandbox.fs.stat(path)),
 		// Keep symlink identity explicit: Vercel's `stat` follows symlinks
 		// (`stat -L`), so remote-aware callers must ask for `lstat` when they

@@ -122,6 +122,98 @@ export const readBytesViaShell =
 		return new Uint8Array(Buffer.from(result.stdout.replace(/\s/g, ""), "base64"));
 	};
 
+const randomToken = (): string => {
+	const bytes = new Uint8Array(12);
+	crypto.getRandomValues(bytes);
+	let out = "";
+	for (const byte of bytes) out += byte.toString(16).padStart(2, "0");
+	return out;
+};
+
+/** Unique sibling path in `targetPath`'s parent directory for staged atomic writes. */
+export const stagingPath = (targetPath: string): string =>
+	posix.join(posix.dirname(targetPath), `.codework-tmp-${randomToken()}`);
+
+/**
+ * Shell script that atomically commits a staged sibling temp file onto its target.
+ * Run as `sh -c <script> _ <tmpPath> <targetPath>`. Follows an existing symlink so
+ * the link itself is preserved, preserves an existing regular file's mode, refuses
+ * directories (`21`) and unwritable targets (`13`), and removes `tmpPath` on error.
+ */
+export const commitStagedFileScript = [
+	'tmp="$1"',
+	'dst="$2"',
+	'if [ -L "$dst" ]; then',
+	'  resolved=$(readlink -f -- "$dst") || { status=$?; rm -f -- "$tmp" 2>/dev/null || true; exit "$status"; }',
+	'  [ -n "$resolved" ] || { rm -f -- "$tmp" 2>/dev/null || true; exit 1; }',
+	'  dst="$resolved"',
+	"fi",
+	'if [ -d "$dst" ]; then',
+	'  rm -f -- "$tmp" 2>/dev/null || true',
+	"  exit 21",
+	"fi",
+	'if [ -e "$dst" ] && [ ! -w "$dst" ]; then',
+	'  rm -f -- "$tmp" 2>/dev/null || true',
+	"  exit 13",
+	"fi",
+	'if [ -e "$dst" ] && [ ! -f "$dst" ]; then',
+	'  cat -- "$tmp" > "$dst" || { status=$?; rm -f -- "$tmp" 2>/dev/null || true; exit "$status"; }',
+	'  rm -f -- "$tmp" 2>/dev/null || true',
+	"  exit 0",
+	"fi",
+	'if [ -e "$dst" ]; then',
+	'  chmod --reference="$dst" -- "$tmp" 2>/dev/null || { mode=$(stat -c %a -- "$dst" 2>/dev/null || stat -f %Lp -- "$dst" 2>/dev/null) && [ -n "$mode" ] && chmod "$mode" -- "$tmp" 2>/dev/null; } || true',
+	"fi",
+	'mv -f -- "$tmp" "$dst" || { status=$?; rm -f -- "$tmp" 2>/dev/null || true; exit "$status"; }',
+].join("\n");
+
+/**
+ * `Provider.writeFile` for remote backends: stages the full payload to a unique
+ * sibling file, then atomically renames it into place through the sandbox shell
+ * so aborts or mid-flight disconnects never truncate an existing target file.
+ */
+export const writeFileStagedViaShell =
+	(ops: {
+		readonly stage: (path: string, content: Buffer) => Promise<void>;
+		readonly run: (argv: ReadonlyArray<string>) => Promise<ShellRun>;
+		readonly cleanup: (path: string) => Promise<void>;
+	}) =>
+	// oxlint-disable-next-line effecttsgo/async-function -- the Provider contract is Promise-based
+	async (path: string, content: string | Uint8Array): Promise<void> => {
+		const data =
+			typeof content === "string"
+				? Buffer.from(content, "utf8")
+				: Buffer.isBuffer(content)
+					? content
+					: Buffer.from(content.buffer, content.byteOffset, content.byteLength);
+		const tmp = stagingPath(path);
+		let needsCleanup = true;
+		try {
+			await ops.stage(tmp, data);
+			const result = await ops.run(["sh", "-c", commitStagedFileScript, "_", tmp, path]);
+			if (result.exitCode === 0) {
+				needsCleanup = false;
+				return;
+			}
+			if (result.exitCode === 13) {
+				needsCleanup = false;
+				throw Object.assign(new Error(`EACCES: permission denied, open '${path}'`), { code: "EACCES" });
+			}
+			if (result.exitCode === 21) {
+				needsCleanup = false;
+				throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${path}'`), {
+					code: "EISDIR",
+				});
+			}
+			throw new Error(
+				`writeFile commit failed (exit ${result.exitCode}): ${(result.stderr ?? result.stdout).trim()}`,
+			);
+		} catch (cause) {
+			if (needsCleanup) await ops.cleanup(tmp).catch(() => {});
+			throw cause;
+		}
+	};
+
 /**
  * The backend-facing contract. Backends author plain promises and let them
  * reject; {@link fromProvider} turns rejections into typed failures.

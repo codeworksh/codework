@@ -1,7 +1,6 @@
 /* oxlint-disable effecttsgo/async-function -- Daytona's SDK boundary is Promise-based. */
 import type { ISandboxPty, PtyExit, PtyHandle } from "@codeworksh/plugin/sandbox/pty";
 import { type Cause, Context, DateTime, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
-import { Buffer } from "node:buffer";
 import { uuidv7 } from "uuidv7";
 import { posix } from "../../util/posix.ts";
 import { sanitizeError } from "../../sandbox/errors.ts";
@@ -203,8 +202,11 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 			(await sandbox.fs.downloadFile(path).catch(missing("open", path))).toString("utf8"),
 		readFileBuffer: async (path: string) =>
 			new Uint8Array(await sandbox.fs.downloadFile(path).catch(missing("open", path))),
-		writeFile: (path: string, content: string | Uint8Array) =>
-			sandbox.fs.uploadFile(typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content), path),
+		writeFile: SandboxFileSystem.writeFileStagedViaShell({
+			stage: (path, data) => sandbox.fs.uploadFile(data, path),
+			run,
+			cleanup: (path) => sandbox.fs.deleteFile(path),
+		}),
 		stat: async (path: string) => statsFrom(await sandbox.fs.getFileDetails(path).catch(missing("stat", path))),
 		// The toolbox file-details endpoint follows symlinks. Detect the entry
 		// with the sandbox shell first so lstat never reports target metadata as
