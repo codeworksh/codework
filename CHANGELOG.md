@@ -6,6 +6,51 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/desktop@0.13.0] - 2026-12-28
+
+### Added
+
+- Added `@files` composer mentions with fuzzy file picker, inline file glyphs, and drag-to-composer support directly from the Files Explorer and open file tabs.
+
+## [@codeworksh/cli@0.17.0] - 2026-12-28
+
+### Fixed
+
+- Hardened the CLI connector OAuth loopback callback server with lazy `node:http` loading, malformed request target `400` handling, response flushing before settling callers, and `closeAllConnections()` on teardown so spare keep-alive sockets never hang sign-in.
+- Added `application_type` (`"native"` for loopback and custom schemes, `"web"` otherwise) to Dynamic Client Registration metadata in CLI connector OAuth.
+
+## [@codeworksh/harness@0.17.0] - 2026-12-28
+
+### Added
+
+- Added a `<model>` system prompt section before `<cwd>` naming the active turn model so mid-session model switches patch only `<model>` without busting the cached prompt prefix.
+- Added minimal out-of-order prompt section patching with canonical full-baseline restoration after compaction or reset, and allowed untagged prompt sections to use any non-empty unreserved key.
+- Added local JSON Pointer `#/...` `$ref`/`$defs` resolution in `toolsearch` parameter schemas (cycle-safe, single-visit, ignoring remote refs and unreferenced `$defs`).
+- Added a unified once-per-thread warning when enabled MCP servers expose `deferred` tools while `toolsearch` or `codemode` is unavailable, and filtered undeclarable MCP tool input schemas (`isMcpInputSchemaDeclarable`) with a once-per-thread warning.
+
+### Changed
+
+- Tightened default system prompt foundation copy, skills relative-path note, and `edit` tool guidelines, and copied parsed `SKILL.md` frontmatter `name`/`description` strings so full skill buffers are not retained in memory.
+- Updated `read` image results (and embedded MCP image resources) to name the source file, moved non-vision model warnings out of model-facing text into tool details, and switched `read` text byte counting to linear per-chunk accumulation.
+
+### Fixed
+
+- Deduplicated discovered `AGENTS.md` and instruction files by realpath and platform casing so symlinked or differently-cased duplicates are never injected twice.
+- Updated image resizing to pick the smaller of PNG and JPEG at each size step before falling back to lower JPEG qualities.
+- Hardened `bash` timeout handling to read exit status before cleanup, anchor elapsed time and deadlines to `spawn()`, report signal-terminated commands (`128 + signal`), preserve over-long tail lines followed by blank lines, and harden unsaved output-file fallbacks.
+- Updated `edit` to preserve exact original line endings (`CRLF`, `LF`, lone `CR`) on untouched lines and compute display diffs only over changed windows.
+- Fixed `grep`, `find`, and `ls` exact-limit reporting (`limit + 1` probing and `limit >= 1` clamping), anchored `grep --glob` and `find` relative path patterns at `searchPath`, stripped leading `./` in patterns, tolerated `ls` `ENOENT` races, and made `truncateLine` surrogate-pair safe.
+- Unified file-tool path lookup to preserve leading `@` and Unicode spaces, try exact paths first, and round-trip `file://` URLs.
+- Hardened MCP OAuth callbacks (`closeAllConnections()`, `400` on invalid request targets, lazy `node:http`, DCR `application_type`), Streamable HTTP (16 MiB JSON/SSE limits, 8 KiB error excerpts, string-echoed numeric JSON-RPC ID normalization, last-token reuse on teardown `DELETE`), and stdio transport (linear chunk-list framing, POSIX `-pgid` cleanup after launcher wrapper exit, close deadline, Windows process-tree cleanup).
+
+## [@codeworksh/plugin@0.12.0] - 2026-12-28
+
+### Added
+
+- Reserved the `model` prompt section key and added `tag?: boolean` to prompt section definitions for untagged sections.
+- Added `ShellExited` and optional `onSpawn` / `onExit` lifecycle hooks to `ShellOptions` (`@codeworksh/plugin/sandbox`).
+- Added optional `modelId` to `ToolCallContext` (`@codeworksh/plugin/tool`).
+
 ## [@codeworksh/desktop@0.12.1] - 2026-12-26
 
 ### Added
