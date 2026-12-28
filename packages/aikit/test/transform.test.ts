@@ -708,6 +708,8 @@ describe("strict tools on the Anthropic wire", () => {
 		["maxItems: 3", { paths: { type: "array", items: { type: "string" }, maxItems: 3 } }],
 		["minItems: 2", { paths: { type: "array", items: { type: "string" }, minItems: 2 } }],
 		['format: "regex"', { pattern: { type: "string", format: "regex" } }],
+		["nullable: true", { value: { type: "string", nullable: true } }],
+		["x-order: 1", { value: { type: "string", "x-order": 1 } }],
 	];
 	const supported: Record<string, unknown> = {
 		paths: { type: "array", items: { type: "string" }, minItems: 1 },
@@ -815,6 +817,185 @@ describe("strict tools over Claude's limits", () => {
 	it("tries strict again on every request without a session id", async () => {
 		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
 		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+	});
+
+	it("falls back and latches the session when Claude 5.6 rejects a strict tool schema keyword with 400", async () => {
+		const claude56 = makeModel({ id: "claude-opus-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "custom_tool",
+					description: "Tool with custom schema keyword",
+					parameters: {
+						type: "object",
+						properties: { value: { type: "string", customKeyword: true } },
+						required: ["value"],
+					} as unknown as Message.Tool["parameters"],
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const rejection = "tools.0.custom.input_schema.properties.value: Unknown keyword 'customKeyword'";
+		const session = `strict-schema-keyword-${crypto.randomUUID()}`;
+		const runOnce = async () => {
+			const strict: boolean[] = [];
+			const server = fakeAnthropic(textReply);
+			const fetch: typeof globalThis.fetch = (input, init) => {
+				const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+				strict.push(body.tools.some((tool) => tool.strict === true));
+				if (!strict.at(-1)) return server.fetch(input, init);
+				const error = { type: "error", error: { type: "invalid_request_error", message: rejection } };
+				return Promise.resolve(Response.json(error, { status: 400 }));
+			};
+			const message = await stream(claude56, singleToolContext, {
+				apiKey: "test-key",
+				maxRetries: 0,
+				factoryOptions: { fetch },
+				sessionId: session,
+			}).result();
+			expect(message.stopReason, message.errorMessage).toBe("stop");
+			return { strict, diagnostics: message.diagnostics?.map((diagnostic) => diagnostic.type) };
+		};
+
+		expect(await runOnce()).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+		expect(await runOnce()).toEqual({ strict: [false], diagnostics: undefined });
+	});
+
+	it("retries once non-strict and latches on schema_enforcement_failed before any content streams", async () => {
+		const claude56 = makeModel({ id: "claude-sonnet-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "prefer_tool",
+					description: "Preferred strict tool",
+					parameters: Type.Object({ value: Type.String() }),
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const session = `schema-enforcement-empty-${crypto.randomUUID()}`;
+		const schemaFailedEvents = [
+			{
+				type: "message_start",
+				message: {
+					id: "msg_failed",
+					model: "claude-sonnet-5-6",
+					role: "assistant",
+					content: [],
+					usage: { input_tokens: 1 },
+				},
+			},
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 0 },
+			},
+			{ type: "message_stop" },
+		];
+		const runOnce = async () => {
+			const strict: boolean[] = [];
+			const failed = fakeAnthropic(schemaFailedEvents);
+			const ok = fakeAnthropic(textReply);
+			const fetch: typeof globalThis.fetch = (input, init) => {
+				const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+				const sentStrict = body.tools.some((tool) => tool.strict === true);
+				strict.push(sentStrict);
+				return sentStrict ? failed.fetch(input, init) : ok.fetch(input, init);
+			};
+			const message = await stream(claude56, singleToolContext, {
+				apiKey: "test-key",
+				maxRetries: 0,
+				factoryOptions: { fetch },
+				sessionId: session,
+			}).result();
+			expect(message.stopReason, message.errorMessage).toBe("stop");
+			return {
+				strict,
+				diagnostics: message.diagnostics?.map((diagnostic) => ({
+					type: diagnostic.type,
+					reason: diagnostic.details?.reason,
+				})),
+			};
+		};
+
+		expect(await runOnce()).toEqual({
+			strict: [true, false],
+			diagnostics: [{ type: "strictToolsFallback", reason: "schemaEnforcementFailed" }],
+		});
+		expect(await runOnce()).toEqual({ strict: [false], diagnostics: undefined });
+	});
+
+	it("returns a retryable error and latches when schema_enforcement_failed happens after content streamed", async () => {
+		const claude56 = makeModel({ id: "claude-opus-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "prefer_tool",
+					description: "Preferred strict tool",
+					parameters: Type.Object({ value: Type.String() }),
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const session = `schema-enforcement-streamed-${crypto.randomUUID()}`;
+		const streamedThenFailed = [
+			{
+				type: "message_start",
+				message: {
+					id: "msg_partial",
+					model: "claude-opus-5-6",
+					role: "assistant",
+					content: [],
+					usage: { input_tokens: 1 },
+				},
+			},
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "partial" } },
+			{ type: "content_block_stop", index: 0 },
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 1 },
+			},
+			{ type: "message_stop" },
+		];
+
+		const firstStrict: boolean[] = [];
+		const failedServer = fakeAnthropic(streamedThenFailed);
+		const failedFetch: typeof globalThis.fetch = (input, init) => {
+			const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+			firstStrict.push(body.tools.some((tool) => tool.strict === true));
+			return failedServer.fetch(input, init);
+		};
+		const first = await stream(claude56, singleToolContext, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			sessionId: session,
+			factoryOptions: { fetch: failedFetch },
+		}).result();
+		expect(firstStrict).toEqual([true]);
+		expect(first.stopReason).toBe("error");
+		expect(first.failure).toMatchObject({ _tag: "Unavailable", retryable: true });
+
+		// The latched session sends `prefer` tools non-strict on the retry.
+		const retryStrict: boolean[] = [];
+		const okServer = fakeAnthropic(textReply);
+		const retryFetch: typeof globalThis.fetch = (input, init) => {
+			const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+			retryStrict.push(body.tools.some((tool) => tool.strict === true));
+			return okServer.fetch(input, init);
+		};
+		const retry = await stream(claude56, singleToolContext, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			sessionId: session,
+			factoryOptions: { fetch: retryFetch },
+		}).result();
+		expect(retryStrict).toEqual([false]);
+		expect(retry.stopReason, retry.errorMessage).toBe("stop");
 	});
 });
 

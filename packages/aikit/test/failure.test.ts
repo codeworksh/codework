@@ -382,8 +382,9 @@ describe("error finish reasons", () => {
 		["server_error", "other"],
 		["timeout", "other"],
 		["MALFORMED_RESPONSE", "other"],
+		["schema_enforcement_failed", "other"],
 	] as const)("retries a stream that stopped with %s", (raw, reason) => {
-		expect(Failure.fromFinishReason(reason, raw)).toMatchObject({ retryable: true });
+		expect(Failure.fromFinishReason(reason, raw)).toMatchObject({ _tag: "Unavailable", retryable: true });
 	});
 
 	it.each([
@@ -534,6 +535,28 @@ describe("in-stream provider failures", () => {
 		expect(message.failure).toMatchObject({ retryable: true });
 	});
 
+	it("retries an Anthropic stream that stops with schema_enforcement_failed", async () => {
+		const server = fakeAnthropic([
+			messageStart,
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hal" } },
+			{ type: "content_block_stop", index: 0 },
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 1 },
+			},
+			{ type: "message_stop" },
+		]);
+		const message = await streamed(anthropic, server.fetch);
+		expect(message.stopReason).toBe("error");
+		expect(message.failure).toMatchObject({
+			_tag: "Unavailable",
+			message: "provider stopped with finish reason schema_enforcement_failed",
+			retryable: true,
+		});
+	});
+
 	it.each([
 		["api_error", "Unable to complete this request right now. Please try again."],
 		["api_error", "Connection closed."],
@@ -595,5 +618,47 @@ describe("GitHub Copilot request-size rejection", () => {
 		const message = await streamed(copilot(Model.APIMethodEnum.responses), rejected(400));
 		expect(message.failure).toMatchObject({ status: 400 });
 		expect(isContextOverflow(message, 1_000_000)).toBe(false);
+	});
+});
+
+describe("strict tool rejection detection", () => {
+	const invalidRequest = (message: string, statusCode = 400) =>
+		new APICallError({
+			message,
+			url: "https://api.anthropic.com/v1/messages",
+			requestBodyValues: {},
+			statusCode,
+			data: { type: "error", error: { type: "invalid_request_error", message } },
+		});
+
+	it.each([
+		"The compiled grammar is too large",
+		"Too many strict tools (22). The maximum number of strict tools supported is 20.",
+		"Schemas contains too many parameters with union types (17 parameters with type arrays or anyOf).",
+		"tools.0.custom.input_schema: 'nullable' is not supported",
+		"tools.1.input_schema.properties.foo: Unknown keyword 'x-order'",
+		"tools.0.custom.input_schema: Extra inputs are not permitted",
+		"Strict tool 'search' uses unsupported keyword 'x-order'",
+		"Invalid JSON Schema: unknown keyword 'nullable'",
+		"Unsupported keyword 'x-order' in input_schema",
+		"For 'object' schema, 'additionalProperties' must be set to false",
+	])("matches strict-tool rejection: %s", (message) => {
+		const error = invalidRequest(message);
+		expect(Failure.strictToolLimitMessage(error)).toBe(message);
+		expect(Failure.isStrictToolLimitError(error)).toBe(true);
+	});
+
+	it.each([
+		"Your credit balance is too low",
+		"prompt is too long: 213462 tokens > 200000 maximum",
+		"temperature is not supported for this model",
+		"tools: Tool names must be unique",
+		"tools.0.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'",
+		"tool_choice: tool_choice type 'any' is not supported with thinking enabled",
+		"Invalid value for 'timeout'",
+	])("does not match unrelated 400 error: %s", (message) => {
+		const error = invalidRequest(message);
+		expect(Failure.strictToolLimitMessage(error)).toBeUndefined();
+		expect(Failure.isStrictToolLimitError(error)).toBe(false);
 	});
 });

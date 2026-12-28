@@ -664,6 +664,61 @@ describe("buildCatalog from recorded sources", () => {
 			expect(model.compat?.supportsPromptCacheOptions, `github-copilot/${model.id}`).toBeUndefined();
 		}
 	});
+
+	it("applies Claude 5.6 metadata across Anthropic, Vertex Anthropic, and GitHub Copilot", () => {
+		const effort = ["low", "medium", "high", "xhigh", "max"];
+		const catalog = buildCatalog({
+			modelsDev: {
+				anthropic: anthropicProvider(
+					["claude-opus-5-6", "claude-sonnet-5-6"].map((id) => claude(id, { toggle: true })),
+				),
+				"google-vertex": modelsDevProvider(
+					"google-vertex",
+					["claude-opus-5-6@default", "claude-sonnet-5-6@default"].map((id) =>
+						claude(id, { sdk: "@ai-sdk/google-vertex/anthropic", baseUrl: VERTEX_ANTHROPIC_URL }),
+					),
+				),
+				"github-copilot": modelsDevProvider(
+					"github-copilot",
+					["claude-opus-5.6", "claude-sonnet-5.6"].map((id) =>
+						claude(id, {
+							baseUrl: "https://api.githubcopilot.com/v1",
+							effort,
+							limit: { context: 400_000, output: 128_000 },
+						}),
+					),
+				),
+			},
+		});
+		const levels = { minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
+		const fullCompat = {
+			forceAdaptiveThinking: true,
+			supportsTemperature: false,
+			supportsMidConvoSystemMessages: true,
+			supportsAdditionalTools: true,
+			supportsMidConvoEffort: true,
+		};
+		for (const id of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+			expect(catalog.anthropic?.[id], id).toMatchObject({ compat: fullCompat, thinkingLevelMap: levels });
+		}
+		for (const id of ["claude-opus-5-6@default", "claude-sonnet-5-6@default"]) {
+			const model = catalog["google-vertex"]?.[id];
+			expect(model, id).toMatchObject({
+				compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+				thinkingLevelMap: levels,
+			});
+			expect(model?.compat?.supportsMidConvoSystemMessages, id).toBeUndefined();
+			expect(model?.compat?.supportsMidConvoEffort, id).toBeUndefined();
+		}
+		for (const id of ["claude-opus-5.6", "claude-sonnet-5.6"]) {
+			expect(catalog["github-copilot"]?.[id], id).toMatchObject({
+				api: { method: "messages" },
+				contextWindow: 1_000_000,
+				compat: fullCompat,
+				thinkingLevelMap: levels,
+			});
+		}
+	});
 });
 
 describe("generateModels refetch", () => {
