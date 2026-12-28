@@ -499,13 +499,13 @@ function isAnthropicMessages(model: Model.Info): boolean {
 }
 
 // The Messages API rejects `temperature` on these.
-const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet|fable|mythos)[-.]5|haiku-5[-.]5/;
+const ANTHROPIC_NO_TEMPERATURE = /opus-4[-.][78]|(opus|sonnet|fable|mythos)[-.]5|haiku[-.]5[-.](?:[5-9]|\d{2,})/;
 // These take system messages inside the conversation, verified live against the Messages API.
 const ANTHROPIC_MID_CONVO_SYSTEM_MESSAGES =
-	/^claude-(?:opus-(?:4[.-]8|5(?:[.-]5)?)|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
+	/^claude-(?:opus-(?:4[.-]8|5(?:[.-](?:[5-9]|\d{2,}))?)|(?:sonnet|haiku)-5[.-](?:[5-9]|\d{2,})|(?:fable|mythos)-5(?:[.-][12])?)(?:-\d{8})?$/;
 // These take effort-only system messages and drop a thinking block bound to another prefix.
 const ANTHROPIC_MID_CONVO_EFFORT =
-	/^claude-(?:opus-5(?:[.-]5)?|(?:sonnet|haiku)-5[.-]5|(?:fable|mythos)-5[.-][12])(?:-\d{8})?$/;
+	/^claude-(?:opus-5(?:[.-](?:[5-9]|\d{2,}))?|(?:sonnet|haiku)-5[.-](?:[5-9]|\d{2,})|(?:fable|mythos)-5[.-][12])(?:-\d{8})?$/;
 
 // Checked live against the Messages API: effort levels each adaptive family
 // accepts, and Sonnet 4.5's window, which is 1M only behind a beta header.
@@ -520,7 +520,7 @@ function applyAnthropicMetadata(model: Model.Info, source: ModelsDevModel | unde
 	if (/opus-4[-.][78]|(opus|sonnet|fable|haiku)-5/.test(id)) {
 		mergeThinkingLevelMap(model, { xhigh: "xhigh", max: "max" });
 	}
-	if (/(opus|sonnet|haiku)-5[-.]5/.test(id)) {
+	if (/(opus|sonnet|haiku)-5[-.](?:[5-9]|\d{2,})/.test(id)) {
 		mergeThinkingLevelMap(model, {
 			minimal: null,
 			low: "low",
@@ -772,7 +772,9 @@ const GITHUB_COPILOT_EXTENDED_CONTEXT = 1_000_000;
 const GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS = new Set([
 	"claude-opus-4.8",
 	"claude-opus-5.5",
+	"claude-opus-5.6",
 	"claude-sonnet-5",
+	"claude-sonnet-5.6",
 	"gpt-5.3-codex",
 	"gpt-6-astra",
 	"gpt-6-luna",
