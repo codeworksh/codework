@@ -162,6 +162,13 @@ export interface RetryPolicy {
 	readonly maxDelayMs: number;
 }
 
+/**
+ * Consecutive host crashes without durable progress before a resumed run ends as `crashloop`.
+ * Positive integer (`>= 1`), or `-1` to disable crashloop termination. Default `5`.
+ */
+export const RestartLimit = Schema.Union([Schema.Literal(-1), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))]);
+export type RestartLimit = typeof RestartLimit.Type;
+
 /** A trusted proxy as written: an IP address, or a CIDR range; none for anything else. */
 export const proxyNetwork = (entry: string): IpNetwork.IpNetwork | undefined =>
 	Result.getOrUndefined(Result.map(IpInterface.fromString(entry.trim()), IpNetwork.fromInterface));
@@ -211,6 +218,7 @@ export const Patch = Schema.Struct({
 	model: Schema.optional(Model),
 	models: Schema.optional(Schema.Array(ModelEntry)),
 	retry: Schema.optional(Retry),
+	restartLimit: Schema.optional(RestartLimit),
 	server: Schema.optional(Server),
 	worktree: Schema.optional(Worktree),
 });
@@ -295,6 +303,8 @@ export interface Info {
 		readonly toolExecution: ToolExecution;
 	};
 	readonly retry: RetryPolicy;
+	/** Consecutive host crashes without durable progress before ending as `crashloop`; `-1` disables. */
+	readonly restartLimit: RestartLimit;
 	readonly mcp: McpSettings;
 	/** From the user settings file alone. */
 	readonly server: {
@@ -324,6 +334,7 @@ export const defaults: Info = {
 		options: { timeoutMs: 3_600_000, idleTimeoutMs: 300_000, maxRetries: 0 },
 	},
 	retry: { maxRetries: 3, baseDelayMs: 2_000, maxDelayMs: 60_000 },
+	restartLimit: 5,
 	mcp: { servers: [], errors: [] },
 	server: { trustedProxy: [], allowInsecureHttp: false },
 	worktree: {

@@ -171,7 +171,7 @@ export const layer = Layer.effectDiscard(
 
 		// The run lifecycle onto the thread row, at each event's own time.
 		yield* events.project(EventList.ExecutionStarted, ({ data }) =>
-			threads.projectRun(data.threadId, data.timestamp, { _tag: "started" }),
+			threads.projectRun(data.threadId, data.timestamp, { _tag: "started", resumed: data.resumed }),
 		);
 		yield* events.project(EventList.ExecutionStopping, ({ data }) =>
 			threads.projectRun(data.threadId, data.timestamp, { _tag: "stopping" }),
@@ -322,6 +322,15 @@ export const layer = Layer.effectDiscard(
 					{ modelTools: { ...(remove.length === 0 ? {} : { remove }), add } },
 					yield* seqOf(event),
 				);
+			}),
+		);
+
+		yield* events.project(EventList.RetryScheduled, (event) =>
+			Effect.gen(function* () {
+				// Entering retry backoff is durable progress: record the next attempt and clear consecutive
+				// crash restarts atomically with the event.
+				yield* threads.setAttempt(event.data.threadId, event.data.attempt + 1);
+				yield* threads.resetRestarts(event.data.threadId);
 			}),
 		);
 

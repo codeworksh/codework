@@ -24,6 +24,16 @@
 			"type": "session.llm.started"
 		},
 		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
 			"type": "session.execution.interrupted",
 			"reason": "crash"
 		},
@@ -32,44 +42,28 @@
 			"resumed": true
 		},
 		{
-			"type": "session.llm.failed",
-			"reason": "aborted",
-			"errorMessage": "The host stopped while the model was answering, on attempt 1",
-			"parts": []
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "aborted",
+				"result": "Tool Execution Interrupted"
+			}
 		},
 		{
-			"type": "session.retry.scheduled",
-			"attempt": 1,
-			"maxRetries": 10,
-			"delayMs": 10,
-			"message": "The host stopped while the model was answering, on attempt 1"
+			"type": "session.turn.ended"
 		},
 		{
 			"type": "session.llm.started"
 		},
 		{
-			"type": "session.execution.interrupted",
-			"reason": "crash"
-		},
-		{
-			"type": "session.execution.started",
-			"resumed": true
-		},
-		{
-			"type": "session.llm.failed",
-			"reason": "aborted",
-			"errorMessage": "The host stopped while the model was answering, on attempt 2",
-			"parts": []
-		},
-		{
-			"type": "session.retry.scheduled",
-			"attempt": 2,
-			"maxRetries": 10,
-			"delayMs": 20,
-			"message": "The host stopped while the model was answering, on attempt 2"
-		},
-		{
-			"type": "session.llm.started"
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
 		},
 		{
 			"type": "session.execution.interrupted",
@@ -80,63 +74,20 @@
 			"resumed": true
 		},
 		{
-			"type": "session.llm.failed",
-			"reason": "aborted",
-			"errorMessage": "The host stopped while the model was answering, on attempt 3",
-			"parts": []
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "aborted",
+				"result": "Tool Execution Interrupted"
+			}
 		},
 		{
-			"type": "session.retry.scheduled",
-			"attempt": 3,
-			"maxRetries": 10,
-			"delayMs": 40,
-			"message": "The host stopped while the model was answering, on attempt 3"
-		},
-		{
-			"type": "session.llm.started"
-		},
-		{
-			"type": "session.execution.interrupted",
-			"reason": "crash"
-		},
-		{
-			"type": "session.execution.started",
-			"resumed": true
-		},
-		{
-			"type": "session.llm.failed",
-			"reason": "aborted",
-			"errorMessage": "The host stopped while the model was answering, on attempt 4",
-			"parts": []
-		},
-		{
-			"type": "session.retry.scheduled",
-			"attempt": 4,
-			"maxRetries": 10,
-			"delayMs": 80,
-			"message": "The host stopped while the model was answering, on attempt 4"
-		},
-		{
-			"type": "session.llm.started"
-		},
-		{
-			"type": "session.execution.interrupted",
-			"reason": "crash"
-		},
-		{
-			"type": "session.execution.started",
-			"resumed": true
-		},
-		{
-			"type": "session.llm.failed",
-			"reason": "aborted",
-			"errorMessage": "The run was interrupted 5 times in a row; it is not resumed again",
-			"parts": []
+			"type": "session.turn.ended"
 		},
 		{
 			"type": "session.run.failed",
 			"reason": "crashloop",
-			"message": "The run was interrupted 5 times in a row; it is not resumed again"
+			"message": "The run was interrupted 2 times in a row; it is not resumed again"
 		},
 		{
 			"type": "session.prompt.admitted",
@@ -183,28 +134,25 @@
 		},
 		{
 			"role": "assistant",
-			"state": "aborted",
-			"parts": []
+			"state": "committed",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "aborted",
+					"result": "Tool Execution Interrupted"
+				}
+			]
 		},
 		{
 			"role": "assistant",
-			"state": "aborted",
-			"parts": []
-		},
-		{
-			"role": "assistant",
-			"state": "aborted",
-			"parts": []
-		},
-		{
-			"role": "assistant",
-			"state": "aborted",
-			"parts": []
-		},
-		{
-			"role": "assistant",
-			"state": "aborted",
-			"parts": []
+			"state": "committed",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "aborted",
+					"result": "Tool Execution Interrupted"
+				}
+			]
 		},
 		{
 			"role": "user",
@@ -227,16 +175,16 @@
 	],
 	"run": {
 		"state": "idle",
-		"stateAt": "30 session.run.failed",
-		"startedAt": "28 session.execution.started",
-		"endedAt": "30 session.run.failed",
+		"stateAt": "18 session.run.failed",
+		"startedAt": "15 session.execution.started",
+		"endedAt": "18 session.run.failed",
 		"outcome": "failed",
 		"error": {
 			"_tag": "runFailed",
 			"reason": "crashloop",
-			"message": "The run was interrupted 5 times in a row; it is not resumed again"
+			"message": "The run was interrupted 2 times in a row; it is not resumed again"
 		},
-		"head": 30
+		"head": 18
 	},
 	"requests": [
 		[
@@ -249,30 +197,42 @@
 			{
 				"role": "user",
 				"text": "Keep crashing."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "Tool Execution Interrupted"
 			}
 		],
 		[
 			{
 				"role": "user",
 				"text": "Keep crashing."
-			}
-		],
-		[
+			},
 			{
-				"role": "user",
-				"text": "Keep crashing."
-			}
-		],
-		[
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
 			{
-				"role": "user",
-				"text": "Keep crashing."
-			}
-		],
-		[
+				"role": "tool",
+				"text": "Tool Execution Interrupted"
+			},
 			{
-				"role": "user",
-				"text": "Keep crashing."
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "Tool Execution Interrupted"
 			},
 			{
 				"role": "user",

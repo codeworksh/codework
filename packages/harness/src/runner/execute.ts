@@ -19,6 +19,7 @@ import * as Runner from "./run.ts";
 import * as SessionFailure from "../session/failure.ts";
 import * as SessionSchema from "../session/schema.ts";
 import * as Session from "../session/session.ts";
+import * as Settings from "../settings/settings.ts";
 import * as Mcp from "../mcp/mcp.ts";
 import * as McpStore from "../mcp/store.ts";
 import * as ThreadSchema from "../thread/schema.ts";
@@ -30,6 +31,7 @@ export const layer = Layer.effect(
 	RunnerExecution.Service,
 	Effect.gen(function* () {
 		const sessions = yield* Session.Service;
+		const settings = yield* Settings.Service;
 		const threads = yield* Thread.Service;
 		const mcpStore = yield* McpStore.Service;
 		const sandbox = yield* SandboxController.Controller;
@@ -59,6 +61,7 @@ export const layer = Layer.effect(
 		// cached: the events are durable, and one for a session deleted since would recreate its log.
 		const isThreadNotFound = Schema.is(Thread.ThreadNotFoundError);
 		const isRunStopping = Schema.is(Thread.RunStoppingError);
+		const isRunStale = Schema.is(Thread.RunStaleError);
 		const sessionOf = (threadId: ThreadId) =>
 			threads.get(threadId).pipe(Effect.map(Option.map((thread) => SessionSchema.ID.make(thread.sessionId))));
 		const publishLifecycle = (
@@ -74,8 +77,10 @@ export const layer = Layer.effect(
 				if (Option.isNone(sessionId)) return false;
 				return yield* publish({ sessionId: sessionId.value, threadId, timestamp: yield* DateTime.now }).pipe(
 					Effect.as(true),
-					// Deleted between the read and the commit: the projector rolled the event back.
-					Effect.catchDefect((defect) => (isThreadNotFound(defect) ? Effect.succeed(false) : Effect.die(defect))),
+					// Deleted, or a resumed run lost the race to a user stop / another start: projector rolled back.
+					Effect.catchDefect((defect) =>
+						isThreadNotFound(defect) || isRunStale(defect) ? Effect.succeed(false) : Effect.die(defect),
+					),
 				);
 			});
 
@@ -154,15 +159,14 @@ export const layer = Layer.effect(
 				thread.value.runError,
 				(error) => error._tag === "interrupted" && error.reason === "shutdown",
 			);
-			// Counted before resuming, so a crash inside the resumed run is counted too. None: a stop since
-			// the read ended the run, and stands.
-			const restarts =
-				cut && thread.value.runState === "idle" ? yield* threads.claimRestart(threadId) : Option.none();
-			const recovered = Option.isSome(restarts);
+			// The crash count was already incremented atomically when the sweep ended the open run.
+			const recovered = cut && thread.value.runState === "idle";
+			const restarts = thread.value.restarts;
 			// The doorbell is only a hint: an unforced drain runs only for a prompt woken past the head.
 			if (!recovered && !force && !(yield* threads.runnable(threadId))) return;
-			// Whole or not at all: a stop lands either before the run opened or on an open run. A run that
-			// cannot be opened does not run.
+			// Whole or not at all: a stop lands either before the run opened or on an open run. For a
+			// resumed run, the projector verifies atomically that the cut-off run still stands (no user
+			// stop landed since the read above). A run that cannot be opened does not run.
 			const started = yield* Effect.uninterruptible(
 				publishLifecycle(threadId, (base) =>
 					events.publish(EventList.ExecutionStarted, { ...base, resumed: recovered }),
@@ -184,13 +188,22 @@ export const layer = Layer.effect(
 				);
 			const ending = <E, R>(run: Effect.Effect<Runner.Outcome, E, R>) =>
 				Effect.uninterruptibleMask((restore) => restore(run).pipe(Effect.flatMap(close)));
-			if (recovered && restarts.value >= RunnerExecution.RESTART_LIMIT) {
-				return yield* ending(
-					runner.abandon({
-						threadId,
-						message: `The run was interrupted ${restarts.value} times in a row; it is not resumed again`,
-					}),
+			if (recovered) {
+				const session = yield* sessions.get(sessionId);
+				const hostDir = Option.getOrUndefined(Option.flatMap(session, (row) => row.hostDir));
+				const limit = yield* settings.load(hostDir).pipe(
+					Effect.map((loaded) => loaded.restartLimit),
+					// A broken settings file must not disable crashloop protection.
+					Effect.orElseSucceed(() => RunnerExecution.RESTART_LIMIT),
 				);
+				if (limit !== -1 && restarts >= limit) {
+					return yield* ending(
+						runner.abandon({
+							threadId,
+							message: `The run was interrupted ${restarts} times in a row; it is not resumed again`,
+						}),
+					);
+				}
 			}
 			// The thread's placement, else the session's space and directory. A placement names its
 			// space in a document no FK guards, so a space gone since is typed: `relink --thread`

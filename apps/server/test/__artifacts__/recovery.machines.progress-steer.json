@@ -1,0 +1,122 @@
+{
+	"log": [
+		"session.prompt.admitted steer \"gate\"",
+		"session.execution.started resumed=false",
+		"session.prompt.promoted steer \"gate\"",
+		"session.llm.started",
+		"session.prompt.admitted steer \"steer while streaming\"",
+		"session.execution.interrupted crash",
+		"session.execution.started resumed=true",
+		"session.llm.failed",
+		"session.llm.started",
+		"session.execution.interrupted crash",
+		"session.execution.started resumed=true",
+		"session.llm.failed",
+		"session.llm.started",
+		"session.prompt.promoted steer \"steer while streaming\"",
+		"session.llm.started",
+		"session.execution.succeeded"
+	],
+	"steps": [
+		{
+			"step": "attempt 1 in flight",
+			"attempt": 1,
+			"head": null,
+			"restarts": 0,
+			"runState": "running",
+			"outcome": null,
+			"error": null,
+			"prompts": [
+				{
+					"text": "gate",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"gate\"",
+					"promoted": "session.prompt.promoted steer \"gate\"",
+					"runnable": false
+				},
+				{
+					"text": "steer while streaming",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"steer while streaming\"",
+					"promoted": null,
+					"runnable": true
+				}
+			]
+		},
+		{
+			"step": "attempt 2 in flight",
+			"attempt": 2,
+			"head": null,
+			"restarts": 0,
+			"runState": "running",
+			"outcome": null,
+			"error": null,
+			"prompts": [
+				{
+					"text": "gate",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"gate\"",
+					"promoted": "session.prompt.promoted steer \"gate\"",
+					"runnable": false
+				},
+				{
+					"text": "steer while streaming",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"steer while streaming\"",
+					"promoted": null,
+					"runnable": true
+				}
+			]
+		},
+		{
+			"step": "attempt 3 in flight",
+			"attempt": 3,
+			"head": null,
+			"restarts": 0,
+			"runState": "running",
+			"outcome": null,
+			"error": null,
+			"prompts": [
+				{
+					"text": "gate",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"gate\"",
+					"promoted": "session.prompt.promoted steer \"gate\"",
+					"runnable": false
+				},
+				{
+					"text": "steer while streaming",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"steer while streaming\"",
+					"promoted": null,
+					"runnable": true
+				}
+			]
+		},
+		{
+			"step": "finished",
+			"attempt": null,
+			"head": null,
+			"restarts": 0,
+			"runState": "idle",
+			"outcome": "succeeded",
+			"error": null,
+			"prompts": [
+				{
+					"text": "gate",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"gate\"",
+					"promoted": "session.prompt.promoted steer \"gate\"",
+					"runnable": false
+				},
+				{
+					"text": "steer while streaming",
+					"delivery": "steer",
+					"tail": "session.prompt.admitted steer \"steer while streaming\"",
+					"promoted": "session.prompt.promoted steer \"steer while streaming\"",
+					"runnable": false
+				}
+			]
+		}
+	]
+}

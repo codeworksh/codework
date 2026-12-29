@@ -1,29 +1,18 @@
 {
 	"log": [
-		"session.prompt.admitted steer \"hold\"",
+		"session.prompt.admitted steer \"bash-loop sleep 20\"",
 		"session.execution.started resumed=false",
-		"session.prompt.promoted steer \"hold\"",
+		"session.prompt.promoted steer \"bash-loop sleep 20\"",
 		"session.llm.started",
 		"session.prompt.admitted followUp \"parked by the loop\"",
 		"session.execution.interrupted crash",
 		"session.execution.started resumed=true",
-		"session.llm.failed",
 		"session.llm.started",
 		"session.execution.interrupted crash",
 		"session.execution.started resumed=true",
-		"session.llm.failed",
 		"session.llm.started",
 		"session.execution.interrupted crash",
 		"session.execution.started resumed=true",
-		"session.llm.failed",
-		"session.llm.started",
-		"session.execution.interrupted crash",
-		"session.execution.started resumed=true",
-		"session.llm.failed",
-		"session.llm.started",
-		"session.execution.interrupted crash",
-		"session.execution.started resumed=true",
-		"session.llm.failed",
 		"session.run.failed crashloop",
 		"session.prompt.admitted steer \"next\"",
 		"session.execution.started resumed=false",
@@ -42,14 +31,14 @@
 			"error": {
 				"_tag": "runFailed",
 				"reason": "crashloop",
-				"message": "The run was interrupted 5 times in a row; it is not resumed again"
+				"message": "The run was interrupted 3 times in a row; it is not resumed again"
 			},
 			"prompts": [
 				{
-					"text": "hold",
+					"text": "bash-loop sleep 20",
 					"delivery": "steer",
-					"tail": "session.prompt.admitted steer \"hold\"",
-					"promoted": "session.prompt.promoted steer \"hold\"",
+					"tail": "session.prompt.admitted steer \"bash-loop sleep 20\"",
+					"promoted": "session.prompt.promoted steer \"bash-loop sleep 20\"",
 					"runnable": false
 				},
 				{
@@ -70,14 +59,14 @@
 			"error": {
 				"_tag": "runFailed",
 				"reason": "crashloop",
-				"message": "The run was interrupted 5 times in a row; it is not resumed again"
+				"message": "The run was interrupted 3 times in a row; it is not resumed again"
 			},
 			"prompts": [
 				{
-					"text": "hold",
+					"text": "bash-loop sleep 20",
 					"delivery": "steer",
-					"tail": "session.prompt.admitted steer \"hold\"",
-					"promoted": "session.prompt.promoted steer \"hold\"",
+					"tail": "session.prompt.admitted steer \"bash-loop sleep 20\"",
+					"promoted": "session.prompt.promoted steer \"bash-loop sleep 20\"",
 					"runnable": false
 				},
 				{
@@ -98,10 +87,10 @@
 			"error": null,
 			"prompts": [
 				{
-					"text": "hold",
+					"text": "bash-loop sleep 20",
 					"delivery": "steer",
-					"tail": "session.prompt.admitted steer \"hold\"",
-					"promoted": "session.prompt.promoted steer \"hold\"",
+					"tail": "session.prompt.admitted steer \"bash-loop sleep 20\"",
+					"promoted": "session.prompt.promoted steer \"bash-loop sleep 20\"",
 					"runnable": false
 				},
 				{

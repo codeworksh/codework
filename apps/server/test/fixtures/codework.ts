@@ -74,12 +74,15 @@ const promptOf = (input: LLM.Input) => {
 	return user?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
 };
 
-/** The `bash <command>` a prompt asks for, unless its call was already made. */
+/** The `bash <command>` a prompt asks for, unless its call was already made; `bash-loop <command>` repeats every turn. */
 const bashOf = (input: LLM.Input) => {
+	const text = promptOf(input);
+	const loop = /^bash-loop (.+)$/s.exec(text)?.[1];
+	if (loop !== undefined) return loop;
 	const messages = input.context.messages;
 	const last = messages.findLastIndex((message) => message.role === "user");
 	if (messages.slice(last + 1).some((message) => message.role === "assistant")) return undefined;
-	return /^bash (.+)$/s.exec(promptOf(input))?.[1];
+	return /^bash (.+)$/s.exec(text)?.[1];
 };
 
 // With `CODEWORK_FIXTURE_NOW=1` a reply took the last 1.5 s of real time, so usage lands in today's
@@ -101,7 +104,7 @@ const scripted: LLM.Open = (input, signal) =>
 		const messageId = `assistant_${process.pid}_${index}`;
 		const text = promptOf(input);
 		const command = bashOf(input);
-		if (command !== undefined || text.startsWith("bash ")) {
+		if (command !== undefined || text.startsWith("bash ") || text.startsWith("bash-loop ")) {
 			const reply =
 				command === undefined
 					? assistant(input, index, { messageId, parts: [{ type: "text", text: "done" }] })
