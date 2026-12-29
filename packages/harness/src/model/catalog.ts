@@ -13,6 +13,7 @@ import { downloadCatalog } from "@codeworksh/aikit/modelgen";
 import {
 	filterGitHubCopilotModels,
 	getGitHubCopilotApiKey,
+	gitHubCopilotBaseUrl,
 	JsonGitHubCopilotAuthStorage,
 } from "@codeworksh/aikit/oauth/github/copilot";
 import { getOpenAICodexApiKey, JsonOpenAICodexAuthStorage } from "@codeworksh/aikit/oauth/openai/codex";
@@ -210,7 +211,11 @@ export const oauthCredentials = async (
 		// The plan-specific host belongs to the account the login was issued for,
 		// so it only travels with that credential -- an environment token may be a
 		// different account entirely, and routing it to this host would 401.
-		const apiEndpoint = apiKey === stored?.access ? stored.apiEndpoint : undefined;
+		const apiEndpoint =
+			apiKey === stored?.access
+				? (stored.apiEndpoint ??
+					(stored.enterpriseUrl ? gitHubCopilotBaseUrl({ enterpriseUrl: stored.enterpriseUrl }) : undefined))
+				: undefined;
 		return { apiKey, ...(apiEndpoint === undefined ? {} : { baseURL: apiEndpoint }) };
 	}
 
@@ -403,11 +408,11 @@ const oauthProtocols: ReadonlySet<string> = new Set(["openai-codex", "github-cop
  * credentialed one way. `hostDir` selects the project whose settings entries apply; without it,
  * only the user's.
  *
- * `apiKey`: the provider's `key` or `env` names are set in the host environment (they include the
- * OAuth providers' env tokens). `oauth`: a login is stored in the {@link Credentials} file; a
- * Copilot login keeps only the models its account can reach. `none`:
- * the provider names no key and isn't an OAuth provider. A provider with a key and a login reports
- * `apiKey`, the one a model call uses first.
+ * `oauth`: a login is stored in the {@link Credentials} file; a Copilot login keeps only the models
+ * its account can reach. `apiKey`: the provider's `key` or `env` names are set in the host
+ * environment (they include the OAuth providers' env tokens). `none`: the provider names no key and
+ * isn't an OAuth provider. A provider with a stored login and an ambient env key reports `oauth`,
+ * the one a model call uses first.
  *
  * Presence, not validity: nothing is sent over the network, so a revoked key still counts. A
  * client showing a model picker should still add the session's current model.
@@ -453,13 +458,12 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 		}
 		const keyless =
 			first.provider.key === undefined && first.provider.env.length === 0 && !oauthProtocols.has(first.protocol);
-		const login =
-			getEnvApiKey(first.provider) === undefined ? yield* storedLogin(first.protocol, authFile) : undefined;
+		const login = yield* storedLogin(first.protocol, authFile);
 		const credential: Credential | undefined =
-			getEnvApiKey(first.provider) !== undefined
-				? "apiKey"
-				: login !== undefined
-					? "oauth"
+			login !== undefined
+				? "oauth"
+				: getEnvApiKey(first.provider) !== undefined
+					? "apiKey"
 					: keyless
 						? "none"
 						: undefined;

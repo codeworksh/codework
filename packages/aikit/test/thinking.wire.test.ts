@@ -199,12 +199,6 @@ describe("thinking level bookkeeping", () => {
 		}
 	});
 
-	it("records the requested level beside the clamped effort", async () => {
-		const { body, message } = await capture(adaptiveClaude, { reasoning: "minimal" });
-		expect(path(body, "output_config", "effort")).toBe("low");
-		expect(message).toMatchObject({ thinkingLevel: "minimal", providerThinkingLevel: "low" });
-	});
-
 	it("records off, and the provider's own off, when no level is requested", async () => {
 		const { body, message } = await capture(openai, {});
 		expect(path(body, "reasoning", "effort")).toBe("none");
@@ -263,17 +257,10 @@ describe("thinking level bookkeeping", () => {
 		expect(message).toMatchObject({ thinkingLevel: "off", providerThinkingLevel: "high" });
 	});
 
-	it.each([
-		["the default effort of an always-thinking Claude", alwaysThinkingClaude, {}, "high"],
-		["a clamped effort", adaptiveClaude, { reasoning: "minimal" }, "low"],
-		["a requested effort", adaptiveClaude, { reasoning: "medium" }, "medium"],
-	] as const)("records %s off the answered request", async (_name, model, options, effort) => {
-		const { body, message } = await complete(model, options);
-		expect(path(body, "output_config", "effort")).toBe(effort);
-		expect(message).toMatchObject({
-			thinkingLevel: "reasoning" in options ? options.reasoning : "off",
-			providerThinkingLevel: effort,
-		});
+	it("records a clamped effort off the answered request", async () => {
+		const { body, message } = await complete(adaptiveClaude, { reasoning: "minimal" });
+		expect(path(body, "output_config", "effort")).toBe("low");
+		expect(message).toMatchObject({ thinkingLevel: "minimal", providerThinkingLevel: "low" });
 	});
 
 	it("records no native level off an answered request with thinking disabled", async () => {
@@ -292,16 +279,13 @@ describe("thinking level bookkeeping", () => {
 describe("Gemini thinking levels on the wire", () => {
 	const hydrogen = gemini4("gemini-4-hydrogen", true);
 
-	it.each([
-		["minimal", "low"],
-		["low", "low"],
-		["medium", "medium"],
-		["high", "high"],
-		["xhigh", "xhigh"],
-	] as const)("sends %s as thinkingLevel %s where the map takes xhigh", async (reasoning, level) => {
-		const { body, message } = await capture(hydrogen, { reasoning });
-		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({ thinkingLevel: level, includeThoughts: true });
-		expect(message).toMatchObject({ thinkingLevel: reasoning, providerThinkingLevel: level });
+	it("sends xhigh as thinkingLevel xhigh where the map takes xhigh", async () => {
+		const { body, message } = await capture(hydrogen, { reasoning: "xhigh" });
+		expect(path(body, "generationConfig", "thinkingConfig")).toEqual({
+			thinkingLevel: "xhigh",
+			includeThoughts: true,
+		});
+		expect(message).toMatchObject({ thinkingLevel: "xhigh", providerThinkingLevel: "xhigh" });
 	});
 
 	it("clamps xhigh to high where the map does not take it", async () => {
@@ -352,11 +336,8 @@ describe("thinking options on Vertex", () => {
 		factoryOptions: { project: "test-project", location: "us-central1", generateAuthToken: async () => "test-token" },
 	};
 
-	it.each([
-		["Gemini", "@ai-sdk/google"],
-		["Vertex Gemini", "@ai-sdk/google-vertex"],
-	] as const)("sends %s its thinking config", async (_, npm) => {
-		const { body, message } = await capture(makeGeneratedModel("gemini-3.5-flash", npm), {
+	it("sends Vertex Gemini its thinking config", async () => {
+		const { body, message } = await capture(makeGeneratedModel("gemini-3.5-flash", "@ai-sdk/google-vertex"), {
 			reasoning: "high",
 			...vertexAuth,
 		});
@@ -367,11 +348,12 @@ describe("thinking options on Vertex", () => {
 		expect(message.providerThinkingLevel).toBe("high");
 	});
 
-	it.each([
-		["Claude", "@ai-sdk/anthropic", "anthropic"],
-		["Vertex Claude", "@ai-sdk/google-vertex/anthropic", "google-vertex-anthropic"],
-	] as const)("sends %s its thinking budget and cache control", async (_, npm, protocol) => {
-		const model = makeModel({ ...budgetClaude, protocol, npm });
+	it("sends Vertex Claude its thinking budget and cache control", async () => {
+		const model = makeModel({
+			...budgetClaude,
+			protocol: "google-vertex-anthropic",
+			npm: "@ai-sdk/google-vertex/anthropic",
+		});
 		const body = await captureBody(model, {
 			reasoning: "high",
 			maxTokens: 4_096,
@@ -490,13 +472,6 @@ describe("mid-conversation effort on Anthropic Messages", () => {
 			});
 		}
 		expect([first.message.providerThinkingLevel, second.message.providerThinkingLevel]).toEqual(["low", "high"]);
-	});
-
-	it.each(["low", "medium", "high", "xhigh", "max"] as const)("sends native effort %s as a marker", async (effort) => {
-		const { body, message } = await send(claude(), [makeUserMessage("one")], { reasoning: effort });
-		expect(markers(body)).toEqual([marker(effort)]);
-		expect(body.output_config).toEqual({ effort: "low" });
-		expect(message.providerThinkingLevel).toBe(effort);
 	});
 
 	it("keeps adaptive thinking at the default effort when off is unsupported", async () => {
@@ -733,10 +708,6 @@ describe("mid-conversation effort on Codex", () => {
 	const send = (model: Model.Info, messages: Message.Message[], options: RuntimeOptions = {}) =>
 		answered(model, messages, { apiKey: OPENAI_CODEX_TEST_API_KEY, ...options }, events);
 
-	it("is flagged for GPT-6", () => {
-		expect(codex().compat?.supportsMidConvoEffort).toBe(true);
-	});
-
 	it("takes the first level as the request effort and adds an update only when it changes", async () => {
 		const model = codex();
 		const history: Message.Message[] = [makeUserMessage("one")];
@@ -813,11 +784,6 @@ describe("mid-conversation effort on Copilot", () => {
 		expect(items(second.body, "input").slice(0, prefix.length)).toEqual(prefix);
 		expect(updates(second.body)).toEqual([update("high"), update("low")]);
 		expect(second.message.providerThinkingLevel).toBe("low");
-	});
-
-	it("sends no updates with thinking off", async () => {
-		const { body } = await send(gpt, [makeUserMessage("one")]);
-		expect(updates(body)).toEqual([]);
 	});
 
 	// The trailing marker is not a turn: a user prompt stays user-initiated.

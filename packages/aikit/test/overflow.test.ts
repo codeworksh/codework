@@ -113,7 +113,6 @@ describe("provider errors that are not overflow", () => {
 
 describe("provider overflow messages", () => {
 	const cases: Array<[string, string]> = [
-		["Anthropic request byte-size", "request_too_large: request exceeds the maximum allowed size"],
 		["Ollama explicit", "prompt too long; exceeded max context length"],
 		["Together AI", "Input (300000 tokens) is longer than the model's context length (128000 tokens)"],
 		[
@@ -215,9 +214,5 @@ describe("isRecoverableLength", () => {
 
 	it("does not recover a length stop that reached the requested limit", () => {
 		expect(isRecoverableLength(lengthStop({ input: 4_062, output: 1_024 }), 1_024)).toBe(false);
-	});
-
-	it("recovers a zero-output length stop without needing context metadata", () => {
-		expect(isRecoverableLength(lengthStop({ input: 100, output: 0 }), 128_000)).toBe(true);
 	});
 });

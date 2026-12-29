@@ -16,15 +16,20 @@ export function mergeHeaders(
 	return merged;
 }
 
-/** The provider's API key from the environment, checking its `key` then each `env` name. */
-export function getEnvApiKey(provider: ApiKeyProvider): string | undefined {
+/** The provider's API key and env var name from the environment, checking its `key` then each `env` name. */
+export function getEnvApiKeyMatch(provider: ApiKeyProvider): { name: string; value: string } | undefined {
 	if (typeof process === "undefined") return;
 
 	const candidates = [provider.key, ...(provider.env ?? [])].filter((name): name is string => Boolean(name));
 	for (const name of candidates) {
 		const value = process.env[name];
-		if (value) return value;
+		if (value) return { name, value };
 	}
+}
+
+/** The provider's API key from the environment, checking its `key` then each `env` name. */
+export function getEnvApiKey(provider: ApiKeyProvider): string | undefined {
+	return getEnvApiKeyMatch(provider)?.value;
 }
 
 export function formatThrownError(error: unknown): string {

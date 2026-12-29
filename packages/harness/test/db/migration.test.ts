@@ -30,13 +30,20 @@ const tempDir = (prefix: string) => {
 const extractFail = <E>(exit: Exit.Exit<unknown, E>): E | undefined =>
 	Exit.isFailure(exit) && exit.cause.reasons[0]?._tag === "Fail" ? exit.cause.reasons[0].error : undefined;
 
+const currentManifest = Migrations.resolveManifest(Migrations.migrations);
+const currentHead = currentManifest.at(-1)![0];
+const next1 = currentHead + 1;
+const next2 = currentHead + 2;
+const currentRecorded = currentManifest.map(([id, name]) => ({ id, name }));
+const currentSqliteRows = currentManifest.map(([id, name]) => ({ migration_id: id, name }));
+
 describe("Database migrations and backups", () => {
 	it("sets incremental auto_vacuum and WAL on fresh DBs, snapshots before upgrades, and reports progress", async () => {
 		const dir = tempDir("upgrade");
 		const dbPath = path.join(dir, "codework.db");
 		const backupRoot = Backup.defaultBackupRoot(dbPath);
 
-		// 1. Fresh DB at 1_init
+		// 1. Fresh DB at current head
 		await Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			const vacuum = yield* sql<{ readonly autoVacuum: number }>`PRAGMA auto_vacuum`;
@@ -50,15 +57,15 @@ describe("Database migrations and backups", () => {
 			`;
 		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
 
-		// 2. Multi-step upgrade 1 -> 2 -> 3
+		// 2. Multi-step upgrade currentHead -> next1 -> next2
 		const events: Array<MigrationProgress> = [];
 		const upgraded: MigrationRecord = {
 			...Migrations.migrations,
-			"2_add_project_note": Effect.gen(function* () {
+			[`${next1}_add_project_note`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE project ADD COLUMN note TEXT`;
 			}),
-			"3_add_project_note_idx": Effect.gen(function* () {
+			[`${next2}_add_project_note_idx`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`CREATE INDEX project_note_idx ON project (note)`;
 			}),
@@ -72,9 +79,9 @@ describe("Database migrations and backups", () => {
 			expect(rows).toEqual([{ id: "prj_1", note: null }]);
 			const recorded = yield* Migrations.readRecorded();
 			expect(recorded).toEqual([
-				{ id: 1, name: "init" },
-				{ id: 2, name: "add_project_note" },
-				{ id: 3, name: "add_project_note_idx" },
+				...currentRecorded,
+				{ id: next1, name: "add_project_note" },
+				{ id: next2, name: "add_project_note_idx" },
 			]);
 		}).pipe(
 			Effect.provide(
@@ -90,13 +97,13 @@ describe("Database migrations and backups", () => {
 		);
 
 		expect(events).toEqual([
-			{ current: 1, total: 2, id: 2, name: "add_project_note" },
-			{ current: 2, total: 2, id: 3, name: "add_project_note_idx" },
+			{ current: 1, total: 2, id: next1, name: "add_project_note" },
+			{ current: 2, total: 2, id: next2, name: "add_project_note_idx" },
 		]);
 		expect(backupRoot).toBe(`${dbPath}.backups`);
 		const snapshots = readdirSync(backupRoot);
 		expect(snapshots).toHaveLength(1);
-		expect(snapshots[0]).toMatch(/^1-to-3-\d+$/);
+		expect(snapshots[0]).toMatch(new RegExp(`^${currentHead}-to-${next2}-\\d+$`));
 		expect(existsSync(path.join(backupRoot, snapshots[0]!, "database"))).toBe(true);
 	});
 
@@ -116,11 +123,11 @@ describe("Database migrations and backups", () => {
 
 		const failing: MigrationRecord = {
 			...Migrations.migrations,
-			"2_partial_ok": Effect.gen(function* () {
+			[`${next1}_partial_ok`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE project ADD COLUMN temp_col TEXT`;
 			}),
-			"3_boom": Effect.gen(function* () {
+			[`${next2}_boom`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`SELECT * FROM nonexistent_table_boom`;
 			}),
@@ -135,10 +142,10 @@ describe("Database migrations and backups", () => {
 		expect(firstErr?.code).toBe("migration-failed");
 		expect(firstErr?.message).toContain("nonexistent_table_boom");
 		expect(firstErr?.backupPath).toMatch(
-			new RegExp(`^${backupRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/1-to-3-\\d+$`),
+			new RegExp(`^${backupRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/${currentHead}-to-${next2}-\\d+$`),
 		);
 
-		// Write newer user data at head=1 after the first failed upgrade.
+		// Write newer user data at currentHead after the first failed upgrade.
 		await Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			const rev = (yield* sql<{ readonly rev: number }>`UPDATE store SET rev = rev + 1 RETURNING rev`)[0]!.rev;
@@ -148,7 +155,7 @@ describe("Database migrations and backups", () => {
 			`;
 		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
 
-		// Retry the same failing 1 -> 3 upgrade: must take a fresh snapshot, never reusing the stale one.
+		// Retry the same failing upgrade: must take a fresh snapshot, never reusing the stale one.
 		const secondExit = await Effect.scoped(Layer.build(Database.layer(dbPath, { migrations: failing }))).pipe(
 			Effect.exit,
 			Effect.runPromise,
@@ -158,13 +165,13 @@ describe("Database migrations and backups", () => {
 		expect(secondErr?.backupPath).toBeDefined();
 		expect(secondErr?.backupPath).not.toBe(firstErr?.backupPath);
 
-		// Verify DB rolled back to clean 1_init with BOTH prj_keep and prj_after_rollback intact and no temp_col.
+		// Verify DB rolled back to clean currentHead with BOTH prj_keep and prj_after_rollback intact and no temp_col.
 		const checkDb = new DatabaseSync(dbPath, { readOnly: true });
 		try {
 			expect(checkDb.prepare("PRAGMA quick_check").get()).toEqual({ quick_check: "ok" });
-			expect(checkDb.prepare("SELECT migration_id, name FROM effect_sql_migrations").all()).toEqual([
-				{ migration_id: 1, name: "init" },
-			]);
+			expect(
+				checkDb.prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id").all(),
+			).toEqual(currentSqliteRows);
 			expect(checkDb.prepare("SELECT id, name FROM project ORDER BY id").all()).toEqual([
 				{ id: "prj_after_rollback", name: "written-later" },
 				{ id: "prj_keep", name: "keep-me" },
@@ -223,13 +230,13 @@ describe("Database migrations and backups", () => {
 
 		const failing: MigrationRecord = {
 			...Migrations.migrations,
-			"2_partial": Effect.gen(function* () {
+			[`${next1}_partial`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE project ADD COLUMN bad_col TEXT`;
 				// Plant a stray -journal file during migration that restore must clean up.
 				writeFileSync(`${targetPath}-journal`, "stray journal");
 			}),
-			"3_fail": Effect.gen(function* () {
+			[`${next2}_fail`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`SELECT * FROM missing_table_wal`;
 			}),
@@ -249,15 +256,15 @@ describe("Database migrations and backups", () => {
 			expect(rows).toEqual([{ id: "prj_wal" }]);
 		}).pipe(Effect.provide(Database.layer(targetPath)), Effect.runPromise);
 
-		// Interrupting mid-migration after step 2 commits must roll back to head=1 (not strand at step 2).
+		// Interrupting mid-migration after step next1 commits must roll back to currentHead (not strand at next1).
 		let enteredStep3 = false;
 		const interruptible: MigrationRecord = {
 			...Migrations.migrations,
-			"2_committed_before_interrupt": Effect.gen(function* () {
+			[`${next1}_committed_before_interrupt`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE project ADD COLUMN stranded_col TEXT`;
 			}),
-			"3_wait": Effect.suspend(() => {
+			[`${next2}_wait`]: Effect.suspend(() => {
 				enteredStep3 = true;
 				return Effect.never as Migrations.MigrationEffect;
 			}),
@@ -277,9 +284,9 @@ describe("Database migrations and backups", () => {
 		expect(Exit.isFailure(interrupted)).toBe(true);
 		const afterInterrupt = new DatabaseSync(targetPath, { readOnly: true });
 		try {
-			expect(afterInterrupt.prepare("SELECT migration_id, name FROM effect_sql_migrations").all()).toEqual([
-				{ migration_id: 1, name: "init" },
-			]);
+			expect(
+				afterInterrupt.prepare("SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id").all(),
+			).toEqual(currentSqliteRows);
 			const cols = afterInterrupt.prepare("PRAGMA table_info(project)").all() as Array<{ readonly name: string }>;
 			expect(cols.some((col) => col.name === "stranded_col")).toBe(false);
 		} finally {
@@ -290,13 +297,16 @@ describe("Database migrations and backups", () => {
 	it("blocks boot with typed BootError on newer DB, divergent/pre-reset/gap history, corrupt files, and unavailable paths", async () => {
 		const dir = tempDir("guards");
 
-		// 1. Newer DB (valid prefix 1_init + migration_id > HEAD)
+		// 1. Newer DB (valid prefix through HEAD + migration_id > HEAD)
 		const newerPath = path.join(dir, "newer.db");
 		const newerDb = new DatabaseSync(newerPath);
 		newerDb.exec(
 			"CREATE TABLE effect_sql_migrations (migration_id integer primary key not null, created_at datetime not null default current_timestamp, name varchar(255) not null)",
 		);
-		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (1, 'init'), (99, 'future')");
+		for (const [id, name] of currentManifest) {
+			newerDb.prepare("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (?, ?)").run(id, name);
+		}
+		newerDb.exec("INSERT INTO effect_sql_migrations (migration_id, name) VALUES (99, 'future')");
 		newerDb.close();
 
 		expect(
@@ -422,17 +432,14 @@ describe("Database migrations and backups", () => {
 		const beforeCwd = readdirSync(process.cwd()).toSorted();
 		const memMigrations: MigrationRecord = {
 			...Migrations.migrations,
-			"2_mem_col": Effect.gen(function* () {
+			[`${next1}_mem_col`]: Effect.gen(function* () {
 				const sql = yield* SqlClient.SqlClient;
 				yield* sql`ALTER TABLE project ADD COLUMN mem_col TEXT`;
 			}),
 		};
 		await Effect.gen(function* () {
 			const recorded = yield* Migrations.readRecorded();
-			expect(recorded).toEqual([
-				{ id: 1, name: "init" },
-				{ id: 2, name: "mem_col" },
-			]);
+			expect(recorded).toEqual([...currentRecorded, { id: next1, name: "mem_col" }]);
 		}).pipe(Effect.provide(Database.layer(":memory:", { migrations: memMigrations })), Effect.runPromise);
 
 		const memFailExit = await Effect.scoped(
@@ -440,7 +447,7 @@ describe("Database migrations and backups", () => {
 				Database.layer(":memory:", {
 					migrations: {
 						...Migrations.migrations,
-						"2_fail": Effect.gen(function* () {
+						[`${next1}_fail`]: Effect.gen(function* () {
 							const sql = yield* SqlClient.SqlClient;
 							yield* sql`SELECT * FROM missing_mem_table`;
 						}),
@@ -507,5 +514,54 @@ describe("Database migrations and backups", () => {
 		expect(Exit.isFailure(dirExit)).toBe(true);
 		const dotDotExit = await Backup.cleanupStore(path.join(dir, "..")).pipe(Effect.exit, Effect.runPromise);
 		expect(Exit.isFailure(dotDotExit)).toBe(true);
+	});
+
+	it("upgrades a 1_init database with existing rows to 2_document_thread_indexes", async () => {
+		const dir = tempDir("v1-to-v2");
+		const dbPath = path.join(dir, "codework.db");
+		const v1Only: MigrationRecord = { "1_init": Migrations.migrations["1_init"]! };
+
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const rev = (yield* sql<{ readonly rev: number }>`UPDATE store SET rev = rev + 1 RETURNING rev`)[0]!.rev;
+			yield* sql`
+				INSERT INTO project (id, name, status, created_at, updated_at, rev)
+				VALUES ('prj_1', 'demo', 'active', 1000, 1000, ${rev})
+			`;
+			yield* sql`
+				INSERT INTO space (id, project_id, location, kind, env, status, created_at, updated_at, rev)
+				VALUES ('spc_1', 'prj_1', '/tmp/demo', 'primary', NULL, 'active', 1000, 1000, ${rev})
+			`;
+			yield* sql`
+				INSERT INTO session (id, space_id, slug, directory, created_at, updated_at, rev)
+				VALUES ('ses_1', 'spc_1', 'demo-1', '/tmp/demo', 1000, 1000, ${rev})
+			`;
+			yield* sql`
+				INSERT INTO thread (id, session_id, origin_kind, created_seq, created_at, updated_at, rev)
+				VALUES ('thr_1', 'ses_1', 'main', 1, 1000, 2000, ${rev})
+			`;
+			yield* sql`
+				INSERT INTO document (id, session_id, thread_id, kind, created_seq, retired_seq)
+				VALUES
+					('doc_live', 'ses_1', 'thr_1', 'agent', 1, NULL),
+					('doc_retired', 'ses_1', 'thr_1', 'agent', 1, 2),
+					('doc_session', 'ses_1', NULL, 'note', 1, NULL)
+			`;
+		}).pipe(Effect.provide(Database.layer(dbPath, { migrations: v1Only })), Effect.runPromise);
+
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const recorded = yield* Migrations.readRecorded();
+			expect(recorded).toEqual(currentRecorded);
+			const indexes = yield* sql<{ readonly name: string }>`
+				SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('document_thread_idx', 'thread_updated_idx')
+				ORDER BY name
+			`;
+			expect(indexes.map((row) => row.name)).toEqual(["document_thread_idx", "thread_updated_idx"]);
+			const liveDocs = yield* sql<{ readonly id: string }>`
+				SELECT id FROM document WHERE thread_id = 'thr_1' AND kind = 'agent' AND retired_seq IS NULL
+			`;
+			expect(liveDocs).toEqual([{ id: "doc_live" }]);
+		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
 	});
 });

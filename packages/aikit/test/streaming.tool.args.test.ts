@@ -3,10 +3,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import Type from "typebox";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import * as Message from "../../src/message/message.ts";
-import { stream } from "../../src/stream.ts";
-import { makeUserMessage } from "../utils/fixtures.ts";
-import { getAnthropicModel } from "../utils/llm.ts";
+import * as Message from "../src/message/message.ts";
+import { stream } from "../src/stream.ts";
+import { makeUserMessage } from "./utils/fixtures.ts";
+import { getAnthropicModel } from "./utils/llm.ts";
 
 const writeTool = Message.defineTool({
 	name: "write",

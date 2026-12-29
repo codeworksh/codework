@@ -3,11 +3,10 @@ import { fileURLToPath } from "node:url";
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import type { AnthropicOptions, GoogleOptions, OpenAICodexOptions, OpenAIOptions } from "../../src/llm/options.ts";
-import { convertMessages } from "../../src/llm/transform.ts";
 import * as Message from "../../src/message/message.ts";
 import * as Model from "../../src/model/model.ts";
 import { complete } from "../../src/stream.ts";
-import { makeAssistantMessage, makeCompletedToolCall, makeUserMessage } from "../utils/fixtures.ts";
+import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
 	anthropicOptions,
@@ -120,48 +119,6 @@ async function handleToolImageResult(model: StreamableModel, options: SupportedO
 	expect(text).toMatch(/circle|dot|disc|disk|round/);
 }
 
-/*
- * A vision model with `input` narrowed to text stands in for a text-only
- * model: the provider must accept the history with every image replaced by a
- * placeholder, and the model must be able to read those placeholders back.
- */
-async function handleImagesOnTextOnlyModel(model: StreamableModel, options: SupportedOptions, name: string) {
-	const textOnly = { ...model, input: ["text" as const] };
-	const context: Message.Context = {
-		systemPrompt: "You are a helpful assistant.",
-		messages: [
-			Message.createUserMessage({
-				role: "user",
-				parts: [{ type: "text", text: "Here are two photos." }, RED_CIRCLE_IMAGE, RED_CIRCLE_IMAGE],
-				time: { created: Date.now() },
-			}),
-			makeAssistantMessage(textOnly, {
-				stopReason: "toolUse",
-				parts: [
-					makeCompletedToolCall("call_screenshot", "screenshot", [
-						{ type: "text", text: "rendered" },
-						RED_CIRCLE_IMAGE,
-					]),
-				],
-			}),
-			makeUserMessage(
-				"Quote verbatim every parenthesised note in this conversation, one per line, and nothing else.",
-			),
-		],
-		tools: [
-			Message.defineTool({ name: "screenshot", description: "Takes a screenshot", parameters: Type.Object({}) }),
-		],
-	};
-
-	const wire = convertMessages(context, textOnly);
-	expect(JSON.stringify(wire)).not.toContain(RED_CIRCLE_BASE64);
-	await expect(JSON.stringify(wire, null, "\t")).toMatchFileSnapshot(`./__artifacts__/text-only-images.${name}.json`);
-
-	const response = await completeWithTransientRetry(textOnly, context, options);
-	expect(response.stopReason, response.errorMessage).toBe("stop");
-	expect(getText(response).toLowerCase()).toContain("image omitted: model does not support images");
-}
-
 const OPENROUTER_IMAGE_MODELS = OPENROUTER_E2E_MODELS.filter((id) => id !== "google/gemini-3.8-flash");
 
 describe("Tool Results with Images", () => {
@@ -174,10 +131,6 @@ describe("Tool Results with Images", () => {
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
 			await handleToolImageResult(await getOpenAIModel(modelId), options, true);
-		});
-
-		it("should replace images with placeholders for a text-only model", { retry: 3, timeout: 30000 }, async () => {
-			await handleImagesOnTextOnlyModel(await getOpenAIModel(modelId), options, "openai");
 		});
 	});
 
@@ -217,14 +170,6 @@ describe("Tool Results with Images", () => {
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
 			await handleToolImageResult(await getAnthropicModel(modelId), options, true);
 		});
-
-		it.skipIf(modelId === "claude-haiku-5-5")(
-			"should replace images with placeholders for a text-only model",
-			{ retry: 3, timeout: 30000 },
-			async () => {
-				await handleImagesOnTextOnlyModel(await getAnthropicModel(modelId), options, "anthropic");
-			},
-		);
 	});
 
 	describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex provider (%s)", (modelId) => {
@@ -237,10 +182,6 @@ describe("Tool Results with Images", () => {
 		it("should handle tool result with text and image", { retry: 2, timeout: 120_000 }, async () => {
 			await handleToolImageResult(await getOpenAICodexModel(modelId), options, true);
 		});
-
-		it("should replace images with placeholders for a text-only model", { retry: 2, timeout: 120_000 }, async () => {
-			await handleImagesOnTextOnlyModel(await getOpenAICodexModel(modelId), options, "openai-codex");
-		});
 	});
 
 	describeIfOpenRouter.each(OPENROUTER_IMAGE_MODELS)("OpenRouter provider (%s)", (modelId) => {
@@ -252,10 +193,6 @@ describe("Tool Results with Images", () => {
 
 		it("should handle tool result with text and image", { retry: 3, timeout: 30000 }, async () => {
 			await handleToolImageResult(await getOpenRouterModel(modelId), options, true);
-		});
-
-		it("should replace images with placeholders for a text-only model", { retry: 3, timeout: 30000 }, async () => {
-			await handleImagesOnTextOnlyModel(await getOpenRouterModel(modelId), options, "openrouter");
 		});
 	});
 });

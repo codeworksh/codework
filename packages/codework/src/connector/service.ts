@@ -1451,7 +1451,9 @@ const make = (options: LayerOptions = {}) =>
 									status: summary.status,
 									sourceLabel: summary.sourceLabel,
 									...(secret.apiEndpoint ? { apiEndpoint: secret.apiEndpoint } : {}),
-									...(secret.availableModelIds ? { availableModelIds: secret.availableModelIds } : {}),
+									...(secret.availableModelIds !== undefined
+										? { availableModelIds: secret.availableModelIds }
+										: {}),
 								});
 								continue;
 							}

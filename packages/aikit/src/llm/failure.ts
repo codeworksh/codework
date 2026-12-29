@@ -334,7 +334,7 @@ export function normalize(error: unknown): Failure {
 }
 
 /** A raw finish reason that starts with one of these is a provider-side failure, unlike Gemini's `MALFORMED_FUNCTION_CALL`. */
-const TRANSIENT_FINISH_REASON = /^(?:error|malformed_response)/i;
+const TRANSIENT_FINISH_REASON = /^(?:error|malformed_response|schema_enforcement_failed)/i;
 
 /** Google's `promptFeedback` for a prompt it refused, which arrives with a `content-filter` finish. */
 export interface PromptBlock {
@@ -384,16 +384,22 @@ export function fromFinishReason(
 }
 
 /**
- * Claude rejects a request whose strict tools exceed its limits with one of these messages. Observed limits:
- * 20 strict tools, and 16 optional or union-typed parameters across all strict tools.
+ * Claude rejects a request whose strict tools exceed its limits or use schema keywords outside
+ * strict JSON Schema (such as `nullable` or `x-order` on Claude 5.6) with a 400
+ * `invalid_request_error`. Observed limits: 20 strict tools, and 16 optional or union-typed
+ * parameters across all strict tools.
  */
-const STRICT_TOOL_LIMIT_MESSAGES = [
-	"The compiled grammar is too large",
-	"Too many strict tools (",
-	"Schemas contains too many parameters with union types (",
+const STRICT_TOOL_REJECTION_PATTERNS = [
+	/the compiled grammar is too large/i,
+	/too many strict tools \(/i,
+	/schemas contains too many parameters with union types \(/i,
+	/\btools\.\d+(?:\.[^:\s]+)?\.input_schema\b/i,
+	/\bstrict\b.*\b(?:schema|grammar|keyword|tool)\b|\b(?:schema|grammar|keyword)\b.*\bstrict\b/i,
+	/(?:input_schema|\b(?:json\s+)?schema)\b.*(?:\b(?:unsupported|unknown|unrecognized|invalid|disallowed)\b.*\b(?:keyword|property|format|feature)\b|\bnot (?:supported|allowed|a valid)\b|\boutside json schema\b|\badditionalProperties\b|\btoo complex\b)/i,
+	/\b(?:unsupported|unknown|unrecognized|invalid|disallowed)\b.*\b(?:json\s+schema\s+)?(?:keyword|property|format)\b.*(?:input_schema|\bschema\b)/i,
 ];
 
-/** The provider's own message when it rejected the request for exceeding its strict-tool limits. */
+/** The provider's own message when it rejected the request's strict tools or their schemas. */
 export function strictToolLimitMessage(error: unknown): string | undefined {
 	if (RetryError.isInstance(error)) return strictToolLimitMessage(error.lastError);
 	if (!APICallError.isInstance(error) || error.statusCode !== 400) return;
@@ -402,7 +408,7 @@ export function strictToolLimitMessage(error: unknown): string | undefined {
 	const nested = record(data?.error);
 	if (nested?.type !== "invalid_request_error") return;
 	const message = nonEmptyString(nested.message) ?? error.message;
-	return STRICT_TOOL_LIMIT_MESSAGES.some((limit) => message.includes(limit)) ? message : undefined;
+	return STRICT_TOOL_REJECTION_PATTERNS.some((pattern) => pattern.test(message)) ? message : undefined;
 }
 
 export function isStrictToolLimitError(error: unknown): boolean {

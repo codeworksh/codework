@@ -98,6 +98,7 @@ export function createGitHubCopilot(options: GitHubCopilotProviderSettings = {})
 		...(options.fetch !== undefined && { fetch: options.fetch }),
 		...(options.sessionId !== undefined && { sessionId: options.sessionId }),
 		...(options.interactionType !== undefined && { interactionType: options.interactionType }),
+		baseURL,
 	});
 	const headers = options.headers !== undefined ? { headers: options.headers } : {};
 

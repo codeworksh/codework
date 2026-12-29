@@ -139,6 +139,36 @@ export const conformanceSpec = (options: ConformanceOptions) => {
 				});
 			});
 
+			test("overwrites existing and large files cleanly without leaving staging files", async () => {
+				const largeSize = 600 * 1024;
+				const large = Uint8Array.from({ length: largeSize }, (_, index) => (index * 31 + 17) % 256);
+				const result = await scratch("write-staged", ({ rel }) =>
+					Effect.gen(function* () {
+						const fs = yield* SandboxFileSystem.Service;
+						const file = `${rel}/target.bin`;
+						yield* fs.writeFile(file, "initial content");
+						yield* fs.writeFile(file, "replaced content");
+						const overwritten = yield* fs.readFile(file);
+						const entriesAfterOverwrite = [...(yield* fs.readdir(rel))].sort();
+
+						yield* fs.writeFile(file, large);
+						const readBack = yield* fs.readFileBuffer(file);
+						const entriesAfterLarge = [...(yield* fs.readdir(rel))].sort();
+						const exactMatch =
+							readBack.length === large.length && readBack.every((byte, index) => byte === large[index]);
+
+						return { overwritten, entriesAfterOverwrite, exactMatch, size: readBack.length, entriesAfterLarge };
+					}),
+				);
+				expect(result).toEqual({
+					overwritten: "replaced content",
+					entriesAfterOverwrite: ["target.bin"],
+					exactMatch: true,
+					size: largeSize,
+					entriesAfterLarge: ["target.bin"],
+				});
+			});
+
 			test("rejects reading a missing file as not found, and a directory", async () => {
 				const result = await scratch("read-errors", ({ rel }) =>
 					Effect.gen(function* () {

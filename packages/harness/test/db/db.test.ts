@@ -91,7 +91,10 @@ describe("Database", () => {
 				const applied = yield* sql<{ migrationId: number; name: string }>`
 					SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
 				`;
-				expect(applied.map((row) => `${row.migrationId}_${row.name}`)).toEqual(["1_init"]);
+				expect(applied.map((row) => `${row.migrationId}_${row.name}`)).toEqual([
+					"1_init",
+					"2_document_thread_indexes",
+				]);
 				const tables = yield* sql<{ name: string }>`
 					SELECT name FROM sqlite_master
 					WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'effect_sql_migrations'
@@ -120,6 +123,59 @@ describe("Database", () => {
 					"thread",
 					"usage",
 				]);
+			}),
+		);
+
+		memoryIt(
+			"uses indexes for document lookups and thread/session ordering",
+			Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient;
+				const explain = (query: string) =>
+					sql
+						.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`)
+						.pipe(Effect.map((rows) => rows.map((row) => row.detail)));
+
+				const findLive = yield* explain(
+					"SELECT * FROM document WHERE thread_id = 'thr_1' AND kind = 'agent' AND retired_seq IS NULL",
+				);
+				expect(findLive).toContain("SEARCH document USING INDEX document_thread_idx (thread_id=? AND kind=?)");
+
+				const ofThread = yield* explain(
+					"SELECT * FROM document WHERE thread_id = 'thr_1' AND retired_seq IS NULL ORDER BY created_seq",
+				);
+				expect(ofThread).toContain("SEARCH document USING INDEX document_thread_idx (thread_id=?)");
+
+				const allThreads = yield* explain("SELECT * FROM thread ORDER BY updated_at DESC");
+				expect(allThreads).toContain("SCAN thread USING INDEX thread_updated_idx");
+				expect(allThreads.some((line) => line.includes("TEMP B-TREE"))).toBe(false);
+
+				const sessionThreads = yield* explain(
+					"SELECT * FROM thread WHERE session_id = 'ses_1' ORDER BY updated_at DESC",
+				);
+				expect(sessionThreads).toContain("SEARCH thread USING INDEX thread_session_idx (session_id=?)");
+				expect(sessionThreads.some((line) => line.includes("TEMP B-TREE"))).toBe(false);
+
+				const openThreads = yield* explain("SELECT * FROM thread WHERE run_state <> 'idle' ORDER BY updated_at");
+				expect(openThreads).toContain("SCAN thread USING INDEX thread_updated_idx");
+				expect(openThreads.some((line) => line.includes("TEMP B-TREE"))).toBe(false);
+
+				const allSessions = yield* explain(
+					"SELECT s.* FROM session s ORDER BY (SELECT MAX(t.updated_at) FROM thread t WHERE t.session_id = s.id) DESC",
+				);
+				expect(allSessions).toContain("SEARCH t USING COVERING INDEX thread_session_idx (session_id=?)");
+
+				const spaceSessions = yield* explain(
+					"SELECT s.* FROM session s WHERE s.space_id = 'spc_1' ORDER BY (SELECT MAX(t.updated_at) FROM thread t WHERE t.session_id = s.id) DESC",
+				);
+				expect(spaceSessions).toContain("SEARCH s USING INDEX session_space_idx (space_id=?)");
+				expect(spaceSessions).toContain("SEARCH t USING COVERING INDEX thread_session_idx (session_id=?)");
+
+				const projectSessions = yield* explain(
+					"SELECT s.* FROM session s JOIN space p ON p.id = s.space_id WHERE p.project_id = 'prj_1' ORDER BY (SELECT MAX(t.updated_at) FROM thread t WHERE t.session_id = s.id) DESC",
+				);
+				expect(projectSessions).toContain("SEARCH p USING INDEX space_project_idx (project_id=?)");
+				expect(projectSessions).toContain("SEARCH s USING INDEX session_space_idx (space_id=?)");
+				expect(projectSessions).toContain("SEARCH t USING COVERING INDEX thread_session_idx (session_id=?)");
 			}),
 		);
 	});

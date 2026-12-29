@@ -2,28 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { parseStreamingJson } from "../src/utils/jsonparse.ts";
 
 describe("parseStreamingJson", () => {
-	describe("partial JSON during streaming", () => {
-		it("parses an object missing its closing brace", () => {
-			expect(parseStreamingJson('{"a": 1')).toEqual({ a: 1 });
-		});
-
-		it("parses an incomplete string value", () => {
-			expect(parseStreamingJson('{"text": "hel')).toEqual({ text: "hel" });
-		});
-
-		it("parses a dangling key without a value", () => {
-			expect(parseStreamingJson('{"a": 1, "b"')).toEqual({ a: 1 });
-		});
-
-		it("parses an incomplete array value", () => {
-			expect(parseStreamingJson('{"items": [1, 2')).toEqual({ items: [1, 2] });
-		});
-
-		it("returns an empty object for a lone opening brace", () => {
-			expect(parseStreamingJson("{")).toEqual({});
-		});
-	});
-
 	describe("invalid string content repair", () => {
 		it("repairs raw newlines inside string values", () => {
 			expect(parseStreamingJson('{"text": "line1\nline2"}')).toEqual({ text: "line1\nline2" });

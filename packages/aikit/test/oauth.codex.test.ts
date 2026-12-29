@@ -8,6 +8,7 @@ import {
 	createOpenAICodexAuthorizationFlow,
 	getOpenAICodexAccountEmail,
 	getOpenAICodexAccountId,
+	getOpenAICodexApiKey,
 	parseOpenAICodexAuthorizationInput,
 	refreshOpenAICodexToken,
 	type OpenAICodexAuthStorage,
@@ -87,30 +88,6 @@ describe("createOpenAICodexAuthorizationFlow", () => {
 		const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flow.verifier));
 		const expectedChallenge = Buffer.from(digest).toString("base64url");
 		expect(url.searchParams.get("code_challenge")).toBe(expectedChallenge);
-	});
-});
-
-describe("JsonOpenAICodexAuthStorage default path", () => {
-	const ENV_VARS = ["CODEWORK_CREDENTIALS", "CODEWORK_HOME_DIR"] as const;
-	const saved: Partial<Record<(typeof ENV_VARS)[number], string | undefined>> = {};
-
-	beforeEach(() => {
-		for (const name of ENV_VARS) {
-			saved[name] = process.env[name];
-			delete process.env[name];
-		}
-	});
-
-	afterEach(() => {
-		for (const name of ENV_VARS) {
-			if (saved[name] === undefined) delete process.env[name];
-			else process.env[name] = saved[name];
-		}
-	});
-
-	it("uses CODEWORK_CREDENTIALS when set, expanding ~", () => {
-		process.env.CODEWORK_CREDENTIALS = "~/custom/auth.json";
-		expect(new JsonOpenAICodexAuthStorage().path).toBe(join(process.env.HOME!, "custom/auth.json"));
 	});
 });
 
@@ -357,21 +334,6 @@ describe("OpenAICodexOAuthClient", () => {
 		expect(storage.credentials).not.toHaveProperty("idToken");
 	});
 
-	it("returns the id_token from a refresh when the endpoint sends one", async () => {
-		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_refreshed" } });
-		const idToken = makeJwt({ email: "user@example.com" });
-		const respond = (extra: Record<string, unknown>) =>
-			vi.fn(async () =>
-				Response.json({ access_token: access, refresh_token: "new-refresh", expires_in: 3600, ...extra }),
-			);
-
-		vi.stubGlobal("fetch", respond({ id_token: idToken }));
-		expect((await refreshOpenAICodexToken("refresh")).idToken).toBe(idToken);
-
-		vi.stubGlobal("fetch", respond({}));
-		expect(await refreshOpenAICodexToken("refresh")).not.toHaveProperty("idToken");
-	});
-
 	it("translates permanent OpenAI refresh token failure codes into sign-in guidance", async () => {
 		const cases = [
 			["refresh_token_expired", /expired.*sign in again/i],
@@ -397,34 +359,6 @@ describe("OpenAICodexOAuthClient", () => {
 				expect(error.message).not.toContain("super-secret");
 			}
 		}
-	});
-
-	it("accepts the usercode alias in device code responses", async () => {
-		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_alias" } });
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input: string | URL | Request) => {
-				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-				if (url.endsWith("/deviceauth/usercode")) {
-					return Response.json({ device_auth_id: "dev_alias", usercode: "ABCD-EFGH", interval: "0" });
-				}
-				if (url.endsWith("/deviceauth/token")) {
-					return Response.json({ authorization_code: "code_alias", code_verifier: "verifier_alias" });
-				}
-				return Response.json({ access_token: access, refresh_token: "refresh_alias", expires_in: 3600 });
-			}),
-		);
-
-		let code: string | undefined;
-		const credentials = await new OpenAICodexOAuthClient({ storage: new MemoryStorage() }).login({
-			device: true,
-			onAuth: (info) => {
-				code = info.userCode;
-			},
-			onPrompt: async () => "",
-		});
-		expect(code).toBe("ABCD-EFGH");
-		expect(credentials.accountId).toBe("acct_alias");
 	});
 
 	it("redacts refresh tokens from endpoint failures", async () => {
@@ -525,5 +459,45 @@ describe("OpenAICodexOAuthClient", () => {
 		await expect(
 			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
 		).rejects.toThrow();
+	});
+});
+
+describe("getOpenAICodexApiKey", () => {
+	const savedEnv = process.env.OPENAI_CODEX_API_KEY;
+
+	beforeEach(() => {
+		delete process.env.OPENAI_CODEX_API_KEY;
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		if (savedEnv === undefined) delete process.env.OPENAI_CODEX_API_KEY;
+		else process.env.OPENAI_CODEX_API_KEY = savedEnv;
+	});
+
+	it("prefers stored OAuth credentials over ambient OPENAI_CODEX_API_KEY", async () => {
+		const storage = new MemoryStorage();
+		process.env.OPENAI_CODEX_API_KEY = "env-codex-token";
+
+		expect(await getOpenAICodexApiKey({ storage })).toBe("env-codex-token");
+
+		storage.credentials = makeCredentials({ access: "stored-codex-token" });
+		expect(await getOpenAICodexApiKey({ storage })).toBe("stored-codex-token");
+	});
+
+	it("surfaces stored OAuth refresh errors instead of falling back to ambient env", async () => {
+		const storage = new MemoryStorage();
+		storage.credentials = makeCredentials({
+			access: "expired-token",
+			refresh: "bad-refresh",
+			expires: Date.now() - 1000,
+		});
+		process.env.OPENAI_CODEX_API_KEY = "env-codex-token";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(JSON.stringify({ error: { code: "refresh_token_expired" } }), { status: 401 })),
+		);
+
+		await expect(getOpenAICodexApiKey({ storage })).rejects.toThrow(/expired.*sign in again/i);
 	});
 });

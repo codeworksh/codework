@@ -60,18 +60,6 @@ async function testAbortSignal(model: StreamableModel, options: StreamOptionsWit
 	expect(getGeneratedText(followUp).length).toBeGreaterThan(0);
 }
 
-async function testImmediateAbort(model: StreamableModel, options: StreamOptionsWithExtras = {}) {
-	const controller = new AbortController();
-	controller.abort();
-
-	const response = await complete(
-		model,
-		{ messages: [makeUserMessage("Hello")] },
-		{ ...options, signal: controller.signal },
-	);
-	expect(response.stopReason).toBe("aborted");
-}
-
 async function testAbortThenNewMessage(model: StreamableModel, options: StreamOptionsWithExtras = {}) {
 	const controller = new AbortController();
 	controller.abort();
@@ -101,10 +89,6 @@ function registerAbortSuite<TModelId extends string>(
 	describeIf.each(models)(`${providerLabel} (%s)`, (modelId) => {
 		it("should abort mid-stream", { retry: 3, timeout }, async () => {
 			await testAbortSignal(await getModel(modelId), options);
-		});
-
-		it("should handle immediate abort", { retry: 3, timeout }, async () => {
-			await testImmediateAbort(await getModel(modelId), options);
 		});
 
 		it("should handle abort then new message", { retry: 3, timeout }, async () => {

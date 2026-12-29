@@ -642,10 +642,38 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 					for await (const part of streamText(built.params).fullStream) {
 						handlePart(part, output, model, stream, pricing, finish, toolArgs);
 					}
+					if (
+						!preferNonStrict &&
+						!runtimeOptions.signal?.aborted &&
+						output.parts.length === 0 &&
+						built.sentPreferStrict &&
+						anthropicWire &&
+						finish.raw?.toLowerCase() === "schema_enforcement_failed"
+					) {
+						(output.diagnostics ??= []).push({
+							type: "strictToolsFallback",
+							timestamp: Date.now(),
+							details: { reason: "schemaEnforcementFailed" },
+						});
+						preferNonStrict = true;
+						markStrictToolLimitsExceeded(runtimeOptions.sessionId);
+						delete finish.reason;
+						delete finish.raw;
+						delete finish.promptBlock;
+						delete pricing.providerMetadata;
+						output.stopReason = "stop";
+						delete output.responseId;
+						delete output.responseModel;
+						delete output.providerThinkingLevel;
+						toolArgs.clear();
+						built = await buildParams(preferNonStrict);
+						continue;
+					}
 					break;
 				} catch (error) {
-					// Claude refuses the whole request when strict tools exceed its limits, and `prefer` tools
-					// can go non-strict instead. Only a request refused before anything streamed is retried, once.
+					// Claude refuses the whole request when strict tools exceed its limits or use unsupported
+					// schema keywords, and `prefer` tools can go non-strict instead. Only a request refused
+					// before anything streamed is retried, once.
 					const limitMessage = Failure.strictToolLimitMessage(error);
 					if (
 						preferNonStrict ||
@@ -673,6 +701,9 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 				throw new Error(output.errorMessage || "request was aborted");
 			}
 			if (output.stopReason === "error") {
+				if (anthropicWire && built.sentPreferStrict && finish.raw?.toLowerCase() === "schema_enforcement_failed") {
+					markStrictToolLimitsExceeded(runtimeOptions.sessionId);
+				}
 				output.failure = Failure.fromFinishReason(finish.reason, finish.raw, finish.promptBlock);
 				throw new Error(output.failure.message);
 			}

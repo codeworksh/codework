@@ -31,6 +31,7 @@ const UNSUPPORTED_KEYWORDS = [
 
 // Anthropic strict tool use rejects these with a 400 for the whole request.
 // https://platform.claude.com/docs/en/build-with-claude/structured-outputs#json-schema-limitations
+// Claude 5.6+ also rejects non-JSON-Schema keywords such as OpenAPI `nullable` and `x-*` extensions.
 const ANTHROPIC_UNSUPPORTED_KEYWORDS = new Set([
 	"minimum",
 	"maximum",
@@ -43,6 +44,7 @@ const ANTHROPIC_UNSUPPORTED_KEYWORDS = new Set([
 	"maxContains",
 	"minProperties",
 	"maxProperties",
+	"nullable",
 ]);
 const ANTHROPIC_STRING_FORMATS = new Set([
 	"date-time",
@@ -58,7 +60,7 @@ const ANTHROPIC_STRING_FORMATS = new Set([
 ]);
 
 const isAnthropicUnsupportedKeyword: UnsupportedKeyword = (key, value) => {
-	if (ANTHROPIC_UNSUPPORTED_KEYWORDS.has(key)) return true;
+	if (ANTHROPIC_UNSUPPORTED_KEYWORDS.has(key) || key.startsWith("x-")) return true;
 	if (key === "minItems") return value !== 0 && value !== 1;
 	if (key === "format") return typeof value !== "string" || !ANTHROPIC_STRING_FORMATS.has(value);
 	return false;

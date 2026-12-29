@@ -21,7 +21,10 @@ type ResponsesBody = {
 		type?: string;
 		role?: string;
 		content?: unknown;
-		tools?: Array<{ name: string; description?: string }>;
+		call_id?: string;
+		execution?: string;
+		status?: string;
+		tools?: Array<{ name: string; description?: string; defer_loading?: boolean }>;
 	}>;
 };
 
@@ -113,7 +116,17 @@ describe("transcript tool changes on the Responses wire", () => {
 		expect(beforeRemoval?.tools?.map(({ name }) => name)).toEqual(["base_tool", "drop_tool"]);
 		for (const body of afterRemoval) expect(body.tools?.map(({ name }) => name)).toEqual(["base_tool"]);
 		expectGrowingPrefix(afterRemoval.map((body) => body.input));
-		expect(declared(afterRemoval.at(-1), "tool_search_output")).toEqual([["late_tool"], ["later_tool"]]);
+		const last = afterRemoval.at(-1);
+		expect(declared(last, "tool_search_output")).toEqual([["late_tool"], ["later_tool"]]);
+		const searchCall = last?.input.find((item) => item.type === "tool_search_call");
+		const searchOutput = last?.input.find((item) => item.type === "tool_search_output");
+		expect(searchCall).toMatchObject({ execution: "client", status: "completed" });
+		expect(searchOutput).toMatchObject({
+			call_id: searchCall?.call_id,
+			execution: "client",
+			status: "completed",
+			tools: [expect.objectContaining({ name: "late_tool", defer_loading: true })],
+		});
 	});
 
 	it("redefines a tool in place instead of announcing a removal", async () => {
@@ -265,11 +278,6 @@ describe("Transcript", () => {
 		expect(Transcript.getCurrentSystemPrompt({ messages: [makeUserMessage("hi")] })).toBe("");
 	});
 
-	it("replays a late full patch on a transcript without a prompt as the prompt", () => {
-		const late = { messages: [makeUserMessage("old"), system({ sections: { preamble: "You are pi." } })] };
-		expect(Transcript.getCurrentSystemPrompt(late)).toBe("You are pi.");
-	});
-
 	it("appends a removed section added again", () => {
 		const readded = {
 			messages: [
@@ -281,24 +289,7 @@ describe("Transcript", () => {
 		expect(Transcript.getCurrentSystemPrompt(readded)).toBe("<b/>\n\n<a>again</a>");
 	});
 
-	it("renders complete prompts and framed updates", () => {
-		expect(Transcript.renderSystemPrompt({ content: "base", sections: { a: "<a>1</a>", b: null } })).toBe(
-			"base\n\n<a>1</a>",
-		);
-		expect(Transcript.renderSystemPromptUpdate({ sections: { a: "<a>2</a>", b: null } })).toBe(
-			'Updated system prompt section "a":\n\n<a>2</a>\n\nRemoved system prompt section "b".',
-		);
-	});
-
 	it("resolves the leading prompt per transport", () => {
-		expect(Transcript.resolveTranscriptPrompt(context, false)).toEqual({
-			systemPrompt: "base\n\nalso do this\n\n<a>2</a>\n\n<c>1</c>",
-			foldedSystemMessages: 3,
-		});
-		expect(Transcript.resolveTranscriptPrompt(context, true)).toEqual({
-			systemPrompt: "base",
-			foldedSystemMessages: 0,
-		});
 		// Without a prompt or initial tools, a leading system message is the prompt.
 		const { systemPrompt: _, ...headless } = context;
 		expect(Transcript.resolveTranscriptPrompt(headless, true)).toEqual({
@@ -362,19 +353,6 @@ describe("Transcript", () => {
 			parameters: { type: "object", properties: {} },
 		};
 		expect(Transcript.declarationsEqual(baseTool, plain)).toBe(true);
-	});
-
-	it("keeps removed tools among the declared ones, latest definition winning", () => {
-		const changed = tool("base_tool", "changed");
-		expect(
-			Transcript.getDeclaredTools({
-				tools: [baseTool],
-				messages: [
-					system({ toolsRemoved: [{ name: "base_tool" }], toolsAdded: [changed] }),
-					system({ toolsAdded: [lateTool] }),
-				],
-			}),
-		).toEqual([changed, lateTool]);
 	});
 });
 

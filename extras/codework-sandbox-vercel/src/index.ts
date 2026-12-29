@@ -2,7 +2,6 @@
 /* oxlint-disable effecttsgo/async-function -- Vercel's SDK boundary is Promise-based. */
 import { SandboxDriver, SandboxFileSystem, SandboxIO, SandboxProvider, SandboxShell } from "@codeworksh/plugin/sandbox";
 import { Effect, Layer, Option, Schema } from "effect";
-import { Buffer } from "node:buffer";
 
 export const Options = Schema.Struct({
 	token: Schema.optional(Schema.String),
@@ -57,8 +56,11 @@ const filesystem = (remote: Remote, execTimeout: number | undefined): SandboxFil
 	return SandboxFileSystem.fromProvider({
 		readFile: (path) => remote.fs.readFile(path, "utf8"),
 		readFileBuffer: async (path) => new Uint8Array(await remote.fs.readFile(path)),
-		writeFile: (path, content) =>
-			remote.fs.writeFile(path, typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content)),
+		writeFile: SandboxFileSystem.writeFileStagedViaShell({
+			stage: (path, data) => remote.fs.writeFile(path, data),
+			run,
+			cleanup: (path) => remote.fs.rm(path, { force: true }),
+		}),
 		stat: async (path) => {
 			const value = await remote.fs.stat(path);
 			return {

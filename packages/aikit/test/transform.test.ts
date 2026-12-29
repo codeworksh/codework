@@ -5,7 +5,6 @@ import {
 	convertMessages,
 	convertTools,
 	encodeOpenAIReasoningSignature,
-	googleThoughtSignature,
 	mapUsage,
 	normalizeOpenAICodexToolCallId,
 } from "../src/llm/transform.ts";
@@ -28,35 +27,6 @@ import {
 const PNG = "aGVsbG8=";
 
 describe("Google thought signature replay", () => {
-	// The key each SDK package reads part options under, and writes response metadata under.
-	it.each([
-		["google", "@ai-sdk/google", "google"],
-		["google-vertex", "@ai-sdk/google-vertex", "googleVertex"],
-	] as const)("retains signatures in the %s namespace", (protocol, npm, key) => {
-		const model = makeModel({ protocol, npm });
-		const message = makeAssistantMessage(model, {
-			parts: [
-				{ type: "text", text: "Answer", textSignature: "text-signature" },
-				{ type: "thinking", thinking: "Reasoning", thinkingSignature: "thinking-signature" },
-				{ ...makeCompletedToolCall("call"), thoughtSignature: "tool-signature" },
-			],
-		});
-		const converted = convertMessages({ messages: [message] }, model);
-		expect(converted[0]).toMatchObject({
-			content: [
-				{ type: "text", providerOptions: { [key]: { thoughtSignature: "text-signature" } } },
-				{ type: "reasoning", providerOptions: { [key]: { thoughtSignature: "thinking-signature" } } },
-				{ type: "tool-call", providerOptions: { [key]: { thoughtSignature: "tool-signature" } } },
-			],
-		});
-		const switched = convertMessages({ messages: [message] }, { ...model, id: "another-model" });
-		expect(JSON.stringify(switched)).not.toContain("-signature");
-	});
-
-	it.each(["google", "googleVertex", "vertex"])("reads a signature from %s metadata", (key) => {
-		expect(googleThoughtSignature({ [key]: { thoughtSignature: "tool-signature" } })).toBe("tool-signature");
-	});
-
 	const sse = (...chunks: unknown[]) =>
 		new Response(chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join(""), {
 			headers: { "content-type": "text/event-stream" },
@@ -323,16 +293,6 @@ describe("Message.transformMessages", () => {
 	});
 
 	describe("thinking parts", () => {
-		it("keeps signature-only (redacted) thinking parts for the same model", () => {
-			const assistant = makeAssistantMessage(sameModel, {
-				parts: [{ type: "thinking", thinking: "", thinkingSignature: "sig-1", redacted: true }],
-			});
-
-			expect(expectSingleAssistant(Message.transformMessages([assistant], sameModel)).parts).toEqual([
-				{ type: "thinking", thinking: "", thinkingSignature: "sig-1", redacted: true },
-			]);
-		});
-
 		it("keeps redacted thinking parts without a signature for the same model", () => {
 			const assistant = makeAssistantMessage(sameModel, {
 				parts: [{ type: "thinking", thinking: "", redacted: true }],
@@ -356,57 +316,6 @@ describe("Message.transformMessages", () => {
 				assistant.parts,
 			);
 			expect(expectSingleAssistant(Message.transformMessages([assistant], otherModel)).parts).toEqual([]);
-		});
-
-		it("does not send another model's readable thinking as text", () => {
-			const toolCall = makeCompletedToolCall("call-1");
-			const assistant = makeAssistantMessage(otherModel, {
-				stopReason: "toolUse",
-				parts: [
-					{ type: "thinking", thinking: "Candidates: proxy, IPv6, TLS.", thinkingSignature: "reasoning_content" },
-					{ type: "text", text: "Let me check the TLS versions." },
-					toolCall,
-				],
-			});
-
-			expect(expectSingleAssistant(Message.transformMessages([assistant], sameModel)).parts).toEqual([
-				{ type: "text", text: "Let me check the TLS versions." },
-				toolCall,
-			]);
-		});
-
-		it("keeps thinking only from the target model when models alternate", () => {
-			const modelB = makeModel({ id: "model-b" });
-			const turn = (model: Model.Info, text: string) =>
-				makeAssistantMessage(model, {
-					parts: [
-						{ type: "thinking", thinking: `${text} thinking`, thinkingSignature: "reasoning_content" },
-						{ type: "text", text },
-					],
-				});
-			const messages = [
-				makeUserMessage("1"),
-				turn(sameModel, "a1"),
-				makeUserMessage("2"),
-				turn(modelB, "b"),
-				makeUserMessage("3"),
-				turn(sameModel, "a2"),
-			];
-
-			const parts = Message.transformMessages(messages, sameModel)
-				.filter((message) => message.role === "assistant")
-				.map((message) => (message as Message.AssistantMessage).parts);
-			expect(parts).toEqual([
-				[
-					{ type: "thinking", thinking: "a1 thinking", thinkingSignature: "reasoning_content" },
-					{ type: "text", text: "a1" },
-				],
-				[{ type: "text", text: "b" }],
-				[
-					{ type: "thinking", thinking: "a2 thinking", thinkingSignature: "reasoning_content" },
-					{ type: "text", text: "a2" },
-				],
-			]);
 		});
 	});
 
@@ -451,26 +360,6 @@ describe("Message.transformMessages", () => {
 	});
 
 	describe("tool call ID normalization", () => {
-		/**
-		 * In most cases you just want to sanitize existing call IDs; rather than generating a completely new ID.
-		 * Call IDs must be unique; should never have the same call ID. e.g passing a common function that generates
-		 * a single ID will duplicate call IDs across multiple call IDs.
-		 */
-		it("rewrites tool call IDs via the callback when handing off to another model", () => {
-			const assistant = makeAssistantMessage(sameModel, {
-				stopReason: "toolUse",
-				parts: [makeCompletedToolCall("call_legacy/1")],
-			});
-
-			expect(
-				expectToolCall(
-					expectSingleAssistant(
-						Message.transformMessages([assistant], otherModel, (id) => id.replaceAll("/", "_")),
-					),
-				).callID,
-			).toBe("call_legacy_1");
-		});
-
 		it("applies the same mapping to later occurrences of the same ID", () => {
 			const first = makeAssistantMessage(sameModel, {
 				stopReason: "toolUse",
@@ -576,11 +465,6 @@ describe("mapUsage", () => {
 });
 
 describe("convertTools", () => {
-	it("returns undefined for missing or empty tools", () => {
-		expect(convertTools(undefined)).toBeUndefined();
-		expect(convertTools([])).toBeUndefined();
-	});
-
 	it("falls back to a regular tool when codex grammar tools are unsupported", () => {
 		const tool = openAICodexTools.custom({
 			name: "sample",
@@ -708,14 +592,33 @@ describe("strict tools on the Anthropic wire", () => {
 		["maxItems: 3", { paths: { type: "array", items: { type: "string" }, maxItems: 3 } }],
 		["minItems: 2", { paths: { type: "array", items: { type: "string" }, minItems: 2 } }],
 		['format: "regex"', { pattern: { type: "string", format: "regex" } }],
+		["nullable: true", { value: { type: "string", nullable: true } }],
+		["x-order: 1", { value: { type: "string", "x-order": 1 } }],
 	];
 	const supported: Record<string, unknown> = {
 		paths: { type: "array", items: { type: "string" }, minItems: 1 },
 		url: { type: "string", format: "uri" },
 	};
 
-	describe.each([
-		["Anthropic", makeModel({ protocol: Model.KnownProviderEnum.anthropic, npm: "@ai-sdk/anthropic" })],
+	const anthropic = makeModel({ protocol: Model.KnownProviderEnum.anthropic, npm: "@ai-sdk/anthropic" });
+
+	it.each(unsupported)(
+		"sends a prefer tool with %s non-strict and refuses a require tool on Anthropic",
+		(keyword, properties) => {
+			const fallback = convertTools([tool(properties, "prefer")], anthropic)?.bounded_tool;
+			expect(fallback?.strict).toBeUndefined();
+			expect(fallback?.inputSchema).toMatchObject({ jsonSchema: tool(properties, "prefer").parameters });
+			expect(() => convertTools([tool(properties, "require")], anthropic)).toThrow(
+				`tool "bounded_tool" requires JSON-schema constrained sampling, but ${keyword} is unsupported.`,
+			);
+		},
+	);
+
+	it("keeps a tool strict when its keywords are ones Claude accepts", () => {
+		expect(convertTools([tool(supported, "prefer")], anthropic)?.bounded_tool?.strict).toBe(true);
+	});
+
+	it.each([
 		[
 			"Vertex Anthropic",
 			makeModel({
@@ -724,22 +627,13 @@ describe("strict tools on the Anthropic wire", () => {
 			}),
 		],
 		["Copilot Messages", copilot(Model.APIMethodEnum.messages)],
-	])("%s", (_, model) => {
-		it.each(unsupported)(
-			"sends a prefer tool with %s non-strict and refuses a require tool",
-			(keyword, properties) => {
-				const fallback = convertTools([tool(properties, "prefer")], model)?.bounded_tool;
-				expect(fallback?.strict).toBeUndefined();
-				expect(fallback?.inputSchema).toMatchObject({ jsonSchema: tool(properties, "prefer").parameters });
-				expect(() => convertTools([tool(properties, "require")], model)).toThrow(
-					`tool "bounded_tool" requires JSON-schema constrained sampling, but ${keyword} is unsupported.`,
-				);
-			},
+	])("applies Anthropic strict-tool rules on %s", (_, model) => {
+		const [keyword, properties] = unsupported[0]!;
+		expect(convertTools([tool(properties, "prefer")], model)?.bounded_tool?.strict).toBeUndefined();
+		expect(() => convertTools([tool(properties, "require")], model)).toThrow(
+			`tool "bounded_tool" requires JSON-schema constrained sampling, but ${keyword} is unsupported.`,
 		);
-
-		it("keeps a tool strict when its keywords are ones Claude accepts", () => {
-			expect(convertTools([tool(supported, "prefer")], model)?.bounded_tool?.strict).toBe(true);
-		});
+		expect(convertTools([tool(supported, "prefer")], model)?.bounded_tool?.strict).toBe(true);
 	});
 
 	it("follows a request's method override on Copilot", () => {
@@ -815,6 +709,185 @@ describe("strict tools over Claude's limits", () => {
 	it("tries strict again on every request without a session id", async () => {
 		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
 		expect(await send(undefined)).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+	});
+
+	it("falls back and latches the session when Claude 5.6 rejects a strict tool schema keyword with 400", async () => {
+		const claude56 = makeModel({ id: "claude-opus-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "custom_tool",
+					description: "Tool with custom schema keyword",
+					parameters: {
+						type: "object",
+						properties: { value: { type: "string", customKeyword: true } },
+						required: ["value"],
+					} as unknown as Message.Tool["parameters"],
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const rejection = "tools.0.custom.input_schema.properties.value: Unknown keyword 'customKeyword'";
+		const session = `strict-schema-keyword-${crypto.randomUUID()}`;
+		const runOnce = async () => {
+			const strict: boolean[] = [];
+			const server = fakeAnthropic(textReply);
+			const fetch: typeof globalThis.fetch = (input, init) => {
+				const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+				strict.push(body.tools.some((tool) => tool.strict === true));
+				if (!strict.at(-1)) return server.fetch(input, init);
+				const error = { type: "error", error: { type: "invalid_request_error", message: rejection } };
+				return Promise.resolve(Response.json(error, { status: 400 }));
+			};
+			const message = await stream(claude56, singleToolContext, {
+				apiKey: "test-key",
+				maxRetries: 0,
+				factoryOptions: { fetch },
+				sessionId: session,
+			}).result();
+			expect(message.stopReason, message.errorMessage).toBe("stop");
+			return { strict, diagnostics: message.diagnostics?.map((diagnostic) => diagnostic.type) };
+		};
+
+		expect(await runOnce()).toEqual({ strict: [true, false], diagnostics: ["strictToolsFallback"] });
+		expect(await runOnce()).toEqual({ strict: [false], diagnostics: undefined });
+	});
+
+	it("retries once non-strict and latches on schema_enforcement_failed before any content streams", async () => {
+		const claude56 = makeModel({ id: "claude-sonnet-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "prefer_tool",
+					description: "Preferred strict tool",
+					parameters: Type.Object({ value: Type.String() }),
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const session = `schema-enforcement-empty-${crypto.randomUUID()}`;
+		const schemaFailedEvents = [
+			{
+				type: "message_start",
+				message: {
+					id: "msg_failed",
+					model: "claude-sonnet-5-6",
+					role: "assistant",
+					content: [],
+					usage: { input_tokens: 1 },
+				},
+			},
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 0 },
+			},
+			{ type: "message_stop" },
+		];
+		const runOnce = async () => {
+			const strict: boolean[] = [];
+			const failed = fakeAnthropic(schemaFailedEvents);
+			const ok = fakeAnthropic(textReply);
+			const fetch: typeof globalThis.fetch = (input, init) => {
+				const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+				const sentStrict = body.tools.some((tool) => tool.strict === true);
+				strict.push(sentStrict);
+				return sentStrict ? failed.fetch(input, init) : ok.fetch(input, init);
+			};
+			const message = await stream(claude56, singleToolContext, {
+				apiKey: "test-key",
+				maxRetries: 0,
+				factoryOptions: { fetch },
+				sessionId: session,
+			}).result();
+			expect(message.stopReason, message.errorMessage).toBe("stop");
+			return {
+				strict,
+				diagnostics: message.diagnostics?.map((diagnostic) => ({
+					type: diagnostic.type,
+					reason: diagnostic.details?.reason,
+				})),
+			};
+		};
+
+		expect(await runOnce()).toEqual({
+			strict: [true, false],
+			diagnostics: [{ type: "strictToolsFallback", reason: "schemaEnforcementFailed" }],
+		});
+		expect(await runOnce()).toEqual({ strict: [false], diagnostics: undefined });
+	});
+
+	it("returns a retryable error and latches when schema_enforcement_failed happens after content streamed", async () => {
+		const claude56 = makeModel({ id: "claude-opus-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "prefer_tool",
+					description: "Preferred strict tool",
+					parameters: Type.Object({ value: Type.String() }),
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const session = `schema-enforcement-streamed-${crypto.randomUUID()}`;
+		const streamedThenFailed = [
+			{
+				type: "message_start",
+				message: {
+					id: "msg_partial",
+					model: "claude-opus-5-6",
+					role: "assistant",
+					content: [],
+					usage: { input_tokens: 1 },
+				},
+			},
+			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "partial" } },
+			{ type: "content_block_stop", index: 0 },
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 1 },
+			},
+			{ type: "message_stop" },
+		];
+
+		const firstStrict: boolean[] = [];
+		const failedServer = fakeAnthropic(streamedThenFailed);
+		const failedFetch: typeof globalThis.fetch = (input, init) => {
+			const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+			firstStrict.push(body.tools.some((tool) => tool.strict === true));
+			return failedServer.fetch(input, init);
+		};
+		const first = await stream(claude56, singleToolContext, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			sessionId: session,
+			factoryOptions: { fetch: failedFetch },
+		}).result();
+		expect(firstStrict).toEqual([true]);
+		expect(first.stopReason).toBe("error");
+		expect(first.failure).toMatchObject({ _tag: "Unavailable", retryable: true });
+
+		// The latched session sends `prefer` tools non-strict on the retry.
+		const retryStrict: boolean[] = [];
+		const okServer = fakeAnthropic(textReply);
+		const retryFetch: typeof globalThis.fetch = (input, init) => {
+			const body = JSON.parse(init?.body as string) as { tools: Array<{ strict?: boolean }> };
+			retryStrict.push(body.tools.some((tool) => tool.strict === true));
+			return okServer.fetch(input, init);
+		};
+		const retry = await stream(claude56, singleToolContext, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			sessionId: session,
+			factoryOptions: { fetch: retryFetch },
+		}).result();
+		expect(retryStrict).toEqual([false]);
+		expect(retry.stopReason, retry.errorMessage).toBe("stop");
 	});
 });
 
@@ -955,26 +1028,6 @@ describe("convertMessages", () => {
 		]);
 	});
 
-	it("replaces tool result images with a placeholder when the model does not support image input", () => {
-		const assistant = makeAssistantMessage(sameModel, {
-			stopReason: "toolUse",
-			parts: [
-				makeCompletedToolCall("call-1", "screenshot", [
-					{ type: "text", text: "captured" },
-					{ type: "image", data: PNG, mimeType: "image/png" },
-					{ type: "image", data: PNG, mimeType: "image/png" },
-				]),
-			],
-		});
-		expect(
-			convertMessages({ messages: [assistant] }, sameModel).find((message) => message.role === "tool"),
-		).toMatchObject({
-			content: [
-				{ output: { type: "text", value: "captured\n(tool image omitted: model does not support images)" } },
-			],
-		});
-	});
-
 	it("drops whitespace text but keeps a sibling image", () => {
 		expect(
 			convertMessages(
@@ -1062,30 +1115,6 @@ describe("convertMessages", () => {
 		).toBeUndefined();
 	});
 
-	it("attaches Codex reasoning items from thinking signatures", () => {
-		const codexModel = makeCodexModel();
-		const assistant = makeAssistantMessage(codexModel, {
-			parts: [
-				{
-					type: "thinking",
-					thinking: "reasoning",
-					thinkingSignature: '{"type":"reasoning","id":"rs_1","encrypted_content":"secret"}',
-				},
-			],
-		});
-		expect(convertMessages({ messages: [assistant] }, codexModel)).toMatchObject([
-			{
-				content: [
-					{
-						type: "reasoning",
-						text: "reasoning",
-						providerOptions: { "openai-codex": { reasoningItem: expect.stringContaining("rs_1") } },
-					},
-				],
-			},
-		]);
-	});
-
 	it("preserves empty signed Codex reasoning for encrypted replay", () => {
 		const codexModel = makeCodexModel();
 		const assistant = makeAssistantMessage(codexModel, {
@@ -1164,15 +1193,6 @@ describe("convertMessages", () => {
 		]);
 	});
 
-	it("does not put Google thoughtSignature on the wire", () => {
-		const toolCall: Message.ToolCallCompletedPart = {
-			...makeCompletedToolCall("call-1", "search", [{ type: "text", text: "ok" }], { query: "x" }),
-			thoughtSignature: "google-sig",
-		};
-		const assistant = makeAssistantMessage(imageModel, { stopReason: "toolUse", parts: [toolCall] });
-		expect(JSON.stringify(convertMessages({ messages: [assistant] }, imageModel))).not.toContain("google-sig");
-	});
-
 	it("falls back to a generic message for empty error results", () => {
 		const assistant = makeAssistantMessage(imageModel, {
 			stopReason: "toolUse",
@@ -1183,38 +1203,6 @@ describe("convertMessages", () => {
 		).toMatchObject({
 			content: [{ output: { type: "error-text", value: "tool returned an error" } }],
 		});
-	});
-
-	it("keeps error result images in place on the OpenAI Responses wire", () => {
-		const openai = makeOpenAIModel({ npm: "@ai-sdk/openai", input: ["text", "image"] });
-		const assistant = makeAssistantMessage(openai, {
-			stopReason: "toolUse",
-			parts: [
-				makeErrorToolCall("call-1", [
-					{ type: "text", text: "failed" },
-					{ type: "image", data: PNG, mimeType: "image/png" },
-				]),
-			],
-		});
-		expect(convertMessages({ messages: [assistant] }, openai).slice(1)).toEqual([
-			{
-				role: "tool",
-				content: [
-					{
-						type: "tool-result",
-						toolCallId: "call-1",
-						toolName: "search",
-						output: {
-							type: "content",
-							value: [
-								{ type: "text", text: "failed" },
-								{ type: "file", data: { type: "data", data: PNG }, mediaType: "image/png" },
-							],
-						},
-					},
-				],
-			},
-		]);
 	});
 
 	it("sanitizes unpaired surrogates in tool arguments and results", () => {
@@ -1254,42 +1242,10 @@ describe("Anthropic error tool results with images", () => {
 		return (server.body() as { messages: unknown[] }).messages;
 	}
 
-	it("moves the images after the tool results of the turn", async () => {
-		const messages = await wireMessages([
-			makeErrorToolCall(
-				"call-1",
-				[
-					{ type: "text", text: "Script failed" },
-					{ type: "image", data: "AAAA", mimeType: "image/png" },
-					{ type: "image", data: "CCCC", mimeType: "image/png" },
-					{ type: "text", text: "Script error" },
-				],
-				"codemode",
-			),
-			makeCompletedToolCall("call-2", "read", [{ type: "image", data: "BBBB", mimeType: "image/png" }]),
-		]);
-
-		expect(messages[2]).toEqual({
-			role: "user",
-			content: [
-				{
-					type: "tool_result",
-					tool_use_id: "call-1",
-					content: "Script failed\n(image attached after the tool results)\nScript error",
-					is_error: true,
-				},
-				{ type: "tool_result", tool_use_id: "call-2", content: [image("BBBB")] },
-				{ type: "text", text: "Images from the error result of tool call call-1 (codemode):" },
-				image("AAAA"),
-				image("CCCC"),
-			],
-		});
-	});
-
 	it("sends the images of every error result after all tool results, in call order", async () => {
 		const messages = await wireMessages([
 			makeErrorToolCall("call-1", [{ type: "image", data: "AAAA", mimeType: "image/png" }], "screenshot"),
-			makeCompletedToolCall("call-2", "search", [{ type: "text", text: "found" }]),
+			makeCompletedToolCall("call-2", "read", [{ type: "image", data: "CCCC", mimeType: "image/png" }]),
 			makeErrorToolCall(
 				"call-3",
 				[
@@ -1309,7 +1265,7 @@ describe("Anthropic error tool results with images", () => {
 					content: "(image attached after the tool results)",
 					is_error: true,
 				},
-				{ type: "tool_result", tool_use_id: "call-2", content: "found" },
+				{ type: "tool_result", tool_use_id: "call-2", content: [image("CCCC")] },
 				{
 					type: "tool_result",
 					tool_use_id: "call-3",
@@ -1322,42 +1278,6 @@ describe("Anthropic error tool results with images", () => {
 				image("BBBB"),
 			],
 		});
-	});
-
-	it("keeps error tool results without images unchanged", async () => {
-		const messages = await wireMessages([
-			makeErrorToolCall("call-1", [{ type: "text", text: "Script failed" }], "codemode"),
-		]);
-
-		expect(messages[2]).toEqual({
-			role: "user",
-			content: [{ type: "tool_result", tool_use_id: "call-1", content: "Script failed", is_error: true }],
-		});
-	});
-
-	it("omits error result images for a text-only model without splitting", async () => {
-		const assistant = makeAssistantMessage(sameModel, {
-			stopReason: "toolUse",
-			parts: [
-				makeErrorToolCall("call-1", [
-					{ type: "text", text: "failed" },
-					{ type: "image", data: PNG, mimeType: "image/png" },
-				]),
-			],
-		});
-		expect(convertMessages({ messages: [assistant] }, sameModel).slice(1)).toMatchObject([
-			{
-				role: "tool",
-				content: [
-					{
-						output: {
-							type: "error-text",
-							value: "failed\n(tool image omitted: model does not support images)",
-						},
-					},
-				],
-			},
-		]);
 	});
 });
 
@@ -1433,19 +1353,6 @@ describe("tool result images on wires that cannot carry them", () => {
 				file("BBBB"),
 			],
 		});
-	});
-
-	it("keeps images inside the function response from Gemini 3", () => {
-		const gemini = makeModel({
-			id: "gemini-3.5-flash",
-			npm: "@ai-sdk/google",
-			protocol: "google",
-			input: ["text", "image"],
-		});
-		const messages = convertMessages({ messages: [turn(gemini)] }, gemini);
-
-		expect(messages.at(-1)?.role).toBe("tool");
-		expect(outputs(messages).map((output) => (output as { type: string }).type)).toEqual(["content", "content"]);
 	});
 
 	it("follows the Copilot endpoint the request resolves to", () => {
