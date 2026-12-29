@@ -196,14 +196,14 @@ describeMachines("space daemons with the server on another machine", () => {
 			await cw.start({ DAYTONA_API_KEY: daytona ?? "" });
 			const artifact: Record<string, unknown> = {};
 			// Created and destroyed from the Mac, which owns it; the machine's server attaches it as an existing sandbox.
-			const created = await mac(Sandbox.create({ driver: "daytona", config: { language: "typescript" } }));
+			const created = await mac(Sandbox.create({ driver: "daytona", config: {} }));
 			const providerResourceId = Option.getOrThrow(created.providerResourceId);
 			try {
 				await scoped((rpc) =>
 					Effect.gen(function* () {
 						const { settle } = yield* watch(rpc);
 						const sandbox = yield* rpc["sandbox.register"]({ driver: "daytona", providerResourceId });
-						const home = "/home/daytona";
+						const home = "/root";
 						const setup = yield* rpc["session.create"]({ sandbox: { id: sandbox.id }, directory: home });
 						yield* prompt(
 							rpc,

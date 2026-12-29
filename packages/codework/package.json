@@ -63,7 +63,7 @@
 		"node-gyp": "^13.0.2"
 	},
 	"optionalDependencies": {
-		"@daytona/sdk": "^0.211.2",
+		"@daytona/sdk": "^2.20.0",
 		"@number0/iroh": "1.2.0",
 		"@vercel/sandbox": "^3.3.0",
 		"zigpty": "^0.2.1"

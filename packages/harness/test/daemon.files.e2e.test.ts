@@ -283,7 +283,7 @@ remoteSuite("DAYTONA_API_KEY", Boolean(process.env.DAYTONA_API_KEY?.trim()))(
 						workspace,
 						[DaytonaDriver.make()],
 						Effect.gen(function* () {
-							const created = yield* Sandbox.create({ driver: "daytona", config: { language: "typescript" } });
+							const created = yield* Sandbox.create({ driver: "daytona", config: {} });
 							const providerResourceId = Option.getOrUndefined(created.providerResourceId);
 							return yield* Effect.ensuring(
 								Effect.gen(function* () {

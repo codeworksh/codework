@@ -1,27 +1,43 @@
 /* oxlint-disable effecttsgo/async-function -- Daytona's SDK boundary is Promise-based. */
 import type { ISandboxPty, PtyExit, PtyHandle } from "@codeworksh/plugin/sandbox/pty";
 import { type Cause, Context, DateTime, Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
-import { uuidv7 } from "uuidv7";
+import { Buffer } from "node:buffer";
 import { posix } from "../../util/posix.ts";
 import { sanitizeError } from "../../sandbox/errors.ts";
 import { SandboxFileSystem } from "../../sandbox/fs/filesystem.ts";
 import { SandboxInstance } from "../../sandbox/instance.ts";
 import { SandboxIO } from "../../sandbox/io.ts";
 import { SandboxResource } from "../../sandbox/resource.ts";
-import { type ISandboxExe, quote, quoteArgv, resolveCwd, Shell, ShellError } from "../../sandbox/shell/shell.ts";
+import {
+	type ExecChunk,
+	type ExecResult,
+	type ISandboxExe,
+	type ShellOptions,
+	quoteArgv,
+	resolveCwd,
+	Shell,
+	ShellError,
+} from "../../sandbox/shell/shell.ts";
 import * as RemoteFileSystem from "./fs.ts";
 
-type CodeLanguage = import("@daytona/sdk").CodeLanguage;
 type Daytona = import("@daytona/sdk").Daytona;
-type FileInfo = import("@daytona/sdk").FileInfo;
-type Image = import("@daytona/sdk").Image;
-type RemoteSandbox = import("@daytona/sdk").Sandbox;
-type Resources = import("@daytona/sdk").Resources;
+type DaytonaV2Client = import("@daytona/sdk").DaytonaV2Client;
+type FileInfo = import("@daytona/sdk/v2").FileInfo;
+type ImageBuilder = import("@daytona/sdk/v2").ImageBuilder;
+type LifecyclePolicyOptions = import("@daytona/sdk/v2").LifecyclePolicyOptions;
+type ProcessCommand = import("@daytona/sdk/v2").ProcessCommand;
+type ProcessHandle = import("@daytona/sdk/v2").ProcessHandle;
+type ProcessStartOptions = import("@daytona/sdk/v2").ProcessStartOptions;
+type RemoteSandbox = import("@daytona/sdk/v2").Sandbox;
+type Resources = import("@daytona/sdk/v2").Resources;
+type WaitResult = import("@daytona/sdk/v2").WaitResult;
 
 /** Fallback when Daytona cannot report a snapshot/image-specific work directory. */
-export const DEFAULT_CWD = "/home/daytona";
+export const DEFAULT_CWD = "/root";
 /** Where oversized tool output is written inside the sandbox. */
 export const SPILL_PATH = "/tmp";
+/** Default wall-clock lifetime (seconds) for persistent sandboxes; avoids Daytona v2's 300s default pause mid-session. */
+const DEFAULT_TIMEOUT_SECONDS = 3600;
 
 /**
  * The mount cwd for a Daytona namespace.
@@ -43,6 +59,15 @@ export const mountCwd = async (
 	return SandboxIO.resolveMountCwd(defaultCwd, cwd);
 };
 
+/** Discover the sandbox's default working directory via `pwd`. */
+export const discoverWorkDir = async (sandbox: RemoteSandbox): Promise<string | undefined> => {
+	if (sandbox.state !== "started") return undefined;
+	const result = await sandbox.process.run({ argv: ["pwd"] });
+	if (result.exitCode !== 0) return undefined;
+	const dir = result.stdout.trim();
+	return dir.length > 0 ? dir : undefined;
+};
+
 export class DaytonaError extends Schema.TaggedError<DaytonaError>()("DaytonaError", {
 	sanitized: SandboxInstance.PersistedError,
 }) {}
@@ -50,46 +75,53 @@ export class DaytonaError extends Schema.TaggedError<DaytonaError>()("DaytonaErr
 export interface Options {
 	/** API key. Falls back to the `DAYTONA_API_KEY` env var when omitted. */
 	readonly apiKey?: string | undefined;
-	/** API URL. Falls back to `DAYTONA_API_URL` / the SDK default. */
-	readonly apiUrl?: string | undefined;
-	/** Target region. Falls back to `DAYTONA_TARGET` / the SDK default. */
-	readonly target?: string | undefined;
-	/** Reuse an existing sandbox by id or name instead of creating one. */
+	/** OIDC JWT exchanged for a project-scoped token. Falls back to `DAYTONA_JWT_TOKEN`. */
+	readonly jwtToken?: string | undefined;
+	/** Project id required with `jwtToken`. Falls back to `DAYTONA_PROJECT_ID`. */
+	readonly projectId?: string | undefined;
+	/** Region selector for newly created sandboxes. */
+	readonly region?: string | undefined;
+	/** Reuse an existing sandbox by id instead of creating one. */
 	readonly sandboxId?: string | undefined;
 	/** Durable instance identity for this namespace. Supplied by the Controller. */
 	readonly instanceId?: SandboxInstance.ID | undefined;
-	/** Snapshot to create the sandbox from. */
+	/** Snapshot name or `snap_…` id to create the sandbox from. */
 	readonly snapshot?: string | undefined;
-	/** Image (registry reference or declarative `Image`) to create the sandbox from. */
-	readonly image?: string | Image | undefined;
-	/** Runtime used for code execution. Defaults to `"typescript"`. */
-	readonly language?: CodeLanguage | string | undefined;
+	/** Registered image name / `img_…` id, or declarative `ImageBuilder`. */
+	readonly image?: string | ImageBuilder | undefined;
 	/** Environment variables baked into the sandbox. */
 	readonly envVars?: Record<string, string> | undefined;
-	/** Resource allocation (cpu / memory / disk). */
+	/** Resource allocation (cpu / memoryMib / diskMib). */
 	readonly resources?: Resources | undefined;
 	/** OS user to run as inside the sandbox. */
 	readonly user?: string | undefined;
 	/**
-	 * Mount working directory. Relative values resolve against `getWorkDir()`;
-	 * omitted values use it, with `/home/daytona` as the provider fallback.
+	 * Mount working directory. Relative values resolve against the sandbox's
+	 * default working directory, with `/root` as the provider fallback.
 	 */
 	readonly cwd?: string | undefined;
-	/** Idle minutes before the sandbox auto-stops. */
+	/** Preserve disk across stop/start and memory across pause/resume. Defaults to `true`. */
+	readonly persistent?: boolean | undefined;
+	/** Idle minutes before the sandbox auto-stops. 0 disables idle auto-stop. */
 	readonly autoStopInterval?: number | undefined;
-	/** Per-command timeout in seconds. 0 means no timeout. */
+	/** Explicit v2 lifecycle policy; overrides `autoStopInterval` when both set idle expiry. */
+	readonly lifecyclePolicy?: LifecyclePolicyOptions | undefined;
+	/** Per-command timeout in seconds. 0 or omitted means no timeout. */
 	readonly execTimeout?: number | undefined;
 }
 
 interface RemoteState {
+	readonly client: Daytona;
 	readonly sandbox: RemoteSandbox;
 	readonly cwd: string;
 }
 
 class Remote extends Context.Service<Remote, RemoteState>()("@codeworksh/harness/sandboxes/daytona/provider/Remote") {}
 
-const assertCommandSucceeded = (command: string, result: { exitCode: number; result?: string }) => {
-	if (result.exitCode !== 0) throw new Error(result.result || `command failed (${result.exitCode}): ${command}`);
+const assertCommandSucceeded = (command: string, result: { exitCode: number; stdout: string; stderr: string }) => {
+	if (result.exitCode !== 0) {
+		throw new Error(result.stderr || result.stdout || `command failed (${result.exitCode}): ${command}`);
+	}
 };
 
 const dateFrom = (value: string | undefined) => {
@@ -97,44 +129,90 @@ const dateFrom = (value: string | undefined) => {
 	return Option.getOrUndefined(DateTime.make(value).pipe(Option.map(DateTime.toDateUtc)));
 };
 
-const createSandbox = (daytona: Daytona, options: Options) => {
-	const base = {
-		language: options.language ?? "typescript",
-		...(options.envVars === undefined ? {} : { envVars: options.envVars }),
-		...(options.user === undefined ? {} : { user: options.user }),
-		...(options.autoStopInterval === undefined ? {} : { autoStopInterval: options.autoStopInterval }),
-		autoDeleteInterval: -1,
+const lifecyclePolicyFrom = (
+	autoStopInterval: number | undefined,
+	explicit: LifecyclePolicyOptions | undefined,
+	defaultTimeoutSeconds: number | undefined,
+): LifecyclePolicyOptions | undefined => {
+	const base: LifecyclePolicyOptions = {
+		...(defaultTimeoutSeconds === undefined ? {} : { timeoutSeconds: defaultTimeoutSeconds }),
+		...(autoStopInterval === undefined
+			? {}
+			: autoStopInterval <= 0
+				? { idleExpirySeconds: -1 }
+				: { idleExpirySeconds: Math.max(60, Math.round(autoStopInterval * 60)), onIdleTimeout: "stop" as const }),
 	};
-	return options.image !== undefined
-		? daytona.create({
-				...base,
-				image: options.image,
-				...(options.resources === undefined ? {} : { resources: options.resources }),
-			})
-		: daytona.create({ ...base, ...(options.snapshot === undefined ? {} : { snapshot: options.snapshot }) });
+	const merged = explicit === undefined ? base : { ...base, ...explicit };
+	return Object.keys(merged).length === 0 ? undefined : merged;
+};
+
+export const createSandbox = async (
+	daytona: DaytonaV2Client,
+	options: Options & { readonly labels?: Record<string, string> | undefined },
+): Promise<RemoteSandbox> => {
+	const persistent = options.persistent ?? true;
+	const lifecyclePolicy = lifecyclePolicyFrom(
+		options.autoStopInterval,
+		options.lifecyclePolicy,
+		options.snapshot === undefined && persistent ? DEFAULT_TIMEOUT_SECONDS : undefined,
+	);
+	const base = {
+		...(options.region === undefined ? {} : { region: options.region }),
+		...(options.labels === undefined ? {} : { labels: options.labels }),
+		...(lifecyclePolicy === undefined ? {} : { lifecyclePolicy }),
+	};
+	let sandbox: RemoteSandbox;
+	if (options.snapshot !== undefined) {
+		sandbox = await daytona.createFromSnapshot(options.snapshot, base);
+	} else {
+		const createOptions = {
+			...base,
+			persistent,
+			...(options.envVars === undefined ? {} : { env: options.envVars }),
+			...(options.resources === undefined ? {} : { resources: options.resources }),
+			...(options.user === undefined ? {} : { user: options.user }),
+		};
+		if (typeof options.image === "string") {
+			sandbox = await daytona.create(options.image, createOptions);
+		} else if (options.image !== undefined) {
+			sandbox = await daytona.createFromBuild(options.image, createOptions);
+		} else {
+			sandbox = await daytona.create(createOptions);
+		}
+	}
+	if (sandbox.state !== "started") {
+		await sandbox.wait();
+	}
+	return sandbox;
 };
 
 const remote = (options: Options) =>
 	Layer.effect(
 		Remote,
-		Effect.tryPromise({
-			try: async (): Promise<RemoteState> => {
-				const { Daytona } = await import("@daytona/sdk");
-				const daytona = new Daytona({
-					...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-					...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
-					...(options.target === undefined ? {} : { target: options.target }),
-				});
-				const sandbox = options.sandboxId
-					? await daytona.get(options.sandboxId)
-					: await createSandbox(daytona, options);
-				return {
-					sandbox,
-					cwd: await mountCwd(options.cwd, () => sandbox.getWorkDir()),
-				};
-			},
-			catch: (cause) => new DaytonaError({ sanitized: sanitizeError(cause) }),
-		}),
+		Effect.acquireRelease(
+			Effect.tryPromise({
+				try: async (): Promise<RemoteState> => {
+					const { Daytona } = await import("@daytona/sdk");
+					const client = new Daytona({
+						...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+						...(options.jwtToken === undefined ? {} : { jwtToken: options.jwtToken }),
+						...(options.projectId === undefined ? {} : { projectId: options.projectId }),
+					});
+					try {
+						const sandbox = options.sandboxId
+							? await client.v2.get(options.sandboxId)
+							: await createSandbox(client.v2, options);
+						const cwd = await mountCwd(options.cwd, () => discoverWorkDir(sandbox));
+						return { client, sandbox, cwd };
+					} catch (cause) {
+						await client.close().catch(() => {});
+						throw cause;
+					}
+				},
+				catch: (cause) => new DaytonaError({ sanitized: sanitizeError(cause) }),
+			}),
+			({ client }) => Effect.promise(() => client.close().catch(() => {})),
+		),
 	);
 
 const isSymlinkMode = (mode: string | undefined): boolean =>
@@ -184,48 +262,64 @@ type RemoteFilesystemProvider = Pick<
 const enoent = (operation: string, path: string) =>
 	Object.assign(new Error(`ENOENT: no such file or directory, ${operation} '${path}'`), { code: "ENOENT" });
 
-/** The toolbox rejects a missing path with its own 404; the filesystem contract expects `ENOENT`. */
+/** The toolbox rejects a missing path with `FileNotFoundError`; the filesystem contract expects `ENOENT`. */
 const missing =
 	(operation: string, path: string) =>
 	async (cause: unknown): Promise<never> => {
-		const { DaytonaFileNotFoundError } = await import("@daytona/sdk");
-		throw cause instanceof DaytonaFileNotFoundError ? Object.assign(enoent(operation, path), { cause }) : cause;
+		const { FileNotFoundError } = await import("@daytona/sdk/v2");
+		throw cause instanceof FileNotFoundError ? Object.assign(enoent(operation, path), { cause }) : cause;
 	};
+
+const exitCodeFrom = (result: WaitResult): number => {
+	if (result.exitCode !== undefined) return result.exitCode;
+	if (result.reason === "signaled") return 137;
+	return result.reason === "exited" ? 0 : 1;
+};
+
+const startOptionsFrom = (
+	options: Options,
+	opts?: ShellOptions,
+): Pick<ProcessStartOptions, "cwd" | "env" | "executionTimeoutSeconds"> => {
+	const cwd = resolveCwd(options.cwd, opts?.cwd);
+	return {
+		...(cwd === undefined ? {} : { cwd }),
+		...(opts?.env === undefined ? {} : { env: opts.env }),
+		...(options.execTimeout === undefined || options.execTimeout <= 0
+			? {}
+			: { executionTimeoutSeconds: options.execTimeout }),
+	};
+};
 
 const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 	const run = async (argv: ReadonlyArray<string>) => {
-		const result = await sandbox.process.executeCommand(quoteArgv(argv), options.cwd, undefined, options.execTimeout);
-		return { exitCode: result.exitCode, stdout: result.result ?? "" };
+		const result = await sandbox.process.run({ argv }, startOptionsFrom(options));
+		return { exitCode: exitCodeFrom(result), stdout: result.stdout, stderr: result.stderr };
 	};
 	const filesystem: RemoteFilesystemProvider = {
+		// Decode raw bytes rather than `readText` so invalid UTF-8 sequences turn
+		// into replacement characters (matching `node:fs`) instead of throwing.
 		readFile: async (path: string) =>
-			(await sandbox.fs.downloadFile(path).catch(missing("open", path))).toString("utf8"),
-		readFileBuffer: async (path: string) =>
-			new Uint8Array(await sandbox.fs.downloadFile(path).catch(missing("open", path))),
+			Buffer.from(await sandbox.fs.readBytes(path).catch(missing("open", path))).toString("utf8"),
+		readFileBuffer: (path: string) => sandbox.fs.readBytes(path).catch(missing("open", path)),
 		writeFile: SandboxFileSystem.writeFileStagedViaShell({
-			stage: (path, data) => sandbox.fs.uploadFile(data, path),
+			stage: (path, data) => sandbox.fs.writeBytes(path, data),
 			run,
-			cleanup: (path) => sandbox.fs.deleteFile(path),
+			cleanup: (path) => sandbox.fs.remove(path),
 		}),
-		stat: async (path: string) => statsFrom(await sandbox.fs.getFileDetails(path).catch(missing("stat", path))),
-		// The toolbox file-details endpoint follows symlinks. Detect the entry
-		// with the sandbox shell first so lstat never reports target metadata as
-		// if it described the link itself.
-		lstat: async (path: string) => {
-			const command = `test -L ${quote(path)}`;
-			const result = await sandbox.process.executeCommand(command, options.cwd, undefined, options.execTimeout);
-			if (result.exitCode === 0) {
-				return { isFile: false, isDirectory: false, isSymbolicLink: true };
-			}
-			if (result.exitCode === 1)
-				return statsFrom(await sandbox.fs.getFileDetails(path).catch(missing("lstat", path)));
-			assertCommandSucceeded(command, result);
-			throw new Error(`unreachable lstat result for ${path}`);
+		// Daytona v2's `fs.stat` does not follow symlinks (it behaves like `lstat`).
+		// Follow symlinks explicitly via `realpath` so `stat` matches POSIX semantics
+		// while keeping non-symlink calls at a single round trip.
+		stat: async (path: string) => {
+			const info = await sandbox.fs.stat(path).catch(missing("stat", path));
+			if (!isSymlinkMode(info.mode)) return statsFrom(info);
+			const target = await filesystem.realpath(path);
+			return statsFrom(await sandbox.fs.stat(target).catch(missing("stat", path)));
 		},
+		lstat: async (path: string) => statsFrom(await sandbox.fs.stat(path).catch(missing("lstat", path))),
 		readdir: async (path: string) =>
-			(await sandbox.fs.listFiles(path).catch(missing("scandir", path))).map((entry) => entry.name),
-		// Daytona's toolbox `listFiles` follows symlinks and omits symlink mode flags;
-		// GNU `find -printf "%y\t%f\0"` reports each entry's own type in one round trip.
+			(await sandbox.fs.list(path).catch(missing("scandir", path))).items.map((entry) => entry.name),
+		// GNU `find -printf "%y\t%f\0"` reports each entry's own type (without
+		// following symlinks) in one round trip.
 		readdirWithFileTypes: async (path: string) => {
 			const result = await run(["sh", "-c", readdirWithFileTypesScript, "_", path]);
 			if (result.exitCode === 2) throw enoent("scandir", path);
@@ -233,7 +327,9 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 				throw Object.assign(new Error(`ENOTDIR: not a directory, scandir '${path}'`), { code: "ENOTDIR" });
 			}
 			if (result.exitCode !== 0) {
-				throw new Error(`readdirWithFileTypes failed (${result.exitCode}): ${result.stdout.trim()}`);
+				throw new Error(
+					`readdirWithFileTypes failed (${result.exitCode}): ${result.stderr || result.stdout.trim()}`,
+				);
 			}
 			const out: Array<SandboxFileSystem.DirEntry> = [];
 			for (const record of result.stdout.split("\0")) {
@@ -249,24 +345,27 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 		// be told a path is gone because the API was briefly unreachable.
 		exists: async (path: string) => {
 			try {
-				await sandbox.fs.getFileDetails(path);
+				await sandbox.fs.stat(path);
 				return true;
 			} catch (cause) {
-				const { DaytonaNotFoundError } = await import("@daytona/sdk");
-				if (cause instanceof DaytonaNotFoundError) return false;
+				const { FileNotFoundError } = await import("@daytona/sdk/v2");
+				if (cause instanceof FileNotFoundError) return false;
 				throw cause;
 			}
 		},
-		// `createFolder` is `mkdir -p`; plain `mkdir` fails on a missing parent.
+		// `fs.mkdir` creates missing parents; plain `mkdir` fails on a missing parent.
 		mkdir: async (path: string, mkdirOptions?: { recursive?: boolean }) => {
-			const command = mkdirOptions?.recursive ? `mkdir -p ${quote(path)}` : `mkdir ${quote(path)}`;
-			const result = await sandbox.process.executeCommand(command, options.cwd, undefined, options.execTimeout);
-			assertCommandSucceeded(command, result);
+			const argv = mkdirOptions?.recursive ? ["mkdir", "-p", path] : ["mkdir", path];
+			const result = await run(argv);
+			assertCommandSucceeded(quoteArgv(argv), result);
 		},
 		rm: async (path: string, rmOptions?: { recursive?: boolean; force?: boolean }) => {
 			if (rmOptions?.force && !(await filesystem.exists(path))) return;
 			try {
-				await sandbox.fs.deleteFile(path, rmOptions?.recursive);
+				await sandbox.fs.remove(
+					path,
+					rmOptions?.recursive === undefined ? undefined : { recursive: rmOptions.recursive },
+				);
 			} catch (cause) {
 				if (await filesystem.exists(path)) throw cause;
 				if (rmOptions?.force) return;
@@ -275,9 +374,8 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 		},
 		realpath: async (path: string) => {
 			for (const script of SandboxFileSystem.realpathScripts) {
-				const command = quoteArgv(["sh", "-c", script, "_", path]);
-				const result = await sandbox.process.executeCommand(command, options.cwd, undefined, options.execTimeout);
-				if (result.exitCode === 0) return (result.result ?? "").trimEnd();
+				const result = await run(["sh", "-c", script, "_", path]);
+				if (result.exitCode === 0) return result.stdout.trimEnd();
 			}
 			throw enoent("realpath", path);
 		},
@@ -288,74 +386,202 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 	return filesystem;
 };
 
-// Daytona's execute API folds stderr into `result` and reports a single exit
-// code, so the shell surfaces the combined output as stdout and leaves stderr
-// empty rather than inventing a split.
+interface AcquiredProcess {
+	readonly handle: ProcessHandle;
+	finished: boolean;
+}
+
+// Acquire a detached process and register `kill({ signal: "KILL" })` as a scope
+// finalizer, so interrupting or timing out the consuming fiber terminates the
+// remote process instead of abandoning it server-side.
+const acquireProcess = (
+	sandbox: RemoteSandbox,
+	commandLabel: string,
+	command: ProcessCommand,
+	startOpts: ProcessStartOptions,
+) =>
+	Effect.acquireRelease(
+		Effect.tryPromise({
+			try: async (): Promise<AcquiredProcess> => ({
+				handle: await sandbox.process.start(command, startOpts),
+				finished: false,
+			}),
+			catch: (cause) => new ShellError({ command: commandLabel, cause }),
+		}),
+		(state) =>
+			state.finished ? Effect.void : Effect.promise(() => state.handle.kill({ signal: "KILL" }).catch(() => {})),
+	);
+
+const collectLogs = async (
+	handle: ProcessHandle,
+	signal?: AbortSignal,
+): Promise<{ readonly stdout: string; readonly stderr: string }> => {
+	const stdout: Array<Buffer> = [];
+	const stderr: Array<Buffer> = [];
+	let cursor: string | undefined;
+	while (true) {
+		const page = await handle.logs({
+			encoding: "base64",
+			...(cursor === undefined ? {} : { cursor }),
+			...(signal === undefined ? {} : { signal }),
+		});
+		for (const frame of page.items) {
+			const chunk = Buffer.from(frame.data, "base64");
+			if (frame.channel === "stderr") stderr.push(chunk);
+			else if (frame.channel === "stdout") stdout.push(chunk);
+		}
+		if (page.eof || page.nextCursor === "" || page.nextCursor === cursor) break;
+		cursor = page.nextCursor;
+	}
+	return {
+		stdout: Buffer.concat(stdout).toString("utf8"),
+		stderr: Buffer.concat(stderr).toString("utf8"),
+	};
+};
+
 const runCommand = (
 	sandbox: RemoteSandbox,
 	options: Options,
-	command: string,
-	opts?: { env?: Record<string, string>; cwd?: string },
+	commandLabel: string,
+	command: ProcessCommand,
+	opts?: ShellOptions,
 ) =>
-	Effect.tryPromise({
-		try: () =>
-			sandbox.process.executeCommand(command, resolveCwd(options.cwd, opts?.cwd), opts?.env, options.execTimeout),
-		catch: (cause) => new ShellError({ command, cause }),
-	}).pipe(Effect.map((response) => ({ stdout: response.result ?? "", stderr: "", exitCode: response.exitCode })));
+	acquireProcess(sandbox, commandLabel, command, startOptionsFrom(options, opts)).pipe(
+		Effect.flatMap((state) =>
+			Effect.tryPromise({
+				try: async (signal): Promise<ExecResult> => {
+					const result = await state.handle.wait({ signal });
+					state.finished = true;
+					const { stdout, stderr } = await collectLogs(state.handle, signal);
+					return { stdout, stderr, exitCode: exitCodeFrom(result) };
+				},
+				catch: (cause) => new ShellError({ command: commandLabel, cause }),
+			}),
+		),
+		Effect.scoped,
+	);
 
 const exec =
 	(sandbox: RemoteSandbox, options: Options): ISandboxExe["exec"] =>
 	(command, opts) =>
-		runCommand(sandbox, options, command, opts);
+		runCommand(sandbox, options, command, command, opts);
 
-// `executeCommand` takes a single string, so the vector is quoted here rather
-// than spawned; the per-call cwd rides the toolbox's own cwd argument instead
-// of a `cd` prefix.
+// Daytona v2 supports shell-free `{ argv }` execution directly.
 const execArgv =
 	(sandbox: RemoteSandbox, options: Options): ISandboxExe["execArgv"] =>
 	(argv, opts) =>
-		runCommand(sandbox, options, quoteArgv(argv), opts);
+		runCommand(sandbox, options, quoteArgv(argv), { argv }, opts);
+
+const MAX_STREAM_RESUMES = 3;
+
+const closableStream = (state: AcquiredProcess, abort: AbortController): AsyncIterable<ExecChunk> => {
+	const gen = (async function* (): AsyncGenerator<ExecChunk> {
+		let cursor: string | undefined;
+		let finalResult: WaitResult | undefined;
+		let resumes = 0;
+		try {
+			while (true) {
+				try {
+					for await (const event of state.handle.streamLogs({
+						encoding: "base64",
+						signal: abort.signal,
+						...(cursor === undefined ? {} : { cursor }),
+					})) {
+						cursor = event.cursor;
+						if (event.type === "log") {
+							const bytes = new Uint8Array(Buffer.from(event.frame.data, "base64"));
+							if (bytes.byteLength === 0) continue;
+							if (event.frame.channel === "stderr") {
+								yield { _tag: "stderr", bytes };
+							} else if (event.frame.channel === "stdout") {
+								yield { _tag: "stdout", bytes };
+							}
+						} else if (event.type === "state") {
+							finalResult = event.result;
+						}
+					}
+					break;
+				} catch (cause) {
+					if (abort.signal.aborted) throw cause;
+					const { ConnectionError } = await import("@daytona/sdk/v2");
+					if (cause instanceof ConnectionError && resumes < MAX_STREAM_RESUMES) {
+						resumes += 1;
+						continue;
+					}
+					throw cause;
+				}
+			}
+			const result = finalResult ?? (await state.handle.wait({ signal: abort.signal }));
+			state.finished = true;
+			yield { _tag: "exit", exitCode: exitCodeFrom(result) };
+		} finally {
+			abort.abort();
+		}
+	})();
+
+	return {
+		[Symbol.asyncIterator]: () => ({
+			next: () => gen.next(),
+			return: async () => {
+				abort.abort();
+				await gen.return(undefined).catch(() => {});
+				return { done: true, value: undefined };
+			},
+		}),
+	};
+};
+
+// Streaming output via `ProcessHandle.streamLogs` (base64 frames preserving raw
+// bytes and separate stdout/stderr channels), followed by the exit code. The
+// kill finalizer fires when the consuming scope closes (interrupt / timeout).
+const stream =
+	(sandbox: RemoteSandbox, options: Options): NonNullable<ISandboxExe["stream"]> =>
+	(command, opts) =>
+		Stream.unwrap(
+			acquireProcess(sandbox, command, command, startOptionsFrom(options, opts)).pipe(
+				Effect.map((state) => {
+					const abort = new AbortController();
+					return Stream.fromAsyncIterable(
+						closableStream(state, abort),
+						(cause) => new ShellError({ command, cause }),
+					).pipe(Stream.ensuring(Effect.sync(() => abort.abort())));
+				}),
+			),
+		);
 
 const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 	open: Effect.fn("DaytonaPty.open")(function* (opts) {
 		const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
 		const exited = yield* Deferred.make<PtyExit>();
-		const id = `cw_pty_${uuidv7()}`;
 		const cwd = resolveCwd(options.cwd, opts.cwd);
 		const cols = Math.max(2, Math.floor(opts.cols));
 		const rows = Math.max(1, Math.floor(opts.rows));
-		const handle = yield* Effect.acquireRelease(
+
+		const { handle, connection } = yield* Effect.acquireRelease(
 			Effect.tryPromise({
-				try: async () => {
-					const h = await sandbox.process.createPty({
-						id,
-						cols,
-						rows,
+				try: () =>
+					sandbox.pty.attach(undefined, {
+						terminal: { cols, rows },
 						...(cwd === undefined ? {} : { cwd }),
-						envs: {
+						env: {
 							TERM: "xterm-256color",
 							COLORTERM: "truecolor",
 							TERM_PROGRAM: "CodeWork",
 							...opts.env,
 						},
-						onData: (bytes) => {
-							if (bytes.byteLength === 0) return;
-							Queue.offerUnsafe(queue, bytes.slice());
-						},
-					});
-					await h.waitForConnection();
-					return h;
-				},
+					}),
 				catch: (cause) => new ShellError({ command: "daytona.pty.open", cause }),
 			}),
-			(h) =>
+			({ handle: h, connection: conn }) =>
 				Effect.promise(async () => {
-					await h.kill().catch(() => {});
-					await h.disconnect().catch(() => {});
+					// Interactive shells ignore SIGTERM; stop with SIGKILL then clean up.
+					await h.kill({ signal: "KILL" }).catch(() => {});
+					conn.close();
+					await h.delete().catch(() => {});
 				}).pipe(
 					Effect.ensuring(
 						Effect.sync(() => {
-							Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: h.exitCode ?? 137 }));
+							Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: 137 }));
 						}),
 					),
 					Effect.ensuring(Queue.end(queue)),
@@ -364,29 +590,51 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 
 		yield* Effect.promise(async () => {
 			try {
-				const res = await handle.wait();
-				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: res.exitCode ?? 0 }));
+				for await (const bytes of connection.readable) {
+					if (bytes.byteLength === 0) continue;
+					Queue.offerUnsafe(queue, bytes.slice());
+				}
 			} catch {
-				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: handle.exitCode ?? 1 }));
+				// Connection close or error terminates the stream cleanly via ensuring.
 			}
 		}).pipe(Effect.ensuring(Queue.end(queue)), Effect.forkScoped);
+
+		yield* Effect.tryPromise({
+			try: (signal) => handle.wait({ signal }),
+			catch: () => undefined,
+		}).pipe(
+			Effect.match({
+				onFailure: () => ({ exitCode: 1 }),
+				onSuccess: (res) => ({ exitCode: exitCodeFrom(res) }),
+			}),
+			Effect.flatMap((result) =>
+				Effect.sync(() => {
+					Deferred.doneUnsafe(exited, Effect.succeed(result));
+				}),
+			),
+			Effect.forkScoped,
+		);
 
 		const ptyHandle: PtyHandle = {
 			output: Stream.fromQueue(queue),
 			exit: Deferred.await(exited),
 			write: (data) =>
-				Effect.tryPromise({
-					try: () => handle.sendInput(data),
+				Effect.try({
+					try: () => {
+						connection.write(data);
+					},
 					catch: (cause) => new ShellError({ command: "daytona.pty.write", cause }),
 				}),
 			resize: (nextCols, nextRows) =>
 				Effect.tryPromise({
-					try: async () => {
-						await handle.resize(Math.max(2, Math.floor(nextCols)), Math.max(1, Math.floor(nextRows)));
-					},
+					try: () => handle.resize(Math.max(2, Math.floor(nextCols)), Math.max(1, Math.floor(nextRows))),
 					catch: (cause) => new ShellError({ command: "daytona.pty.resize", cause }),
 				}),
-			kill: () => Effect.promise(() => handle.kill().catch(() => {})),
+			kill: () =>
+				Effect.promise(async () => {
+					await handle.kill({ signal: "KILL" }).catch(() => {});
+					connection.close();
+				}),
 		};
 		return ptyHandle;
 	}),
@@ -409,6 +657,7 @@ const shellLayer = (options: Options) =>
 			return Shell.of({
 				exec: exec(sandbox, mounted),
 				execArgv: execArgv(sandbox, mounted),
+				stream: stream(sandbox, mounted),
 				pty: ptyOf(sandbox, mounted),
 			});
 		}),
@@ -436,6 +685,7 @@ export const transport = (
 			Shell.of({
 				exec: exec(sandbox, options),
 				execArgv: execArgv(sandbox, options),
+				stream: stream(sandbox, options),
 				pty: ptyOf(sandbox, options),
 			}),
 		),

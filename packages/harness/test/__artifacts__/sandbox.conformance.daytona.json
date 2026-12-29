@@ -1,8 +1,8 @@
 {
 	"driver": "daytona",
 	"declared": {
-		"combinesOutput": true,
-		"cancels": false,
+		"combinesOutput": false,
+		"cancels": true,
 		"inheritsHostEnv": false
 	},
 	"cases": {
@@ -105,8 +105,8 @@
 			},
 			"failed": {
 				"exitCode": 7,
-				"stdout": "outerr",
-				"stderr": ""
+				"stdout": "out",
+				"stderr": "err"
 			},
 			"literal": "two words;$(echo pwned)"
 		},
@@ -148,7 +148,7 @@
 			"started": false
 		},
 		"interrupt": {
-			"stopped": false
+			"stopped": true
 		}
 	}
 }

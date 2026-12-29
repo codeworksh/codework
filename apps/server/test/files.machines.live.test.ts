@@ -394,7 +394,7 @@ describeMachines("file explorer across 5 machines (local + 4 OrbStack Linux + Da
 	(daytonaKey ? it : it.skip)(
 		"5. Daytona sandbox driven from Orb machine cw-a: external provider stop -> detached -> files.wake recovers",
 		async () => {
-			const created = await mac(Sandbox.create({ driver: "daytona", config: { language: "typescript" } }));
+			const created = await mac(Sandbox.create({ driver: "daytona", config: {} }));
 			const providerResourceId = Option.getOrThrow(created.providerResourceId);
 			try {
 				const registered = await cwA.run((rpc) =>

@@ -209,35 +209,40 @@ describe("atomic staged writeFile", () => {
 	describe("Daytona provider staged writeFile", () => {
 		const makeMockDaytona = (
 			hooks: {
-				readonly onUpload?: (buf: Buffer, dest: string) => Promise<void>;
-				readonly onExec?: (command: string) => Promise<{ exitCode: number; result: string }>;
+				readonly onWriteBytes?: (dest: string, data: Uint8Array) => Promise<void>;
+				readonly onRun?: (command: { readonly argv: ReadonlyArray<string> }) => Promise<{
+					exitCode: number;
+					stdout: string;
+					stderr: string;
+				}>;
 			} = {},
 		) => {
 			const uploaded: Array<string> = [];
 			const deleted: Array<string> = [];
 			const sandbox = {
 				fs: {
-					uploadFile: async (buf: Buffer, dest: string) => {
+					writeBytes: async (dest: string, data: Uint8Array) => {
 						uploaded.push(dest);
-						if (hooks.onUpload) {
-							await hooks.onUpload(buf, dest);
+						if (hooks.onWriteBytes) {
+							await hooks.onWriteBytes(dest, data);
 							return;
 						}
-						await fs.writeFile(dest, buf);
+						await fs.writeFile(dest, data);
 					},
-					deleteFile: async (target: string) => {
+					remove: async (target: string) => {
 						deleted.push(target);
 						await fs.rm(target, { force: true });
 					},
 				},
 				process: {
-					executeCommand: async (command: string) => {
-						if (hooks.onExec) return hooks.onExec(command);
-						const res = await runLocalShell("sh", ["-c", command]);
-						return { exitCode: res.exitCode, result: res.stdout || res.stderr };
+					run: async (command: { readonly argv: ReadonlyArray<string> }) => {
+						if (hooks.onRun) return hooks.onRun(command);
+						const [cmd, ...args] = command.argv;
+						const res = await runLocalShell(cmd!, args);
+						return { reason: "exited" as const, exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr };
 					},
 				},
-			} as unknown as import("@daytona/sdk").Sandbox;
+			} as unknown as import("@daytona/sdk/v2").Sandbox;
 			return { sandbox, uploaded, deleted };
 		};
 
@@ -267,14 +272,14 @@ describe("atomic staged writeFile", () => {
 			expect((await fs.readdir(dir)).sort()).toEqual(["app.sh", "link.sh"]);
 		});
 
-		it("preserves original file and cleans up staged file when uploadFile fails mid-flight", async () => {
+		it("preserves original file and cleans up staged file when writeBytes fails mid-flight", async () => {
 			await using tmp = await tmpdir();
 			const dir = await fs.realpath(tmp.path);
 			const target = path.join(dir, "data.txt");
 			await fs.writeFile(target, "original-daytona");
 
 			const { sandbox, uploaded, deleted } = makeMockDaytona({
-				onUpload: async (_buf, dest) => {
+				onWriteBytes: async (dest) => {
 					await fs.writeFile(dest, "partial-upload");
 					throw new Error("ECONNRESET: connection dropped mid-upload");
 				},
@@ -301,7 +306,7 @@ describe("atomic staged writeFile", () => {
 			await fs.writeFile(target, "original-daytona");
 
 			const { sandbox, deleted } = makeMockDaytona({
-				onExec: async () => {
+				onRun: async () => {
 					throw new Error("remote transport disconnected");
 				},
 			});

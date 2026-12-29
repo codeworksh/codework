@@ -16,7 +16,7 @@ remoteSuite("DAYTONA_API_KEY", Boolean(process.env.DAYTONA_API_KEY?.trim()))(
 			"renders exactly what the host sandbox renders",
 			scenario({
 				drivers: [DaytonaDriver.make()],
-				provision: Sandbox.create({ driver: "daytona", config: { language: "typescript" } }),
+				provision: Sandbox.create({ driver: "daytona", config: {} }),
 			}),
 			TIMEOUT,
 		);

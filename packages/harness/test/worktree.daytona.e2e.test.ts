@@ -33,7 +33,7 @@ suite("Worktree E2E (Daytona sandbox with codeworksh/69th)", () => {
 
 						const daytona = yield* Sandbox.create({
 							driver: "daytona",
-							config: { language: "typescript" },
+							config: {},
 						});
 						const teardown = (id: Sandbox.SandboxInstance.ID) =>
 							Sandbox.stop(id).pipe(Effect.andThen(Sandbox.destroy(id)), Effect.ignore);

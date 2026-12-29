@@ -63,7 +63,7 @@ suite("Session.relink across remote envs (vercel → daytona)", () => {
 						});
 						const daytona = yield* Sandbox.create({
 							driver: "daytona",
-							config: { language: "typescript" },
+							config: {},
 						});
 						// Destroy requires the instance stopped first.
 						const teardown = (id: Sandbox.SandboxInstance.ID) =>

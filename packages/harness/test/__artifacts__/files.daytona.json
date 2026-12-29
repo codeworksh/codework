@@ -23,7 +23,7 @@
 		"kind": "directory"
 	},
 	"wokenRead": "daytona-ok\n",
-	"wokenHomePath": "/home/daytona",
+	"wokenHomePath": "/root",
 	"wokenFind": [
 		{
 			"path": "from-daytona.txt",

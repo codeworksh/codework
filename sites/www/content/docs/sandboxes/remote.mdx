@@ -24,11 +24,10 @@ CodeWork reads credentials from the environment of the process that creates the 
 export DAYTONA_API_KEY="..."
 ```
 
-| Variable          | Description                     |
-| ----------------- | ------------------------------- |
-| `DAYTONA_API_KEY` | API key from your dashboard     |
-| `DAYTONA_API_URL` | Optional. A non-default API URL |
-| `DAYTONA_TARGET`  | Optional. A non-default region  |
+| Variable             | Description                               |
+| -------------------- | ----------------------------------------- |
+| `DAYTONA_API_KEY`    | API key from your dashboard               |
+| `DAYTONA_V2_API_URL` | Optional. A regional or custom v2 API URL |
 
 ### Vercel
 
@@ -44,7 +43,7 @@ CodeWork creates a sandbox with the provider's defaults. The session starts in i
 
 | Driver    | Default working directory                   |
 | --------- | ------------------------------------------- |
-| `daytona` | Its working directory, or `/home/daytona`   |
+| `daytona` | Its working directory, or `/root`          |
 | `vercel`  | Its working directory, or `/vercel/sandbox` |
 
 A new sandbox is empty. CodeWork doesn't upload your files, so have the agent clone the repository, or attach a sandbox you've already set up.
@@ -67,4 +66,4 @@ Stopping isn't deleting. A stopped sandbox starts again when a session uses it. 
 
 CodeWork creates, reuses, and stops sandboxes, but never deletes provider infrastructure. Daytona sandboxes are created with auto-delete off, so clean them up from the provider's dashboard or CLI.
 
-When you stop a run, a running command is canceled on Vercel. On Daytona, the command may keep running.
+When you stop a run, a running command is canceled on both Daytona and Vercel.

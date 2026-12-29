@@ -101,7 +101,7 @@
 	},
 	"devDependencies": {
 		"@codeworksh/vt": "workspace:*",
-		"@daytona/sdk": "^0.211.2",
+		"@daytona/sdk": "^2.20.0",
 		"@modelcontextprotocol/server": "2.3.1",
 		"@types/node": "catalog:",
 		"@types/npm-package-arg": "^6.1.4",
@@ -112,7 +112,7 @@
 		"effect": "catalog:"
 	},
 	"peerDependencies": {
-		"@daytona/sdk": "*",
+		"@daytona/sdk": "^2",
 		"@vercel/sandbox": "*",
 		"effect": "catalog:"
 	},
