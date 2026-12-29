@@ -1,6 +1,6 @@
 import { LoadAPIKeyError, NoSuchModelError, type LanguageModelV3, type ProviderV3 } from "@ai-sdk/provider";
 import type { TSchema } from "typebox";
-import { parseHttpOrigin } from "../../llm/runtime.ts";
+import { parseHttpOrigin } from "../../llm/origin.ts";
 import type * as Message from "../../message/message.ts";
 import { getOpenAICodexAccountId } from "../../oauth/openai/codex.ts";
 import {

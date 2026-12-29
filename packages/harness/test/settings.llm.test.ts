@@ -579,4 +579,279 @@ describe("settings at the LLM boundary", () => {
 			await rm(directory, { recursive: true, force: true });
 		}
 	});
+
+	it("allows explicit settings apiKey with custom baseURL and preserves stored-first precedence", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "codework-harness-settings-apikey-"));
+		const authFile = join(directory, "auth.json");
+		const savedEnv = {
+			OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+			MY_PROXY_KEY: process.env.MY_PROXY_KEY,
+			MISSING_PROXY_KEY: process.env.MISSING_PROXY_KEY,
+			COPILOT_GITHUB_TOKEN: process.env.COPILOT_GITHUB_TOKEN,
+		};
+
+		try {
+			await writeFile(authFile, JSON.stringify({}));
+			process.env.OPENAI_API_KEY = "sk-ambient-openai";
+			process.env.MY_PROXY_KEY = "sk-explicit-proxy";
+			Reflect.deleteProperty(process.env, "MISSING_PROXY_KEY");
+			process.env.COPILOT_GITHUB_TOKEN = "ghu_ghe_token";
+
+			const userContext: Message.Context = {
+				messages: [
+					Message.createUserMessage({
+						role: "user",
+						time: { created: 1 },
+						parts: [{ type: "text", text: "hello" }],
+					}),
+				],
+			};
+
+			const openAiModel = await llm("openai", "gpt-6-luna");
+			expect(openAiModel).toBeDefined();
+			if (!openAiModel) return;
+
+			let capturedUrl = "";
+			let capturedAuth: string | null = null;
+			const openAiFetch: typeof globalThis.fetch = async (url, init) => {
+				capturedUrl = url instanceof URL ? url.href : typeof url === "string" ? url : url.url;
+				capturedAuth = new Headers(init?.headers).get("authorization");
+				const events = [
+					{ type: "response.created", response: { id: "resp_1", model: openAiModel.id } },
+					{
+						type: "response.output_item.added",
+						item: { type: "message", id: "msg_1", role: "assistant", status: "in_progress", content: [] },
+					},
+					{
+						type: "response.output_item.done",
+						item: {
+							type: "message",
+							id: "msg_1",
+							role: "assistant",
+							status: "completed",
+							content: [{ type: "output_text", text: "ok", annotations: [] }],
+						},
+					},
+					{
+						type: "response.completed",
+						response: {
+							id: "resp_1",
+							model: openAiModel.id,
+							status: "completed",
+							usage: {
+								input_tokens: 1,
+								output_tokens: 1,
+								total_tokens: 2,
+								input_tokens_details: { cached_tokens: 0 },
+								output_tokens_details: { reasoning_tokens: 0 },
+							},
+						},
+					},
+				];
+				return new Response(
+					`${events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")}data: [DONE]\n\n`,
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			};
+
+			const envProjectionBroker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: (providerId) =>
+					providerId === "openai"
+						? Effect.succeed({
+								connectionId: "env:com.openai",
+								uid: "com.openai/env",
+								token: Redacted.make("sk-ambient-openai"),
+								sourceLabel: "$OPENAI_API_KEY",
+							})
+						: Effect.succeed(undefined),
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () => Effect.succeed([]),
+			};
+
+			const storedBroker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: (providerId) =>
+					providerId === "openai"
+						? Effect.succeed({
+								connectionId: "conn_openai",
+								uid: "com.openai/default",
+								token: Redacted.make("sk-stored-broker"),
+								sourceLabel: "API key (shared)",
+							})
+						: Effect.succeed(undefined),
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () => Effect.succeed([]),
+			};
+
+			// 1. settings.apiKey + custom baseURL succeeds on a built-in provider and beats ambient broker env:.
+			const proxySettings = { baseURL: "https://proxy.internal/v1", apiKey: "${MY_PROXY_KEY}" };
+			const proxyResolved = await Effect.runPromise(
+				LLM.resolve({ provider: "openai", model: openAiModel.id, settings: proxySettings }),
+			);
+			const proxyStream = await Effect.runPromise(
+				LLM.openWith({ authFile, broker: envProjectionBroker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: proxyResolved,
+						context: userContext,
+						settings: proxySettings,
+						options: { maxRetries: 0, factoryOptions: { fetch: openAiFetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of proxyStream) {
+				// Drain so the transport runs.
+			}
+			expect(capturedUrl).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+			expect(capturedAuth).toBe("Bearer sk-explicit-proxy");
+
+			// 2. Stored broker credential still wins over settings.apiKey on the default origin.
+			const defaultOriginSettings = { apiKey: "${MY_PROXY_KEY}" };
+			const storedWinsStream = await Effect.runPromise(
+				LLM.openWith({ authFile, broker: storedBroker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: openAiModel,
+						context: userContext,
+						settings: defaultOriginSettings,
+						options: { maxRetries: 0, factoryOptions: { fetch: openAiFetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of storedWinsStream) {
+				// Drain so the transport runs.
+			}
+			expect(capturedUrl).toMatch(/^https:\/\/api\.openai\.com\/v1\//);
+			expect(capturedAuth).toBe("Bearer sk-stored-broker");
+
+			// 3. Stored broker credential + custom baseURL + settings.apiKey uses settings.apiKey (never leaks stored key).
+			const storedWithProxyStream = await Effect.runPromise(
+				LLM.openWith({ authFile, broker: storedBroker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: proxyResolved,
+						context: userContext,
+						settings: proxySettings,
+						options: { maxRetries: 0, factoryOptions: { fetch: openAiFetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of storedWithProxyStream) {
+				// Drain so the transport runs.
+			}
+			expect(capturedUrl).toMatch(/^https:\/\/proxy\.internal\/v1\//);
+			expect(capturedAuth).toBe("Bearer sk-explicit-proxy");
+
+			// 4. settings.apiKey beats ambient env projection on the default origin too.
+			const settingsOverEnvStream = await Effect.runPromise(
+				LLM.openWith({ authFile, broker: envProjectionBroker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: openAiModel,
+						context: userContext,
+						settings: defaultOriginSettings,
+						options: { maxRetries: 0, factoryOptions: { fetch: openAiFetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of settingsOverEnvStream) {
+				// Drain so the transport runs.
+			}
+			expect(capturedAuth).toBe("Bearer sk-explicit-proxy");
+
+			// 5. Unset settings.apiKey fails closed and never falls back to ambient OPENAI_API_KEY.
+			const missingErr = await Effect.runPromise(
+				LLM.openWith({ authFile, broker: envProjectionBroker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: openAiModel,
+						context: userContext,
+						settings: { baseURL: "https://proxy.internal/v1", apiKey: "${MISSING_PROXY_KEY}" },
+						options: { maxRetries: 0, factoryOptions: { fetch: openAiFetch } },
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(missingErr._tag).toBe("Runner.ProviderError");
+			if (missingErr._tag === "Runner.ProviderError") {
+				expect(missingErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+				expect(missingErr.reason.message).toContain("MISSING_PROXY_KEY");
+			}
+
+			// 6. Copilot Enterprise host works via settings apiKey + baseURL even when consumer OAuth is stored.
+			await writeFile(
+				authFile,
+				JSON.stringify({
+					"github-copilot": {
+						access: "ghu_consumer_secret",
+						refresh: "ghu_consumer_secret",
+						expires: 0,
+						apiEndpoint: "https://api.individual.githubcopilot.com",
+					},
+				}),
+			);
+			const copilotModel = (await Model.getModels("github-copilot")).find((entry) => entry.api?.method === "chat");
+			expect(copilotModel).toBeDefined();
+			if (!copilotModel) return;
+			let gheUrl = "";
+			let gheAuth: string | null = null;
+			const gheFetch: typeof globalThis.fetch = async (url, init) => {
+				gheUrl = url instanceof URL ? url.href : typeof url === "string" ? url : url.url;
+				gheAuth = new Headers(init?.headers).get("authorization");
+				const chunk = (delta: Record<string, unknown>, finish: string | null) =>
+					`data: ${JSON.stringify({
+						id: "1",
+						object: "chat.completion.chunk",
+						created: 1,
+						model: copilotModel.id,
+						choices: [{ index: 0, delta, finish_reason: finish }],
+					})}\n\n`;
+				return new Response(
+					`${chunk({ role: "assistant", content: "ok" }, null)}${chunk({}, "stop")}data: [DONE]\n\n`,
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			};
+			const gheSettings = { baseURL: "https://copilot-api.ghe.example.com", apiKey: "${COPILOT_GITHUB_TOKEN}" };
+			const gheStream = await Effect.runPromise(
+				LLM.openWith({ authFile })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "github-copilot",
+						model: copilotModel.id,
+						resolvedModel: copilotModel,
+						context: userContext,
+						settings: gheSettings,
+						options: { maxRetries: 0, factoryOptions: { fetch: gheFetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of gheStream) {
+				// Drain so the transport runs.
+			}
+			expect(gheUrl).toContain("https://copilot-api.ghe.example.com/");
+			expect(gheAuth).toBe("Bearer ghu_ghe_token");
+		} finally {
+			for (const [name, value] of Object.entries(savedEnv)) {
+				if (value === undefined) Reflect.deleteProperty(process.env, name);
+				else process.env[name] = value;
+			}
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
 });

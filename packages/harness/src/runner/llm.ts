@@ -7,7 +7,16 @@
  * enough to publish aikit's terminal error event durably.
  */
 
-import { stream as aikitStream, llm, type Event as AikitEvent, type Message, type Model } from "@codeworksh/aikit";
+import {
+	GITHUB_COPILOT_DEFAULT_BASE_URL,
+	isAllowedCredentialTarget,
+	llm,
+	parseHttpOrigin,
+	stream as aikitStream,
+	type Event as AikitEvent,
+	type Message,
+	type Model,
+} from "@codeworksh/aikit";
 import * as AikitFailure from "@codeworksh/aikit/failure";
 import type { BrokerInterface } from "@codeworksh/plugin/connector";
 import { Duration, Effect, Exit, Fiber, Redacted, Scope, Stream } from "effect";
@@ -164,102 +173,8 @@ export const resolve: Resolve = Effect.fn("LLM.resolve")(function* (input) {
 	return apiKey === undefined ? model : { ...model, provider: { ...model.provider, key: keyName(apiKey) } };
 });
 
-const GITHUB_COPILOT_DEFAULT_BASE_URL = "https://api.githubcopilot.com";
-
-const PROTOCOL_DEFAULT_BASE_URLS: Partial<Record<Model.KnownProviderEnum, string>> = {
-	anthropic: "https://api.anthropic.com/v1",
-	openai: "https://api.openai.com/v1",
-	google: "https://generativelanguage.googleapis.com/v1beta",
-	openrouter: "https://openrouter.ai/api/v1",
-	xai: "https://api.x.ai/v1",
-	"openai-codex": "https://chatgpt.com/backend-api",
-	"github-copilot": GITHUB_COPILOT_DEFAULT_BASE_URL,
-};
-
 const nonEmptyString = (value: unknown): string | undefined =>
 	typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-
-const parseHttpOrigin = (url: string | undefined): string | undefined => {
-	const trimmed = url?.trim();
-	if (!trimmed) return undefined;
-	try {
-		const parsed = new URL(trimmed);
-		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
-		return parsed.origin.toLowerCase();
-	} catch {
-		return undefined;
-	}
-};
-
-const isGitHubCopilotHost = (url: string | undefined): boolean => {
-	const trimmed = url?.trim();
-	if (!trimmed) return false;
-	try {
-		const parsed = new URL(trimmed);
-		if (parsed.protocol !== "https:" || parsed.port !== "") return false;
-		const host = parsed.hostname.toLowerCase();
-		return host === "api.githubcopilot.com" || host.endsWith(".githubcopilot.com");
-	} catch {
-		return false;
-	}
-};
-
-const isGoogleApisHost = (url: string | undefined): boolean => {
-	const trimmed = url?.trim();
-	if (!trimmed) return false;
-	try {
-		const parsed = new URL(trimmed);
-		if (parsed.protocol !== "https:" || parsed.port !== "") return false;
-		const host = parsed.hostname.toLowerCase();
-		return host === "googleapis.com" || host.endsWith(".googleapis.com");
-	} catch {
-		return false;
-	}
-};
-
-const isAllowedCredentialTarget = (input: {
-	readonly model: Model.Info;
-	readonly effectiveBaseURL: string | undefined;
-	readonly overrideBaseURL: string | undefined;
-	readonly modelBaseURL: string | undefined;
-	readonly credentialBaseURL: string | undefined;
-}): boolean => {
-	const { model, effectiveBaseURL, overrideBaseURL, modelBaseURL, credentialBaseURL } = input;
-	if (effectiveBaseURL === undefined) return true;
-	const targetOrigin = parseHttpOrigin(effectiveBaseURL);
-	if (targetOrigin === undefined) return false;
-
-	if (credentialBaseURL !== undefined) {
-		const credentialOrigin = parseHttpOrigin(credentialBaseURL);
-		if (credentialOrigin === undefined) return false;
-		if (targetOrigin === credentialOrigin) return true;
-		if (
-			overrideBaseURL === undefined &&
-			model.protocol === "github-copilot" &&
-			isGitHubCopilotHost(credentialBaseURL) &&
-			isGitHubCopilotHost(effectiveBaseURL)
-		) {
-			return true;
-		}
-		return false;
-	}
-
-	if (model.protocol === "google-vertex" || model.protocol === "google-vertex-anthropic") {
-		return isGoogleApisHost(effectiveBaseURL);
-	}
-	if (model.protocol === "github-copilot") {
-		return isGitHubCopilotHost(effectiveBaseURL);
-	}
-	const protocolDefault = PROTOCOL_DEFAULT_BASE_URLS[model.protocol];
-	if (protocolDefault !== undefined) {
-		return targetOrigin === parseHttpOrigin(protocolDefault);
-	}
-	if (overrideBaseURL !== undefined) {
-		const modelOrigin = parseHttpOrigin(modelBaseURL);
-		return modelOrigin !== undefined && targetOrigin === modelOrigin;
-	}
-	return true;
-};
 
 /** Start a provider stream using the model pinned by State. */
 export const openWith = (options: OpenOptions = {}): Open =>
@@ -275,6 +190,7 @@ export const openWith = (options: OpenOptions = {}): Open =>
 			nonEmptyString(input.resolvedModel.api?.url) ??
 			nonEmptyString(input.resolvedModel.baseUrl) ??
 			nonEmptyString(input.resolvedModel.options?.baseURL);
+		const settingsApiKeyEnv = input.settings?.apiKey === undefined ? undefined : keyName(input.settings.apiKey);
 
 		const mismatchError = (target: string) =>
 			new Runner.ProviderError({
@@ -286,6 +202,24 @@ export const openWith = (options: OpenOptions = {}): Open =>
 					isRetryable: false,
 				}),
 			});
+
+		const resolveSettingsApiKey = (
+			envName: string,
+		): Effect.Effect<{ readonly apiKey: string; readonly baseURL?: string }, Runner.ProviderError> => {
+			const value = nonEmptyString(process.env[envName]);
+			if (value !== undefined) return Effect.succeed({ apiKey: value });
+			return Effect.fail(
+				new Runner.ProviderError({
+					provider: input.provider,
+					model: input.model,
+					reason: new Runner.ProviderAuthenticationError({
+						authentication: "missing",
+						message: `Environment variable "${envName}" configured in settings apiKey is not set.`,
+						isRetryable: false,
+					}),
+				}),
+			);
+		};
 
 		const resolved = !hasExplicitApiKey
 			? yield* Effect.gen(function* () {
@@ -303,6 +237,9 @@ export const openWith = (options: OpenOptions = {}): Open =>
 								credentialBaseURL: undefined,
 							})
 						) {
+							if (settingsApiKeyEnv !== undefined) {
+								return yield* resolveSettingsApiKey(settingsApiKeyEnv);
+							}
 							return yield* mismatchError(target);
 						}
 					}
@@ -325,7 +262,8 @@ export const openWith = (options: OpenOptions = {}): Open =>
 									}),
 							),
 						);
-						if (fromBroker !== undefined) {
+						const isAmbientEnvProjection = fromBroker?.connectionId.startsWith("env:") ?? false;
+						if (fromBroker !== undefined && !(settingsApiKeyEnv !== undefined && isAmbientEnvProjection)) {
 							const useBrokerBaseUrl =
 								fromBroker.baseUrl !== undefined &&
 								(input.resolvedModel.api?.url === undefined ||
@@ -343,6 +281,9 @@ export const openWith = (options: OpenOptions = {}): Open =>
 									credentialBaseURL: fromBroker.baseUrl,
 								})
 							) {
+								if (settingsApiKeyEnv !== undefined) {
+									return yield* resolveSettingsApiKey(settingsApiKeyEnv);
+								}
 								return yield* mismatchError(effectiveBaseURL ?? "");
 							}
 							return {
@@ -366,10 +307,17 @@ export const openWith = (options: OpenOptions = {}): Open =>
 								credentialBaseURL: oauth.baseURL,
 							})
 						) {
+							if (settingsApiKeyEnv !== undefined) {
+								return yield* resolveSettingsApiKey(settingsApiKeyEnv);
+							}
 							return yield* mismatchError(effectiveBaseURL ?? "");
 						}
+						return oauth;
 					}
-					return oauth;
+					if (settingsApiKeyEnv !== undefined) {
+						return yield* resolveSettingsApiKey(settingsApiKeyEnv);
+					}
+					return {};
 				})
 			: {};
 		const effectiveBaseURL = overrideBaseURL ?? resolved.baseURL;
