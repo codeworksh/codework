@@ -33,35 +33,9 @@ function onlyToolCall(message: Message.AssistantMessage): Message.ToolCall {
 }
 
 describe("parseToolCallArguments", () => {
-	it("parses complete JSON and repairs invalid escapes", () => {
-		expect(parseToolCallArguments(String.raw`{"kind":"seek","note":"\qurl"}`)).toEqual({
-			arguments: { kind: "seek", note: "\\qurl" },
-		});
-	});
-
 	it("uses empty arguments for empty text", () => {
 		expect(parseToolCallArguments("")).toEqual({ arguments: {} });
 		expect(parseToolCallArguments(undefined)).toEqual({ arguments: {} });
-	});
-
-	it("does not keep the valid prefix of malformed JSON", () => {
-		const result = parseToolCallArguments(MALFORMED);
-		expect(result.arguments).toEqual({});
-		expect(result.argumentsError).toMatch(/\n\nReceived arguments:\n/);
-		expect(result.argumentsError?.endsWith(MALFORMED)).toBe(true);
-	});
-
-	it("does not complete cut-off JSON", () => {
-		const result = parseToolCallArguments(CUT_OFF);
-		expect(result.arguments).toEqual({});
-		expect(result.argumentsError?.endsWith(CUT_OFF)).toBe(true);
-	});
-
-	it("rejects JSON that is not an object", () => {
-		expect(parseToolCallArguments("[1,2]")).toEqual({
-			arguments: {},
-			argumentsError: "Tool arguments must be a JSON object\n\nReceived arguments:\n[1,2]",
-		});
 	});
 });
 

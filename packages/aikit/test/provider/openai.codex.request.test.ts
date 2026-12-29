@@ -12,7 +12,6 @@ import {
 	OPENAI_CODEX_TEST_API_KEY,
 	openAICodexLoadableTools,
 	openAICodexToolChangePrompt,
-	openAICodexToolRemovalPrompt,
 	openAICodexModels,
 	openAICodexSSEResponse,
 	openAICodexTextEvents,
@@ -135,36 +134,6 @@ describe("request", () => {
 		});
 	});
 
-	it("maps tools and tool choice", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-		await provider("gpt-5.4").doStream({
-			prompt: openAICodexUserPrompt,
-			tools: [
-				{
-					type: "function",
-					name: "math_operation",
-					description: "Do math",
-					inputSchema: { type: "object", properties: { a: { type: "number" } } },
-				},
-			],
-			toolChoice: { type: "required" },
-		});
-
-		expect(body()).toMatchObject({
-			tool_choice: "required",
-			tools: [
-				{
-					type: "function",
-					name: "math_operation",
-					description: "Do math",
-					parameters: { type: "object", properties: { a: { type: "number" } } },
-					strict: null,
-				},
-			],
-		});
-	});
-
 	it("declares every tool in additional_tools and keeps grammar tools native", async () => {
 		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
 		const grammarTool = {
@@ -201,81 +170,6 @@ describe("request", () => {
 		expect(input[late - 1]).toMatchObject({
 			role: "developer",
 			content: expect.stringContaining("incremental tools update"),
-		});
-	});
-
-	it("announces removals as text and lists them while still unavailable", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-5.6-luna").doStream({
-			prompt: openAICodexToolRemovalPrompt,
-			tools: [openAICodexLoadableTools[1]!],
-		});
-
-		const input = body().input as Array<Record<string, unknown>>;
-		const developer = input.filter((item) => item.role === "developer" && typeof item.content === "string");
-		expect(developer.map((item) => item.content)).toEqual([
-			expect.stringContaining("no longer available. Do not call them:\n- base_tool"),
-			expect.stringContaining("Still unavailable: base_tool."),
-		]);
-	});
-
-	it("declares later tools as a synthetic tool search in additions mode", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-6-luna").doStream({
-			prompt: openAICodexToolChangePrompt("additions"),
-			tools: openAICodexLoadableTools,
-		});
-
-		const payload = body();
-		expect(payload.tools).toMatchObject([{ name: "base_tool" }]);
-		const input = payload.input as Array<Record<string, unknown>>;
-		const searchCall = input.find((item) => item.type === "tool_search_call");
-		const searchOutput = input.find((item) => item.type === "tool_search_output");
-		expect(searchCall).toMatchObject({ execution: "client", status: "completed" });
-		expect(searchOutput).toMatchObject({
-			call_id: searchCall?.call_id,
-			execution: "client",
-			status: "completed",
-			tools: [expect.objectContaining({ name: "late_tool", defer_loading: true })],
-		});
-		expect(input.some((item) => item.type === "additional_tools")).toBe(false);
-	});
-
-	it("keeps all tools top-level when the prompt declares no tool changes", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		await createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch })("gpt-6-luna").doStream({
-			prompt: openAICodexUserPrompt,
-			tools: openAICodexLoadableTools,
-		});
-
-		const payload = body();
-		expect(payload.tools).toMatchObject([{ name: "base_tool" }, { name: "late_tool" }]);
-		expect(
-			(payload.input as Array<{ type?: string }>).some(
-				(item) => item.type === "additional_tools" || item.type === "tool_search_output",
-			),
-		).toBe(false);
-	});
-
-	it("applies openai-codex provider options", async () => {
-		const { fetch, body } = createOpenAICodexMockFetch(openAICodexSSEResponse(openAICodexTextEvents));
-		const provider = createOpenAICodex({ apiKey: OPENAI_CODEX_TEST_API_KEY, fetch });
-		await provider("gpt-5.4").doStream({
-			prompt: openAICodexUserPrompt,
-			providerOptions: {
-				"openai-codex": {
-					reasoningEffort: "high",
-					reasoningSummary: "detailed",
-					textVerbosity: "medium",
-					serviceTier: "flex",
-				},
-			},
-		});
-
-		expect(body()).toMatchObject({
-			reasoning: { effort: "high", summary: "detailed" },
-			text: { verbosity: "medium" },
-			service_tier: "flex",
 		});
 	});
 

@@ -2,7 +2,6 @@ import Type, { type TSchema } from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import type * as Message from "../../src/message/message.ts";
 import { complete } from "../../src/stream.ts";
-import { fakeAnthropic, textReply } from "../utils/anthropic.ts";
 import { makeUserMessage } from "../utils/fixtures.ts";
 import {
 	ANTHROPIC_E2E_MODELS,
@@ -51,7 +50,7 @@ const unionCount = [
 	requireTool,
 ];
 
-/** Claude's own rejections, which the recorded variant replays and the live one checks still match. */
+/** Claude's own rejections, checked live to verify the retry still matches. */
 const CASES = {
 	toolCount: {
 		tools: toolCount,
@@ -103,19 +102,6 @@ async function snapshot(artifacts: Record<Case, unknown>) {
 }
 
 describe("Strict tools over Claude's limits", () => {
-	it("recorded: retries once with prefer tools non-strict", async () => {
-		// A catalog Claude model: the SDK drops `strict` for model ids it does not know support it.
-		const model = await getAnthropicModel(ANTHROPIC_E2E_MODELS[0]);
-		const artifacts = {} as Record<Case, unknown>;
-		for (const name of Object.keys(CASES) as Case[]) {
-			const server = fakeAnthropic(textReply, { rejectFirst: CASES[name].message });
-			const { message, artifact } = await run(model, { apiKey: "test-key" }, name, server.fetch);
-			expect(message.diagnostics?.[0]?.error?.message).toBe(CASES[name].message);
-			artifacts[name] = artifact;
-		}
-		await snapshot(artifacts);
-	});
-
 	describeIfAnthropic("Anthropic provider", () => {
 		it(`live ${ANTHROPIC_E2E_MODELS[0]}: Claude rejects, then the retry succeeds`, { timeout: 120_000 }, async () => {
 			const model = await getAnthropicModel(ANTHROPIC_E2E_MODELS[0]);

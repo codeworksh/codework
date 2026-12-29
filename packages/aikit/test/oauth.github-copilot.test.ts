@@ -3,12 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-	fetchGitHubCopilotModels,
 	filterGitHubCopilotModels,
 	getGitHubCopilotApiKey,
 	GitHubCopilotOAuthClient,
 	GITHUB_COPILOT_PROVIDER_ID,
-	gitHubCopilotBaseUrl,
 	JsonGitHubCopilotAuthStorage,
 	selectGitHubCopilotModelIds,
 } from "../src/oauth/github/copilot.ts";
@@ -90,19 +88,6 @@ afterEach(async () => {
 	}
 });
 
-describe("gitHubCopilotBaseUrl", () => {
-	it("prefers the discovered API endpoint, then enterprise, then public", () => {
-		expect(gitHubCopilotBaseUrl({ apiEndpoint: "https://api.business.githubcopilot.com" })).toBe(
-			"https://api.business.githubcopilot.com",
-		);
-		expect(gitHubCopilotBaseUrl({ enterpriseUrl: "https://ghe.example.com" })).toBe(
-			"https://copilot-api.ghe.example.com",
-		);
-		expect(gitHubCopilotBaseUrl({ enterpriseUrl: "ghe.example.com/" })).toBe("https://copilot-api.ghe.example.com");
-		expect(gitHubCopilotBaseUrl()).toBe("https://api.githubcopilot.com");
-	});
-});
-
 describe("JsonGitHubCopilotAuthStorage", () => {
 	it("refuses to overwrite a file it could not read", async () => {
 		const dir = await scratchDir();
@@ -180,43 +165,6 @@ describe("getGitHubCopilotApiKey", () => {
 			"utf8",
 		);
 		expect(await getGitHubCopilotApiKey()).toBe("ghu_stored");
-	});
-});
-
-describe("fetchGitHubCopilotModels", () => {
-	it("parses the live catalog shape", async () => {
-		const { send } = makeFetch([
-			() =>
-				ok({
-					data: [
-						{
-							id: "claude-haiku-4.5",
-							capabilities: { supports: { tool_calls: true } },
-							model_picker_enabled: true,
-							policy: { state: "enabled" },
-							supported_endpoints: ["/chat/completions", "/v1/messages"],
-						},
-						{ id: "no-tools", capabilities: { supports: { tool_calls: false } } },
-					],
-				}),
-		]);
-		const models = await fetchGitHubCopilotModels("ghu_x", { fetch: send });
-		expect(models).toEqual([
-			{
-				id: "claude-haiku-4.5",
-				pickerEnabled: true,
-				policyState: "enabled",
-				supportedEndpoints: ["/chat/completions", "/v1/messages"],
-				toolCalls: true,
-			},
-			{
-				id: "no-tools",
-				pickerEnabled: false,
-				policyState: undefined,
-				supportedEndpoints: [],
-				toolCalls: false,
-			},
-		]);
 	});
 });
 

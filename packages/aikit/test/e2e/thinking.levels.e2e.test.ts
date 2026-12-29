@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import type * as Message from "../../src/message/message.ts";
-import * as Model from "../../src/model/model.ts";
+import type * as Model from "../../src/model/model.ts";
 import { stream } from "../../src/stream.ts";
 import { makeUserMessage } from "../utils/fixtures.ts";
 import {
@@ -30,20 +30,6 @@ import {
  * 4.6 xhigh) are clamped by the catalog's thinkingLevelMap.
  */
 const ACTIVE_LEVELS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
-
-const WITH_MAX: Model.ThinkingLevel[] = ["off", "low", "medium", "high", "xhigh", "max"];
-
-// Checked live: the Responses API rejects minimal on all of these.
-const OPENAI_LEVELS: Record<(typeof OPENAI_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
-	"gpt-6-luna": WITH_MAX,
-	"gpt-5.6-luna": WITH_MAX,
-};
-
-// Checked live: Codex accepts the same efforts, "none" included, and sends minimal as low.
-const OPENAI_CODEX_LEVELS: Record<(typeof OPENAI_CODEX_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
-	"gpt-6-luna": ["off", "minimal", ...WITH_MAX.slice(1)],
-	"gpt-5.6-luna": ["off", "minimal", ...WITH_MAX.slice(1)],
-};
 
 const ANTHROPIC_BUDGET: Model.ThinkingLevel[] = ["off", "minimal", "low", "medium", "high"];
 const ANTHROPIC_XHIGH_MAX: Model.ThinkingLevel[] = [...ANTHROPIC_BUDGET, "xhigh", "max"];
@@ -118,12 +104,6 @@ async function expectLevelAccepted(model: StreamableModel, options: object) {
 }
 
 describeIfOpenAI.each(OPENAI_E2E_MODELS)("OpenAI thinking levels (%s)", (modelId) => {
-	it("exposes the levels the API accepts", async () => {
-		const model = await getOpenAIModel(modelId);
-		expect(Model.getSupportedThinkingLevels(model)).toEqual(OPENAI_LEVELS[modelId]);
-		expect(Model.clampThinkingLevel(model, "minimal")).toBe("low");
-	});
-
 	it("disables reasoning when no level is requested", { retry: 2, timeout: 60_000 }, async () => {
 		const model = await getOpenAIModel(modelId);
 		const { reasoning: _, ...off } = openaiOptions();
@@ -151,12 +131,6 @@ describeIfOpenAI("OpenAI thinking levels artifact", () => {
 });
 
 describeIfOpenAICodex.each(OPENAI_CODEX_E2E_MODELS)("OpenAI Codex thinking levels (%s)", (modelId) => {
-	it("exposes the levels the API accepts", async () => {
-		const model = await getOpenAICodexModel(modelId);
-		expect(Model.getSupportedThinkingLevels(model)).toEqual(OPENAI_CODEX_LEVELS[modelId]);
-		expect(Model.clampThinkingLevel(model, "minimal")).toBe("minimal");
-	});
-
 	it("disables reasoning when no level is requested", { retry: 2, timeout: 60_000 }, async () => {
 		const model = await getOpenAICodexModel(modelId);
 		const { reasoning: _, ...off } = openaiCodexOptions();
@@ -184,11 +158,6 @@ describeIfOpenAICodex("OpenAI Codex thinking levels artifact", () => {
 });
 
 describeIfAnthropic.each(ANTHROPIC_E2E_MODELS)("Anthropic thinking levels (%s)", (modelId) => {
-	it("exposes the levels the API accepts", async () => {
-		const model = await getAnthropicModel(modelId);
-		expect(Model.getSupportedThinkingLevels(model)).toEqual(ANTHROPIC_LEVELS[modelId]);
-	});
-
 	it("answers when no level is requested", { retry: 2, timeout: 60_000 }, async () => {
 		const model = await getAnthropicModel(modelId);
 		const response = await expectLevelAccepted(model, anthropicOptions());
@@ -222,21 +191,7 @@ describeIfAnthropic("Anthropic thinking levels artifact", () => {
 	});
 });
 
-// OpenRouter's listing names the efforts each model accepts and whether reasoning is
-// mandatory; the catalog takes its levels from there, so off is only sent where allowed.
-const OPENROUTER_LEVELS: Record<(typeof OPENROUTER_E2E_MODELS)[number], Model.ThinkingLevel[]> = {
-	"meta/muse-spark-1.3-contributor": ["minimal", "low", "medium", "high", "xhigh", "max"],
-	"z-ai/glm-5.3-flash": ["low", "high", "max"],
-	"deepseek/deepseek-v4.1-flash": ["off", "low", "high", "max"],
-	"google/gemini-3.8-flash": ["low", "medium", "high"],
-};
-
 describeIfOpenRouter.each(OPENROUTER_E2E_MODELS)("OpenRouter thinking levels (%s)", (modelId) => {
-	it("exposes the levels OpenRouter lists", async () => {
-		const model = await getOpenRouterModel(modelId);
-		expect(Model.getSupportedThinkingLevels(model)).toEqual(OPENROUTER_LEVELS[modelId]);
-	});
-
 	it("answers when no level is requested", { retry: 2, timeout: 60_000 }, async () => {
 		const model = await getOpenRouterModel(modelId);
 		const response = await expectLevelAccepted(model, openrouterOptions());

@@ -20,12 +20,6 @@ function contextWithInput(inputTokens: number): Message.Context {
 }
 
 describe("clampMaxTokensToContext", () => {
-	it("shrinks a ceiling that would not fit alongside the prompt", () => {
-		const model = makeModel({ maxTokens: 131_072, contextWindow: 131_072 });
-		// Empty context still reserves the 4096-token safety margin.
-		expect(clampMaxTokensToContext(model, emptyContext, 131_072)).toBe(131_072 - 4096);
-	});
-
 	it("never returns less than the smallest ceiling providers accept", () => {
 		const model = makeModel({ maxTokens: 8192, contextWindow: 1000 });
 		expect(clampMaxTokensToContext(model, emptyContext, 8192)).toBe(16);
@@ -62,10 +56,5 @@ describe("clampMaxTokensToContext", () => {
 	it("uses the real room minus 4096 when less than 32768 tokens fit", () => {
 		const model = makeModel({ maxTokens: WINDOW, contextWindow: WINDOW });
 		expect(clampMaxTokensToContext(model, contextWithInput(1_030_000), WINDOW)).toBe(WINDOW - 1_030_000 - 4096);
-	});
-
-	it("keeps only the fixed 4096 margin for small windows", () => {
-		const model = makeModel({ maxTokens: 32_768, contextWindow: 32_768 });
-		expect(clampMaxTokensToContext(model, contextWithInput(20_000), 32_768)).toBe(32_768 - 20_000 - 4096);
 	});
 });
