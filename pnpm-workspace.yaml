@@ -3,7 +3,6 @@ packages:
    - packages/*
    - "!packages/tui"
    - extras/*
-   - sites/*
    - infra/*
 
 # Effect TS-Go only ships patch artifacts for specific TypeScript versions.
@@ -28,13 +27,10 @@ allowBuilds:
    "@mongodb-js/zstd": true
    # Downloads the Electron binary on install.
    electron: true
-   # vgpu's Node adapter; the site renders in the browser only.
-   "@vgpu/adapter-node": false
    esbuild: true
    msw: true
    node-liblzma: true
    protobufjs: true
-   webgpu: false
    # Local Workers runtime used by Alchemy dev.
    workerd: true
    # electron-builder's Windows installer; the desktop app builds no Windows targets.
