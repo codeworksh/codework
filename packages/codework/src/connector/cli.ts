@@ -116,7 +116,7 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 				message,
 			});
 		const login = yield* Effect.tryPromise({
-			try: () => codex.getCredentials(),
+			try: (signal) => codex.getCredentials({ signal }),
 			catch: (cause) =>
 				authError(cause instanceof Error && cause.message.trim().length > 0 ? cause.message : fallbackMessage),
 		});
@@ -128,5 +128,6 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 			expiresAt: login.expires,
 		};
 	});
-	return { read, refresh };
+	const dispose = Effect.promise(() => codex.dispose());
+	return { read, refresh, dispose };
 };

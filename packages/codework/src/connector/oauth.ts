@@ -241,6 +241,7 @@ interface PendingDeviceCode {
 	readonly deviceCode: string;
 	readonly userCode: string;
 	readonly verificationUri: string;
+	readonly verificationUriComplete?: string | undefined;
 	readonly intervalSeconds: number;
 	readonly enterpriseUrl?: string | undefined;
 	readonly expiresAt: number;
@@ -657,6 +658,9 @@ export const startDeviceCodeFlow = (input: {
 					deviceCode: flow.deviceCode,
 					userCode: flow.userCode,
 					verificationUri: flow.verificationUri,
+					...(flow.verificationUriComplete !== undefined
+						? { verificationUriComplete: flow.verificationUriComplete }
+						: {}),
 					intervalSeconds: flow.intervalSeconds,
 					...(enterpriseUrl !== undefined ? { enterpriseUrl } : {}),
 					expiresAt,
@@ -664,6 +668,9 @@ export const startDeviceCodeFlow = (input: {
 				return {
 					state,
 					verificationUri: flow.verificationUri,
+					...(flow.verificationUriComplete !== undefined
+						? { verificationUriComplete: flow.verificationUriComplete }
+						: {}),
 					userCode: flow.userCode,
 					intervalSeconds: flow.intervalSeconds,
 					expiresAt,
@@ -683,12 +690,18 @@ export const startDeviceCodeFlow = (input: {
 					deviceCode: device.deviceAuthId,
 					userCode: device.userCode,
 					verificationUri: device.verificationUri,
+					...(device.verificationUriComplete !== undefined
+						? { verificationUriComplete: device.verificationUriComplete }
+						: {}),
 					intervalSeconds: device.intervalSeconds,
 					expiresAt,
 				});
 				return {
 					state,
 					verificationUri: device.verificationUri,
+					...(device.verificationUriComplete !== undefined
+						? { verificationUriComplete: device.verificationUriComplete }
+						: {}),
 					userCode: device.userCode,
 					intervalSeconds: device.intervalSeconds,
 					expiresAt,

@@ -16,7 +16,11 @@ import {
 	gitHubCopilotBaseUrl,
 	JsonGitHubCopilotAuthStorage,
 } from "@codeworksh/aikit/oauth/github/copilot";
-import { getOpenAICodexApiKey, JsonOpenAICodexAuthStorage } from "@codeworksh/aikit/oauth/openai/codex";
+import {
+	getOpenAICodexApiKey,
+	JsonOpenAICodexAuthStorage,
+	settlePendingOAuthRefreshes,
+} from "@codeworksh/aikit/oauth/openai/codex";
 import type { BrokerInterface, ProviderConnectionState, ProviderModelSpec } from "@codeworksh/plugin/connector";
 import { Clock, Config, Context, Duration, Effect, Layer, Option, Redacted, Ref, Schedule, Schema } from "effect";
 import { fileSystem, hostPath } from "../host.ts";
@@ -125,6 +129,7 @@ export const sync = Effect.fn("ModelCatalog.sync")(function* (home: string) {
 export const layer = (options: { readonly home: string; readonly watch: boolean }) =>
 	Layer.effectDiscard(
 		Effect.gen(function* () {
+			yield* Effect.addFinalizer(() => Effect.promise(() => settlePendingOAuthRefreshes()));
 			const target = use(options.home);
 			yield* quietly(check(target));
 			if (!options.watch) return;

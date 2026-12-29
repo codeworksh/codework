@@ -51,6 +51,7 @@ export const layer = (options: { readonly home?: string | undefined } = {}) =>
 			const file = authFile === undefined ? {} : { path: authFile };
 			const codex = new OpenAICodexOAuthClient({ storage: new JsonOpenAICodexAuthStorage(file) });
 			const copilot = new GitHubCopilotOAuthClient({ storage: new JsonGitHubCopilotAuthStorage(file) });
+			yield* Effect.addFinalizer(() => Effect.promise(() => codex.dispose()));
 			const attempt = <A>(run: () => Promise<A>) =>
 				Effect.tryPromise({
 					try: run,

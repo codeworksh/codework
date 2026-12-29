@@ -33,16 +33,22 @@ export type Provider = Contract.OAuthProvider;
 export type Summary = Contract.OAuthInfo & OAuthSummary;
 
 const announce = (
-	info: { url: string; userCode?: string | undefined; instructions?: string | undefined },
+	info: {
+		url: string;
+		userCode?: string | undefined;
+		verificationUriComplete?: string | undefined;
+		instructions?: string | undefined;
+	},
 	browser: boolean,
 ): void => {
+	const openUrl = info.verificationUriComplete ?? info.url;
 	process.stderr.write(
 		`${info.instructions ?? "Complete authentication in your browser."}\n${
 			info.userCode === undefined ? "" : `Enter code: ${info.userCode}\n`
-		}${info.url}\n`,
+		}${openUrl}\n`,
 	);
 	if (browser) {
-		void openBrowser(info.url, (error) => void process.stderr.write(`Failed to open browser: ${error.message}\n`));
+		void openBrowser(openUrl, (error) => void process.stderr.write(`Failed to open browser: ${error.message}\n`));
 	}
 };
 

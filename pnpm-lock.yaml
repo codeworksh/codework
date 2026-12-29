@@ -700,6 +700,9 @@ importers:
       partial-json:
         specifier: ^0.1.7
         version: 0.1.7
+      proper-lockfile:
+        specifier: 4.1.2
+        version: 4.1.2
       remeda:
         specifier: ^2.48.0
         version: 2.52.0
@@ -713,6 +716,9 @@ importers:
         specifier: ^18.1.0
         version: 18.2.0
     devDependencies:
+      '@types/proper-lockfile':
+        specifier: 4.1.4
+        version: 4.1.4
       '@types/yargs':
         specifier: ^17.0.35
         version: 17.0.35

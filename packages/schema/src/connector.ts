@@ -345,6 +345,7 @@ export type OAuthStartResult = typeof OAuthStartResult.Type;
 export const DeviceStartResult = Schema.Struct({
 	state: Schema.String,
 	verificationUri: Schema.String,
+	verificationUriComplete: optional(Schema.String),
 	userCode: Schema.String,
 	intervalSeconds: Schema.Number,
 	expiresAt: Schema.Number,

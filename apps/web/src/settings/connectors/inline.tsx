@@ -822,7 +822,7 @@ function OAuthDeviceStep({
 							type="button"
 							size="sm"
 							className="pr-2 pl-2.5"
-							onClick={() => openExternal(device.verificationUri)}
+							onClick={() => openExternal(device.verificationUriComplete ?? device.verificationUri)}
 						>
 							<span>Open Verification</span>
 							<ExternalLink size={13} aria-hidden />

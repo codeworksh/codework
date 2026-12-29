@@ -68,11 +68,12 @@ async function runOpenAICodexAuth(args: AuthArgs): Promise<void> {
 		device: args.device === true,
 		// stderr, so `--json` stdout stays parseable.
 		onAuth: (info) => {
+			const openUrl = info.verificationUriComplete ?? info.url;
 			console.warn(info.instructions ?? "Complete OpenAI Codex authentication in your browser.");
 			if (info.userCode) console.warn(`Enter code: ${info.userCode}`);
-			console.warn(info.url);
+			console.warn(openUrl);
 			if (args.browser !== false) {
-				void openBrowser(info.url, (error) => console.warn(`Failed to open browser: ${error.message}`));
+				void openBrowser(openUrl, (error) => console.warn(`Failed to open browser: ${error.message}`));
 			}
 		},
 		onProgress: (message) => console.warn(message),
@@ -115,11 +116,12 @@ async function runGitHubCopilotAuth(args: AuthArgs): Promise<void> {
 		enableModels: args.enableModels === true,
 		// stderr, so `--json` stdout stays parseable.
 		onAuth: (info) => {
+			const openUrl = info.verificationUriComplete ?? info.url;
 			console.warn(info.instructions ?? "Complete GitHub Copilot authentication in your browser.");
 			console.warn(`Enter code: ${info.userCode}`);
-			console.warn(info.url);
+			console.warn(openUrl);
 			if (args.browser !== false) {
-				void openBrowser(info.url, (error) => console.warn(`Failed to open browser: ${error.message}`));
+				void openBrowser(openUrl, (error) => console.warn(`Failed to open browser: ${error.message}`));
 			}
 		},
 		onProgress: (message) => console.warn(message),

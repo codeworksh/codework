@@ -13,7 +13,13 @@ import {
 	GITHUB_COPILOT_STATIC_HEADERS,
 } from "../../providers/github-copilot/copilot-headers.ts";
 import { pollDeviceCode } from "../devcode.ts";
-import { JsonAuthStorage, isObject, readEnv } from "../storage.ts";
+import {
+	type AuthStorageOperationOptions,
+	JsonAuthStorage,
+	isObject,
+	parseTrustedHttpUrl,
+	readEnv,
+} from "../storage.ts";
 
 export const GITHUB_COPILOT_API_KEY_ENV = "COPILOT_GITHUB_TOKEN";
 
@@ -46,6 +52,7 @@ export type GitHubCopilotDeviceFlow = {
 	deviceCode: string;
 	userCode: string;
 	verificationUri: string;
+	verificationUriComplete?: string | undefined;
 	intervalSeconds: number;
 	expiresInSeconds?: number;
 };
@@ -70,7 +77,12 @@ export type GitHubCopilotLoginOptions = {
 	enableModels?: boolean | undefined;
 	signal?: AbortSignal | undefined;
 	fetch?: typeof globalThis.fetch | undefined;
-	onAuth: (info: { url: string; userCode: string; instructions?: string | undefined }) => void;
+	onAuth: (info: {
+		url: string;
+		userCode: string;
+		verificationUriComplete?: string | undefined;
+		instructions?: string | undefined;
+	}) => void;
 	onProgress?: ((message: string) => void) | undefined;
 };
 
@@ -78,6 +90,10 @@ export interface GitHubCopilotAuthStorage {
 	get(): Promise<GitHubCopilotOAuthCredentials | undefined>;
 	set(credentials: GitHubCopilotOAuthCredentials): Promise<void>;
 	clear(): Promise<void>;
+	modify?(
+		fn: (current: GitHubCopilotOAuthCredentials | undefined) => Promise<GitHubCopilotOAuthCredentials | undefined>,
+		options?: AuthStorageOperationOptions,
+	): Promise<GitHubCopilotOAuthCredentials | undefined>;
 }
 
 export type JsonGitHubCopilotAuthStorageOptions = {
@@ -228,20 +244,17 @@ export async function createGitHubCopilotDeviceFlow(
 
 	// The verification URI is opened in the user's browser; force it to be a URL
 	// so `open` cannot be tricked into launching something else.
-	let parsed: URL;
-	try {
-		parsed = new URL(verification_uri);
-	} catch {
+	const verificationUri = parseTrustedHttpUrl(verification_uri);
+	if (!verificationUri) {
 		throw new Error("Untrusted verification_uri in GitHub device code response");
 	}
-	if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-		throw new Error("Untrusted verification_uri in GitHub device code response");
-	}
+	const verificationUriComplete = parseTrustedHttpUrl(data.verification_uri_complete);
 
 	return {
 		deviceCode: device_code,
 		userCode: user_code,
-		verificationUri: parsed.href,
+		verificationUri,
+		...(verificationUriComplete !== undefined && { verificationUriComplete }),
 		intervalSeconds: typeof interval === "number" && interval > 0 ? interval : 5,
 		...(typeof expires_in === "number" && { expiresInSeconds: expires_in }),
 	};
@@ -502,6 +515,13 @@ export class JsonGitHubCopilotAuthStorage implements GitHubCopilotAuthStorage {
 	clear(): Promise<void> {
 		return this.storage.clear();
 	}
+
+	modify(
+		fn: (current: GitHubCopilotOAuthCredentials | undefined) => Promise<GitHubCopilotOAuthCredentials | undefined>,
+		options?: AuthStorageOperationOptions,
+	): Promise<GitHubCopilotOAuthCredentials | undefined> {
+		return this.storage.modify(fn, options);
+	}
 }
 
 export type GitHubCopilotOAuthClientOptions = {
@@ -526,6 +546,9 @@ export class GitHubCopilotOAuthClient {
 		options.onAuth({
 			url: flow.verificationUri,
 			userCode: flow.userCode,
+			...(flow.verificationUriComplete !== undefined && {
+				verificationUriComplete: flow.verificationUriComplete,
+			}),
 			instructions: "Complete the GitHub device authorization to finish GitHub Copilot authentication.",
 		});
 
