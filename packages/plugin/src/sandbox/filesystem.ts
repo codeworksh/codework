@@ -132,7 +132,7 @@ const randomToken = (): string => {
 
 /** Unique sibling path in `targetPath`'s parent directory for staged atomic writes. */
 export const stagingPath = (targetPath: string): string =>
-	posix.join(posix.dirname(targetPath), `.codework-tmp-${randomToken()}`);
+	posix.join(posix.dirname(targetPath), `.codework.${randomToken()}.tmp`);
 
 /**
  * Shell script that atomically commits a staged sibling temp file onto its target.
