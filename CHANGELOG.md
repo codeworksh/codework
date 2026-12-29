@@ -6,6 +6,41 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/cli@0.17.1] - 2026-12-29
+
+### Fixed
+
+- Filtered GitHub Copilot connector device-code OAuth models through `selectGitHubCopilotModelIds` (`toolCalls`, `policyState`, `pickerEnabled`, and `api.individual.githubcopilot.com` fallback) and preserved empty `availableModelIds` lists instead of offering unusable models.
+
+## [@codeworksh/harness@0.17.1] - 2026-12-29
+
+### Fixed
+
+- Enforced credential origin binding in `LLM.openWith` so stored OAuth tokens, broker credentials, and ambient provider env keys are never sent to mismatched custom `baseURL`s, while allowing explicit `settings.jsonc` `apiKey: "${ENV_VAR}"` alongside custom `baseURL` overrides (failing closed if the referenced variable is unset) and guarding `openai-codex` before lookup so mismatched URLs never trigger token refreshes.
+- Updated brokerless `ModelCatalog.available()` to prefer stored OAuth logins over ambient environment variables and verified read-only availability/status checks never refresh expired OAuth tokens.
+- Fixed OpenRouter attribution matching (`src/runner/attribution.ts`) to validate the parsed HTTPS hostname (`openrouter.ai` or `*.openrouter.ai`) against the effective request `baseURL` instead of substring matching.
+- Updated `SandboxFileSystem.writeFile` to stage writes via sibling temp files and atomic renames across local VFS (`host`, `memory`, `sqldb`, with temp-file and parent-directory `fsync` and permission/symlink preservation on host) and remote Daytona and Vercel drivers so mid-flight aborts or disconnects never truncate existing files.
+
+### Changed
+
+- Added SQLite migration `2_document_thread_indexes` (`document_thread_idx` on `document(thread_id, kind) WHERE thread_id IS NOT NULL AND retired_seq IS NULL` and `thread_updated_idx` on `thread(updated_at)`) to eliminate linear scans on thread document lookups and temp B-tree sorts on thread listings.
+
+## [@codeworksh/plugin@0.12.1] - 2026-12-29
+
+### Added
+
+- Added `stagingPath`, `commitStagedFileScript`, and `writeFileStagedViaShell` helpers to `@codeworksh/plugin/sandbox/filesystem` for atomic staged file writes in remote sandbox drivers.
+
+## [@codeworksh/aikit@0.16.3] - 2026-12-29
+
+### Fixed
+
+- Handled Claude 5.6 strict-tool rejections on the Anthropic wire: pre-filtered `nullable` and `x-*` keywords on `strict: "prefer"` tools, generalized HTTP 400 strict-tool keyword rejection fallback, classified `schema_enforcement_failed` stop reasons as retryable `Unavailable`, and latched sessions non-strict on fallback.
+- Extended Anthropic 5.x modelgen rules (`supportsTemperature: false`, mid-conversation system messages, additional tools, mid-conversation effort, `minimal: null`, `low..max`) to Claude 5.6+, and added `claude-opus-5.6` and `claude-sonnet-5.6` to Copilot 1M extended context.
+- Enforced origin/host binding across `resolveAISDKLanguageModel`, `createOpenAICodex`, and `createCopilotFetch`/`createGitHubCopilot` via shared helpers (`src/llm/origin.ts`) so ambient env keys and stored OAuth tokens are never sent to mismatched custom `baseURL`s.
+- Updated standalone `getOpenAICodexApiKey` and `getGitHubCopilotApiKey` to prefer stored OAuth logins over ambient environment variables and propagate stored Codex refresh errors instead of falling back to env.
+- Exported `selectGitHubCopilotModelIds` for consistent GitHub Copilot model eligibility filtering across OAuth clients and connectors.
+
 ## [@codeworksh/desktop@0.13.0] - 2026-12-28
 
 ### Added
