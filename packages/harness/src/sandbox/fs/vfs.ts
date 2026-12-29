@@ -1,7 +1,9 @@
 /* oxlint-disable effecttsgo/async-function, effecttsgo/new-promise -- VFS operations implement a Promise-based adapter contract. */
-import type { VirtualFileSystem, VirtualStats } from "@platformatic/vfs";
+/* @effect-diagnostics nodeBuiltinImport:off -- Host durability (fsync/chmod) operates on RealFSProvider paths directly. */
+import { RealFSProvider, type VirtualFileSystem, type VirtualStats } from "@platformatic/vfs";
 import { Context, Effect, Layer } from "effect";
 import { Buffer } from "node:buffer";
+import fs from "node:fs";
 import { posix } from "../../util/posix.ts";
 import { SandboxFileSystem } from "./filesystem.ts";
 
@@ -24,9 +26,121 @@ const toFileStat = (stats: VirtualStats): SandboxFileSystem.FileStat => ({
 export interface Interface extends SandboxFileSystem.Provider {}
 
 const SCAN_CHUNK = 64 * 1024;
+const MAX_SYMLINK_DEPTH = 40;
 
 const bytes = (content: string | Uint8Array) =>
 	typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
+
+const errorCode = (cause: unknown): string | undefined => (cause as NodeJS.ErrnoException | undefined)?.code;
+
+const resolveRealPath = (vfs: VirtualFileSystem, provider: RealFSProvider, vfsPath: string): string => {
+	const resolved = vfs.resolvePath(vfsPath);
+	const root = provider.rootPath;
+	if (root === "/") return resolved;
+	if (resolved === root || resolved.startsWith(`${root}/`)) return resolved;
+	return posix.resolve(root, resolved.replace(/^\/+/, ""));
+};
+
+const syncFile = async (realPath: string): Promise<void> => {
+	const handle = await fs.promises.open(realPath, "r+");
+	try {
+		await handle.sync();
+	} finally {
+		await handle.close();
+	}
+};
+
+const syncDir = async (realDir: string): Promise<void> => {
+	try {
+		const handle = await fs.promises.open(realDir, "r");
+		try {
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+	} catch {
+		// Directory fsync is unsupported on some platforms/filesystems; file fsync already succeeded.
+	}
+};
+
+const followDanglingSymlink = async (vfs: VirtualFileSystem, startPath: string): Promise<string> => {
+	let current = startPath;
+	for (let depth = 0; depth < MAX_SYMLINK_DEPTH; depth++) {
+		let stats: VirtualStats;
+		try {
+			stats = await vfs.promises.lstat(current);
+		} catch (cause) {
+			if (errorCode(cause) === "ENOENT") return current;
+			throw cause;
+		}
+		if (!stats.isSymbolicLink()) return current;
+		const target = await vfs.promises.readlink(current);
+		current = posix.isAbsolute(target) ? posix.normalize(target) : posix.resolve(posix.dirname(current), target);
+	}
+	throw Object.assign(new Error(`ELOOP: too many symbolic links encountered, open '${startPath}'`), {
+		code: "ELOOP",
+	});
+};
+
+type WriteTarget =
+	| { readonly atomic: false; readonly targetPath: string }
+	| { readonly atomic: true; readonly targetPath: string; readonly existingMode: number | undefined };
+
+const resolveWriteTarget = async (vfs: VirtualFileSystem, path: string): Promise<WriteTarget> => {
+	let stats: VirtualStats;
+	try {
+		stats = await vfs.promises.lstat(path);
+	} catch (cause) {
+		const code = errorCode(cause);
+		if (code === "ENOENT") return { atomic: true, targetPath: path, existingMode: undefined };
+		if (code === "ENOTDIR") {
+			throw Object.assign(new Error(`ENOTDIR: not a directory, open '${path}'`), { code: "ENOTDIR", cause });
+		}
+		throw cause;
+	}
+
+	if (stats.isDirectory()) {
+		throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${path}'`), { code: "EISDIR" });
+	}
+
+	if (stats.isSymbolicLink()) {
+		let resolved: string;
+		try {
+			if (vfs.provider instanceof RealFSProvider) {
+				const realResolved = await fs.promises.realpath(resolveRealPath(vfs, vfs.provider, path));
+				const root = vfs.provider.rootPath;
+				if (root === "/") {
+					resolved = realResolved;
+				} else if (realResolved === root) {
+					resolved = "/";
+				} else if (realResolved.startsWith(`${root}/`)) {
+					resolved = realResolved.slice(root.length);
+				} else {
+					resolved = await vfs.promises.realpath(path);
+				}
+			} else {
+				resolved = await vfs.promises.realpath(path);
+			}
+		} catch (cause) {
+			if (errorCode(cause) === "ENOENT") {
+				return { atomic: true, targetPath: await followDanglingSymlink(vfs, path), existingMode: undefined };
+			}
+			throw cause;
+		}
+		const targetStats = await vfs.promises.stat(resolved);
+		if (targetStats.isDirectory()) {
+			throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${path}'`), { code: "EISDIR" });
+		}
+		if (!targetStats.isFile()) return { atomic: false, targetPath: resolved };
+		await vfs.promises.access(resolved, fs.constants.W_OK);
+		return { atomic: true, targetPath: resolved, existingMode: targetStats.mode & 0o777 };
+	}
+
+	if (!stats.isFile()) return { atomic: false, targetPath: path };
+
+	await vfs.promises.access(path, fs.constants.W_OK);
+	return { atomic: true, targetPath: path, existingMode: stats.mode & 0o777 };
+};
 
 /**
  * Provider factory method that implements the SandboxFileSytem
@@ -34,9 +148,43 @@ const bytes = (content: string | Uint8Array) =>
  * @returns SandboxFileSytem provider instance
  */
 const make = (vfs: VirtualFileSystem): Interface => {
-	// Parents are `fromProvider`'s guarantee, not a backend's — a plain write here.
+	// Parents are `fromProvider`'s guarantee, not a backend's. Stage to a unique
+	// sibling temp file and rename atomically so aborts or mid-write errors never
+	// truncate an existing file.
 	const writeFile = async (path: string, content: string | Uint8Array) => {
-		await vfs.promises.writeFile(path, bytes(content));
+		const data = bytes(content);
+		const target = await resolveWriteTarget(vfs, path);
+		if (!target.atomic) {
+			await vfs.promises.writeFile(target.targetPath, data);
+			return;
+		}
+
+		const tmpPath = SandboxFileSystem.stagingPath(target.targetPath);
+		const realProvider = vfs.provider instanceof RealFSProvider ? vfs.provider : undefined;
+		const createMode =
+			target.existingMode === undefined
+				? undefined
+				: realProvider !== undefined
+					? target.existingMode | 0o200
+					: target.existingMode;
+
+		try {
+			await vfs.promises.writeFile(tmpPath, data, createMode === undefined ? undefined : { mode: createMode });
+			if (realProvider !== undefined) {
+				const realTmp = resolveRealPath(vfs, realProvider, tmpPath);
+				await syncFile(realTmp);
+				if (target.existingMode !== undefined) {
+					await fs.promises.chmod(realTmp, target.existingMode);
+				}
+			}
+			await vfs.promises.rename(tmpPath, target.targetPath);
+			if (realProvider !== undefined) {
+				await syncDir(resolveRealPath(vfs, realProvider, posix.dirname(target.targetPath)));
+			}
+		} catch (cause) {
+			await vfs.promises.unlink(tmpPath).catch(() => undefined);
+			throw cause;
+		}
 	};
 
 	const readdir = async (path: string) => vfs.promises.readdir(path);
