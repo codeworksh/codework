@@ -37,8 +37,10 @@ Provider and hosted-MCP credentials flow through the `Connector.Broker` contract
 [service.ts](../../packages/codework/src/connector/service.ts). Secrets live in a dedicated `0600`
 SQLite database at `<home>/connections.db` ([db.ts](../../packages/codework/src/connector/db.ts)),
 never in `codework.db`, settings files or Relay. `aikit` stays storage-agnostic and receives the
-resolved credential per request; when no broker is supplied, it falls back to process env and
-`<home>/aikit/auth.json`.
+resolved credential per request; when no broker is supplied, it falls back to `<home>/aikit/auth.json`
+and then process env. Ambient env and stored OAuth credentials are bound to their issuing provider
+origin and are refused when a custom `baseURL` targets a different host without an explicit API key
+or custom provider connection.
 
 A Connector supports up to three auth modes: `oauth` (`personal` by default, or `shared`), `apikey`
 (`shared` by default) and `env` (a read-only, machine-global projection of host `process.env` that

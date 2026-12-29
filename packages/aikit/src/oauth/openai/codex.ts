@@ -890,16 +890,17 @@ export class OpenAICodexOAuthClient {
 export const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
 
 /**
- * Resolve the OpenAI Codex API key the same way other provider API keys are
- * resolved: prefer the OPENAI_CODEX_API_KEY environment variable, then fall
- * back to stored OAuth credentials (refreshing them when close to expiry).
+ * Resolve the OpenAI Codex API key: stored OAuth credentials take precedence
+ * over the ambient `OPENAI_CODEX_API_KEY` environment variable (refreshing
+ * stored credentials when close to expiry; refresh failures propagate rather
+ * than silently falling back to the environment).
  *
  * The result can be passed directly as `apiKey` to the runtime options or to
  * `createOpenAICodex`. Returns undefined when no key is available.
  */
 export async function getOpenAICodexApiKey(options: OpenAICodexOAuthClientOptions = {}): Promise<string | undefined> {
-	const envKey = readEnv(OPENAI_CODEX_API_KEY_ENV);
-	if (envKey) return envKey;
+	const stored = await new OpenAICodexOAuthClient(options).getApiKey();
+	if (stored) return stored;
 
-	return new OpenAICodexOAuthClient(options).getApiKey();
+	return readEnv(OPENAI_CODEX_API_KEY_ENV) || undefined;
 }

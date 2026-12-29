@@ -10,6 +10,7 @@ import {
 	GITHUB_COPILOT_PROVIDER_ID,
 	gitHubCopilotBaseUrl,
 	JsonGitHubCopilotAuthStorage,
+	selectGitHubCopilotModelIds,
 } from "../src/oauth/github/copilot.ts";
 
 type Json = Record<string, unknown>;
@@ -140,16 +141,17 @@ describe("getGitHubCopilotApiKey", () => {
 		vi.stubEnv("GH_TOKEN", "gho_ambient_2");
 		expect(await getGitHubCopilotApiKey()).toBeUndefined();
 
+		// Ambient COPILOT_GITHUB_TOKEN works when no stored login exists.
+		vi.stubEnv("COPILOT_GITHUB_TOKEN", "ghu_env");
+		expect(await getGitHubCopilotApiKey()).toBe("ghu_env");
+
+		// Stored OAuth login takes precedence over ambient COPILOT_GITHUB_TOKEN.
 		await writeFile(
 			join(dir, "auth.json"),
 			JSON.stringify({ [GITHUB_COPILOT_PROVIDER_ID]: { access: "ghu_stored", refresh: "ghu_stored", expires: 0 } }),
 			"utf8",
 		);
 		expect(await getGitHubCopilotApiKey()).toBe("ghu_stored");
-
-		// The Copilot-specific variable still overrides everything.
-		vi.stubEnv("COPILOT_GITHUB_TOKEN", "ghu_env");
-		expect(await getGitHubCopilotApiKey()).toBe("ghu_env");
 	});
 
 	it("never reads credentials another application stored for itself", async () => {
@@ -257,6 +259,58 @@ describe("GitHubCopilotOAuthClient", () => {
 	});
 });
 
+describe("selectGitHubCopilotModelIds", () => {
+	it("filters out disabled, non-tool-calling, and non-picker models", () => {
+		const selected = selectGitHubCopilotModelIds(
+			[
+				{
+					id: "usable-picker",
+					supportedEndpoints: [],
+					pickerEnabled: true,
+					toolCalls: true,
+					policyState: "enabled",
+				},
+				{ id: "no-tools", supportedEndpoints: [], pickerEnabled: true, toolCalls: false, policyState: "enabled" },
+				{ id: "disabled", supportedEndpoints: [], pickerEnabled: true, toolCalls: true, policyState: "disabled" },
+				{ id: "hidden", supportedEndpoints: [], pickerEnabled: false, toolCalls: true, policyState: "enabled" },
+				{
+					id: "unconfigured",
+					supportedEndpoints: [],
+					pickerEnabled: false,
+					toolCalls: true,
+					policyState: "unconfigured",
+				},
+			],
+			{ apiEndpoint: "https://api.business.githubcopilot.com" },
+		);
+		expect(selected).toEqual({
+			availableModelIds: ["usable-picker"],
+			unconfiguredModelIds: ["unconfigured"],
+		});
+	});
+
+	it("applies policy-enabled fallback only on api.individual.githubcopilot.com", () => {
+		const models = [
+			{ id: "enabled-model", supportedEndpoints: [], pickerEnabled: false, toolCalls: true, policyState: "enabled" },
+			{
+				id: "disabled-model",
+				supportedEndpoints: [],
+				pickerEnabled: false,
+				toolCalls: true,
+				policyState: "disabled",
+			},
+		];
+		expect(selectGitHubCopilotModelIds(models, { apiEndpoint: "https://api.individual.githubcopilot.com" })).toEqual({
+			availableModelIds: ["enabled-model"],
+			unconfiguredModelIds: [],
+		});
+		expect(selectGitHubCopilotModelIds(models, { apiEndpoint: "https://api.business.githubcopilot.com" })).toEqual({
+			availableModelIds: [],
+			unconfiguredModelIds: [],
+		});
+	});
+});
+
 describe("filterGitHubCopilotModels", () => {
 	it("checks the API id, so an aliased model follows the model it calls", () => {
 		const models = {
@@ -265,6 +319,7 @@ describe("filterGitHubCopilotModels", () => {
 			"gpt-6-sol": { id: "gpt-6-sol" },
 		};
 		expect(Object.keys(filterGitHubCopilotModels(models, { availableModelIds: ["gpt-6-luna"] }))).toEqual(["fast"]);
+		expect(Object.keys(filterGitHubCopilotModels(models, { availableModelIds: [] }))).toEqual([]);
 		expect(Object.keys(filterGitHubCopilotModels(models, {}))).toEqual(["fast", "slow", "gpt-6-sol"]);
 	});
 });

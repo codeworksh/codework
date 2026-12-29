@@ -164,48 +164,216 @@ export const resolve: Resolve = Effect.fn("LLM.resolve")(function* (input) {
 	return apiKey === undefined ? model : { ...model, provider: { ...model.provider, key: keyName(apiKey) } };
 });
 
+const GITHUB_COPILOT_DEFAULT_BASE_URL = "https://api.githubcopilot.com";
+
+const PROTOCOL_DEFAULT_BASE_URLS: Partial<Record<Model.KnownProviderEnum, string>> = {
+	anthropic: "https://api.anthropic.com/v1",
+	openai: "https://api.openai.com/v1",
+	google: "https://generativelanguage.googleapis.com/v1beta",
+	openrouter: "https://openrouter.ai/api/v1",
+	xai: "https://api.x.ai/v1",
+	"openai-codex": "https://chatgpt.com/backend-api",
+	"github-copilot": GITHUB_COPILOT_DEFAULT_BASE_URL,
+};
+
+const nonEmptyString = (value: unknown): string | undefined =>
+	typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+
+const parseHttpOrigin = (url: string | undefined): string | undefined => {
+	const trimmed = url?.trim();
+	if (!trimmed) return undefined;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+		return parsed.origin.toLowerCase();
+	} catch {
+		return undefined;
+	}
+};
+
+const isGitHubCopilotHost = (url: string | undefined): boolean => {
+	const trimmed = url?.trim();
+	if (!trimmed) return false;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "https:" || parsed.port !== "") return false;
+		const host = parsed.hostname.toLowerCase();
+		return host === "api.githubcopilot.com" || host.endsWith(".githubcopilot.com");
+	} catch {
+		return false;
+	}
+};
+
+const isGoogleApisHost = (url: string | undefined): boolean => {
+	const trimmed = url?.trim();
+	if (!trimmed) return false;
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "https:" || parsed.port !== "") return false;
+		const host = parsed.hostname.toLowerCase();
+		return host === "googleapis.com" || host.endsWith(".googleapis.com");
+	} catch {
+		return false;
+	}
+};
+
+const isAllowedCredentialTarget = (input: {
+	readonly model: Model.Info;
+	readonly effectiveBaseURL: string | undefined;
+	readonly overrideBaseURL: string | undefined;
+	readonly modelBaseURL: string | undefined;
+	readonly credentialBaseURL: string | undefined;
+}): boolean => {
+	const { model, effectiveBaseURL, overrideBaseURL, modelBaseURL, credentialBaseURL } = input;
+	if (effectiveBaseURL === undefined) return true;
+	const targetOrigin = parseHttpOrigin(effectiveBaseURL);
+	if (targetOrigin === undefined) return false;
+
+	if (credentialBaseURL !== undefined) {
+		const credentialOrigin = parseHttpOrigin(credentialBaseURL);
+		if (credentialOrigin === undefined) return false;
+		if (targetOrigin === credentialOrigin) return true;
+		if (
+			overrideBaseURL === undefined &&
+			model.protocol === "github-copilot" &&
+			isGitHubCopilotHost(credentialBaseURL) &&
+			isGitHubCopilotHost(effectiveBaseURL)
+		) {
+			return true;
+		}
+		return false;
+	}
+
+	if (model.protocol === "google-vertex" || model.protocol === "google-vertex-anthropic") {
+		return isGoogleApisHost(effectiveBaseURL);
+	}
+	if (model.protocol === "github-copilot") {
+		return isGitHubCopilotHost(effectiveBaseURL);
+	}
+	const protocolDefault = PROTOCOL_DEFAULT_BASE_URLS[model.protocol];
+	if (protocolDefault !== undefined) {
+		return targetOrigin === parseHttpOrigin(protocolDefault);
+	}
+	if (overrideBaseURL !== undefined) {
+		const modelOrigin = parseHttpOrigin(modelBaseURL);
+		return modelOrigin !== undefined && targetOrigin === modelOrigin;
+	}
+	return true;
+};
+
 /** Start a provider stream using the model pinned by State. */
 export const openWith = (options: OpenOptions = {}): Open =>
 	Effect.fn("LLM.open")(function* (input, signal) {
-		const model = Attribution.withAttribution(input.resolvedModel);
-		const configured = runtimeOptions(input, model, signal);
+		const configured = runtimeOptions(input, input.resolvedModel, signal);
+		const hasExplicitApiKey =
+			nonEmptyString(configured.apiKey) !== undefined ||
+			nonEmptyString(configured.factoryOptions?.apiKey) !== undefined ||
+			typeof configured.factoryOptions?.apiKey === "function" ||
+			nonEmptyString(configured.factoryOptions?.authToken) !== undefined;
+		const overrideBaseURL = nonEmptyString(configured.baseURL) ?? nonEmptyString(configured.factoryOptions?.baseURL);
+		const modelBaseURL =
+			nonEmptyString(input.resolvedModel.api?.url) ??
+			nonEmptyString(input.resolvedModel.baseUrl) ??
+			nonEmptyString(input.resolvedModel.options?.baseURL);
 
-		const resolved =
-			configured.apiKey === undefined
-				? yield* Effect.gen(function* () {
-						if (options.broker !== undefined) {
-							const fromBroker = yield* options.broker.resolveProvider(model.provider.id).pipe(
-								Effect.mapError(
-									(error) =>
-										new Runner.ProviderError({
-											provider: input.provider,
-											model: input.model,
-											reason: new Runner.ProviderAuthenticationError({
-												authentication:
-													error._tag === "Connector.AuthRequiredError" && error.reason === "expired"
-														? "expired"
-														: "missing",
-												message: error.message,
-												isRetryable: false,
-											}),
-										}),
-								),
-							);
-							if (fromBroker !== undefined) {
-								return {
-									apiKey: Redacted.value(fromBroker.token),
-									...(fromBroker.baseUrl === undefined || model.api?.url !== undefined
-										? {}
-										: { baseURL: fromBroker.baseUrl }),
-								};
-							}
+		const mismatchError = (target: string) =>
+			new Runner.ProviderError({
+				provider: input.provider,
+				model: input.model,
+				reason: new Runner.ProviderAuthenticationError({
+					authentication: "missing",
+					message: `Refusing to send stored ${input.resolvedModel.provider.id} credentials to custom baseURL "${target}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
+					isRetryable: false,
+				}),
+			});
+
+		const resolved = !hasExplicitApiKey
+			? yield* Effect.gen(function* () {
+					// Guard fixed-origin OAuth providers before resolving so a mismatched
+					// baseURL never triggers an unnecessary OAuth token refresh.
+					if (input.resolvedModel.protocol === "openai-codex") {
+						const target = overrideBaseURL ?? modelBaseURL;
+						if (
+							target !== undefined &&
+							!isAllowedCredentialTarget({
+								model: input.resolvedModel,
+								effectiveBaseURL: target,
+								overrideBaseURL,
+								modelBaseURL,
+								credentialBaseURL: undefined,
+							})
+						) {
+							return yield* mismatchError(target);
 						}
-						return yield* Effect.tryPromise({
-							try: () => ModelCatalog.oauthCredentials(model.protocol, options.authFile),
-							catch: (cause) => providerErrorFromUnknown(input, cause),
-						});
-					})
-				: {};
+					}
+
+					if (options.broker !== undefined) {
+						const fromBroker = yield* options.broker.resolveProvider(input.resolvedModel.provider.id).pipe(
+							Effect.mapError(
+								(error) =>
+									new Runner.ProviderError({
+										provider: input.provider,
+										model: input.model,
+										reason: new Runner.ProviderAuthenticationError({
+											authentication:
+												error._tag === "Connector.AuthRequiredError" && error.reason === "expired"
+													? "expired"
+													: "missing",
+											message: error.message,
+											isRetryable: false,
+										}),
+									}),
+							),
+						);
+						if (fromBroker !== undefined) {
+							const useBrokerBaseUrl =
+								fromBroker.baseUrl !== undefined &&
+								(input.resolvedModel.api?.url === undefined ||
+									(input.resolvedModel.protocol === "github-copilot" &&
+										parseHttpOrigin(input.resolvedModel.api.url) ===
+											parseHttpOrigin(GITHUB_COPILOT_DEFAULT_BASE_URL)));
+							const resolvedBaseURL = useBrokerBaseUrl ? fromBroker.baseUrl : undefined;
+							const effectiveBaseURL = overrideBaseURL ?? resolvedBaseURL ?? modelBaseURL;
+							if (
+								!isAllowedCredentialTarget({
+									model: input.resolvedModel,
+									effectiveBaseURL,
+									overrideBaseURL,
+									modelBaseURL,
+									credentialBaseURL: fromBroker.baseUrl,
+								})
+							) {
+								return yield* mismatchError(effectiveBaseURL ?? "");
+							}
+							return {
+								apiKey: Redacted.value(fromBroker.token),
+								...(resolvedBaseURL === undefined ? {} : { baseURL: resolvedBaseURL }),
+							};
+						}
+					}
+					const oauth = yield* Effect.tryPromise({
+						try: () => ModelCatalog.oauthCredentials(input.resolvedModel.protocol, options.authFile),
+						catch: (cause) => providerErrorFromUnknown(input, cause),
+					});
+					if (oauth.apiKey !== undefined) {
+						const effectiveBaseURL = overrideBaseURL ?? oauth.baseURL ?? modelBaseURL;
+						if (
+							!isAllowedCredentialTarget({
+								model: input.resolvedModel,
+								effectiveBaseURL,
+								overrideBaseURL,
+								modelBaseURL,
+								credentialBaseURL: oauth.baseURL,
+							})
+						) {
+							return yield* mismatchError(effectiveBaseURL ?? "");
+						}
+					}
+					return oauth;
+				})
+			: {};
+		const effectiveBaseURL = overrideBaseURL ?? resolved.baseURL;
+		const model = Attribution.withAttribution(input.resolvedModel, effectiveBaseURL);
 		const request = {
 			...configured,
 			...resolved,

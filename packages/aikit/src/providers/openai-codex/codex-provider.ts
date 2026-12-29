@@ -1,5 +1,6 @@
 import { LoadAPIKeyError, NoSuchModelError, type LanguageModelV3, type ProviderV3 } from "@ai-sdk/provider";
 import type { TSchema } from "typebox";
+import { parseHttpOrigin } from "../../llm/runtime.ts";
 import type * as Message from "../../message/message.ts";
 import { getOpenAICodexAccountId } from "../../oauth/openai/codex.ts";
 import {
@@ -12,6 +13,7 @@ import {
 
 const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
 const OPENAI_CODEX_DEFAULT_BASE_URL = "https://chatgpt.com/backend-api";
+const OPENAI_CODEX_DEFAULT_ORIGIN = parseHttpOrigin(OPENAI_CODEX_DEFAULT_BASE_URL)!;
 
 export type OpenAICodexModelId =
 	| "gpt-5.6-luna"
@@ -125,12 +127,24 @@ export interface OpenAICodexProviderSettings {
 	compat?: OpenAICodexCompatibility;
 }
 
-async function resolveApiKey(settings: OpenAICodexProviderSettings): Promise<string> {
-	const apiKey =
-		typeof settings.apiKey === "function"
-			? await settings.apiKey()
-			: (settings.apiKey ?? (typeof process === "undefined" ? undefined : process.env[OPENAI_CODEX_API_KEY_ENV]));
+async function resolveApiKey(settings: OpenAICodexProviderSettings, baseURL: string): Promise<string> {
+	if (settings.apiKey !== undefined) {
+		const apiKey = typeof settings.apiKey === "function" ? await settings.apiKey() : settings.apiKey;
+		if (!apiKey) {
+			throw new LoadAPIKeyError({
+				message: `OpenAI Codex API key is missing. Pass it using the 'apiKey' option or the ${OPENAI_CODEX_API_KEY_ENV} environment variable.`,
+			});
+		}
+		return apiKey;
+	}
 
+	if (parseHttpOrigin(baseURL) !== OPENAI_CODEX_DEFAULT_ORIGIN) {
+		throw new LoadAPIKeyError({
+			message: `Refusing to send ambient ${OPENAI_CODEX_API_KEY_ENV} credentials to custom baseURL "${baseURL}". Pass an explicit 'apiKey' option for this host or use the default OpenAI Codex endpoint (${OPENAI_CODEX_DEFAULT_BASE_URL}).`,
+		});
+	}
+
+	const apiKey = typeof process === "undefined" ? undefined : process.env[OPENAI_CODEX_API_KEY_ENV];
 	if (!apiKey) {
 		throw new LoadAPIKeyError({
 			message: `OpenAI Codex API key is missing. Pass it using the 'apiKey' option or the ${OPENAI_CODEX_API_KEY_ENV} environment variable.`,
@@ -157,7 +171,7 @@ export function createOpenAICodex(options: OpenAICodexProviderSettings = {}): Op
 	const sessionId = clampPromptCacheKey(options.sessionId);
 
 	const getHeaders = async (): Promise<Record<string, string | undefined>> => {
-		const apiKey = await resolveApiKey(options);
+		const apiKey = await resolveApiKey(options, baseURL);
 		const accountId = resolveAccountId(options, apiKey);
 
 		return {

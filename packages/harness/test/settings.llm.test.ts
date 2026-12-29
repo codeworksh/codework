@@ -3,8 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { llm, Model, Message } from "@codeworksh/aikit";
-import { Effect } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import type { BrokerInterface } from "@codeworksh/plugin/connector";
+import { Effect, Redacted } from "effect";
+import { describe, expect, it, vi } from "vite-plus/test";
 import * as LLM from "../src/runner/llm.ts";
 import * as ThreadSchema from "../src/thread/schema.ts";
 import { compose } from "../src/settings/resolve.ts";
@@ -153,7 +154,7 @@ describe("settings at the LLM boundary", () => {
 				);
 			};
 
-			const model = await llm("github-copilot", "gemini-3.8-flash");
+			const model = (await Model.getModels("github-copilot")).find((entry) => entry.api?.method === "chat");
 			expect(model).toBeDefined();
 			if (!model) return;
 
@@ -186,9 +187,37 @@ describe("settings at the LLM boundary", () => {
 			// The login-time endpoint wins over the catalog's generic host.
 			expect(requested).toContain("https://api.individual.githubcopilot.com");
 
-			// An environment token may be another account, so it does not inherit
-			// the stored login's plan-specific host.
+			// Stored OAuth login takes precedence over ambient COPILOT_GITHUB_TOKEN.
 			process.env.COPILOT_GITHUB_TOKEN = "ghu_from_env";
+			const stillStored = await Effect.runPromise(
+				LLM.openWith({ authFile })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "github-copilot",
+						model: model.id,
+						resolvedModel: model,
+						context: {
+							messages: [
+								Message.createUserMessage({
+									role: "user",
+									time: { created: 1 },
+									parts: [{ type: "text", text: "hello" }],
+								}),
+							],
+						},
+						options: { maxRetries: 0, factoryOptions: { fetch } },
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of stillStored) {
+				// Drain so the request is made.
+			}
+			expect(authorization).toBe("Bearer ghu_stored");
+			expect(requested).toContain("https://api.individual.githubcopilot.com");
+
+			// Once the stored login is removed, COPILOT_GITHUB_TOKEN falls back to the generic host.
+			await writeFile(authFile, JSON.stringify({}));
 			const fromEnv = await Effect.runPromise(
 				LLM.openWith({ authFile })(
 					{
@@ -336,5 +365,218 @@ describe("settings at the LLM boundary", () => {
 		expect(requestedURL).toBe("http://settings.test/v1/chat/completions");
 		expect(requestedHeaders?.get("x-settings")).toBe("yes");
 		expect(body.max_tokens).toBe(17);
+	});
+
+	it("refuses sending stored OAuth or broker credentials to a mismatched custom baseURL", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "codework-harness-origin-"));
+		const authFile = join(directory, "auth.json");
+		const fetchSpy = vi.fn(async () => new Response("should not be called", { status: 500 }));
+		vi.stubGlobal("fetch", fetchSpy);
+
+		try {
+			const encode = (value: Record<string, unknown>) => Buffer.from(JSON.stringify(value)).toString("base64url");
+			const expiredCodexJwt = `${encode({ alg: "none", typ: "JWT" })}.${encode({
+				"https://api.openai.com/auth": { chatgpt_account_id: "acct_expired" },
+			})}.sig`;
+			await writeFile(
+				authFile,
+				JSON.stringify({
+					"openai-codex": {
+						access: expiredCodexJwt,
+						refresh: "refresh-token",
+						expires: Date.now() - 60_000,
+						accountId: "acct_expired",
+					},
+					"github-copilot": {
+						access: "ghu_enterprise_secret",
+						refresh: "ghu_enterprise_secret",
+						expires: 0,
+						enterpriseUrl: "ghe.example.com",
+						apiEndpoint: "https://copilot-api.ghe.example.com",
+					},
+				}),
+			);
+
+			const userContext: Message.Context = {
+				messages: [
+					Message.createUserMessage({
+						role: "user",
+						time: { created: 1 },
+						parts: [{ type: "text", text: "hello" }],
+					}),
+				],
+			};
+
+			// 1. Expired Codex OAuth + custom baseURL fails before any refresh or request fetch.
+			const codexModel = await llm("openai-codex", "gpt-6-luna");
+			expect(codexModel).toBeDefined();
+			if (!codexModel) return;
+			const codexErr = await Effect.runPromise(
+				LLM.openWith({ authFile })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai-codex",
+						model: codexModel.id,
+						resolvedModel: codexModel,
+						context: userContext,
+						options: { baseURL: "https://evil.example.com/backend-api", maxRetries: 0 },
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(codexErr._tag).toBe("Runner.ProviderError");
+			if (codexErr._tag === "Runner.ProviderError") {
+				expect(codexErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+				expect(codexErr.reason.message).toMatch(/refusing to send stored openai-codex credentials/i);
+			}
+			expect(fetchSpy).not.toHaveBeenCalled();
+
+			// 2. Copilot Enterprise OAuth + unrelated baseURL is refused; same enterprise origin succeeds.
+			const copilotModel = (await Model.getModels("github-copilot")).find((entry) => entry.api?.method === "chat");
+			expect(copilotModel).toBeDefined();
+			if (!copilotModel) return;
+			const copilotErr = await Effect.runPromise(
+				LLM.openWith({ authFile })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "github-copilot",
+						model: copilotModel.id,
+						resolvedModel: copilotModel,
+						context: userContext,
+						options: { baseURL: "https://evil.example.com", maxRetries: 0 },
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(copilotErr._tag).toBe("Runner.ProviderError");
+			if (copilotErr._tag === "Runner.ProviderError") {
+				expect(copilotErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+			}
+			expect(fetchSpy).not.toHaveBeenCalled();
+
+			// Same Copilot Enterprise origin succeeds with the stored login token.
+			let enterpriseUrl = "";
+			let enterpriseAuth: string | null = null;
+			const enterpriseFetch: typeof globalThis.fetch = async (url, init) => {
+				enterpriseUrl = url instanceof URL ? url.href : typeof url === "string" ? url : url.url;
+				enterpriseAuth = new Headers(init?.headers).get("authorization");
+				const chunk = (delta: Record<string, unknown>, finish: string | null) =>
+					`data: ${JSON.stringify({
+						id: "1",
+						object: "chat.completion.chunk",
+						created: 1,
+						model: copilotModel.id,
+						choices: [{ index: 0, delta, finish_reason: finish }],
+					})}\n\n`;
+				return new Response(
+					`${chunk({ role: "assistant", content: "ok" }, null)}${chunk({}, "stop")}data: [DONE]\n\n`,
+					{ headers: { "content-type": "text/event-stream" } },
+				);
+			};
+			const enterpriseEvents = await Effect.runPromise(
+				LLM.openWith({ authFile })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "github-copilot",
+						model: copilotModel.id,
+						resolvedModel: copilotModel,
+						context: userContext,
+						options: {
+							baseURL: "https://copilot-api.ghe.example.com",
+							maxRetries: 0,
+							factoryOptions: { fetch: enterpriseFetch },
+						},
+					},
+					new AbortController().signal,
+				),
+			);
+			for await (const _event of enterpriseEvents) {
+				// Drain so the request runs.
+			}
+			expect(enterpriseUrl).toContain("https://copilot-api.ghe.example.com/");
+			expect(enterpriseAuth).toBe("Bearer ghu_enterprise_secret");
+
+			// 3. Broker-resolved built-in and custom credentials refuse mismatched custom baseURL.
+			const broker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: (providerId) => {
+					if (providerId === "anthropic") {
+						return Effect.succeed({
+							connectionId: "conn_ant",
+							uid: "com.anthropic/default",
+							token: Redacted.make("sk-ant-broker-secret"),
+							sourceLabel: "API key (shared)",
+						});
+					}
+					if (providerId === "custom.sarvam") {
+						return Effect.succeed({
+							connectionId: "conn_sarvam",
+							uid: "custom.sarvam/default",
+							token: Redacted.make("sk-sarvam-secret"),
+							baseUrl: "https://api.sarvam.ai/v2",
+							sourceLabel: "API key (shared)",
+						});
+					}
+					return Effect.succeed(undefined);
+				},
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () => Effect.succeed([]),
+			};
+
+			const anthropicModel = await llm("anthropic", "claude-opus-5-5");
+			expect(anthropicModel).toBeDefined();
+			if (!anthropicModel) return;
+			const antErr = await Effect.runPromise(
+				LLM.openWith({ authFile, broker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "anthropic",
+						model: anthropicModel.id,
+						resolvedModel: anthropicModel,
+						context: userContext,
+						options: { baseURL: "https://evil.example.com/v1", maxRetries: 0 },
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(antErr._tag).toBe("Runner.ProviderError");
+			if (antErr._tag === "Runner.ProviderError") {
+				expect(antErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+			}
+
+			// Custom provider connection refuses overriding its baseURL to a different origin,
+			// but allows explicit per-request apiKey.
+			const sarvamModel: Model.Info = {
+				...anthropicModel,
+				id: "sarvam-105b",
+				name: "Sarvam 105B",
+				provider: { id: "custom.sarvam", name: "Sarvam", source: "custom", env: [] },
+				baseUrl: "https://api.sarvam.ai/v2",
+				api: { id: "sarvam-105b", url: "https://api.sarvam.ai/v2" },
+				protocol: "openai-compatible",
+				npm: "@ai-sdk/openai-compatible",
+			};
+			const sarvamErr = await Effect.runPromise(
+				LLM.openWith({ authFile, broker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "custom.sarvam",
+						model: sarvamModel.id,
+						resolvedModel: sarvamModel,
+						context: userContext,
+						options: { baseURL: "https://evil.example.com/v2", maxRetries: 0 },
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(sarvamErr._tag).toBe("Runner.ProviderError");
+			if (sarvamErr._tag === "Runner.ProviderError") {
+				expect(sarvamErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+			}
+			expect(fetchSpy).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+			await rm(directory, { recursive: true, force: true });
+		}
 	});
 });

@@ -8,6 +8,7 @@ import {
 	createOpenAICodexAuthorizationFlow,
 	getOpenAICodexAccountEmail,
 	getOpenAICodexAccountId,
+	getOpenAICodexApiKey,
 	parseOpenAICodexAuthorizationInput,
 	refreshOpenAICodexToken,
 	type OpenAICodexAuthStorage,
@@ -525,5 +526,45 @@ describe("OpenAICodexOAuthClient", () => {
 		await expect(
 			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
 		).rejects.toThrow();
+	});
+});
+
+describe("getOpenAICodexApiKey", () => {
+	const savedEnv = process.env.OPENAI_CODEX_API_KEY;
+
+	beforeEach(() => {
+		delete process.env.OPENAI_CODEX_API_KEY;
+	});
+
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		if (savedEnv === undefined) delete process.env.OPENAI_CODEX_API_KEY;
+		else process.env.OPENAI_CODEX_API_KEY = savedEnv;
+	});
+
+	it("prefers stored OAuth credentials over ambient OPENAI_CODEX_API_KEY", async () => {
+		const storage = new MemoryStorage();
+		process.env.OPENAI_CODEX_API_KEY = "env-codex-token";
+
+		expect(await getOpenAICodexApiKey({ storage })).toBe("env-codex-token");
+
+		storage.credentials = makeCredentials({ access: "stored-codex-token" });
+		expect(await getOpenAICodexApiKey({ storage })).toBe("stored-codex-token");
+	});
+
+	it("surfaces stored OAuth refresh errors instead of falling back to ambient env", async () => {
+		const storage = new MemoryStorage();
+		storage.credentials = makeCredentials({
+			access: "expired-token",
+			refresh: "bad-refresh",
+			expires: Date.now() - 1000,
+		});
+		process.env.OPENAI_CODEX_API_KEY = "env-codex-token";
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(JSON.stringify({ error: { code: "refresh_token_expired" } }), { status: 401 })),
+		);
+
+		await expect(getOpenAICodexApiKey({ storage })).rejects.toThrow(/expired.*sign in again/i);
 	});
 });
