@@ -6,6 +6,39 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/cli@0.18.1] - 2026-12-29
+
+### Fixed
+
+- Forwarded fiber cancellation into projected CLI Codex OAuth refreshes (`connector/cli.ts`), settled pending OAuth refreshes during `Connector.Service` and `server/oauth.ts` shutdown before closing `connections.db`, and forwarded `verificationUriComplete` when opening device-code verification URLs in `codework auth` and `codework connector`.
+
+## [@codeworksh/harness@0.18.1] - 2026-12-29
+
+### Fixed
+
+- Hardened durable crash recovery: counted crash restarts once atomically on sweep (`Thread.projectRun`), verified resumed `ExecutionStarted` atomically against concurrent user stops (`RunStaleError`), reset `restarts` on durable retry progress (`RetryScheduled`), kept in-flight drafts open across `state.snapshot` so crashes there cannot bypass `restartLimit`, respected `settings.restartLimit` (`-1` disables), and deferred queued steers until the next `postTools` or `final` boundary when retrying an interrupted request.
+- Drained in-flight `aikit` OAuth token refreshes via `settlePendingOAuthRefreshes()` in `ModelCatalog.layer`'s scope finalizer on shutdown.
+
+## [@codeworksh/plugin@0.12.2] - 2026-12-29
+
+### Added
+
+- Added the `restartLimit` setting (`RestartLimit`: positive integer `>= 1` or `-1` to disable, default `5`) to `Settings.Patch`, `Settings.Info`, and `Settings.defaults`.
+
+## [@codeworksh/schema@0.7.2] - 2026-12-29
+
+### Added
+
+- Added optional `verificationUriComplete` to `DeviceStartResult` in `@codeworksh/schema/connector`.
+
+## [@codeworksh/aikit@0.17.0] - 2026-12-29
+
+### Added
+
+- Added in-process per-path serialization and cross-process file locking (`proper-lockfile`) to `JsonAuthStorage` (`set`, `clear`, `modify`) with double-checked single-flight locking in `OpenAICodexOAuthClient.getCredentials({ signal })` so concurrent requests and multiple processes never double-spend rotating refresh tokens.
+- Added `OpenAICodexOAuthClient.dispose()` and `settlePendingOAuthRefreshes()` to block new refreshes and await in-flight credential writes during shutdown, isolating started refreshes from caller aborts.
+- Added optional `catchRedirect` on `OpenAICodexLoginOptions` for custom browser-redirect interception, and parsed/validated trusted `verification_uri_complete` in Codex and GitHub Copilot device-code flows.
+
 ## [@codeworksh/cli@0.18.0] - 2026-12-29
 
 ### Changed
