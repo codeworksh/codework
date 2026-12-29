@@ -234,16 +234,13 @@ export const layer = (options: Options = {}) =>
 				);
 			});
 
-			/** Announces a retry of a failed request, then waits it out. */
-			const scheduleRetry = Effect.fn("Loop.scheduleRetry")(function* (
+			/** Publishes `RetryScheduled` (its projector bumps `attempt` and resets `restarts` atomically). */
+			const publishRetryScheduled = Effect.fn("Loop.publishRetryScheduled")(function* (
 				snapshot: State.Snapshot,
 				attempt: number,
 				delayMs: number,
 				message: string,
 			) {
-				// The attempt the sleep waits for: a resume after a shutdown sends it at once, one after a crash
-				// waits again first.
-				yield* threads.setAttempt(snapshot.threadId, attempt + 1);
 				yield* events.publish(EventList.RetryScheduled, {
 					timestamp: yield* DateTime.now,
 					sessionId: snapshot.sessionId,
@@ -253,6 +250,16 @@ export const layer = (options: Options = {}) =>
 					delayMs,
 					message,
 				});
+			});
+
+			/** Announces a retry of a failed request, then waits it out. */
+			const scheduleRetry = Effect.fn("Loop.scheduleRetry")(function* (
+				snapshot: State.Snapshot,
+				attempt: number,
+				delayMs: number,
+				message: string,
+			) {
+				yield* publishRetryScheduled(snapshot, attempt, delayMs, message);
 				yield* Effect.sleep(Duration.millis(delayMs));
 			});
 
@@ -606,23 +613,37 @@ export const layer = (options: Options = {}) =>
 										? `The host stopped while the model was answering, on attempt ${stored}`
 										: `The host stopped before attempt ${stored} was sent`,
 								};
-				yield* healDraft(input.threadId, carried?.failed);
+				// When recovering a tool batch (no request in flight), settle aborted tools now so
+				// `context.assemble` sees the committed tool results. When a request was in flight
+				// (`carried !== undefined`), keep the draft open until `state.snapshot` finishes: a crash
+				// during `state.snapshot` then still reads as active (not asleep in backoff) and counts
+				// toward `restartLimit`.
+				if (carried === undefined) yield* healDraft(input.threadId, undefined);
 
 				const hasSteer = yield* inputs.hasPending(input.threadId, "steer");
 				const hasFollowUp = yield* inputs.hasPending(input.threadId, "followUp");
 				if (!input.force && !hasSteer && !hasFollowUp) return "drained" as const;
 
-				// A recovered or explicitly resumed run first answers the reply it stopped in (cut off, or ended
-				// after a tool batch), from the same committed messages, before a queued follow-up goes in; steers
-				// join it either way. A wake from a new prompt is neither: its input goes in where it lands.
-				const cutOff =
-					(input.recovered === true || input.force) &&
-					hasFollowUp &&
-					(yield* context
-						.assemble(input.threadId)
-						.pipe(Effect.map((assembled) => assembled.messages.length > 0 && !leafAnswered(assembled))));
-				// A cut-off run still promotes steers that land while it loads: they join the reply being answered.
-				let promotion: Promotion = cutOff ? "postTools" : hasSteer || hasFollowUp ? "final" : undefined;
+				// On recovery:
+				// - An interrupted request (`carried !== undefined`) or an unanswered user prompt retries
+				//   with no inbox boundary: queued steers and follow-ups wait for the next `postTools` or
+				//   `final` boundary.
+				// - An interrupted tool batch (or post-tool boundary, `carried === undefined` with tool
+				//   calls at the leaf) promotes steers while follow-ups wait.
+				// - Otherwise (fresh run, or crash before any prompt was promoted), promote at `final`.
+				const assembled = yield* context.assemble(input.threadId);
+				const unanswered = assembled.messages.length > 0 && !leafAnswered(assembled);
+				const leaf =
+					assembled.lastAssistant?.entryId === assembled.leafEntryId ? assembled.lastAssistant.message : undefined;
+				const awaitingTools = leaf !== undefined && hasToolCalls(leaf);
+				const cutOff = (input.recovered === true || input.force) && unanswered;
+				let promotion: Promotion = cutOff
+					? carried === undefined && awaitingTools
+						? "postTools"
+						: undefined
+					: hasSteer || hasFollowUp
+						? "final"
+						: undefined;
 				/** The steers and the oldest follow-up, in admission order: what a run promotes first. */
 				const peekPending = (threadId: ThreadSchema.ID) =>
 					Effect.map(inputs.pending(threadId), (queued) => {
@@ -631,13 +652,33 @@ export const layer = (options: Options = {}) =>
 					});
 
 				const drain = Effect.gen(function* () {
-					const start = yield* state.snapshot(input.threadId);
-					if (carried?.failed !== undefined) {
-						const delayMs = Retry.delay(start.retry, carried.retries, hostStopped(start, carried.failed));
-						if (delayMs === undefined) {
-							return failed("interrupted", carried.failed);
+					const start = yield* state
+						.snapshot(input.threadId)
+						.pipe(
+							Effect.onError(() =>
+								carried !== undefined ? healDraft(input.threadId, carried.failed) : Effect.void,
+							),
+						);
+					if (carried !== undefined) {
+						const failure = carried.failed;
+						if (failure !== undefined) {
+							const delayMs = Retry.delay(start.retry, carried.retries, hostStopped(start, failure));
+							if (delayMs === undefined) {
+								yield* healDraft(input.threadId, failure);
+								return failed("interrupted", failure);
+							}
+							// Abort the in-flight draft and enter retry backoff together so an interrupt cannot leave
+							// the draft aborted without scheduling the retry (and resetting `restarts`).
+							yield* Effect.uninterruptible(
+								Effect.gen(function* () {
+									yield* healDraft(input.threadId, failure);
+									yield* publishRetryScheduled(start, carried.retries, delayMs, failure);
+								}),
+							);
+							yield* Effect.sleep(Duration.millis(delayMs));
+						} else {
+							yield* healDraft(input.threadId, undefined);
 						}
-						yield* scheduleRetry(start, carried.retries, delayMs, carried.failed);
 					}
 					let snapshot = start;
 					let continuing = input.force;

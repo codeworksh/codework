@@ -88,9 +88,9 @@ A stop is recorded before anything is interrupted. `Control.interrupt` publishes
 
 Only `codework serve` recovers ([server.ts](../../packages/codework/src/server/server.ts)). Before it listens, `Control.sweep` ends every open run as a crash, or as the user's if it was stopping. Then `resumeUnfinished` wakes every thread whose last run was cut off or that holds a runnable prompt. It only rings the bell: each drain reads what it is owed from the thread itself, and one thread failing leaves the others resuming.
 
-A resumed drain first settles the draft the dead process left. A request that was in flight is aborted with what it streamed. Tool calls that never settled are aborted and never run again, and the turn commits with `recovered: true` so the model sees what ran.
+A resumed drain first settles the draft the dead process left. A request that was in flight is aborted with what it streamed and retried with no inbox boundary (queued steers wait for the next `postTools` or `final` boundary). Tool calls that never settled are aborted and never run again, and the turn commits with `recovered: true` so the model sees what ran (with queued steers joining at that `postTools` boundary).
 
-Crash loops end visibly. `claimRestart` counts a crash restart, but not a shutdown and not a crash while the run slept in retry backoff. A committed turn resets the count, except a `recovered` commit, which made no progress. At `RESTART_LIMIT` the run ends as `run.failed` with reason `crashloop` and its queue parks for the next prompt.
+Crash loops end visibly. The startup sweep increments `restarts` once atomically when closing an open run as a `crash`, not for a `shutdown` and not when the run slept in retry backoff. Durable progress resets the count: entering retry backoff (`session.retry.scheduled`) or committing a turn, except a `recovered` commit, which made no progress. At `settings.restartLimit` (default `5`, `-1` disables) the run ends as `run.failed` with reason `crashloop` and its queue parks for the next prompt.
 
 Two gaps are accepted. Each prompt at a boundary promotes in its own commit, so a crash partway through answers only the prompts promoted before it. The retry deadline is not persisted, so a crash during backoff sleeps the full delay again.
 

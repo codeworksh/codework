@@ -48,7 +48,7 @@
 		{
 			"step": "resumed",
 			"head": null,
-			"restarts": 1,
+			"restarts": 0,
 			"runState": "running",
 			"outcome": null,
 			"error": null,

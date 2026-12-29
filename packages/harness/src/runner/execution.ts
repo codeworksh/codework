@@ -4,15 +4,18 @@
  */
 
 import { Context, Effect, Layer } from "effect";
-import type * as SessionSchema from "../session/schema.ts";
+import * as SessionSchema from "../session/schema.ts";
+import * as SettingsSchema from "../settings/schema.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
 import * as Runner from "./run.ts";
 
 /**
- * Times in a row a run may be cut off by a dying process before it ends (`session.run.failed`,
- * `crashloop`) instead of resuming. A committed turn starts the count over.
+ * Default number of times in a row a run may be cut off by a dying process without durable progress
+ * before it ends (`session.run.failed`, `crashloop`) instead of resuming. Overridable via
+ * `settings.restartLimit` (`-1` disables). Entering retry backoff or committing a non-recovered turn
+ * starts the count over.
  */
-export const RESTART_LIMIT = 5;
+export const RESTART_LIMIT = SettingsSchema.defaults.restartLimit;
 
 export interface Interface {
 	/** Snapshots active execution owned by this process. */

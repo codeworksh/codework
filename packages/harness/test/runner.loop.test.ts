@@ -1288,13 +1288,11 @@ describe("runner loop — resume after restart", () => {
 			const atStart = yield* atEachStart(threadId);
 			yield* control.resumeUnfinished;
 
-			// S1 and F1 are still queued as the resumed run starts.
+			// S1 and F1 are still queued as the resumed run starts; A is retried with no inbox boundary,
+			// then S1 and F1 promote together at the final boundary.
 			expect(atStart).toEqual([{ unfinished: true, restarts: 0 }]);
 			expect(seen).toEqual(["interrupted", "succeeded"]);
-			expect(contexts.map(texts).slice(1)).toEqual([
-				["A", "S1"],
-				["A", "S1", "F1"],
-			]);
+			expect(contexts.map(texts).slice(1)).toEqual([["A"], ["A", "S1", "F1"]]);
 			expect(yield* stateOf(threadId)).toEqual({ unfinished: false, restarts: 0 });
 		}),
 	);
@@ -1372,7 +1370,7 @@ describe("runner loop — resume after restart", () => {
 
 			expect(atStart).toEqual([{ unfinished: true, restarts: 1 }]);
 			expect(resumed).toEqual([true]);
-			expect(contexts.map(texts)).toEqual([["A", "B"]]);
+			expect(contexts.map(texts)).toEqual([["A"], ["A", "B"]]);
 		}),
 	);
 
@@ -1384,7 +1382,7 @@ describe("runner loop — resume after restart", () => {
 			const threads = yield* Thread.Service;
 			const { threadId } = yield* seedSession();
 			yield* crashedMidReply(threadId, "A");
-			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT - 1}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
+			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
 
 			yield* send(threadId, "B");
 			yield* settle(threadId);
@@ -1441,7 +1439,7 @@ describe("runner loop — resume after restart", () => {
 					: Effect.void,
 			);
 			yield* crashedMidReply(threadId, "A");
-			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT - 1}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
+			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
 
 			yield* control.resumeUnfinished;
 
@@ -1485,7 +1483,7 @@ describe("runner loop — resume after restart", () => {
 			);
 			yield* crashedMidReply(threadId, "A");
 			yield* admit({ id: "Q", threadId, delivery: "followUp" });
-			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT - 1}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
+			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
 
 			// The stop interrupts the recovery it joined.
 			yield* Effect.exit(control.resumeUnfinished);
@@ -1604,7 +1602,7 @@ describe("runner loop — resume after restart", () => {
 					: Effect.void,
 			);
 			yield* crashedMidReply(threadId, "A");
-			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT - 1}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
+			yield* sql`UPDATE thread SET restarts = ${Control.RESTART_LIMIT}, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
 
 			yield* Effect.exit(control.resumeUnfinished);
 			yield* settle(threadId);

@@ -1,0 +1,161 @@
+{
+	"log": [
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "A"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "A"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "S1"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.retry.scheduled",
+			"attempt": 1,
+			"maxRetries": 3,
+			"delayMs": 10,
+			"message": "The host stopped while the model was answering, on attempt 1"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "S1"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "S2"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "shutdown"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "S2"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.execution.succeeded"
+		}
+	],
+	"row": {
+		"state": "idle",
+		"stateAt": "28 session.execution.succeeded",
+		"startedAt": "20 session.execution.started",
+		"endedAt": "28 session.execution.succeeded",
+		"outcome": "succeeded",
+		"error": null,
+		"head": 0
+	},
+	"requests": [
+		[
+			{
+				"role": "user",
+				"text": "A"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "A"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "A"
+			},
+			{
+				"role": "assistant",
+				"text": "Answer 2."
+			},
+			{
+				"role": "user",
+				"text": "S1"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "A"
+			},
+			{
+				"role": "assistant",
+				"text": "Answer 2."
+			},
+			{
+				"role": "user",
+				"text": "S1"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "A"
+			},
+			{
+				"role": "assistant",
+				"text": "Answer 2."
+			},
+			{
+				"role": "user",
+				"text": "S1"
+			},
+			{
+				"role": "assistant",
+				"text": "Answer 4."
+			},
+			{
+				"role": "user",
+				"text": "S2"
+			}
+		]
+	]
+}

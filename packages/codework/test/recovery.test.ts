@@ -511,38 +511,45 @@ describe("recovery after the host is killed", () => {
 		).toMatchFileSnapshot("./__artifacts__/recovery.interrupted.json");
 	}, 90_000);
 
-	it("a run the host keeps dying in ends as a crashloop, and the next prompt runs normally", async () => {
+	it("a run the host keeps dying in without progress ends at restartLimit, and the next prompt runs normally", async () => {
+		const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "codework-recovery-limit-"))), "ran");
+		onTestFinished(() => rmSync(join(marker, ".."), { recursive: true, force: true }));
+		const runs = () => (existsSync(marker) ? readFileSync(marker, "utf8").split("\n").length - 1 : 0);
 		let answering = false;
-		const fake = await streaming((_body, response) =>
-			answering ? answer(response, "Back to normal.") : hang(response),
-		);
-		const { home, start } = setup(fake.url, { retry: { maxRetries: 10, baseDelayMs: 10, maxDelayMs: 1_000 } });
+		const fake = await streaming((_body, response) => {
+			if (answering) return answer(response, "Back to normal.");
+			response.send(toolCalls([{ name: "bash", arguments: { command: `echo ran >> ${marker} && sleep 20` } }]));
+			response.finish("tool_calls");
+		});
+		const customLimit = 2;
+		const { home, start } = setup(fake.url, { ...retry, restartLimit: customLimit });
 
 		let server = await start();
 		const created = await call(server, (rpc) => rpc["session.create"]({}));
 		const ids = { sessionId: created.session.id, threadId: created.id };
 		await call(server, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Keep crashing." }));
-		// The first run, then a resume each until the limit: each dies with its request in flight.
-		for (let started = 1; started <= Control.RESTART_LIMIT; started++) {
-			await logged(server, ids, "session.llm.started", started);
-			await until(`request ${started}`, () => fake.requests.length === started);
+		// The first run, then resumes until `restartLimit`: each dies without committing a non-recovered turn.
+		for (let ran = 1; ran <= customLimit; ran++) {
+			await until(`run ${ran} of the tool`, () => runs() >= ran);
 			await server.kill();
 			server = await start();
 		}
-		// The resume past the limit is one too many: the run ends instead.
+		// The resume at `restartLimit` ends the run instead of resuming again.
 		const ended = await logged(server, ids, "session.run.failed");
 		await call(server, (rpc) => rpc["thread.wait"](ids));
-		expect(fake.requests).toHaveLength(Control.RESTART_LIMIT);
-		expect(summary(ended.find((event) => event.type === "session.run.failed")!)).toMatchObject({
+		expect(fake.requests).toHaveLength(customLimit);
+		expect(summary(ended.find((event) => event.type === "session.run.failed")!)).toEqual({
+			type: "session.run.failed",
 			reason: "crashloop",
+			message: `The run was interrupted ${customLimit} times in a row; it is not resumed again`,
 		});
 		const run = await endedRow(server, home, ids, "crashloop");
 
 		answering = true;
 		await call(server, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Try again." }));
-		const events = await logged(server, ids, "session.turn.ended");
+		const events = await logged(server, ids, "session.turn.ended", customLimit + 1);
 		await call(server, (rpc) => rpc["thread.wait"](ids));
-		expect(fake.requests).toHaveLength(Control.RESTART_LIMIT + 1);
+		expect(fake.requests).toHaveLength(customLimit + 1);
 
 		await expect(
 			artifact({
@@ -1132,5 +1139,154 @@ describe("recovery after the host is killed", () => {
 				// The refused address is a fresh port each run.
 			}).replaceAll(new URL(dead).host, "<refused>"),
 		).toMatchFileSnapshot("./__artifacts__/recovery.backoff.json");
+	}, 120_000);
+
+	it("one crash per request attempt resets restarts on retry progress instead of hitting crashloop", async () => {
+		const fake = await streaming((_body, response, index) => {
+			// Attempts 1..3 hang until SIGKILL; attempt 4 answers.
+			if (index < 3) return hang(response);
+			answer(response, "Succeeded on attempt 4.");
+		});
+		// `restartLimit: 2` is below `maxRetries: 3`: only progress-based reset lets attempt 4 succeed.
+		const { home, start } = setup(fake.url, {
+			restartLimit: 2,
+			retry: { maxRetries: 3, baseDelayMs: 10, maxDelayMs: 1_000 },
+		});
+
+		let server = await start();
+		const created = await call(server, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(server, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Survive three crashes." }));
+
+		const steps: Array<{ step: string; restarts: number; attempt: unknown }> = [];
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			await logged(server, ids, "session.llm.started", attempt);
+			await until(`attempt ${attempt}`, () => fake.requests.length === attempt);
+			steps.push({
+				step: `attempt ${attempt} in flight`,
+				restarts: positions(home, ids.threadId).restarts,
+				attempt: attemptOf(home, ids.threadId),
+			});
+			await server.kill();
+			server = await start();
+		}
+
+		const events = await logged(server, ids, "session.execution.succeeded");
+		await call(server, (rpc) => rpc["thread.wait"](ids));
+		steps.push({
+			step: "finished",
+			restarts: positions(home, ids.threadId).restarts,
+			attempt: attemptOf(home, ids.threadId),
+		});
+
+		expect(fake.requests).toHaveLength(4);
+		expect(steps.map((s) => s.restarts)).toEqual([0, 0, 0, 0]);
+		expect(steps.map((s) => s.attempt)).toEqual([1, 2, 3, null]);
+		expect(events.some((event) => event.type === "session.run.failed")).toBe(false);
+
+		await expect(
+			artifact({
+				log: events
+					.filter((event) =>
+						["session.execution.", "session.llm.started", "session.retry.scheduled", "session.turn.ended"].some(
+							(prefix) => event.type.startsWith(prefix),
+						),
+					)
+					.map(summary),
+				steps,
+				requests: fake.requests.map(sent),
+			}),
+		).toMatchFileSnapshot("./__artifacts__/recovery.progress-reset.json");
+	}, 120_000);
+
+	it("restartLimit: -1 disables crashloop termination", async () => {
+		const marker = join(realpathSync(mkdtempSync(join(tmpdir(), "codework-recovery-unlimited-"))), "ran");
+		onTestFinished(() => rmSync(join(marker, ".."), { recursive: true, force: true }));
+		const runs = () => (existsSync(marker) ? readFileSync(marker, "utf8").split("\n").length - 1 : 0);
+		let finish = false;
+		const fake = await streaming((_body, response) => {
+			if (finish) return answer(response, "Finished without crashloop.");
+			response.send(toolCalls([{ name: "bash", arguments: { command: `echo ran >> ${marker} && sleep 20` } }]));
+			response.finish("tool_calls");
+		});
+		const { home, start } = setup(fake.url, { ...retry, restartLimit: -1 });
+
+		let server = await start();
+		const created = await call(server, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(server, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Unlimited restarts." }));
+		// Exceed default RESTART_LIMIT (5) — 6 consecutive tool crashes without progress.
+		for (let ran = 1; ran <= Control.RESTART_LIMIT + 1; ran++) {
+			await until(`run ${ran}`, () => runs() >= ran);
+			if (ran === Control.RESTART_LIMIT + 1) finish = true;
+			await server.kill();
+			server = await start();
+		}
+
+		const events = await logged(server, ids, "session.execution.succeeded");
+		await call(server, (rpc) => rpc["thread.wait"](ids));
+		expect(events.some((event) => event.type === "session.run.failed")).toBe(false);
+		expect(positions(home, ids.threadId).restarts).toBe(0);
+		expect(runs()).toBe(Control.RESTART_LIMIT + 1);
+	}, 180_000);
+
+	it("queued steers wait for the next boundary when an interrupted request recovers (SIGKILL and SIGTERM)", async () => {
+		const fake = await streaming((_body, response, index) => {
+			if (index === 0 || index === 2) return hang(response);
+			answer(response, `Answer ${index + 1}.`);
+		});
+		const { home, start } = setup(fake.url, retry);
+
+		// 1. SIGKILL while A is streaming and steer S1 is queued.
+		const first = await start();
+		const created = await call(first, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "A" }));
+		await until("A in flight", () => fake.requests.length === 1);
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "S1", delivery: "steer" }));
+		await first.kill();
+
+		// Recovery retries A alone, then promotes S1 at the final boundary; S1's request hangs for SIGTERM.
+		const second = await start();
+		await until("S1 in flight", () => fake.requests.length === 3);
+		await call(second, (rpc) => rpc["thread.prompt"]({ ...ids, text: "S2", delivery: "steer" }));
+		await second.stop();
+
+		// After SIGTERM, S1 is resent alone at attempt 1, then S2 promotes at the final boundary.
+		const third = await start();
+		const events = await logged(third, ids, "session.execution.succeeded");
+		await call(third, (rpc) => rpc["thread.wait"](ids));
+
+		expect(fake.requests).toHaveLength(5);
+		const userTexts = fake.requests.map((req) =>
+			sent(req)
+				.filter((m) => m.role === "user")
+				.map((m) => m.text),
+		);
+		expect(userTexts).toEqual([
+			["A"], // original A (killed)
+			["A"], // recovered A after SIGKILL (S1 deferred!)
+			["A", "S1"], // S1 promoted at final boundary (SIGTERM)
+			["A", "S1"], // recovered S1 after SIGTERM (S2 deferred!)
+			["A", "S1", "S2"], // S2 promoted at final boundary
+		]);
+
+		await expect(
+			artifact({
+				log: events
+					.filter((event) =>
+						[
+							"session.prompt.",
+							"session.execution.",
+							"session.retry.scheduled",
+							"session.llm.started",
+							"session.turn.ended",
+						].some((prefix) => event.type.startsWith(prefix)),
+					)
+					.map(summary),
+				row: runRow(home, ids.threadId, events),
+				requests: fake.requests.map(sent),
+			}),
+		).toMatchFileSnapshot("./__artifacts__/recovery.deferred-steer.json");
 	}, 120_000);
 });

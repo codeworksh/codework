@@ -181,7 +181,7 @@
 		{
 			"step": "resumed",
 			"head": 14,
-			"restarts": 1,
+			"restarts": 0,
 			"prompts": [
 				{
 					"text": "Run a long command.",

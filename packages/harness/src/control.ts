@@ -92,10 +92,12 @@ export interface Interface {
 	readonly active: Effect.Effect<ReadonlySet<ThreadSchema.ID>>;
 	/**
 	 * Wakes the threads the last process left unfinished, as the server starts: a run a crash or a
-	 * shutdown cut off, or a prompt woken past the thread's head. A crash counts a restart unless the
-	 * run slept in retry backoff, a shutdown does not; at {@link RESTART_LIMIT} the run ends
-	 * visibly instead, its queue parked for the next prompt. One thread failing to resume leaves the
-	 * others resuming. Resolves once every woken thread is idle.
+	 * shutdown cut off, or a prompt woken past the thread's head. The sweep counts a crash once unless
+	 * the run slept in retry backoff, a shutdown does not, and durable progress (entering retry backoff
+	 * or committing a non-recovered turn) resets the count; at `settings.restartLimit` (default
+	 * {@link RESTART_LIMIT}, `-1` disables) the run ends visibly instead, its queue parked for the next
+	 * prompt. One thread failing to resume leaves the others resuming. Resolves once every woken thread
+	 * is idle.
 	 */
 	readonly resumeUnfinished: Effect.Effect<void>;
 	/**

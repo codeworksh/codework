@@ -816,8 +816,8 @@ describe("thread runs left to resume", () => {
 		}),
 	);
 
-	// A host that keeps dying at the same point between requests must reach the restart limit; only a run
-	// asleep in retry backoff is spared.
+	// A crash of an open run counts once atomically on sweep unless the run slept in retry backoff;
+	// a repeated sweep on an already-idle thread never double-counts.
 	it(
 		"counts a crash as a restart unless the run slept in retry backoff",
 		Effect.gen(function* () {
@@ -825,14 +825,46 @@ describe("thread runs left to resume", () => {
 			const threads = yield* Thread.Service;
 			const events = yield* Event.Service;
 			const { sessionId, main } = yield* createSession;
-			yield* crashed(sessionId, main);
+			const restartsOf = () => threads.get(main).pipe(Effect.map((row) => Option.getOrThrow(row).restarts));
+			const startRun = (resumed: boolean) =>
+				DateTime.now.pipe(
+					Effect.flatMap((timestamp) =>
+						events.publish(EventList.ExecutionStarted, {
+							timestamp,
+							sessionId,
+							threadId: main,
+							resumed,
+						}),
+					),
+				);
+			const crash = () =>
+				DateTime.now.pipe(
+					Effect.flatMap((timestamp) =>
+						events.publish(EventList.ExecutionInterrupted, {
+							timestamp,
+							sessionId,
+							threadId: main,
+							reason: "crash",
+						}),
+					),
+				);
 
-			// Between requests: no attempt marked, no draft open.
-			expect(yield* threads.claimRestart(main)).toEqual(Option.some(1));
-			// Asleep in backoff: the attempt it waits for is marked, the failed one's draft already aborted.
+			// Between requests: open run with no attempt marked and no draft open -> counts once.
+			yield* startRun(false);
+			yield* crash();
+			expect(yield* restartsOf()).toBe(1);
+			// Sweeping again while already idle does not double-count.
+			yield* crash();
+			expect(yield* restartsOf()).toBe(1);
+
+			// Asleep in backoff: open run with attempt marked and no draft open -> spared.
+			yield* startRun(true);
 			yield* threads.setAttempt(main, 2);
-			expect(yield* threads.claimRestart(main)).toEqual(Option.some(1));
-			// Streaming that attempt: its draft is open.
+			yield* crash();
+			expect(yield* restartsOf()).toBe(1);
+
+			// Streaming that attempt: its draft is open -> counts again.
+			yield* startRun(true);
 			const input: LLM.Input = {
 				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
 				threadId: main,
@@ -848,7 +880,21 @@ describe("thread runs left to resume", () => {
 				messageId: SessionMessageSchema.ID.from(draft.messageId),
 				message: draft,
 			});
-			expect(yield* threads.claimRestart(main)).toEqual(Option.some(2));
+			yield* crash();
+			expect(yield* restartsOf()).toBe(2);
+
+			// Entering retry backoff is durable progress and resets restarts.
+			yield* events.publish(EventList.RetryScheduled, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId: main,
+				attempt: 2,
+				maxRetries: 3,
+				delayMs: 100,
+				message: "transient",
+			});
+			expect(yield* restartsOf()).toBe(0);
+			expect(Option.getOrThrow(yield* threads.get(main)).attempt).toEqual(Option.some(3));
 		}),
 	);
 });

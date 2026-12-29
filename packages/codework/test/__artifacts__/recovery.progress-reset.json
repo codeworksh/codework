@@ -1,0 +1,119 @@
+{
+	"log": [
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.retry.scheduled",
+			"attempt": 1,
+			"maxRetries": 3,
+			"delayMs": 10,
+			"message": "The host stopped while the model was answering, on attempt 1"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.retry.scheduled",
+			"attempt": 2,
+			"maxRetries": 3,
+			"delayMs": 20,
+			"message": "The host stopped while the model was answering, on attempt 2"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.retry.scheduled",
+			"attempt": 3,
+			"maxRetries": 3,
+			"delayMs": 40,
+			"message": "The host stopped while the model was answering, on attempt 3"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.execution.succeeded"
+		}
+	],
+	"steps": [
+		{
+			"step": "attempt 1 in flight",
+			"restarts": 0,
+			"attempt": 1
+		},
+		{
+			"step": "attempt 2 in flight",
+			"restarts": 0,
+			"attempt": 2
+		},
+		{
+			"step": "attempt 3 in flight",
+			"restarts": 0,
+			"attempt": 3
+		},
+		{
+			"step": "finished",
+			"restarts": 0,
+			"attempt": null
+		}
+	],
+	"requests": [
+		[
+			{
+				"role": "user",
+				"text": "Survive three crashes."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Survive three crashes."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Survive three crashes."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Survive three crashes."
+			}
+		]
+	]
+}

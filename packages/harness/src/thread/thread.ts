@@ -27,6 +27,11 @@ export class RunStoppingError extends Schema.TaggedError<RunStoppingError>()("Ru
 	threadId: Schema.String,
 }) {}
 
+/** A resumed run lost the race to a user stop or another start; see `projectRun`. */
+export class RunStaleError extends Schema.TaggedError<RunStaleError>()("RunStaleError", {
+	threadId: Schema.String,
+}) {}
+
 export { ForkError, ThreadNotFoundError };
 
 export class EntryNotFoundError extends Schema.TaggedError<EntryNotFoundError>()("EntryNotFoundError", {
@@ -125,7 +130,7 @@ export interface InsertThread {
 
 /** One step of a thread's run lifecycle, from the event that projects it. */
 export type RunChange =
-	| { readonly _tag: "started" }
+	| { readonly _tag: "started"; readonly resumed?: boolean }
 	| { readonly _tag: "running" }
 	/** A user stop accepted for the open run: kept on the row until the run's terminal lands. */
 	| { readonly _tag: "stopping" }
@@ -206,13 +211,7 @@ export interface Interface {
 	readonly projectForked: (input: EventList.ThreadForked["data"], seq: number) => Effect.Effect<void>;
 	/** Names an untitled thread. Returns whether the title changed. */
 	readonly retitle: (threadId: ThreadSchema.ID, title: string) => Effect.Effect<boolean>;
-	/**
-	 * Claims the run the host cut off for recovery, counting a restart when the sweep found its host
-	 * dead in it, unless the run slept in retry backoff (a shutdown is not counted either). The new count,
-	 * or none when no run is cut off any more, say because the user stopped it since.
-	 */
-	readonly claimRestart: (threadId: ThreadSchema.ID) => Effect.Effect<Option.Option<number>>;
-	/** A committed turn is progress: the restart count starts over. Runs inside `TurnEnded`'s commit. */
+	/** Durable progress (entering retry backoff or a non-recovered committed turn) resets the restart count. */
 	readonly resetRestarts: (threadId: ThreadSchema.ID) => Effect.Effect<void>;
 	/** Records the 1-based provider request now in flight, or none (null) once its response ended. */
 	readonly setAttempt: (threadId: ThreadSchema.ID, attempt: number | null) => Effect.Effect<void>;
@@ -980,21 +979,6 @@ export const layer = Layer.effect(
 			SELECT 1 FROM entry WHERE entry.thread_id = thread.id AND entry.state = 'draft'
 		))`;
 
-		const claimRestart = Effect.fn("Thread.claimRestart")(
-			function* (threadId: ThreadSchema.ID) {
-				const rows = yield* sql<{ restarts: number }>`
-				UPDATE thread
-				SET restarts = restarts + (CASE WHEN ${interruptedOf(["crash"])} AND NOT ${asleepOf} THEN 1 ELSE 0 END),
-					rev = ${yield* store.rev}
-				WHERE id = ${threadId} AND ${interruptedOf(["crash", "shutdown"])}
-				RETURNING restarts
-			`;
-				return Option.fromUndefinedOr(rows[0]?.restarts);
-			},
-			store.write,
-			Effect.orDie,
-		);
-
 		const resetRestarts = Effect.fn("Thread.resetRestarts")(
 			function* (threadId: ThreadSchema.ID) {
 				yield* sql`UPDATE thread SET restarts = 0, rev = ${yield* store.rev} WHERE id = ${threadId} AND restarts > 0`;
@@ -1066,6 +1050,20 @@ export const layer = Layer.effect(
 				);
 			}
 			if (change._tag === "started") {
+				if (change.resumed === true) {
+					const rows = yield* sql`
+						UPDATE thread SET
+							run_state_at = ${stateAt}, run_state = ${state}, run_started_at = ${time},
+							run_ended_at = NULL, run_outcome = NULL, run_error = NULL, rev = ${rev}
+						WHERE id = ${threadId} AND run_state = 'idle' AND ${interruptedOf(["crash", "shutdown"])}
+						RETURNING id
+					`;
+					if (rows.length > 0) return;
+					if (Option.isNone(yield* findThread(threadId))) {
+						return yield* Effect.die(new ThreadNotFoundError({ threadId }));
+					}
+					return yield* Effect.die(new RunStaleError({ threadId }));
+				}
 				return yield* found(
 					yield* sql`
 					UPDATE thread SET
@@ -1100,7 +1098,14 @@ export const layer = Layer.effect(
 				`;
 				if (asked.length > 0) return yield* Effect.die(new RunStoppingError({ threadId }));
 			}
-			const restarts = cutOff ? sql`restarts` : sql`0`;
+			// A crash of an open run counts once atomically at sweep time, unless the run slept in retry
+			// backoff. A clean shutdown keeps the count unchanged; every other terminal resets it.
+			const restarts =
+				interrupted === "crash"
+					? sql`CASE WHEN run_state <> 'idle' AND NOT ${asleepOf} THEN restarts + 1 ELSE restarts END`
+					: interrupted === "shutdown"
+						? sql`restarts`
+						: sql`0`;
 			const attempt = cutOff ? sql`attempt` : sql`NULL`;
 			yield* found(
 				yield* sql`
@@ -1160,7 +1165,6 @@ export const layer = Layer.effect(
 			checkFork,
 			projectForked,
 			retitle,
-			claimRestart,
 			resetRestarts,
 			setAttempt,
 			runnable,

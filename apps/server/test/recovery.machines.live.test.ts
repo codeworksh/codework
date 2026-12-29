@@ -1,7 +1,7 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- the suite runs a CodeWork server on an OrbStack Linux machine. */
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { Control, Session } from "../../../packages/harness/src/effect.ts";
+import { Session } from "../../../packages/harness/src/effect.ts";
 import { testModel } from "../../../packages/harness/test/fixtures/model.ts";
 import { snapshot as match, waitFor } from "./fixtures/apps.ts";
 import { available, ensure, machine, orb } from "./machines/orb.ts";
@@ -35,14 +35,14 @@ const reachable = () =>
 	);
 
 /** A fresh store, with retries fast and many so a crash loop is the host's, not the request's. */
-const fresh = async () => {
+const fresh = async (overrides: Record<string, unknown> = {}) => {
 	await cw.net("restore");
 	await cw.net("fast");
 	await cw.stop("KILL");
 	await cw.wipe();
 	await cw.sh(
 		// No provider is configured on the machine, so settings name the model the scripted server answers as.
-		`mkdir -p ${work} && printf '%s' '${JSON.stringify({ model: testModel, retry: { maxRetries: 10, baseDelayMs: 10, maxDelayMs: 1000 } })}' > ${cw.cwHome}/settings.jsonc`,
+		`mkdir -p ${work} && printf '%s' '${JSON.stringify({ model: testModel, retry: { maxRetries: 10, baseDelayMs: 10, maxDelayMs: 1000 }, server: { allowInsecureHttp: true }, ...overrides })}' > ${cw.cwHome}/settings.jsonc`,
 	);
 	await cw.start();
 	await reachable();
@@ -176,6 +176,11 @@ const inFlight = (ids: Ids, timeout = 120_000) =>
 		timeout,
 	);
 
+const attemptOf = async (ids: Ids) => {
+	const [row] = await cw.sql(`SELECT attempt FROM thread WHERE id = '${ids.threadId}'`);
+	return row?.["attempt"] ?? null;
+};
+
 /** Gives a server that just started time to resume what it owes, then says what ran since `from`. */
 const settledSince = async (ids: Ids, from: number) => {
 	await new Promise((resolve) => setTimeout(resolve, 3_000));
@@ -221,7 +226,9 @@ describeMachines("durable runs across real machine failures", () => {
 		await logged(ids, "session.execution.started", 2);
 		await inFlight(ids);
 		await record("resumed");
-		expect(steps.at(-1)).toMatchObject({ restarts: 1, runState: "running" });
+		// Entering retry backoff reset restarts to 0 and advanced to attempt 2.
+		expect(steps.at(-1)).toMatchObject({ restarts: 0, runState: "running" });
+		expect(await attemptOf(ids)).toBe(2);
 		// The resumed request is the scripted `gate` again: one step at once, four held.
 		await releases(4);
 		await logged(ids, "session.execution.succeeded");
@@ -264,6 +271,7 @@ describeMachines("durable runs across real machine failures", () => {
 		await logged(ids, "session.execution.started", 2);
 		await inFlight(ids);
 		await record("resumed");
+		const resumedAttempt = await attemptOf(ids);
 		await releases(4);
 		await logged(ids, "session.execution.succeeded", 1, 120_000);
 		await waitFor(async () => ((await queue(ids)).length === 0 ? true : undefined), "the follow-up to run", 120_000);
@@ -271,12 +279,12 @@ describeMachines("durable runs across real machine failures", () => {
 		await idle(ids);
 		await record("finished");
 
-		// A shutdown that published its own end resumes uncounted; one the OS cut off first is a crash.
+		// A shutdown that published its own end resends attempt 1 uncounted; one the OS cut off first is a
+		// crash that enters retry backoff (resetting restarts to 0) and sends attempt 2.
 		const reason = ended === null ? "crash" : ended.reason;
 		expect(["shutdown", "crash"]).toContain(reason);
-		expect(steps.find((step) => step.step === "resumed")).toMatchObject({
-			restarts: reason === "shutdown" ? 0 : 1,
-		});
+		expect(steps.find((step) => step.step === "resumed")).toMatchObject({ restarts: 0 });
+		expect(resumedAttempt).toBe(reason === "shutdown" ? 1 : 2);
 		const finished = steps.at(-1)!;
 		expect(finished).toMatchObject({ restarts: 0, outcome: "succeeded" });
 		expect(finished.prompts.map((one) => [one.text, one.promoted !== null])).toEqual([
@@ -324,19 +332,19 @@ describeMachines("durable runs across real machine failures", () => {
 		await snapshot("stop", { log: await lifecycle(ids), steps });
 	}, 300_000);
 
-	it("4. a host that keeps dying ends the run as a crash loop: its follow-up stays parked across another restart", async () => {
-		await fresh();
+	it("4. a host that keeps dying without progress ends at restartLimit: its follow-up stays parked across another restart", async () => {
+		const limit = 3;
+		await fresh({ restartLimit: limit });
 		const ids = await create();
 		const steps: Array<{ step: string } & Awaited<ReturnType<typeof rows>>> = [];
 		const record = async (step: string) => steps.push({ step, ...(await rows(ids)) });
 
-		await prompt(ids, "hold");
-		await inFlight(ids);
+		// `bash-loop` re-issues a long-running tool call every turn so each kill happens mid-tool (no progress).
+		await prompt(ids, "bash-loop sleep 20");
+		await logged(ids, "session.llm.ended", 1);
 		await prompt(ids, "parked by the loop", { delivery: "followUp" });
-		// The first run, then a resume each until the limit: each dies with its request in flight.
-		for (let started = 1; started <= Control.RESTART_LIMIT; started++) {
-			await logged(ids, "session.llm.started", started);
-			await inFlight(ids);
+		for (let started = 1; started <= limit; started++) {
+			await logged(ids, "session.llm.ended", started);
 			await cw.stop("KILL");
 			await cw.start();
 		}
@@ -360,8 +368,7 @@ describeMachines("durable runs across real machine failures", () => {
 		await record("next prompt");
 		expect(steps.at(-1)).toMatchObject({ restarts: 0, outcome: "succeeded" });
 		const log = await lifecycle(ids);
-		// One request per run that died, then one for the parked follow-up and the next prompt together.
-		expect(count(await events(ids), "session.llm.started")).toBe(Control.RESTART_LIMIT + 1);
+		expect(count(await events(ids), "session.llm.started")).toBe(limit + 1);
 		await snapshot("crashloop", { log, steps });
 	}, 900_000);
 
@@ -420,5 +427,53 @@ describeMachines("durable runs across real machine failures", () => {
 		await record("slow link");
 		expect(caught).toBe((await events(ids)).length);
 		await snapshot("network", { unreachable, log: await lifecycle(ids), steps });
+	}, 600_000);
+
+	it("6. progress-based restart reset and deferred steers survive repeated SIGKILLs beyond restartLimit", async () => {
+		// `restartLimit: 2` is lower than `maxRetries: 3`: crashing once per attempt must reset restarts
+		// on retry progress and keep the queued steer deferred until the recovered request answers.
+		await fresh({ restartLimit: 2, retry: { maxRetries: 3, baseDelayMs: 10, maxDelayMs: 1000 } });
+		const ids = await create();
+		const steps: Array<{ step: string; attempt: unknown } & Awaited<ReturnType<typeof rows>>> = [];
+		const record = async (step: string) => steps.push({ step, attempt: await attemptOf(ids), ...(await rows(ids)) });
+
+		await prompt(ids, "gate");
+		await inFlight(ids);
+		await prompt(ids, "steer while streaming", { delivery: "steer" });
+		await record("attempt 1 in flight");
+
+		// Crash on attempt 1 and attempt 2: both enter retry backoff (resetting restarts), and steer stays queued.
+		for (let nextAttempt = 2; nextAttempt <= 3; nextAttempt++) {
+			await cw.stop("KILL");
+			await cw.start();
+			await logged(ids, "session.llm.started", nextAttempt);
+			await inFlight(ids);
+			await record(`attempt ${nextAttempt} in flight`);
+			const current = steps.at(-1)!;
+			expect(current.attempt).toBe(nextAttempt);
+			expect(current.restarts).toBe(0);
+			// Steer queued during attempt 1 must NOT be promoted before the recovered request answers.
+			expect(current.prompts.find((one) => one.text === "steer while streaming")?.promoted).toBeNull();
+		}
+
+		// Let attempt 3 finish: `gate` completes, then the deferred steer promotes at the final boundary.
+		await releases(4);
+		await logged(ids, "session.execution.succeeded");
+		await idle(ids);
+		await record("finished");
+
+		const finished = steps.at(-1)!;
+		expect(finished).toMatchObject({ restarts: 0, outcome: "succeeded", attempt: null });
+		expect(finished.prompts.map((one) => [one.text, one.promoted !== null])).toEqual([
+			["gate", true],
+			["steer while streaming", true],
+		]);
+		const log = await lifecycle(ids);
+		expect(log).not.toContain("session.run.failed crashloop");
+		// Verify steer promotion happened strictly AFTER attempt 3 started (`llm.started` #3).
+		const thirdStart = log.map((e, i) => (e === "session.llm.started" ? i : -1)).filter((i) => i >= 0)[2]!;
+		const steerPromoted = log.indexOf('session.prompt.promoted steer "steer while streaming"');
+		expect(steerPromoted).toBeGreaterThan(thirdStart);
+		await snapshot("progress-steer", { log, steps });
 	}, 600_000);
 });
