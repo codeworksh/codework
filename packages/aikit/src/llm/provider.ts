@@ -2,19 +2,10 @@ import type { LanguageModel } from "ai";
 import * as Model from "../model/model.ts";
 import { withOpenRouterReasoning } from "../providers/openrouter/reasoning.ts";
 import type { Options } from "./options.ts";
+import { matchesModelExpectedOrigin, matchesProtocolDefaultOrigin } from "./origin.ts";
 import * as Protocol from "./protocol.ts";
 import { loadProviderFactory, packageForModel, resolveLanguageModel } from "./registry.ts";
-import { getEnvApiKeyMatch, isGitHubCopilotHost, isGoogleApisHost, mergeHeaders, parseHttpOrigin } from "./runtime.ts";
-
-const PROTOCOL_DEFAULT_BASE_URLS: Partial<Record<Model.KnownProviderEnum, string>> = {
-	[Model.KnownProviderEnum.anthropic]: "https://api.anthropic.com/v1",
-	[Model.KnownProviderEnum.openai]: "https://api.openai.com/v1",
-	[Model.KnownProviderEnum.google]: "https://generativelanguage.googleapis.com/v1beta",
-	[Model.KnownProviderEnum.openrouter]: "https://openrouter.ai/api/v1",
-	[Model.KnownProviderEnum.xai]: "https://api.x.ai/v1",
-	[Model.KnownProviderEnum.openaiCodex]: "https://chatgpt.com/backend-api",
-	[Model.KnownProviderEnum.githubCopilot]: "https://api.githubcopilot.com",
-};
+import { getEnvApiKeyMatch, mergeHeaders } from "./runtime.ts";
 
 const BUILTIN_PROTOCOL_ENV_VARS: ReadonlySet<string> = new Set([
 	"ANTHROPIC_API_KEY",
@@ -57,40 +48,6 @@ function hasExplicitCredentials(options: Options): boolean {
 		typeof options.factoryOptions?.apiKey === "function" ||
 		nonEmptyString(options.factoryOptions?.authToken) !== undefined
 	);
-}
-
-function matchesProtocolDefaultOrigin(protocol: Model.KnownProviderEnum, targetURL: string): boolean {
-	if (
-		protocol === Model.KnownProviderEnum.googleVertex ||
-		protocol === Model.KnownProviderEnum.googleVertexAnthropic
-	) {
-		return isGoogleApisHost(targetURL);
-	}
-	if (protocol === Model.KnownProviderEnum.githubCopilot) {
-		return isGitHubCopilotHost(targetURL);
-	}
-	const defaultURL = PROTOCOL_DEFAULT_BASE_URLS[protocol];
-	if (defaultURL === undefined) return true;
-	const targetOrigin = parseHttpOrigin(targetURL);
-	const defaultOrigin = parseHttpOrigin(defaultURL);
-	return targetOrigin !== undefined && targetOrigin === defaultOrigin;
-}
-
-function matchesModelExpectedOrigin(model: Model.Info, modelBaseURL: string | undefined, targetURL: string): boolean {
-	if (
-		model.protocol === Model.KnownProviderEnum.googleVertex ||
-		model.protocol === Model.KnownProviderEnum.googleVertexAnthropic
-	) {
-		return isGoogleApisHost(targetURL);
-	}
-	const targetOrigin = parseHttpOrigin(targetURL);
-	if (targetOrigin === undefined) return false;
-	const expectedURL = modelBaseURL ?? PROTOCOL_DEFAULT_BASE_URLS[model.protocol];
-	const expectedOrigin = parseHttpOrigin(expectedURL);
-	if (model.protocol === Model.KnownProviderEnum.githubCopilot) {
-		return (expectedOrigin !== undefined && targetOrigin === expectedOrigin) || isGitHubCopilotHost(targetURL);
-	}
-	return expectedOrigin !== undefined && targetOrigin === expectedOrigin;
 }
 
 /**

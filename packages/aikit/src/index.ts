@@ -1,6 +1,7 @@
 export * as Event from "./event/event.ts";
 export { llm } from "./llm.ts";
 export * as Failure from "./llm/failure.ts";
+export { GITHUB_COPILOT_DEFAULT_BASE_URL, isAllowedCredentialTarget, parseHttpOrigin } from "./llm/origin.ts";
 export * as Protocol from "./llm/protocol.ts";
 export { getEnvApiKey } from "./llm/runtime.ts";
 export { ThinkingBudgets } from "./llm/shared.ts";

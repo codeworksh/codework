@@ -1,5 +1,5 @@
 import { LoadAPIKeyError } from "@ai-sdk/provider";
-import { isGitHubCopilotHost, parseHttpOrigin } from "../../llm/runtime.ts";
+import { isGitHubCopilotHost, parseHttpOrigin } from "../../llm/origin.ts";
 import { applyCopilotHeaders, type GitHubCopilotInteractionType } from "./copilot-headers.ts";
 
 export type GitHubCopilotApiKey = string | (() => string | PromiseLike<string | undefined> | undefined);
