@@ -17,6 +17,7 @@
 				"color": null,
 				"title": "In a folder",
 				"runState": "idle",
+				"runOutcome": "succeeded",
 				"status": "working",
 				"priority": 0,
 				"created": "<time>",
@@ -32,7 +33,7 @@
 		},
 		"id": "<id 3>",
 		"name": "Sandboxed",
-		"path": "/home/daytona",
+		"path": "/root",
 		"onHost": false,
 		"created": "<time>",
 		"sessions": [
@@ -43,11 +44,12 @@
 				"color": null,
 				"title": "In a sandbox",
 				"runState": "idle",
+				"runOutcome": "succeeded",
 				"status": "working",
 				"priority": 0,
 				"created": "<time>",
 				"updated": "<time>",
-				"path": "/home/daytona"
+				"path": "/root"
 			}
 		]
 	}

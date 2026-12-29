@@ -4,8 +4,9 @@ import * as EnvDaytona from "./provider.ts";
 
 export const Options = Schema.Struct({
 	apiKey: Schema.optional(Schema.String),
-	apiUrl: Schema.optional(Schema.String),
-	target: Schema.optional(Schema.String),
+	jwtToken: Schema.optional(Schema.String),
+	projectId: Schema.optional(Schema.String),
+	region: Schema.optional(Schema.String),
 });
 export type Options = typeof Options.Type;
 export const ClientOptions = Options;
@@ -13,21 +14,43 @@ export type ClientOptions = Options;
 
 export const ResourcesConfig = Schema.Struct({
 	cpu: Schema.optional(Schema.Finite),
-	gpu: Schema.optional(Schema.Finite),
+	cpuMax: Schema.optional(Schema.Finite),
+	memoryMib: Schema.optional(Schema.Finite),
+	memoryMaxMib: Schema.optional(Schema.Finite),
+	diskMib: Schema.optional(Schema.Finite),
+	diskMaxMib: Schema.optional(Schema.Finite),
 	memory: Schema.optional(Schema.Finite),
 	disk: Schema.optional(Schema.Finite),
 });
 export type ResourcesConfig = typeof ResourcesConfig.Type;
 
+export const LifecycleAction = Schema.Union([
+	Schema.Literal("stop"),
+	Schema.Literal("pause"),
+	Schema.Literal("delete"),
+]);
+export type LifecycleAction = typeof LifecycleAction.Type;
+
+export const LifecyclePolicyConfig = Schema.Struct({
+	wakeOnRequest: Schema.optional(Schema.Boolean),
+	timeoutSeconds: Schema.optional(Schema.Finite),
+	onTimeout: Schema.optional(LifecycleAction),
+	idleExpirySeconds: Schema.optional(Schema.Finite),
+	onIdleTimeout: Schema.optional(LifecycleAction),
+});
+export type LifecyclePolicyConfig = typeof LifecyclePolicyConfig.Type;
+
 export const CreateConfig = Schema.Struct({
 	snapshot: Schema.optional(Schema.String),
 	image: Schema.optional(Schema.String),
-	language: Schema.optional(Schema.String),
+	region: Schema.optional(Schema.String),
 	envVars: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 	resources: Schema.optional(ResourcesConfig),
 	user: Schema.optional(Schema.String),
 	cwd: Schema.optional(Schema.String),
+	persistent: Schema.optional(Schema.Boolean),
 	autoStopInterval: Schema.optional(Schema.Finite),
+	lifecyclePolicy: Schema.optional(LifecyclePolicyConfig),
 	execTimeout: Schema.optional(Schema.Finite),
 });
 export type CreateConfig = typeof CreateConfig.Type;
@@ -42,8 +65,9 @@ export type RuntimeConfig = typeof RuntimeConfig.Type;
 
 const name = SandboxDriver.Name.make("daytona");
 type DaytonaSdk = typeof import("@daytona/sdk");
-type RemoteSandbox = import("@daytona/sdk").Sandbox;
-type Resources = import("@daytona/sdk").Resources;
+type DaytonaClient = import("@daytona/sdk").Daytona;
+type RemoteSandbox = import("@daytona/sdk/v2").Sandbox;
+type Resources = import("@daytona/sdk/v2").Resources;
 
 const statusFrom = (
 	state: RemoteSandbox["state"],
@@ -54,31 +78,34 @@ const statusFrom = (
 	const providerStatus = state ?? "unknown";
 	return {
 		status:
-			state === "stopped" || state === "archived"
+			state === "stopped" || state === "paused"
 				? "offline"
-				: state === "stopping" || state === "archiving" || state === "snapshotting" || state === "destroying"
+				: state === "stopping" || state === "pausing" || state === "destroying"
 					? "suspending"
 					: state === "destroyed"
 						? "unavail"
-						: state === "error" || state === "build_failed" || state === "unknown"
+						: state === "error" || state === "unknown"
 							? "faulted"
 							: "online",
 		providerStatus,
 	};
 };
 
-const shouldWake = (sandbox: RemoteSandbox): boolean => sandbox.state === "stopped" || sandbox.state === "archived";
-
 export const make = (
 	client: ClientOptions = {},
 ): SandboxDriver.Driver<CreateConfig, RuntimeConfig> & SandboxDriver.Registration => {
-	const redact = SandboxProvider.makeRedactor([client.apiKey ?? ""]);
-	const daytona = (sdk: DaytonaSdk) =>
-		new sdk.Daytona({
-			...(client.apiKey === undefined ? {} : { apiKey: client.apiKey }),
-			...(client.apiUrl === undefined ? {} : { apiUrl: client.apiUrl }),
-			...(client.target === undefined ? {} : { target: client.target }),
-		});
+	const redact = SandboxProvider.makeRedactor([client.apiKey ?? "", client.jwtToken ?? ""]);
+	let cached: DaytonaClient | undefined;
+	const daytona = (sdk: DaytonaSdk) => {
+		if (cached === undefined) {
+			cached = new sdk.Daytona({
+				...(client.apiKey === undefined ? {} : { apiKey: client.apiKey }),
+				...(client.jwtToken === undefined ? {} : { jwtToken: client.jwtToken }),
+				...(client.projectId === undefined ? {} : { projectId: client.projectId }),
+			});
+		}
+		return cached.v2;
+	};
 
 	const attempt = <A>(
 		operation: string,
@@ -111,15 +138,15 @@ export const make = (
 
 	const observed = (sandbox: RemoteSandbox): SandboxDriver.Observed => ({
 		...statusFrom(sandbox.state),
-		metadata: {
-			target: sandbox.target,
-		},
+		metadata: sandbox.region === undefined ? {} : { region: sandbox.region },
 	});
 
 	const wake = (sandbox: RemoteSandbox, operation: string) =>
-		shouldWake(sandbox)
-			? attempt(operation, () => sandbox.start()).pipe(Effect.map(() => sandbox))
-			: Effect.succeed(sandbox);
+		sandbox.state === "paused"
+			? attempt(operation, () => sandbox.resume()).pipe(Effect.as(sandbox))
+			: sandbox.state === "stopped"
+				? attempt(operation, () => sandbox.start()).pipe(Effect.as(sandbox))
+				: Effect.succeed(sandbox);
 
 	const runtime = (
 		defaultCwd: string,
@@ -140,47 +167,60 @@ export const make = (
 			wake: true,
 			stop: true,
 			destroy: true,
-			// Installed SDK 0.187.0 has no cancellation signal on
-			// executeCommand; session execution cannot carry cwd/env safely.
-			cancels: false,
+			cancels: true,
 			pty: true,
 		},
 		createConfigCodec: CreateConfig,
 		runtimeConfigCodec: RuntimeConfig,
 		create: ({ instanceId, config }) =>
 			Effect.gen(function* () {
-				const base = {
-					language: config.language ?? "typescript",
-					...(config.envVars === undefined ? {} : { envVars: config.envVars }),
-					...(config.user === undefined ? {} : { user: config.user }),
-					...(config.autoStopInterval === undefined ? {} : { autoStopInterval: config.autoStopInterval }),
-					autoDeleteInterval: -1,
-					labels: {
-						"codework-instance": instanceId,
-						"codework-managed": "true",
-					},
-				};
-				const sandbox = yield* attempt("create", (loaded) => {
-					const sdk = daytona(loaded);
-					return config.image === undefined
-						? sdk.create({ ...base, ...(config.snapshot === undefined ? {} : { snapshot: config.snapshot }) })
-						: sdk.create({
-								...base,
-								image: config.image,
-								...(config.resources === undefined ? {} : { resources: config.resources as Resources }),
-							});
-				});
+				const region = config.region ?? client.region;
+				const lifecyclePolicy =
+					config.lifecyclePolicy === undefined
+						? undefined
+						: {
+								...(config.lifecyclePolicy.wakeOnRequest === undefined
+									? {}
+									: { wakeOnRequest: config.lifecyclePolicy.wakeOnRequest }),
+								...(config.lifecyclePolicy.timeoutSeconds === undefined
+									? {}
+									: { timeoutSeconds: config.lifecyclePolicy.timeoutSeconds }),
+								...(config.lifecyclePolicy.onTimeout === undefined
+									? {}
+									: { onTimeout: config.lifecyclePolicy.onTimeout }),
+								...(config.lifecyclePolicy.idleExpirySeconds === undefined
+									? {}
+									: { idleExpirySeconds: config.lifecyclePolicy.idleExpirySeconds }),
+								...(config.lifecyclePolicy.onIdleTimeout === undefined
+									? {}
+									: { onIdleTimeout: config.lifecyclePolicy.onIdleTimeout }),
+							};
+				const sandbox = yield* attempt("create", (loaded) =>
+					EnvDaytona.createSandbox(daytona(loaded), {
+						...(region === undefined ? {} : { region }),
+						...(config.snapshot === undefined ? {} : { snapshot: config.snapshot }),
+						...(config.image === undefined ? {} : { image: config.image }),
+						...(config.envVars === undefined ? {} : { envVars: config.envVars }),
+						...(config.resources === undefined ? {} : { resources: config.resources as Resources }),
+						...(config.user === undefined ? {} : { user: config.user }),
+						...(config.persistent === undefined ? {} : { persistent: config.persistent }),
+						...(config.autoStopInterval === undefined ? {} : { autoStopInterval: config.autoStopInterval }),
+						...(lifecyclePolicy === undefined ? {} : { lifecyclePolicy }),
+						labels: {
+							"codework-instance": instanceId,
+							"codework-managed": "true",
+						},
+					}),
+				);
 				const defaultCwd = yield* attempt("create.cwd", () =>
-					EnvDaytona.mountCwd(config.cwd, () => sandbox.getWorkDir()),
+					EnvDaytona.mountCwd(config.cwd, () => EnvDaytona.discoverWorkDir(sandbox)),
 				);
 				const state = statusFrom(sandbox.state);
 				return {
 					providerResourceId: sandbox.id,
 					providerStatus: state.providerStatus,
 					runtimeConfig: runtime(defaultCwd, config),
-					metadata: {
-						target: sandbox.target,
-					},
+					metadata: sandbox.region === undefined ? {} : { region: sandbox.region },
 				};
 			}),
 		runtimeConfigFor: ({ providerResourceId, overrides }) =>
@@ -190,13 +230,17 @@ export const make = (
 					overrides?.defaultCwd ??
 					SandboxDriver.AbsolutePath.make(
 						yield* attempt("runtimeConfigFor.cwd", () =>
-							EnvDaytona.mountCwd(undefined, () => sandbox.getWorkDir()),
+							EnvDaytona.mountCwd(undefined, () => EnvDaytona.discoverWorkDir(sandbox)),
 						),
 					);
 				return {
 					defaultCwd,
 					spillPath: overrides?.spillPath ?? SandboxDriver.AbsolutePath.make(EnvDaytona.SPILL_PATH),
-					...(overrides?.user === undefined ? { user: sandbox.user } : { user: overrides.user }),
+					...(overrides?.user === undefined
+						? sandbox.user === undefined
+							? {}
+							: { user: sandbox.user }
+						: { user: overrides.user }),
 					...(overrides?.execTimeout === undefined ? {} : { execTimeout: overrides.execTimeout }),
 				};
 			}),

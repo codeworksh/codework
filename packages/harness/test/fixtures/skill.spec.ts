@@ -245,9 +245,7 @@ export const relinkScenario = (drivers: ReadonlyArray<Sandbox.Driver>) => () =>
 			prompts,
 			Effect.gen(function* () {
 				const controller = yield* SandboxController.Controller;
-				const daytona = yield* provisioned(
-					Sandbox.create({ driver: "daytona", config: { language: "typescript" } }),
-				);
+				const daytona = yield* provisioned(Sandbox.create({ driver: "daytona", config: {} }));
 				const vercel = yield* provisioned(
 					Sandbox.create({ driver: "vercel", config: { runtime: "node24", timeout: 15 * 60 * 1000 } }),
 				);

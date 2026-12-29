@@ -415,7 +415,7 @@ describeMachines("terminal across 1, 2, 3, 4, and 5 machines (local + 4 OrbStack
 	(daytonaKey ? it : it.skip)(
 		"4. Daytona sandbox via Orb machine cw-a: capability -> wake -> PTY -> external stop -> detached -> wake -> recover",
 		async () => {
-			const created = await mac(Sandbox.create({ driver: "daytona", config: { language: "typescript" } }));
+			const created = await mac(Sandbox.create({ driver: "daytona", config: {} }));
 			const providerResourceId = Option.getOrThrow(created.providerResourceId);
 			try {
 				const registered = await cwA.run((rpc) =>

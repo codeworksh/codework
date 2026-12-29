@@ -169,10 +169,7 @@
 		},
 		"limit": {
 			"status": "completed",
-			"text": "keep.log\n\n[1 results limit reached. Use limit=2 for more, or refine pattern]",
-			"details": {
-				"resultLimitReached": 1
-			}
+			"text": "keep.log"
 		},
 		"none": {
 			"status": "completed",

@@ -115,12 +115,11 @@ daytonaSuite("Sandbox Daytona lifecycle driver", () => {
 		await lifecycle({
 			remote: DaytonaSandboxDriver.make({ apiKey }),
 			config: {
-				language: "typescript",
 				autoStopInterval: 5,
 				execTimeout: 30,
 			},
 			secret: apiKey!,
-			expectedCancels: false,
+			expectedCancels: true,
 		});
 	}, 180_000);
 });

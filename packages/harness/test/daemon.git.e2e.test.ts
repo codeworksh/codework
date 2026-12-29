@@ -75,7 +75,7 @@ remoteSuite("DAYTONA_API_KEY", Boolean(process.env.DAYTONA_API_KEY?.trim()))("sp
 			withWorkspace(async (workspace) => {
 				const outcome = await gitScenario({
 					drivers: [DaytonaDriver.make()],
-					provision: Sandbox.create({ driver: "daytona", config: { language: "typescript" } }),
+					provision: Sandbox.create({ driver: "daytona", config: {} }),
 				})(workspace);
 				const shared = outcome.steps.slice(0, -1);
 				await expect(JSON.stringify(shared, null, "\t")).toMatchFileSnapshot("./__artifacts__/daemon.git.e2e.json");

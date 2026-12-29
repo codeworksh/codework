@@ -2,8 +2,9 @@ import { bashPluginSpec } from "./fixtures/bash.spec.ts";
 import * as Driver from "../src/sandboxes/daytona/index.ts";
 import { remoteSuite } from "./fixtures/live.ts";
 import { Daytona } from "@daytona/sdk";
-import { Effect, ManagedRuntime } from "effect";
+import { Effect, ManagedRuntime, Stream } from "effect";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { SandboxFileSystem } from "../src/sandbox/fs/filesystem.ts";
 import { SandboxInstance } from "../src/sandbox/instance.ts";
 import { SandboxIO } from "../src/sandbox/io.ts";
 import * as EnvDaytona from "../src/sandboxes/daytona/provider.ts";
@@ -35,28 +36,37 @@ suite("Sandbox.EnvDaytona (fresh sandbox)", () => {
 	beforeAll(async () => {
 		const instanceId = SandboxInstance.ID.create();
 		const sdk = new Daytona(config);
-		const sandbox = await sdk.create({
-			language: "typescript",
-			envVars: { CW_ENV: BAKED_ENV },
-			autoDeleteInterval: -1,
-			labels: labels(instanceId),
-		});
-		owner.capture(sandbox.id);
-		runtime = ManagedRuntime.make(
-			EnvDaytona.services({
-				apiKey,
-				sandboxId: sandbox.id,
-				instanceId,
-				cwd: SANDBOX_CWD,
-			}),
-		);
+		try {
+			const sandbox = await sdk.v2.create({
+				persistent: true,
+				lifecyclePolicy: { timeoutSeconds: 1800, onTimeout: "pause" },
+				env: { CW_ENV: BAKED_ENV },
+				labels: labels(instanceId),
+			});
+			if (sandbox.state !== "started") await sandbox.wait();
+			owner.capture(sandbox.id);
+			runtime = ManagedRuntime.make(
+				EnvDaytona.services({
+					apiKey,
+					sandboxId: sandbox.id,
+					instanceId,
+					cwd: SANDBOX_CWD,
+				}),
+			);
+		} finally {
+			await sdk.close();
+		}
 	}, PROVISION_TIMEOUT);
 	afterAll(
 		() =>
 			owner.cleanup({
 				destroy: async (id) => {
 					const sdk = new Daytona(config);
-					await sdk.delete(await sdk.get(id));
+					try {
+						await sdk.v2.delete(id);
+					} finally {
+						await sdk.close();
+					}
 				},
 				dispose: () => runtime?.dispose() ?? Promise.resolve(),
 			}),
@@ -85,7 +95,7 @@ suite("Sandbox.EnvDaytona (fresh sandbox)", () => {
 			),
 		);
 
-	bashPluginSpec({ driver: Driver.make(), resourceId, streaming: false });
+	bashPluginSpec({ driver: Driver.make(), resourceId, streaming: true });
 
 	searchRemoteSpec("daytona", async (cwd) =>
 		EnvDaytona.services({ apiKey, sandboxId: await resourceId(), instanceId: SandboxInstance.ID.create(), cwd }),
@@ -102,52 +112,20 @@ suite("Sandbox.EnvDaytona (fresh sandbox)", () => {
 		...(githubPat === undefined ? {} : { githubPat }),
 	});
 
-	// `executeCommand(command, cwd?, env?, timeout?)` takes no abort signal — not
-	// in the installed 0.187.0 and not in 0.200.1 either, where `AbortSignal`
-	// appears only in `FileSystem`. (Daytona's docs show a `{ signal }` options
-	// object, hedged with "if supported by your SDK version"; no published TS SDK
-	// supports it.) So interrupting the fiber abandons a process that keeps
-	// running remotely.
-	//
-	// The session API (`createSession` → `executeSessionCommand` → `deleteSession`)
-	// *can* cancel, but `SessionExecuteRequest` carries no cwd and no env in any
-	// SDK version, so routing commands through it would mean rendering per-command
-	// env into the command string — putting Git credentials on the remote process
-	// command line. That trade is refused; see §16.5 of the Sandbox IO spec.
-	//
-	// So this stays declared until Daytona adds `signal` to `executeCommand` or
-	// cwd/env to sessions, and this suite fails the day either lands. The bash
-	// tool is not bound by it: on a deadline it kills the wrapper's process tree
-	// with a second exec (see `bashPluginSpec`).
+	// Daytona v2 spawns detached processes via `sandbox.process.start()` and
+	// registers `handle.kill({ signal: "KILL" })` as a scope finalizer, with
+	// separate stdout/stderr log frames.
 	conformanceSpec({
 		driver: "daytona",
 		run,
 		cwd: SANDBOX_CWD,
-		// `executeCommand` returns a single `result` string; the adapter keeps it as
-		// stdout rather than inventing a split. See §16.5 of the Sandbox IO spec.
-		combinesOutput: true,
-		cancels: false,
+		combinesOutput: false,
+		cancels: true,
 		inheritsHostEnv: false,
 		linux: true,
 		timeout: PROVISION_TIMEOUT,
 		settleMillis: 5000,
 	});
-
-	it(
-		"boots the default snapshot with Node.js available",
-		async () => {
-			const node = await run(
-				Effect.gen(function* () {
-					const shell = yield* Shell;
-					return yield* shell.execArgv(["node", "--version"]);
-				}),
-			);
-
-			expect(node.exitCode).toBe(0);
-			expect(node.stdout.trim()).toMatch(/^v\d/);
-		},
-		PROVISION_TIMEOUT,
-	);
 
 	it(
 		"uses the namespace default when cwd is omitted",
@@ -173,6 +151,121 @@ suite("Sandbox.EnvDaytona (fresh sandbox)", () => {
 			expect(result.cwd.startsWith("/")).toBe(true);
 			expect(result.cwd).not.toBe(SANDBOX_CWD);
 			expect(result.pwd).toBe(result.cwd);
+		},
+		PROVISION_TIMEOUT,
+	);
+
+	it(
+		"streams stdout/stderr chunks then a terminal exit",
+		async () => {
+			const result = await run(
+				Effect.gen(function* () {
+					const filesystem = yield* SandboxFileSystem.Service;
+					const shell = yield* Shell;
+					if (shell.stream === undefined) throw new Error("Daytona Shell should support stream");
+					const cwd = `stream-${Date.now()}`;
+					yield* filesystem.mkdir(cwd);
+					const chunks = yield* shell
+						.stream("pwd; printf 'hello\\n'; printf 'oops\\n' >&2; exit 0", { cwd })
+						.pipe(
+							Stream.runCollect,
+							Effect.ensuring(filesystem.rm(cwd, { recursive: true, force: true }).pipe(Effect.ignore)),
+						);
+					return { chunks, cwd: `${SANDBOX_CWD}/${cwd}` };
+				}),
+			);
+
+			const decoder = new TextDecoder();
+			let stdout = "";
+			let stderr = "";
+			let exitCode: number | undefined;
+			for (const chunk of result.chunks) {
+				if (chunk._tag === "exit") exitCode = chunk.exitCode;
+				else if (chunk._tag === "stdout") stdout += decoder.decode(chunk.bytes, { stream: true });
+				else stderr += decoder.decode(chunk.bytes, { stream: true });
+			}
+
+			expect(stdout).toContain(result.cwd);
+			expect(stdout).toContain("hello");
+			expect(stderr).toContain("oops");
+			expect(exitCode).toBe(0);
+			expect(result.chunks.filter((chunk) => chunk._tag === "exit")).toEqual([{ _tag: "exit", exitCode: 0 }]);
+			expect(result.chunks.at(-1)).toEqual({ _tag: "exit", exitCode: 0 });
+		},
+		PROVISION_TIMEOUT,
+	);
+
+	it(
+		"streams many lines in order over the real backend",
+		async () => {
+			const chunks = await run(
+				Effect.gen(function* () {
+					const shell = yield* Shell;
+					if (shell.stream === undefined) throw new Error("Daytona Shell should support stream");
+					return yield* shell.stream("seq 1 50").pipe(Stream.runCollect);
+				}),
+			);
+
+			const decoder = new TextDecoder();
+			let text = "";
+			let exitCode: number | undefined;
+			for (const chunk of chunks) {
+				if (chunk._tag === "exit") exitCode = chunk.exitCode;
+				else text += decoder.decode(chunk.bytes, { stream: true });
+			}
+			text += decoder.decode();
+			const lines = text.split("\n").filter((line) => line.length > 0);
+
+			expect(lines.length).toBe(50);
+			expect(lines).toEqual(Array.from({ length: 50 }, (_, index) => String(index + 1)));
+			expect(exitCode).toBe(0);
+			expect(chunks.filter((chunk) => chunk._tag === "exit")).toEqual([{ _tag: "exit", exitCode: 0 }]);
+			expect(chunks.at(-1)).toEqual({ _tag: "exit", exitCode: 0 });
+		},
+		PROVISION_TIMEOUT,
+	);
+
+	it(
+		"surfaces a non-zero exit code from a streamed command",
+		async () => {
+			const chunks = await run(
+				Effect.gen(function* () {
+					const shell = yield* Shell;
+					if (shell.stream === undefined) throw new Error("Daytona Shell should support stream");
+					return yield* shell.stream("echo nope; exit 3").pipe(Stream.runCollect);
+				}),
+			);
+
+			expect(chunks.filter((chunk) => chunk._tag === "exit")).toEqual([{ _tag: "exit", exitCode: 3 }]);
+			expect(chunks.at(-1)).toEqual({ _tag: "exit", exitCode: 3 });
+		},
+		PROVISION_TIMEOUT,
+	);
+
+	it(
+		"opens an interactive PTY, exchanges input/output, resizes, and exits cleanly",
+		async () => {
+			const result = await run(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const shell = yield* Shell;
+						if (shell.pty === undefined) throw new Error("Daytona Shell should support PTY");
+						const pty = yield* shell.pty.open({ cols: 80, rows: 24, cwd: SANDBOX_CWD });
+						yield* pty.resize(100, 30);
+						yield* pty.write(new TextEncoder().encode("printf 'pty-marker-ok\\n'; exit 0\n"));
+						const [chunks, exit] = yield* Effect.all([Stream.runCollect(pty.output), pty.exit], {
+							concurrency: "unbounded",
+						});
+						const decoder = new TextDecoder();
+						const output =
+							chunks.map((bytes) => decoder.decode(bytes, { stream: true })).join("") + decoder.decode();
+						return { output, exit };
+					}),
+				),
+			);
+
+			expect(result.output).toContain("pty-marker-ok");
+			expect(result.exit.exitCode).toBe(0);
 		},
 		PROVISION_TIMEOUT,
 	);
