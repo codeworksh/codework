@@ -6,6 +6,23 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/cli@0.18.0] - 2026-12-29
+
+### Changed
+
+- Upgraded the optional `@daytona/sdk` dependency to `^2.20.0` to match the `@codeworksh/harness` Daytona v2 sandbox driver.
+
+## [@codeworksh/harness@0.18.0] - 2026-12-29
+
+### Added
+
+- Added live command output streaming (`ISandboxExe.stream` via `ProcessHandle.streamLogs` with base64 framing and cursor resume) and fiber-interrupt process cancellation (`capabilities.cancels = true` via `SIGKILL` scope finalizers) to the Daytona sandbox driver.
+- Added Daytona v2 configuration options (`jwtToken`, `projectId`, `region`, `persistent`, `lifecyclePolicy`, and MiB `resources`) and memory-preserving `resume()` wakes for paused sandboxes.
+
+### Changed
+
+- Upgraded `@daytona/sdk` to `^2.20.0` (peer dependency `^2`) and migrated the Daytona provider and driver to the `daytona.v2` API with separate `stdout`/`stderr`, native shell-free `{ argv }` execution, `sandbox.pty.attach()` PTYs, one-round-trip `lstat` with POSIX symlink-following `stat`, a 3600s default wall-clock lifetime for persistent sandboxes, and `/root` as the default fallback working directory.
+
 ## [@codeworksh/cli@0.17.1] - 2026-12-29
 
 ### Fixed
