@@ -205,6 +205,33 @@ describe("GitHubCopilotOAuthClient", () => {
 		await expect(client.login({ onAuth: () => {}, fetch: send })).rejects.toThrow("does not have");
 		expect(await new JsonGitHubCopilotAuthStorage({ path }).get()).toBeUndefined();
 	});
+
+	it("forwards trusted verification_uri_complete and drops untrusted schemes", { timeout: 20_000 }, async () => {
+		const dir = await scratchDir();
+		const path = join(dir, "auth.json");
+		vi.stubEnv("CODEWORK_CREDENTIALS", path);
+		const handlers = deviceFlowHandlers({ interval: 1 });
+		handlers[0] = () =>
+			ok({
+				device_code: "dc_1",
+				user_code: "WDJB-MJHT",
+				verification_uri: "https://github.com/login/device",
+				verification_uri_complete: "https://github.com/login/device?user_code=WDJB-MJHT",
+				expires_in: 900,
+				interval: 1,
+			});
+		const { send } = makeFetch(handlers);
+		const client = new GitHubCopilotOAuthClient({ storage: new JsonGitHubCopilotAuthStorage({ path }) });
+		let receivedComplete: string | undefined;
+
+		await client.login({
+			onAuth: (info) => {
+				receivedComplete = info.verificationUriComplete;
+			},
+			fetch: send,
+		});
+		expect(receivedComplete).toBe("https://github.com/login/device?user_code=WDJB-MJHT");
+	});
 });
 
 describe("selectGitHubCopilotModelIds", () => {

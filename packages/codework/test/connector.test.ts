@@ -4,7 +4,7 @@
 /* @effect-diagnostics globalTimers:off -- mock HTTP token endpoint simulates network latency. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { promisify } from "node:util";
 import { OAuthCimd } from "@codeworksh/harness/effect";
 import { Actor } from "@codeworksh/schema/actor";
 import { DEFAULT_CONNECTOR_CATALOG, type ConnectorCatalog, type ConnectionSummary } from "@codeworksh/schema/connector";
-import { Effect, Redacted } from "effect";
+import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 import * as ConnectorService from "../src/connector/service.ts";
 import { ConnectionsDb, connectionsDbPath } from "../src/connector/db.ts";
@@ -1120,6 +1120,80 @@ describe("connectors & connections", () => {
 			);
 
 			expect(fetchSpy).not.toHaveBeenCalled();
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("single-flights CLI Codex refresh and persists rotated tokens across fiber interruption and shutdown", async () => {
+		const home = makeHome();
+		mkdirSync(join(home, "aikit"), { recursive: true });
+		const authPath = join(home, "aikit", "auth.json");
+		const makeJwt = (accountId: string) =>
+			`hdr.${Buffer.from(
+				JSON.stringify({
+					"https://api.openai.com/auth": { chatgpt_account_id: accountId },
+					"https://api.openai.com/profile": { email: `${accountId}@example.org` },
+				}),
+			).toString("base64url")}.sig`;
+		const expiredAccess = makeJwt("acct_cli_sf");
+		const refreshedAccess = makeJwt("acct_cli_sf");
+
+		writeFileSync(
+			authPath,
+			JSON.stringify({
+				"openai-codex": {
+					access: expiredAccess,
+					refresh: "cli-refresh-v1",
+					expires: Date.now() - 60_000,
+					accountId: "acct_cli_sf",
+				},
+			}),
+		);
+
+		let refreshCalls = 0;
+		const refreshStarted = Deferred.makeUnsafe<void>();
+		const releaseRefresh = Deferred.makeUnsafe<void>();
+		const fetchSpy = vi.fn(async (_input: unknown, init?: RequestInit) => {
+			refreshCalls += 1;
+			Deferred.doneUnsafe(refreshStarted, Exit.void);
+			await Effect.runPromise(Deferred.await(releaseRefresh));
+			expect(init?.signal?.aborted).toBe(false);
+			return Response.json({
+				access_token: refreshedAccess,
+				refresh_token: "cli-refresh-v2",
+				expires_in: 3600,
+			});
+		});
+		vi.stubGlobal("fetch", fetchSpy);
+
+		try {
+			await Effect.gen(function* () {
+				const serviceFiber = yield* Effect.forkChild(
+					Effect.gen(function* () {
+						const svc = yield* ConnectorService.Service;
+						const resolveFiber = yield* Effect.forkChild(svc.resolveProvider("openai-codex"));
+						yield* Deferred.await(refreshStarted);
+						// Interrupt the triggering fiber mid-refresh; scope teardown must still wait for the rotated token.
+						yield* Fiber.interrupt(resolveFiber);
+					}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} }))),
+				);
+
+				yield* Effect.gen(function* () {
+					yield* Deferred.await(refreshStarted);
+					// Layer teardown must stay pending until the in-flight refresh writes to auth.json.
+					yield* Effect.sleep("25 millis");
+					expect(serviceFiber.pollUnsafe()).toBeUndefined();
+				}).pipe(Effect.ensuring(Deferred.succeed(releaseRefresh, undefined)));
+				yield* Fiber.join(serviceFiber);
+			}).pipe(Effect.runPromise);
+
+			expect(refreshCalls).toBe(1);
+			const persisted = JSON.parse(readFileSync(authPath, "utf8")) as {
+				"openai-codex": { access: string; refresh: string };
+			};
+			expect(persisted["openai-codex"].access).toBe(refreshedAccess);
+			expect(persisted["openai-codex"].refresh).toBe("cli-refresh-v2");
 		} finally {
 			vi.unstubAllGlobals();
 		}

@@ -324,9 +324,10 @@ export const authenticateConnection = (
 				ref: connection.uid,
 				enterpriseUrl: options.enterpriseUrl,
 			});
-			process.stderr.write(`Open ${started.verificationUri} and enter code: ${started.userCode}\n`);
+			const openUrl = started.verificationUriComplete ?? started.verificationUri;
+			process.stderr.write(`Open ${openUrl} and enter code: ${started.userCode}\n`);
 			if (options.browser !== false) {
-				void openBrowser(started.verificationUri, (err) => {
+				void openBrowser(openUrl, (err) => {
 					process.stderr.write(`Failed to open browser: ${err.message}\n`);
 				});
 			}

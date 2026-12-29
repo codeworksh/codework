@@ -1,0 +1,21 @@
+{
+	"inProcess": {
+		"requestCount": 5,
+		"refreshCalls": 1,
+		"allMatchedRotatedToken": true
+	},
+	"abortedCaller": {
+		"refreshCalls": 1,
+		"disposeWaitedForPersistence": true,
+		"diskRefreshToken": "refresh-abort-2"
+	},
+	"crossProcess": {
+		"processCount": 4,
+		"refreshCalls": 1,
+		"seenRefreshTokens": [
+			"refresh-xproc-1"
+		],
+		"allMatchedRotatedToken": true,
+		"diskRefreshToken": "refresh-xproc-2"
+	}
+}

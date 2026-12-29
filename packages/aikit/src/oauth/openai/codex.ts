@@ -19,7 +19,19 @@
 
 import { pollDeviceCode } from "../devcode.ts";
 import { oauthErrorHtml, oauthSuccessHtml } from "../interactive.ts";
-import { JsonAuthStorage, isObject, readEnv } from "../storage.ts";
+import {
+	abortError,
+	type AuthStorageOperationOptions,
+	JsonAuthStorage,
+	isObject,
+	parseTrustedHttpUrl,
+	raceWithAbortSignal,
+	readEnv,
+	settlePendingOAuthRefreshes,
+	trackPendingOAuthRefresh,
+} from "../storage.ts";
+
+export { settlePendingOAuthRefreshes };
 
 const CODEWORK_OAUTH_CALLBACK_HOST = "CODEWORK_OAUTH_CALLBACK_HOST";
 
@@ -41,6 +53,7 @@ const DEFAULT_PROVIDER_ID = "openai-codex";
 const JWT_CLAIM_PATH = "https://api.openai.com/auth";
 const JWT_PROFILE_PATH = "https://api.openai.com/profile";
 const REFRESH_SKEW_MS = 60 * 1000;
+const REFRESH_TIMEOUT_MS = 15_000;
 
 export type OpenAICodexOAuthCredentials = {
 	access: string;
@@ -91,14 +104,42 @@ export type OpenAICodexDeviceAuth = {
 	deviceAuthId: string;
 	userCode: string;
 	verificationUri: string;
+	verificationUriComplete?: string | undefined;
 	intervalSeconds: number;
+};
+
+export type OpenAICodexRedirectAccepts = {
+	type: "exact";
+	uri: string;
+};
+
+export type OpenAICodexRedirectRequest = {
+	accepts: OpenAICodexRedirectAccepts;
+	state: string;
+	signal: AbortSignal;
+};
+
+export type OpenAICodexRedirect = {
+	uri: string;
+	wait(): Promise<string>;
 };
 
 export type OpenAICodexLoginOptions = OpenAICodexAuthorizationOptions & {
 	/** Use the device-code flow instead of the localhost browser callback. */
 	device?: boolean | undefined;
 	signal?: AbortSignal | undefined;
-	onAuth: (info: { url: string; userCode?: string | undefined; instructions?: string | undefined }) => void;
+	/**
+	 * Optional: let the embedding app catch the browser redirect instead of
+	 * starting a local loopback callback server. Return `undefined` to fall back
+	 * to the built-in loopback listener.
+	 */
+	catchRedirect?: ((request: OpenAICodexRedirectRequest) => Promise<OpenAICodexRedirect | undefined>) | undefined;
+	onAuth: (info: {
+		url: string;
+		userCode?: string | undefined;
+		verificationUriComplete?: string | undefined;
+		instructions?: string | undefined;
+	}) => void;
 	onPrompt: (prompt: OpenAICodexLoginPrompt) => Promise<string>;
 	onProgress?: (message: string) => void;
 };
@@ -107,6 +148,11 @@ export interface OpenAICodexAuthStorage {
 	get(): Promise<OpenAICodexOAuthCredentials | undefined>;
 	set(credentials: OpenAICodexOAuthCredentials): Promise<void>;
 	clear(): Promise<void>;
+	/** Optional serialized read-modify-write; used by single-flight refresh when implemented. */
+	modify?(
+		fn: (current: OpenAICodexOAuthCredentials | undefined) => Promise<OpenAICodexOAuthCredentials | undefined>,
+		options?: AuthStorageOperationOptions,
+	): Promise<OpenAICodexOAuthCredentials | undefined>;
 }
 
 export type JsonOpenAICodexAuthStorageOptions = {
@@ -553,6 +599,62 @@ async function startLocalOAuthServer(
 	});
 }
 
+function authorizationCodeFromRedirectUrl(address: string, expectedState: string): string {
+	let url: URL;
+	try {
+		url = new URL(address.trim());
+	} catch {
+		throw new Error("Expected the full redirect URL from the browser");
+	}
+	if (url.searchParams.get("state") !== expectedState) throw new Error("state mismatch");
+	const oauthError = url.searchParams.get("error");
+	if (oauthError) {
+		const description = url.searchParams.get("error_description") ?? oauthError;
+		throw new Error(`OpenAI authorization failed: ${description}`);
+	}
+	const code = url.searchParams.get("code");
+	if (!code) throw new Error("missing authorization code");
+	return code;
+}
+
+async function catchAppOAuthRedirect(
+	catchRedirect: NonNullable<OpenAICodexLoginOptions["catchRedirect"]>,
+	redirectUri: string,
+	state: string,
+	signal: AbortSignal | undefined,
+): Promise<{ redirectUri: string; server: OAuthServerInfo } | undefined> {
+	const stop = new AbortController();
+	const combinedSignal = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+	const redirect = await catchRedirect({
+		accepts: { type: "exact", uri: redirectUri },
+		state,
+		signal: combinedSignal,
+	});
+	if (!redirect) {
+		stop.abort();
+		return undefined;
+	}
+
+	const caught = redirect.wait().then((address) => ({ code: authorizationCodeFromRedirectUrl(address, state) }));
+	const ended = new Promise<never>((_, reject) => {
+		const onEnd = () => reject(abortError(combinedSignal, "Login cancelled"));
+		if (combinedSignal.aborted) onEnd();
+		else combinedSignal.addEventListener("abort", onEnd, { once: true });
+	});
+	const result = Promise.race([caught, ended]).finally(() => stop.abort());
+	result.catch(() => undefined);
+
+	return {
+		redirectUri: redirect.uri,
+		server: {
+			waitForCode: () => result,
+			close: async () => {
+				stop.abort();
+			},
+		},
+	};
+}
+
 // Internal: the public login entry point is `OpenAICodexOAuthClient#login`,
 // which persists the credentials. Server integrations should use the
 // storage-free authorization helpers instead of this localhost-callback flow.
@@ -561,10 +663,22 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 	if (options.device) return loginOpenAICodexDeviceCode(options);
 
 	const flow = await createOpenAICodexAuthorizationFlow(options);
-	const server = await startLocalOAuthServer(flow.state, flow.redirectUri, options.signal);
+	const caught = options.catchRedirect
+		? await catchAppOAuthRedirect(options.catchRedirect, flow.redirectUri, flow.state, options.signal)
+		: undefined;
+	const redirectUri = caught?.redirectUri ?? flow.redirectUri;
+	const authorizeUrl =
+		redirectUri === flow.redirectUri
+			? flow.url
+			: (() => {
+					const next = new URL(flow.url);
+					next.searchParams.set("redirect_uri", redirectUri);
+					return next.toString();
+				})();
+	const server = caught?.server ?? (await startLocalOAuthServer(flow.state, redirectUri, options.signal));
 
 	options.onAuth({
-		url: flow.url,
+		url: authorizeUrl,
 		instructions: "Complete the browser login to finish OpenAI Codex authentication.",
 	});
 
@@ -573,7 +687,7 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 		// cannot move. Whatever holds it -- usually another Codex login already in
 		// progress -- will receive this callback instead of us.
 		options.onProgress?.(
-			`Could not listen on ${flow.redirectUri}: ${server.listenError.message}. ` +
+			`Could not listen on ${redirectUri}: ${server.listenError.message}. ` +
 				"Another sign-in is probably already running on that port and would receive the callback. " +
 				"Finish the login in the browser, then paste the redirect URL here.",
 		);
@@ -593,7 +707,7 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 		if (server.listenError) {
 			const input = await options.onPrompt({
 				message: "Paste the authorization code or full redirect URL:",
-				placeholder: flow.redirectUri,
+				placeholder: redirectUri,
 				signal: promptAbort.signal,
 			});
 			code = parseManualCode(input);
@@ -609,7 +723,7 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 				.then(() =>
 					options.onPrompt({
 						message: "Complete login in your browser, or paste the authorization code / redirect URL:",
-						placeholder: flow.redirectUri,
+						placeholder: redirectUri,
 						signal: promptAbort.signal,
 					}),
 				)
@@ -630,7 +744,7 @@ async function loginOpenAICodex(options: OpenAICodexLoginOptions): Promise<OpenA
 		if (options.signal?.aborted) throw new Error("Login cancelled");
 		if (!code) throw new Error("missing authorization code");
 
-		return await credentialsFromCode(code, flow.verifier, flow.redirectUri, options.signal);
+		return await credentialsFromCode(code, flow.verifier, redirectUri, options.signal);
 	} finally {
 		promptAbort.abort();
 		options.signal?.removeEventListener("abort", onSignalAbort);
@@ -700,10 +814,13 @@ export async function createOpenAICodexDeviceAuth(
 		throw new Error("Invalid OpenAI Codex device code response fields");
 	}
 
+	const verificationUriComplete = parseTrustedHttpUrl(data.verification_uri_complete);
+
 	return {
 		deviceAuthId: data.device_auth_id,
 		userCode,
 		verificationUri: DEVICE_VERIFICATION_URI,
+		...(verificationUriComplete !== undefined && { verificationUriComplete }),
 		intervalSeconds: interval,
 	};
 }
@@ -770,6 +887,9 @@ async function loginOpenAICodexDeviceCode(options: OpenAICodexLoginOptions): Pro
 	options.onAuth({
 		url: device.verificationUri,
 		userCode: device.userCode,
+		...(device.verificationUriComplete !== undefined && {
+			verificationUriComplete: device.verificationUriComplete,
+		}),
 		instructions: "Open the URL and enter the code to finish OpenAI Codex authentication.",
 	});
 
@@ -838,6 +958,13 @@ export class JsonOpenAICodexAuthStorage implements OpenAICodexAuthStorage {
 	clear(): Promise<void> {
 		return this.storage.clear();
 	}
+
+	modify(
+		fn: (current: OpenAICodexOAuthCredentials | undefined) => Promise<OpenAICodexOAuthCredentials | undefined>,
+		options?: AuthStorageOperationOptions,
+	): Promise<OpenAICodexOAuthCredentials | undefined> {
+		return this.storage.modify(fn, options);
+	}
 }
 
 export type OpenAICodexOAuthClientOptions = {
@@ -845,13 +972,54 @@ export type OpenAICodexOAuthClientOptions = {
 	refreshSkewMs?: number;
 };
 
+export type OpenAICodexGetCredentialsOptions = {
+	signal?: AbortSignal | undefined;
+};
+
+const customStorageChains = new WeakMap<OpenAICodexAuthStorage, Promise<unknown>>();
+
+function modifyCodexStorage(
+	storage: OpenAICodexAuthStorage,
+	fn: (current: OpenAICodexOAuthCredentials | undefined) => Promise<OpenAICodexOAuthCredentials | undefined>,
+	options?: AuthStorageOperationOptions,
+): Promise<OpenAICodexOAuthCredentials | undefined> {
+	if (storage.modify) return storage.modify(fn, options);
+
+	const signal = options?.signal;
+	const previous = customStorageChains.get(storage) ?? Promise.resolve();
+	const queued = (async () => {
+		await previous.catch(() => undefined);
+		if (signal?.aborted) throw abortError(signal, "Token refresh cancelled");
+		const current = await storage.get();
+		const updated = await fn(current);
+		if (updated === undefined) return current;
+		await storage.set(updated);
+		return updated;
+	})();
+	const tail = queued.catch(() => undefined);
+	customStorageChains.set(storage, tail);
+	void tail.then(() => {
+		if (customStorageChains.get(storage) === tail) customStorageChains.delete(storage);
+	});
+	return raceWithAbortSignal(queued, signal, "Token refresh cancelled");
+}
+
 export class OpenAICodexOAuthClient {
 	readonly storage: OpenAICodexAuthStorage;
 	readonly refreshSkewMs: number;
+	private readonly lifetime = new AbortController();
+	private readonly pendingRefreshes = new Set<Promise<void>>();
 
 	constructor(options: OpenAICodexOAuthClientOptions = {}) {
 		this.storage = options.storage ?? new JsonOpenAICodexAuthStorage();
 		this.refreshSkewMs = options.refreshSkewMs ?? REFRESH_SKEW_MS;
+	}
+
+	private trackPending(done: Promise<void>): void {
+		this.pendingRefreshes.add(done);
+		void done.finally(() => {
+			this.pendingRefreshes.delete(done);
+		});
 	}
 
 	async login(options: OpenAICodexLoginOptions): Promise<OpenAICodexOAuthCredentials> {
@@ -860,30 +1028,95 @@ export class OpenAICodexOAuthClient {
 		return credentials;
 	}
 
-	async getCredentials(): Promise<OpenAICodexOAuthCredentials | undefined> {
+	/**
+	 * Resolve stored credentials, refreshing once under a single-flight +
+	 * cross-process lock when close to expiry.
+	 *
+	 * `options.signal` (and `dispose()`) cancel only waiting for the lock. Once
+	 * the token refresh request starts, the provider may already have rotated the
+	 * refresh token, so the refresh and its disk write run to completion under an
+	 * independent timeout while the aborted caller rejects promptly.
+	 */
+	async getCredentials(
+		options: OpenAICodexGetCredentialsOptions = {},
+	): Promise<OpenAICodexOAuthCredentials | undefined> {
+		const callerSignal = options.signal
+			? AbortSignal.any([this.lifetime.signal, options.signal])
+			: this.lifetime.signal;
+		if (callerSignal.aborted) throw abortError(callerSignal, "Token refresh cancelled");
+
+		const needsRefresh = (credentials: OpenAICodexOAuthCredentials) =>
+			credentials.expires <= Date.now() + this.refreshSkewMs;
+
 		const credentials = await this.storage.get();
 		if (!credentials) return undefined;
+		if (!needsRefresh(credentials)) return credentials;
 
-		if (credentials.expires > Date.now() + this.refreshSkewMs) {
-			return credentials;
+		const lockWait = new AbortController();
+		const cancelLockWait = () => lockWait.abort(callerSignal.reason);
+		callerSignal.addEventListener("abort", cancelLockWait, { once: true });
+		if (callerSignal.aborted) cancelLockWait();
+
+		let finishPending!: () => void;
+		const pendingDone = new Promise<void>((resolve) => {
+			finishPending = resolve;
+		});
+
+		const refreshPromise = modifyCodexStorage(
+			this.storage,
+			async (current) => {
+				callerSignal.removeEventListener("abort", cancelLockWait);
+				if (callerSignal.aborted) throw abortError(callerSignal, "Token refresh cancelled");
+				if (!current) return undefined;
+				if (!needsRefresh(current)) return undefined;
+
+				// Point of no return: the provider may rotate the refresh token, so
+				// finish the refresh and persist even if the triggering caller aborts.
+				this.trackPending(pendingDone);
+				trackPendingOAuthRefresh(pendingDone);
+				const { idToken: _, ...refreshed } = await refreshOpenAICodexToken(current.refresh, {
+					signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+				});
+				return refreshed;
+			},
+			{ signal: lockWait.signal },
+		).finally(() => finishPending());
+
+		// An aborted caller stops awaiting `refreshPromise`; swallow any later background
+		// rejection so it cannot crash the process as an unhandled rejection.
+		refreshPromise.catch(() => undefined);
+
+		try {
+			return await raceWithAbortSignal(refreshPromise, callerSignal, "Token refresh cancelled");
+		} finally {
+			callerSignal.removeEventListener("abort", cancelLockWait);
 		}
-
-		const { idToken: _, ...refreshed } = await refreshOpenAICodexToken(credentials.refresh);
-		await this.storage.set(refreshed);
-		return refreshed;
 	}
 
-	async getApiKey(): Promise<string | undefined> {
-		return (await this.getCredentials())?.access;
+	async getApiKey(options: OpenAICodexGetCredentialsOptions = {}): Promise<string | undefined> {
+		return (await this.getCredentials(options))?.access;
 	}
 
-	async getHeaders(): Promise<Record<string, string> | undefined> {
-		const credentials = await this.getCredentials();
+	async getHeaders(options: OpenAICodexGetCredentialsOptions = {}): Promise<Record<string, string> | undefined> {
+		const credentials = await this.getCredentials(options);
 		return credentials ? openAICodexHeaders(credentials) : undefined;
 	}
 
 	async logout(): Promise<void> {
 		await this.storage.clear();
+	}
+
+	/**
+	 * Prevent this client from starting any new OAuth refreshes while waiting for
+	 * already-started refreshes and credential writes to persist.
+	 */
+	async dispose(): Promise<void> {
+		if (!this.lifetime.signal.aborted) {
+			this.lifetime.abort(new Error("OpenAI Codex OAuth client disposed"));
+		}
+		while (this.pendingRefreshes.size > 0) {
+			await Promise.all(this.pendingRefreshes);
+		}
 	}
 }
 
@@ -898,8 +1131,10 @@ export const OPENAI_CODEX_API_KEY_ENV = "OPENAI_CODEX_API_KEY";
  * The result can be passed directly as `apiKey` to the runtime options or to
  * `createOpenAICodex`. Returns undefined when no key is available.
  */
-export async function getOpenAICodexApiKey(options: OpenAICodexOAuthClientOptions = {}): Promise<string | undefined> {
-	const stored = await new OpenAICodexOAuthClient(options).getApiKey();
+export async function getOpenAICodexApiKey(
+	options: OpenAICodexOAuthClientOptions & OpenAICodexGetCredentialsOptions = {},
+): Promise<string | undefined> {
+	const stored = await new OpenAICodexOAuthClient(options).getApiKey({ signal: options.signal });
 	if (stored) return stored;
 
 	return readEnv(OPENAI_CODEX_API_KEY_ENV) || undefined;

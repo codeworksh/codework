@@ -1,4 +1,5 @@
 /* @effect-diagnostics processEnv:off -- machine-global env connector projection reads host process.env. */
+import { settlePendingOAuthRefreshes } from "@codeworksh/aikit/oauth/openai/codex";
 import { Actor } from "@codeworksh/schema/actor";
 import { cliLogins, codexDetails } from "./cli.ts";
 import {
@@ -1524,9 +1525,13 @@ const make = (options: LayerOptions = {}) =>
 					}),
 			};
 
-			return { db, service };
+			return { db, cli, service };
 		}),
-		({ db }) => Effect.sync(() => db.close()),
+		({ db, cli }) =>
+			cli.dispose.pipe(
+				Effect.andThen(Effect.promise(() => settlePendingOAuthRefreshes())),
+				Effect.ensuring(Effect.sync(() => db.close())),
+			),
 	).pipe(Effect.map(({ service }) => service));
 
 /**

@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -6,15 +8,25 @@ import {
 	JsonOpenAICodexAuthStorage,
 	OpenAICodexOAuthClient,
 	createOpenAICodexAuthorizationFlow,
+	createOpenAICodexDeviceAuth,
 	getOpenAICodexAccountEmail,
 	getOpenAICodexAccountId,
 	getOpenAICodexApiKey,
 	parseOpenAICodexAuthorizationInput,
 	refreshOpenAICodexToken,
+	settlePendingOAuthRefreshes,
 	type OpenAICodexAuthStorage,
 	type OpenAICodexOAuthCredentials,
 } from "../src/oauth/openai/codex.ts";
 import { makeJwt } from "./utils/openai-codex.ts";
+
+function deferred<T = void>() {
+	let resolve!: (value: T | PromiseLike<T>) => void;
+	const promise = new Promise<T>((res) => {
+		resolve = res;
+	});
+	return { promise, resolve };
+}
 
 function makeCredentials(overrides: Partial<OpenAICodexOAuthCredentials> = {}): OpenAICodexOAuthCredentials {
 	return {
@@ -460,6 +472,346 @@ describe("OpenAICodexOAuthClient", () => {
 			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
 		).rejects.toThrow();
 	});
+
+	it("lets an embedding app catch the OAuth redirect without binding port 1455", async () => {
+		const blocker = createServer((_req, res) => res.end("busy"));
+		await new Promise<void>((resolve, reject) => {
+			blocker.listen(1455, "127.0.0.1", resolve).on("error", reject);
+		});
+
+		try {
+			const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_caught" } });
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () =>
+					Response.json({ access_token: access, refresh_token: "refresh-caught", expires_in: 3600 }),
+				),
+			);
+
+			let caughtSignal: AbortSignal | undefined;
+			let caughtState = "";
+			const storage = new MemoryStorage();
+			const credentials = await new OpenAICodexOAuthClient({ storage }).login({
+				catchRedirect: async (request) => {
+					expect(request.accepts).toEqual({ type: "exact", uri: "http://localhost:1455/auth/callback" });
+					caughtSignal = request.signal;
+					caughtState = request.state;
+					return {
+						uri: request.accepts.uri,
+						wait: async () => `${request.accepts.uri}?code=caught-code&state=${request.state}`,
+					};
+				},
+				onAuth: ({ url }) => {
+					expect(new URL(url).searchParams.get("state")).toBe(caughtState);
+				},
+				onPrompt: async (prompt) =>
+					new Promise<string>((_resolve, reject) => {
+						prompt.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+					}),
+			});
+
+			expect(credentials.accountId).toBe("acct_caught");
+			expect(storage.credentials?.refresh).toBe("refresh-caught");
+			expect(caughtSignal?.aborted).toBe(true);
+		} finally {
+			await new Promise<void>((resolve) => blocker.close(() => resolve()));
+		}
+	});
+
+	it("exposes trusted verification_uri_complete and ignores untrusted schemes on device auth", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({
+					device_auth_id: "dev_2",
+					user_code: "ABCD-1234",
+					verification_uri_complete: "https://auth.openai.com/codex/device?user_code=ABCD-1234",
+					interval: 5,
+				}),
+			),
+		);
+		const trusted = await createOpenAICodexDeviceAuth();
+		expect(trusted.verificationUriComplete).toBe("https://auth.openai.com/codex/device?user_code=ABCD-1234");
+
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () =>
+				Response.json({
+					device_auth_id: "dev_3",
+					user_code: "EFGH-5678",
+					verification_uri_complete: "javascript:alert(1)",
+					interval: 5,
+				}),
+			),
+		);
+		const untrusted = await createOpenAICodexDeviceAuth();
+		expect(untrusted.verificationUriComplete).toBeUndefined();
+	});
+});
+
+describe("OAuth refresh lifecycle (single-flight, abort isolation, cross-process)", () => {
+	let dir: string;
+	let path: string;
+
+	beforeEach(async () => {
+		dir = await mkdtemp(join(tmpdir(), "aikit-codex-lifecycle-"));
+		path = join(dir, "auth.json");
+	});
+
+	afterEach(async () => {
+		vi.unstubAllGlobals();
+		await settlePendingOAuthRefreshes();
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	it(
+		"refreshes once across N concurrent requests and survives caller abort + dispose + cross-process contention",
+		{
+			timeout: 30_000,
+		},
+		async () => {
+			// 1. In-process single-flight across separate clients sharing the same auth.json file.
+			const inProcessAccess = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_sf" } });
+			const inProcessStorage = new JsonOpenAICodexAuthStorage({ path });
+			await inProcessStorage.set(
+				makeCredentials({
+					access: "expired-in-process",
+					refresh: "refresh-in-process-1",
+					expires: Date.now() - 10_000,
+					accountId: "acct_sf",
+				}),
+			);
+
+			let inProcessRefreshCalls = 0;
+			const releaseInProcess = deferred();
+			const inProcessStarted = deferred();
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => {
+					inProcessRefreshCalls += 1;
+					inProcessStarted.resolve();
+					await releaseInProcess.promise;
+					return Response.json({
+						access_token: inProcessAccess,
+						refresh_token: "refresh-in-process-2",
+						expires_in: 3600,
+					});
+				}),
+			);
+
+			// Caller 1 starts the refresh; Caller 2 cancels while waiting on the lock; Callers 3..6 wait and reuse.
+			const waitingAbort = new AbortController();
+			const req1 = getOpenAICodexApiKey({ storage: new JsonOpenAICodexAuthStorage({ path }) });
+			await inProcessStarted.promise;
+			const req2 = getOpenAICodexApiKey({
+				storage: new JsonOpenAICodexAuthStorage({ path }),
+				signal: waitingAbort.signal,
+			});
+			const rest = Array.from({ length: 4 }, () =>
+				getOpenAICodexApiKey({ storage: new JsonOpenAICodexAuthStorage({ path }) }),
+			);
+			waitingAbort.abort();
+			await expect(req2).rejects.toThrow(/cancelled/i);
+
+			releaseInProcess.resolve();
+			const inProcessTokens = await Promise.all([req1, ...rest]);
+			expect(inProcessRefreshCalls).toBe(1);
+			expect(inProcessTokens).toEqual(Array(5).fill(inProcessAccess));
+			expect((await inProcessStorage.get())?.refresh).toBe("refresh-in-process-2");
+
+			// 2. Triggering request is aborted mid-refresh: caller rejects promptly, rotated token still lands on disk,
+			//    and client.dispose() waits for persistence while preventing new refreshes.
+			const abortAccess = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_abort" } });
+			await inProcessStorage.set(
+				makeCredentials({
+					access: "expired-abort",
+					refresh: "refresh-abort-1",
+					expires: Date.now() - 10_000,
+					accountId: "acct_abort",
+				}),
+			);
+
+			let abortRefreshCalls = 0;
+			const abortRefreshStarted = deferred();
+			const releaseAbortRefresh = deferred();
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async (_input: unknown, init?: RequestInit) => {
+					abortRefreshCalls += 1;
+					abortRefreshStarted.resolve();
+					await releaseAbortRefresh.promise;
+					// The refresh request must NOT have been aborted by the caller's signal.
+					expect(init?.signal?.aborted).toBe(false);
+					return Response.json({
+						access_token: abortAccess,
+						refresh_token: "refresh-abort-2",
+						expires_in: 3600,
+					});
+				}),
+			);
+
+			const abortClient = new OpenAICodexOAuthClient({ storage: new JsonOpenAICodexAuthStorage({ path }) });
+			const triggerAbort = new AbortController();
+			const triggerPromise = abortClient.getCredentials({ signal: triggerAbort.signal });
+			await abortRefreshStarted.promise;
+
+			triggerAbort.abort();
+			await expect(triggerPromise).rejects.toThrow(/cancelled/i);
+
+			let disposed = false;
+			const disposePromise = abortClient.dispose().then(() => {
+				disposed = true;
+			});
+			await new Promise((resolve) => setTimeout(resolve, 25));
+			expect(disposed).toBe(false);
+
+			// A disposed client starts no new refreshes.
+			await expect(abortClient.getCredentials()).rejects.toThrow(/disposed/i);
+
+			releaseAbortRefresh.resolve();
+			await disposePromise;
+			expect(disposed).toBe(true);
+			expect(abortRefreshCalls).toBe(1);
+			const afterAbort = await inProcessStorage.get();
+			expect(afterAbort?.access).toBe(abortAccess);
+			expect(afterAbort?.refresh).toBe("refresh-abort-2");
+			vi.unstubAllGlobals();
+
+			// 3. Cross-process single-flight: 4 real Node child processes concurrently refresh one expired auth.json
+			//    against a real local HTTP token server.
+			const crossProcessAccess = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_xproc" } });
+			await inProcessStorage.set(
+				makeCredentials({
+					access: "expired-xproc",
+					refresh: "refresh-xproc-1",
+					expires: Date.now() - 10_000,
+					accountId: "acct_xproc",
+				}),
+			);
+
+			let serverRefreshCalls = 0;
+			const seenRefreshTokens: string[] = [];
+			const tokenServer = createServer((req, res) => {
+				const chunks: Buffer[] = [];
+				req.on("data", (chunk: Buffer) => chunks.push(chunk));
+				req.on("end", () => {
+					const params = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+					seenRefreshTokens.push(params.get("refresh_token") ?? "");
+					serverRefreshCalls += 1;
+					setTimeout(() => {
+						res.writeHead(200, { "content-type": "application/json" });
+						res.end(
+							JSON.stringify({
+								access_token: crossProcessAccess,
+								refresh_token: "refresh-xproc-2",
+								expires_in: 3600,
+							}),
+						);
+					}, 120);
+				});
+			});
+			await new Promise<void>((resolve, reject) => {
+				tokenServer.listen(0, "127.0.0.1", resolve).on("error", reject);
+			});
+
+			const address = tokenServer.address();
+			if (!address || typeof address === "string") throw new Error("expected tcp server address");
+			const tokenServerUrl = `http://127.0.0.1:${address.port}/oauth/token`;
+			const codexModuleUrl = new URL("../src/oauth/openai/codex.ts", import.meta.url).href;
+			const workerScript = join(dir, "worker.ts");
+			await writeFile(
+				workerScript,
+				[
+					`const target = ${JSON.stringify(tokenServerUrl)};`,
+					`const nativeFetch = globalThis.fetch;`,
+					`globalThis.fetch = (input, init) => {`,
+					`  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;`,
+					`  if (url === "https://auth.openai.com/oauth/token") return nativeFetch(target, init);`,
+					`  return nativeFetch(input, init);`,
+					`};`,
+					`const { getOpenAICodexApiKey, JsonOpenAICodexAuthStorage, settlePendingOAuthRefreshes } = await import(${JSON.stringify(codexModuleUrl)});`,
+					`const token = await getOpenAICodexApiKey({ storage: new JsonOpenAICodexAuthStorage({ path: ${JSON.stringify(path)} }) });`,
+					`await settlePendingOAuthRefreshes();`,
+					`process.stdout.write(JSON.stringify({ token }));`,
+				].join("\n"),
+				"utf8",
+			);
+
+			const runChild = () =>
+				new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+					const child = spawn(process.execPath, ["--conditions=development", workerScript], {
+						stdio: ["ignore", "pipe", "pipe"],
+					});
+					let stdout = "";
+					let stderr = "";
+					child.stdout.on("data", (chunk: Buffer) => {
+						stdout += chunk.toString("utf8");
+					});
+					child.stderr.on("data", (chunk: Buffer) => {
+						stderr += chunk.toString("utf8");
+					});
+					child.on("error", reject);
+					child.on("close", (code) => resolve({ code, stdout, stderr }));
+				});
+
+			let childResults: Array<{ code: number | null; stdout: string; stderr: string }>;
+			try {
+				childResults = await Promise.all(Array.from({ length: 4 }, () => runChild()));
+			} finally {
+				await new Promise<void>((resolve) => tokenServer.close(() => resolve()));
+			}
+
+			for (const result of childResults) {
+				expect(result.stderr).toBe("");
+				expect(result.code).toBe(0);
+			}
+			const childTokens = childResults.map((result) => (JSON.parse(result.stdout) as { token: string }).token);
+			const finalDisk = await inProcessStorage.get();
+
+			const artifact = {
+				inProcess: {
+					requestCount: inProcessTokens.length,
+					refreshCalls: inProcessRefreshCalls,
+					allMatchedRotatedToken: inProcessTokens.every((token) => token === inProcessAccess),
+				},
+				abortedCaller: {
+					refreshCalls: abortRefreshCalls,
+					disposeWaitedForPersistence: disposed,
+					diskRefreshToken: afterAbort?.refresh,
+				},
+				crossProcess: {
+					processCount: childTokens.length,
+					refreshCalls: serverRefreshCalls,
+					seenRefreshTokens,
+					allMatchedRotatedToken: childTokens.every((token) => token === crossProcessAccess),
+					diskRefreshToken: finalDisk?.refresh,
+				},
+			};
+
+			expect(artifact).toEqual({
+				inProcess: {
+					requestCount: 5,
+					refreshCalls: 1,
+					allMatchedRotatedToken: true,
+				},
+				abortedCaller: {
+					refreshCalls: 1,
+					disposeWaitedForPersistence: true,
+					diskRefreshToken: "refresh-abort-2",
+				},
+				crossProcess: {
+					processCount: 4,
+					refreshCalls: 1,
+					seenRefreshTokens: ["refresh-xproc-1"],
+					allMatchedRotatedToken: true,
+					diskRefreshToken: "refresh-xproc-2",
+				},
+			});
+			await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+				"./__artifacts__/oauth.codex.lifecycle.json",
+			);
+		},
+	);
 });
 
 describe("getOpenAICodexApiKey", () => {
