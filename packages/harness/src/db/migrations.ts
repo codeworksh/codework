@@ -503,6 +503,14 @@ export const migrations: MigrationRecord = {
 			}
 		}
 	}),
+	"2_document_thread_indexes": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`
+			CREATE INDEX document_thread_idx ON document (thread_id, kind)
+			WHERE thread_id IS NOT NULL AND retired_seq IS NULL
+		`;
+		yield* sql`CREATE INDEX thread_updated_idx ON thread (updated_at)`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */
