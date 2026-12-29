@@ -4,7 +4,7 @@
     {
       "name": "www",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--dir", "sites/www", "dev", "--port", "4321"],
+      "runtimeArgs": ["--dir", "../www", "dev", "--port", "4321"],
       "port": 4321
     }
   ]

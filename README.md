@@ -2,7 +2,7 @@
 
 <p align="center" dir="auto">
   <a href="https://codework.sh" rel="nofollow">
-    <img src="./sites/www/public/brand/wordmark.svg" alt="CODEWORK" width="720" style="max-width: 100%;">
+    <img src="https://codework.sh/brand/wordmark.svg" alt="CODEWORK" width="720" style="max-width: 100%;">
   </a>
 </p>
 
