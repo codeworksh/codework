@@ -1,0 +1,32 @@
+{
+  "before": {
+    "calls": 0,
+    "input": 0,
+    "output": 0,
+    "imageInput": 0,
+    "imageOutput": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "reasoning": 0,
+    "cost": 0
+  },
+  "preflightError": [
+    {
+      "type": "text",
+      "text": "[Model.InvalidModelInputError] size must be a supported resolution (\"0.5K\", \"1K\", \"2K\", or \"4K\")"
+    }
+  ],
+  "persistedRow": {
+    "capability": "image",
+    "provider": "google",
+    "model": "gemini-nano-banana-3",
+    "callId": "live-nano-3-ok",
+    "input": 11,
+    "output": 1450,
+    "imageOutput": 1120,
+    "reasoning": 330,
+    "costInput": 0.0000165,
+    "costOutput": 0.036074999999999996,
+    "cost": 0.0360915
+  }
+}

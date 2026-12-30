@@ -35,6 +35,7 @@ import type { Info as SettingsInfo } from "../settings/schema.ts";
 import * as Settings from "../settings/settings.ts";
 import * as State from "../state/state.ts";
 import * as TerminalManager from "../terminal/manager.ts";
+import * as MultimodalUsage from "../usage/multimodal.ts";
 import { expandTilde } from "../util/home.ts";
 
 export interface Options {
@@ -293,6 +294,7 @@ export const layer = (options: Options = {}) =>
 				Layer.provideMerge(Event.layer),
 				Layer.provideMerge(EventRegistry.layer(definitions)),
 				Layer.provideMerge(McpStore.layer),
+				Layer.provideMerge(MultimodalUsage.layer),
 				Layer.provideMerge(database),
 				Layer.provideMerge(global),
 				Layer.provideMerge(ModelCatalog.layer({ home: paths.home, watch: options.watchModels ?? false })),

@@ -1,3 +1,4 @@
+import type { Experimental_DecisionModelV4, Experimental_EvaluationModelV4, ImageModelV4 } from "@ai-sdk/provider";
 import type { LanguageModel } from "ai";
 import * as Model from "../model/model.ts";
 
@@ -74,7 +75,13 @@ type ProviderWithMethods = {
 	completionModel?: (modelId: string) => LanguageModel;
 	messages?: (modelId: string) => LanguageModel;
 	responses?: (modelId: string) => LanguageModel;
+	imageModel?: (modelId: string) => ImageModelV4;
+	image?: (modelId: string) => ImageModelV4;
+	decisionModel?: (modelId: string) => Experimental_DecisionModelV4;
+	evaluationModel?: (modelId: string) => Experimental_DecisionModelV4 | Experimental_EvaluationModelV4;
 };
+
+export type AISDKDecisionModel = Experimental_DecisionModelV4 | Experimental_EvaluationModelV4;
 
 function defaultMethodForModel(model: Model.Info): Model.APIMethodEnum {
 	if (
@@ -89,7 +96,9 @@ function defaultMethodForModel(model: Model.Info): Model.APIMethodEnum {
 
 /** The endpoint method a model is called through: the request's override, the catalog's, or the default. */
 export function resolveMethod(model: Model.Info, methodOverride?: Model.APIMethodEnum): Model.APIMethodEnum {
-	return methodOverride ?? model.api?.method ?? defaultMethodForModel(model);
+	return (
+		methodOverride ?? Model.capabilityApi(model, Model.CapabilityEnum.chat)?.method ?? defaultMethodForModel(model)
+	);
 }
 
 export function resolveLanguageModel(
@@ -97,7 +106,7 @@ export function resolveLanguageModel(
 	model: Model.Info,
 	methodOverride?: Model.APIMethodEnum,
 ): LanguageModel {
-	const modelId = model.api?.id ?? model.id;
+	const modelId = Model.capabilityApi(model, Model.CapabilityEnum.chat)?.id ?? model.id;
 	const method = resolveMethod(model, methodOverride);
 	const callable = provider as ProviderWithMethods;
 
@@ -116,4 +125,31 @@ export function resolveLanguageModel(
 	}
 	if (callable.languageModel) return callable.languageModel(modelId);
 	return callable(modelId);
+}
+
+export function resolveImageModel(provider: unknown, model: Model.Info): ImageModelV4 | undefined {
+	const modelId = Model.capabilityApi(model, Model.CapabilityEnum.image)?.id ?? model.id;
+	const callable = provider as ProviderWithMethods;
+	if (callable.imageModel) return callable.imageModel(modelId);
+	if (callable.image) return callable.image(modelId);
+	return undefined;
+}
+
+export function resolveDecisionModel(
+	provider: unknown,
+	model: Model.Info,
+	method?: Model.APIMethodEnum,
+): AISDKDecisionModel | undefined {
+	const capApi = Model.capabilityApi(model, Model.CapabilityEnum.decision);
+	const modelId = capApi?.id ?? model.id;
+	const resolvedMethod = method ?? capApi?.method;
+	const callable = provider as ProviderWithMethods;
+	if (resolvedMethod === Model.APIMethodEnum.evaluationModel) {
+		if (callable.evaluationModel) return callable.evaluationModel(modelId);
+		if (callable.decisionModel) return callable.decisionModel(modelId);
+		return undefined;
+	}
+	if (callable.decisionModel) return callable.decisionModel(modelId);
+	if (callable.evaluationModel) return callable.evaluationModel(modelId);
+	return undefined;
 }

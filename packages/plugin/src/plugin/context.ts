@@ -5,6 +5,7 @@ import type { Info as LocationInfo } from "@codeworksh/schema/location";
 import type { Data, Definition, Payload, PublishOptions } from "@codeworksh/schema/event";
 import type { SandboxIO } from "../sandbox/io.ts";
 import type { Info as SettingsInfo } from "../settings.ts";
+import type { Models } from "./models.ts";
 import type { PluginRegistry } from "./registry.ts";
 
 export type PromptResolver = (ctx: SharedPluginContext) => string | Promise<string>;
@@ -51,6 +52,7 @@ export interface SharedPluginContext {
 	readonly location: LocationInfo;
 	readonly settings: SettingsInfo;
 	readonly model: Model.Info;
+	readonly models: Models;
 	readonly config: Config;
 	readonly events: Events;
 	readonly plugin: PluginRegistry;

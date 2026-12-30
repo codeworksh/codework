@@ -21,6 +21,7 @@ import * as Location from "../location/location.ts";
 import { select, type Origin, type PluginRef, type Pool } from "../plugin/catalog.ts";
 import { makeEvents, type PromptResolver } from "../plugin/context.ts";
 import { run as setup } from "../plugin/host.ts";
+import { makeModels } from "../plugin/models.ts";
 import type { Plugin } from "../plugin/plugin.ts";
 import * as McpLayers from "../mcp/layers.ts";
 import * as Mcp from "../mcp/mcp.ts";
@@ -42,6 +43,7 @@ import type { Block, Info, RetryPolicy } from "../settings/schema.ts";
 import * as Settings from "../settings/settings.ts";
 import type { Rendered } from "../plugin/prompt/render.ts";
 import type { Resolved } from "../tool/registry.ts";
+import * as MultimodalUsage from "../usage/multimodal.ts";
 
 /**
  * How a turn's tool calls are scheduled once the array has been re-read.
@@ -182,6 +184,7 @@ export interface Interface {
 		| Runner.ModelCatalogError
 		| Runner.ModelNotFoundError
 		| Runner.NoModelError
+		| Runner.UnsupportedCapabilityError
 		| Runner.ProviderError
 	>;
 	/**
@@ -197,6 +200,7 @@ export interface Interface {
 		| Runner.ModelCatalogError
 		| Runner.ModelNotFoundError
 		| Runner.NoModelError
+		| Runner.UnsupportedCapabilityError
 		| Runner.ProviderError,
 		SandboxIO.Provides | Location.Service
 	>;
@@ -271,6 +275,7 @@ export const layer = (
 			const mcp = yield* Mcp.Service;
 			const mcpStore = yield* McpStore.Service;
 			const credentials = yield* ModelCatalog.Credentials;
+			const multimodalUsage = Option.getOrUndefined(yield* Effect.serviceOption(MultimodalUsage.Service));
 			/*
 			 * One load pass at a time, for the whole process.
 			 *
@@ -522,6 +527,16 @@ export const layer = (
 						mcp: { ...loadedSettings.mcp, servers: resolved.servers },
 					};
 
+					const models = makeModels({
+						sessionId,
+						threadId,
+						...(hostDir !== undefined ? { hostDir } : {}),
+						declaredModels: loadedSettings.models,
+						credentials,
+						settings,
+						...(multimodalUsage !== undefined ? { multimodalUsage } : {}),
+					});
+
 					const contributions = yield* setup(
 						chosen.selection,
 						{
@@ -532,6 +547,7 @@ export const layer = (
 							location,
 							settings: effectiveSettings,
 							model: resolvedModel,
+							models,
 							events,
 							config: {
 								...(promptCustom === undefined ? {} : { promptCustom: resolver(promptCustom) }),

@@ -223,6 +223,9 @@ importers:
       '@acme/codework-sandbox-vercel':
         specifier: workspace:*
         version: link:extras/codework-sandbox-vercel
+      '@acme/codework-tool-image':
+        specifier: workspace:*
+        version: link:extras/codework-tool-image
       '@acme/codework-tool-proc':
         specifier: workspace:*
         version: link:extras/codework-tool-proc
@@ -548,6 +551,22 @@ importers:
       '@vercel/sandbox':
         specifier: ^3.3.0
         version: 3.8.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.5
+      effect:
+        specifier: 'catalog:'
+        version: 4.0.5
+
+  extras/codework-tool-image:
+    dependencies:
+      '@codeworksh/plugin':
+        specifier: workspace:*
+        version: link:../../packages/plugin
+      '@codeworksh/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

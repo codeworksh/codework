@@ -139,6 +139,8 @@ export type ProviderModelCostTier = typeof ProviderModelCostTier.Type;
 export const ProviderModelCost = Schema.Struct({
 	input: optional(Schema.Finite),
 	output: optional(Schema.Finite),
+	imageInput: optional(Schema.Finite),
+	imageOutput: optional(Schema.Finite),
 	cacheRead: optional(Schema.Finite),
 	cacheWrite: optional(Schema.Finite),
 	tiers: optional(Schema.Array(ProviderModelCostTier)),
@@ -163,6 +165,7 @@ const ProviderModelSpecStruct = Schema.Struct({
 	cost: optional(ProviderModelCost),
 	headers: optional(Schema.Record(Schema.String, Schema.String)),
 	compat: optional(Schema.Record(Schema.String, Schema.Unknown)),
+	capabilities: optional(Schema.Record(Schema.String, Schema.Unknown)),
 	thinkingLevelMap: optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
 	thinkingBudgets: optional(Schema.Record(Schema.String, Schema.Finite)),
 	api: optional(ProviderModelApi),

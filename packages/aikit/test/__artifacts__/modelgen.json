@@ -1211,6 +1211,20 @@
         "url": "https://api.openai.com/v1"
       },
       "baseUrl": "https://api.openai.com/v1",
+      "capabilities": {
+        "chat": {},
+        "decision": {
+          "api": {
+            "method": "decisionModel"
+          },
+          "imageInput": "file",
+          "questionTypes": [
+            "choice",
+            "score",
+            "boolean"
+          ]
+        }
+      },
       "compat": {
         "supportsMidConvoEffort": true,
         "supportsMidConvoSystemMessages": true,

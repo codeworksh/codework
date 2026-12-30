@@ -138,6 +138,10 @@ export type ToolCallTerminalPart = Static<typeof ToolCallTerminalPartSchema>;
 export const UsageSchema = Type.Object({
 	input: Type.Number(),
 	output: Type.Number(),
+	/** Subset of `input` tokens attributable to image inputs, when reported separately. */
+	imageInput: Type.Optional(Type.Number()),
+	/** Subset of `output` tokens attributable to generated images, when reported separately. */
+	imageOutput: Type.Optional(Type.Number()),
 	cacheRead: Type.Number(),
 	cacheWrite: Type.Number(),
 	/** Subset of `cacheWrite` written with 1h retention. Only Anthropic reports this split. */

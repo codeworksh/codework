@@ -49,6 +49,8 @@ const run = (root: string, plugins: ReadonlyArray<PluginRef>, llm = immediateOpe
 const selection: ReadonlyArray<PluginRef> = [
 	bashPlugin,
 	example("codework-tool-proc"),
+	example("codework-tool-image"),
+	{ package: "@acme/codework-tool-image", options: { provider: "google", model: "gemini-nano-banana-3" } },
 	example("plugins/local.ts"),
 	{ package: example("plugins/local.ts"), options: { facts: { deploy: "vercel" } } },
 	defaultPromptPlugin,
@@ -64,10 +66,20 @@ describe("extras examples", () => {
 		withSettings(async ({ root }) => {
 			const { contexts } = await run(root, selection);
 			const context = contexts[0];
-			expect(context?.tools?.map((tool) => tool.name)).toEqual(["bash", "list_processes", "project_fact"]);
+			expect(context?.tools?.map((tool) => tool.name)).toEqual([
+				"bash",
+				"list_processes",
+				"list_image_models",
+				"generate_image",
+				"project_fact",
+			]);
 			const prompt = context === undefined ? "" : Transcript.getCurrentSystemPrompt(context);
 			// The prompt plugin was named after the tool plugins, so its index carries them.
 			expect(prompt).toContain("- list_processes: List the processes running in the session's environment.");
+			expect(prompt).toContain(
+				"- list_image_models: List available image-generation models and their supported options.",
+			);
+			expect(prompt).toContain("- generate_image: Generate or edit images using a configured image-capable model.");
 			expect(prompt).toContain("- project_fact: Look up a project convention: deploy.");
 			// Each example read its own options block.
 			expect(prompt).toContain("- The short version: 43.");

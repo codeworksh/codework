@@ -72,11 +72,12 @@ export const options = Effect.fn("ACP.config.options")(function* (
 	return result;
 });
 
-/** Whether a model is in the catalog a session in `hostDir` sees. */
+/** Whether a chat-capable model is in the catalog a session in `hostDir` sees. */
 export const known = Effect.fn("ACP.config.known")(function* (
 	model: { readonly provider: string; readonly id: string },
 	hostDir: string | undefined,
 ) {
 	const catalog = yield* catalogFor(hostDir);
-	return catalog[model.provider]?.[model.id] !== undefined;
+	const entry = catalog[model.provider]?.[model.id];
+	return entry !== undefined && Model.isChatModel(entry);
 });

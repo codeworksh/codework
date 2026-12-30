@@ -1,6 +1,8 @@
 import {
 	APICallError,
 	EmptyResponseBodyError,
+	Experimental_DecisionRefusalError,
+	Experimental_DecisionUnsupportedQuestionTypeError,
 	InvalidArgumentError,
 	InvalidPromptError,
 	InvalidResponseDataError,
@@ -12,7 +14,7 @@ import {
 	TypeValidationError,
 	UnsupportedFunctionalityError,
 } from "@ai-sdk/provider";
-import { type FinishReason, RetryError, StreamProviderError } from "ai";
+import { type FinishReason, NoImageGeneratedError, RetryError, StreamProviderError } from "ai";
 import { isOverflowText } from "../utils/overflow.ts";
 import type { Failure } from "./failure/schema.ts";
 
@@ -310,6 +312,24 @@ export function normalize(error: unknown): Failure {
 	}
 	if (APICallError.isInstance(error)) return classify(error.statusCode, apiMetadata(error));
 	if (StreamProviderError.isInstance(error)) return fromStreamProvider(error);
+	if (Experimental_DecisionRefusalError.isInstance(error)) {
+		return { _tag: "ContentPolicy", message: errorMessage(error), retryable: false };
+	}
+	if (Experimental_DecisionUnsupportedQuestionTypeError.isInstance(error)) {
+		return {
+			_tag: "InvalidRequest",
+			code: "unsupported_question_type",
+			message: errorMessage(error),
+			retryable: false,
+		};
+	}
+	if (NoImageGeneratedError.isInstance(error)) {
+		if (error.cause !== undefined && error.cause !== error) {
+			const nested = normalize(error.cause);
+			if (nested._tag !== "Unknown") return nested;
+		}
+		return { _tag: "InvalidResponse", message: errorMessage(error), retryable: false };
+	}
 	if (
 		InvalidPromptError.isInstance(error) ||
 		InvalidArgumentError.isInstance(error) ||

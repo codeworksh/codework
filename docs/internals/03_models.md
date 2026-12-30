@@ -99,6 +99,33 @@ narrowing changes what gets written ([remote.ts](../../packages/aikit/src/model/
   `codework models refresh` writes it.
 - The client drops models whose protocol or API method this aikit lacks, instead of failing at call
   time. That lets additive changes stay at `v1/`; a breaking change needs a new path, such as `v2/`.
+  Pure `decision` and `image` models therefore carry their non-chat method (`decisionModel`,
+  `evaluationModel`, `systemOne`, `imageModel`, `openrouterChatImages`) at top-level `api.method`
+  so older clients drop them cleanly, while dual-capability entries (such as chat+image on
+  OpenRouter or chat+decision on OpenAI) keep their chat `api.method` at top level and place the
+  secondary `api` under `capabilities.<cap>.api`.
+
+## Multimodal Capabilities (`chat`, `decision`, `image`)
+
+Each catalog entry holds one `Model.Info` per `(provider, modelId)` with an optional `capabilities`
+map (`{ chat?, decision?, image? }`; omitting `capabilities` defaults to `{ chat: {} }` for
+backward compatibility). Auth and origin guards stay keyed by `protocol`; wire dispatch reads
+`capabilities[cap].api?.method ?? model.api?.method`.
+
+`modelgen` records explicit per-model capability flags (`supportsAspectRatio`, `supportsSize`,
+`sizeFormat`, `supportsCount`, `supportsSeed`, `questionTypes`, `imageInput`,
+`sendImageOptInHeader`) because provider SDKs silently ignore unsupported options (for instance
+OpenAI ignores `aspectRatio` and `seed`; Google and xAI ignore `size`). `decide()` and
+`generateImages()` validate capabilities, input modalities, and option flags pre-flight and return
+a discriminated `{ ok: true, ... } | { ok: false, error }` value — zero silent dropping and zero
+network spend on invalid requests.
+
+Chat surfaces (`ModelCatalog.available()` default, `ModelCatalog.selected()`, `model.list`, ACP,
+and `LLM.resolve()` for chat turns) filter to `chat`-capable models and reject non-chat models with
+`UnsupportedCapabilityError`. Plugins access all capabilities (`list`, `available`, `get`,
+`complete`, `decide`, `generateImages`) through `ctx.models`
+([models.ts](../../packages/plugin/src/plugin/models.ts)), keeping credentials on the host.
+`generateImages()` returns images in memory and never writes workspace files implicitly.
 
 The model is resolved once per turn setup and reused, so a reload never changes it under a running
 turn. A provider with credentials but no catalog entries does not exist: lookup fails with
@@ -165,4 +192,9 @@ price change never rewrites history. aikit's `usage.input` excludes cached token
 
 The rollup ([usage.ts](../../packages/harness/src/usage/usage.ts)) counts committed and aborted
 assistant entries, because an aborted request is still billed. Each entry counts once, at the
-transition that finalises it.
+transition that finalises it. Non-chat and plugin auxiliary calls (`decide`, `generateImages`, and
+plugin `complete` calls) stay out of `AssistantMessage.usage` and the brain `usage` table; the
+harness records them in the dedicated `multimodal_usage` SQLite table
+([multimodal.ts](../../packages/harness/src/usage/multimodal.ts)) linked by
+`(session_id, thread_id, call_id)` and only writes a row when the call succeeded or the provider
+returned billed usage despite failing.
