@@ -154,7 +154,7 @@ export const createSandbox = async (
 	const lifecyclePolicy = lifecyclePolicyFrom(
 		options.autoStopInterval,
 		options.lifecyclePolicy,
-		options.snapshot === undefined && persistent ? DEFAULT_TIMEOUT_SECONDS : undefined,
+		persistent ? DEFAULT_TIMEOUT_SECONDS : undefined,
 	);
 	const base = {
 		...(options.region === undefined ? {} : { region: options.region }),
@@ -295,6 +295,17 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 		const result = await sandbox.process.run({ argv }, startOptionsFrom(options));
 		return { exitCode: exitCodeFrom(result), stdout: result.stdout, stderr: result.stderr };
 	};
+	// lstat semantics: true when the directory entry itself exists (including dangling symlinks).
+	const entryExists = async (path: string): Promise<boolean> => {
+		try {
+			await sandbox.fs.stat(path);
+			return true;
+		} catch (cause) {
+			const { FileNotFoundError } = await import("@daytona/sdk/v2");
+			if (cause instanceof FileNotFoundError) return false;
+			throw cause;
+		}
+	};
 	const filesystem: RemoteFilesystemProvider = {
 		// Decode raw bytes rather than `readText` so invalid UTF-8 sequences turn
 		// into replacement characters (matching `node:fs`) instead of throwing.
@@ -302,7 +313,7 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 			Buffer.from(await sandbox.fs.readBytes(path).catch(missing("open", path))).toString("utf8"),
 		readFileBuffer: (path: string) => sandbox.fs.readBytes(path).catch(missing("open", path)),
 		writeFile: SandboxFileSystem.writeFileStagedViaShell({
-			stage: (path, data) => sandbox.fs.writeBytes(path, data),
+			stage: (path, data) => sandbox.fs.writeBytes(path, data).catch(missing("open", path)),
 			run,
 			cleanup: (path) => sandbox.fs.remove(path),
 		}),
@@ -343,13 +354,14 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 		// Only a genuine 404 means "absent". Auth, rate-limit, and transport
 		// failures propagate: a caller that deletes records on absence must not
 		// be told a path is gone because the API was briefly unreachable.
+		// Follow symlinks via `stat` so dangling symlinks report `false` (matching
+		// local VFS and Vercel) while non-symlink calls stay a single round trip.
 		exists: async (path: string) => {
 			try {
-				await sandbox.fs.stat(path);
+				await filesystem.stat(path);
 				return true;
 			} catch (cause) {
-				const { FileNotFoundError } = await import("@daytona/sdk/v2");
-				if (cause instanceof FileNotFoundError) return false;
+				if (SandboxFileSystem.isNotFoundError(cause)) return false;
 				throw cause;
 			}
 		},
@@ -360,14 +372,14 @@ const providerFrom = (sandbox: RemoteSandbox, options: Options) => {
 			assertCommandSucceeded(quoteArgv(argv), result);
 		},
 		rm: async (path: string, rmOptions?: { recursive?: boolean; force?: boolean }) => {
-			if (rmOptions?.force && !(await filesystem.exists(path))) return;
+			if (rmOptions?.force && !(await entryExists(path))) return;
 			try {
 				await sandbox.fs.remove(
 					path,
 					rmOptions?.recursive === undefined ? undefined : { recursive: rmOptions.recursive },
 				);
 			} catch (cause) {
-				if (await filesystem.exists(path)) throw cause;
+				if (await entryExists(path)) throw cause;
 				if (rmOptions?.force) return;
 				throw Object.assign(enoent("rm", path), { cause });
 			}
@@ -557,6 +569,17 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 		const cols = Math.max(2, Math.floor(opts.cols));
 		const rows = Math.max(1, Math.floor(opts.rows));
 
+		let closed = false;
+		const closePty = async (h: ProcessHandle, conn: { readonly close: () => void }) => {
+			if (closed) return;
+			closed = true;
+			// Close the terminal stream before killing so any blocked `for await`
+			// over `connection.readable` unblocks immediately.
+			conn.close();
+			// Interactive shells ignore SIGTERM; stop with SIGKILL.
+			await h.kill({ signal: "KILL" }).catch(() => {});
+		};
+
 		const { handle, connection } = yield* Effect.acquireRelease(
 			Effect.tryPromise({
 				try: () =>
@@ -574,9 +597,7 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 			}),
 			({ handle: h, connection: conn }) =>
 				Effect.promise(async () => {
-					// Interactive shells ignore SIGTERM; stop with SIGKILL then clean up.
-					await h.kill({ signal: "KILL" }).catch(() => {});
-					conn.close();
+					await closePty(h, conn);
 					await h.delete().catch(() => {});
 				}).pipe(
 					Effect.ensuring(
@@ -598,6 +619,11 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 				// Connection close or error terminates the stream cleanly via ensuring.
 			}
 		}).pipe(Effect.ensuring(Queue.end(queue)), Effect.forkScoped);
+
+		// Scopes close LIFO: close the connection and SIGKILL the remote PTY
+		// before interrupting the reader fiber above, because `for await` over
+		// `connection.readable` cannot finish until the connection closes.
+		yield* Effect.addFinalizer(() => Effect.promise(() => closePty(handle, connection)));
 
 		yield* Effect.tryPromise({
 			try: (signal) => handle.wait({ signal }),

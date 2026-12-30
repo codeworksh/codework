@@ -1,4 +1,5 @@
 /* oxlint-disable effecttsgo/async-function -- mock SDK boundaries and node:fs checks are Promise-based. */
+import { FileNotFoundError } from "@daytona/sdk/v2";
 import { create, MemoryProvider, RealFSProvider, SqliteProvider, type VirtualProvider } from "@platformatic/vfs";
 import { Effect, Layer } from "effect";
 import { execFile } from "node:child_process";
@@ -322,6 +323,100 @@ describe("atomic staged writeFile", () => {
 			expect(deleted.length).toBeGreaterThan(0);
 			expect(await fs.readFile(target, "utf8")).toBe("original-daytona");
 			expect(await fs.readdir(dir)).toEqual(["data.txt"]);
+		});
+
+		it("surfaces stdout error detail when stderr is empty string on writeFile commit and readBytes", async () => {
+			await using tmp = await tmpdir();
+			const dir = await fs.realpath(tmp.path);
+			const target = path.join(dir, "data.txt");
+
+			const { sandbox } = makeMockDaytona({
+				onRun: async (command) => {
+					const script = command.argv[2] ?? "";
+					const isReadBytes = script.includes("base64");
+					return {
+						exitCode: 1,
+						stdout: isReadBytes ? "readBytes stdout detail\n" : "commit stdout detail\n",
+						stderr: "",
+					};
+				},
+			});
+
+			const { writeErr, readErr } = await Effect.runPromise(
+				Effect.gen(function* () {
+					const filesystem = yield* SandboxFileSystem.Service;
+					const writeErr = yield* Effect.flip(filesystem.writeFile(target, "hello"));
+					const readErr = yield* Effect.flip(filesystem.readBytes(target, 0, 10));
+					return { writeErr, readErr };
+				}).pipe(Effect.provide(EnvDaytona.transport(sandbox))),
+			);
+
+			expect(String(writeErr.cause)).toContain("commit stdout detail");
+			expect(String(readErr.cause)).toContain("readBytes stdout detail");
+		});
+
+		it("does not run mkdir or re-upload on EACCES/EISDIR, but creates missing parents on FileNotFoundError", async () => {
+			await using tmp = await tmpdir();
+			const dir = await fs.realpath(tmp.path);
+			const readonlyTarget = path.join(dir, "readonly.txt");
+			const dirTarget = path.join(dir, "subdir");
+			const nestedTarget = path.join(dir, "missing-parent", "nested", "file.txt");
+
+			await fs.writeFile(readonlyTarget, "locked");
+			await fs.chmod(readonlyTarget, 0o444);
+			await fs.mkdir(dirTarget);
+
+			const mkdirCalls: Array<ReadonlyArray<string>> = [];
+			const { sandbox, uploaded } = makeMockDaytona({
+				onWriteBytes: async (dest, data) => {
+					try {
+						await fs.writeFile(dest, data);
+					} catch (cause) {
+						if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+							throw new FileNotFoundError(`parent missing: ${dest}`, {
+								statusCode: 404,
+								code: "FILE_NOT_FOUND",
+							});
+						}
+						throw cause;
+					}
+				},
+				onRun: async (command) => {
+					if (command.argv[0] === "mkdir") mkdirCalls.push(command.argv);
+					const [cmd, ...args] = command.argv;
+					const res = await runLocalShell(cmd!, args);
+					return { exitCode: res.exitCode, stdout: res.stdout, stderr: res.stderr };
+				},
+			});
+
+			try {
+				const { eaccesErr, eisdirErr } = await Effect.runPromise(
+					Effect.gen(function* () {
+						const filesystem = yield* SandboxFileSystem.Service;
+						const eaccesErr = yield* Effect.flip(filesystem.writeFile(readonlyTarget, "mutated"));
+						const eisdirErr = yield* Effect.flip(filesystem.writeFile(dirTarget, "mutated"));
+						return { eaccesErr, eisdirErr };
+					}).pipe(Effect.provide(EnvDaytona.transport(sandbox))),
+				);
+
+				expect((eaccesErr.cause as NodeJS.ErrnoException | undefined)?.code).toBe("EACCES");
+				expect((eisdirErr.cause as NodeJS.ErrnoException | undefined)?.code).toBe("EISDIR");
+				// Exactly 1 upload per deterministic failure, and ZERO mkdir retries.
+				expect(uploaded).toHaveLength(2);
+				expect(mkdirCalls).toHaveLength(0);
+
+				// Missing parent triggers FileNotFoundError -> ENOENT -> mkdir -p -> retry succeeds.
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const filesystem = yield* SandboxFileSystem.Service;
+						yield* filesystem.writeFile(nestedTarget, "created-with-parent");
+					}).pipe(Effect.provide(EnvDaytona.transport(sandbox))),
+				);
+				expect(mkdirCalls).toHaveLength(1);
+				expect(await fs.readFile(nestedTarget, "utf8")).toBe("created-with-parent");
+			} finally {
+				await fs.chmod(readonlyTarget, 0o644);
+			}
 		});
 	});
 

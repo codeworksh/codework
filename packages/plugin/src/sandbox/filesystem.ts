@@ -87,8 +87,9 @@ export const isNotFoundError = (cause: unknown) => {
  */
 export const realpathScripts = [
 	'realpath -e -- "$1"',
+	'[ -e "$1" ] && readlink -f -- "$1"',
 	'cd -- "$1" && pwd -P',
-	'cd -- "$(dirname -- "$1")" && printf \'%s/%s\' "$(pwd -P)" "$(basename -- "$1")"',
+	'[ -e "$1" ] && cd -- "$(dirname -- "$1")" && printf \'%s/%s\' "$(pwd -P)" "$(basename -- "$1")"',
 ] as const;
 
 /**
@@ -118,7 +119,9 @@ export const readBytesViaShell =
 			throw Object.assign(new Error(`ENOENT: no such file or directory, readBytes '${path}'`), { code: "ENOENT" });
 		if (result.exitCode === 3) throw new Error(`readBytes: cannot open '${path}'`);
 		if (result.exitCode !== 0)
-			throw new Error(`readBytes failed (exit ${result.exitCode}): ${(result.stderr ?? result.stdout).trim()}`);
+			throw new Error(
+				`readBytes failed (exit ${result.exitCode}): ${result.stderr?.trim() || result.stdout.trim()}`,
+			);
 		return new Uint8Array(Buffer.from(result.stdout.replace(/\s/g, ""), "base64"));
 	};
 
@@ -206,7 +209,7 @@ export const writeFileStagedViaShell =
 				});
 			}
 			throw new Error(
-				`writeFile commit failed (exit ${result.exitCode}): ${(result.stderr ?? result.stdout).trim()}`,
+				`writeFile commit failed (exit ${result.exitCode}): ${result.stderr?.trim() || result.stdout.trim()}`,
 			);
 		} catch (cause) {
 			if (needsCleanup) await ops.cleanup(tmp).catch(() => {});
@@ -308,26 +311,21 @@ export const fromProvider = (provider: Provider): Interface => {
 	const attempt = <A>(method: string, path: string, run: () => Promise<A>) =>
 		Effect.tryPromise({ try: run, catch: (cause) => new FileSystemError({ method, path, cause }) });
 
-	// The parent-creation guarantee, installed once for every backend instead of
-	// re-implemented per provider: anything that reaches `Interface` reaches it
-	// through here, so a backend cannot forget it.
-	//
 	// Lazy by design — try the write first, so the happy path stays a single call
-	// and no remote backend pays a round-trip per write. A failure is usually a
-	// missing parent, so create it and retry once. The mkdir's own error is
-	// dropped on purpose: when the write failed for some other reason (EACCES,
-	// EROFS, a dropped connection), the retry reproduces it, and *that* is the
-	// failure the caller must see rather than a misleading mkdir error standing
-	// in for it.
+	// and no remote backend pays a round-trip per write. Only a missing-path
+	// failure triggers `mkdir` + retry, so deterministic failures (EACCES, EISDIR,
+	// transport drops) surface immediately without re-uploading the payload.
 	const writeCreatingParents = (path: string, content: string | Uint8Array) => {
 		const write = attempt("writeFile", path, () => provider.writeFile(path, content));
 		const parent = posix.dirname(path);
 		return write.pipe(
-			Effect.catch(() =>
-				attempt("mkdir", parent, () => provider.mkdir(parent, { recursive: true })).pipe(
-					Effect.ignore,
-					Effect.andThen(write),
-				),
+			Effect.catchIf(
+				(error) => isNotFoundError(error.cause),
+				() =>
+					attempt("mkdir", parent, () => provider.mkdir(parent, { recursive: true })).pipe(
+						Effect.ignore,
+						Effect.andThen(write),
+					),
 			),
 		);
 	};
