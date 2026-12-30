@@ -199,8 +199,10 @@ const startLoopback = (opts: {
 			const effectiveHost = rawHost !== undefined && allowedHosts.has(rawHost) ? rawHost : defaultHost;
 			const rawUrl = req.url ?? "/";
 			const base = `http://${effectiveHost}`;
-			if (!URL.canParse(rawUrl, base)) return replyHtml(res, 400, oauthErrorHtml("Bad request."));
+			if (!rawUrl.startsWith("/") || rawUrl.startsWith("//") || !URL.canParse(rawUrl, base))
+				return replyHtml(res, 400, oauthErrorHtml("Bad request."));
 			const url = new URL(rawUrl, base);
+			if (url.origin !== base) return replyHtml(res, 400, oauthErrorHtml("Bad request."));
 			const pathAccepted =
 				url.pathname === opts.path || (opts.path === "/oauth/callback" && PER_SERVER_CALLBACK.test(url.pathname));
 			if (!pathAccepted) return replyHtml(res, 404, oauthErrorHtml("Not found."));

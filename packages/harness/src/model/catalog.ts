@@ -200,11 +200,15 @@ export const oauthStorage = (authFile: string | undefined) => (authFile === unde
 export const oauthCredentials = async (
 	protocol: string,
 	authFile: string | undefined,
+	options?: { readonly signal?: AbortSignal | undefined },
 ): Promise<{ apiKey?: string; baseURL?: string }> => {
 	const storage = oauthStorage(authFile);
 
 	if (protocol === "openai-codex") {
-		const apiKey = await getOpenAICodexApiKey({ storage: new JsonOpenAICodexAuthStorage(storage) });
+		const apiKey = await getOpenAICodexApiKey({
+			storage: new JsonOpenAICodexAuthStorage(storage),
+			...(options?.signal === undefined ? {} : { signal: options.signal }),
+		});
 		return apiKey === undefined ? {} : { apiKey };
 	}
 
@@ -243,7 +247,7 @@ export const providerToken = Effect.fn("ModelCatalog.providerToken")(function* (
 	const [model] = yield* Effect.tryPromise({ try: () => Model.getModels(provider), catch: catalogError });
 	if (model === undefined) return undefined;
 	const { apiKey } = yield* Effect.tryPromise({
-		try: () => oauthCredentials(model.protocol, authFile),
+		try: (signal) => oauthCredentials(model.protocol, authFile, { signal }),
 		catch: catalogError,
 	});
 	return apiKey ?? getEnvApiKey(model.provider);

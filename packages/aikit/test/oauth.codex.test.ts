@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -168,6 +170,50 @@ describe("JsonOpenAICodexAuthStorage", () => {
 		const file = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
 		expect(file["other-provider"]).toEqual({ token: "keep-me" });
 	});
+
+	it("removes temp file when writeFile fails on rename", async () => {
+		// Turning the target path into a directory causes fs.rename(tempPath, path) to fail.
+		await mkdir(path, { recursive: true });
+		const storage = new JsonOpenAICodexAuthStorage({ path });
+
+		await expect(storage.set(makeCredentials())).rejects.toThrow();
+
+		const entries = await readdir(dir);
+		expect(entries.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+	});
+
+	it("set() and clear() abort without writing if the lock is compromised after reading", async () => {
+		await writeFile(
+			path,
+			JSON.stringify({
+				"openai-codex": makeCredentials({ access: "old-access" }),
+				"other-provider": { token: "keep-me" },
+			}),
+		);
+		const { default: lockfile } = await import("proper-lockfile");
+		const realLock = lockfile.lock.bind(lockfile);
+		const spy = vi.spyOn(lockfile, "lock").mockImplementation(async (target, options) => {
+			const release = await realLock(target, options);
+			queueMicrotask(() => {
+				queueMicrotask(() => {
+					options?.onCompromised?.(new Error("lock compromised"));
+				});
+			});
+			return release;
+		});
+
+		try {
+			const storage = new JsonOpenAICodexAuthStorage({ path });
+			await expect(storage.set(makeCredentials({ access: "new-access" }))).rejects.toThrow("lock compromised");
+			await expect(storage.clear()).rejects.toThrow("lock compromised");
+
+			const file = JSON.parse(await readFile(path, "utf8")) as Record<string, { access?: string; token?: string }>;
+			expect(file["openai-codex"]?.access).toBe("old-access");
+			expect(file["other-provider"]?.token).toBe("keep-me");
+		} finally {
+			spy.mockRestore();
+		}
+	});
 });
 
 class MemoryStorage implements OpenAICodexAuthStorage {
@@ -222,6 +268,62 @@ describe("OpenAICodexOAuthClient", () => {
 		await expect(
 			nativeFetch("http://127.0.0.1:1455/auth/callback", { signal: AbortSignal.timeout(1000) }),
 		).rejects.toThrow();
+	});
+
+	it("rejects arbitrary-origin absolute and scheme-relative callback request targets without consuming login state", async () => {
+		const nativeFetch = globalThis.fetch;
+		const storage = new MemoryStorage();
+		const access = makeJwt({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_origin" } });
+		let exchangedCode: string | undefined;
+		let evilStatuses: string[] = [];
+
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+				const params =
+					init?.body instanceof URLSearchParams
+						? init.body
+						: new URLSearchParams(typeof init?.body === "string" ? init.body : "");
+				exchangedCode = params.get("code") ?? undefined;
+				return Response.json({ access_token: access, refresh_token: "refresh-origin", expires_in: 3600 });
+			}),
+		);
+
+		const sendRaw = async (requestLine: string) => {
+			const socket = createConnection({ host: "127.0.0.1", port: 1455 });
+			try {
+				await once(socket, "connect");
+				socket.write(`${requestLine}\r\nHost: localhost:1455\r\nConnection: close\r\n\r\n`);
+				let raw = "";
+				socket.on("data", (chunk: Buffer) => {
+					raw += chunk.toString("utf8");
+				});
+				await once(socket, "end");
+				return raw.split("\r\n")[0] ?? "";
+			} finally {
+				socket.destroy();
+			}
+		};
+
+		const client = new OpenAICodexOAuthClient({ storage });
+		const credentials = await client.login({
+			onAuth: ({ url }) => {
+				const state = new URL(url).searchParams.get("state");
+				void (async () => {
+					const abs = await sendRaw(`GET http://evil.example/auth/callback?code=evil-abs&state=${state} HTTP/1.1`);
+					const rel = await sendRaw(`GET //evil.example/auth/callback?code=evil-rel&state=${state} HTTP/1.1`);
+					evilStatuses = [abs, rel];
+					await nativeFetch(`http://127.0.0.1:1455/auth/callback?code=good-code&state=${state}`);
+				})();
+			},
+			onPrompt: async () => {
+				throw new Error("the callback should supply the authorization code");
+			},
+		});
+
+		expect(evilStatuses).toEqual(["HTTP/1.1 400 Bad Request", "HTTP/1.1 400 Bad Request"]);
+		expect(exchangedCode).toBe("good-code");
+		expect(credentials.accountId).toBe("acct_origin");
 	});
 
 	it("signs in with a device code and never opens a local port", async () => {

@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -550,4 +550,67 @@ it(
 		);
 	}),
 	30_000,
+);
+
+it(
+	"mcp oauth callback: rejects arbitrary-origin absolute and scheme-relative request targets without consuming state",
+	Effect.gen(function* () {
+		const listener = yield* McpCallback.listen(
+			{ host: "127.0.0.1", redirectHost: "127.0.0.1", path: "/oauth/callback" },
+			false,
+		);
+		const url = new URL(listener.redirectUrl);
+		const sendRaw = (requestLine: string) =>
+			Effect.promise(async () => {
+				const socket = createConnection({ host: url.hostname, port: Number(url.port) });
+				try {
+					await once(socket, "connect");
+					socket.write(`${requestLine}\r\nHost: ${url.host}\r\nConnection: close\r\n\r\n`);
+					let raw = "";
+					socket.on("data", (chunk: Buffer) => {
+						raw += chunk.toString("utf8");
+					});
+					await once(socket, "end");
+					return raw.split("\r\n")[0] ?? "";
+				} finally {
+					socket.destroy();
+				}
+			});
+
+		const waiting = yield* listener.wait("state-origin", "/oauth/callback").pipe(Effect.forkChild);
+		const absStatus = yield* sendRaw(
+			"GET http://evil.example/oauth/callback?code=evil-1&state=state-origin HTTP/1.1",
+		);
+		const relStatus = yield* sendRaw("GET //evil.example/oauth/callback?code=evil-2&state=state-origin HTTP/1.1");
+		expect(absStatus).toBe("HTTP/1.1 400 Bad Request");
+		expect(relStatus).toBe("HTTP/1.1 400 Bad Request");
+
+		const validRes = yield* Effect.promise(() => fetch(`${listener.redirectUrl}?code=good-code&state=state-origin`));
+		expect(validRes.status).toBe(200);
+		yield* Effect.promise(() => validRes.text());
+		const response = yield* Fiber.join(waiting);
+		expect(response.code).toBe("good-code");
+		expect(response.redirectUrl).toBe(listener.redirectUrl);
+	}),
+);
+
+it(
+	"mcp oauth store: removes temporary file when rename fails",
+	Effect.gen(function* () {
+		const dir = yield* Effect.acquireRelease(
+			Effect.promise(() => tmpdir()),
+			(d) => Effect.promise(() => d[Symbol.asyncDispose]()),
+		);
+		// A directory at mcpauth.json makes rename(temporary, path) fail cleanly.
+		mkdirSync(join(dir.path, "mcpauth.json"), { recursive: true });
+		const store = McpOAuth.store(dir.path);
+		const error = yield* store
+			.update("broken", "broken|https://example.com/mcp", () => ({
+				tokens: { access_token: "secret", token_type: "Bearer" },
+			}))
+			.pipe(Effect.flip);
+		expect(error._tag).toBe("Mcp.OAuthError");
+		const leftover = readdirSync(dir.path).filter((name) => name.endsWith(".tmp"));
+		expect(leftover).toEqual([]);
+	}),
 );

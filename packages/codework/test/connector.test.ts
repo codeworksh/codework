@@ -4,19 +4,23 @@
 /* @effect-diagnostics globalTimers:off -- mock HTTP token endpoint simulates network latency. */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { OAuthCimd } from "@codeworksh/harness/effect";
+import { Global, OAuthCimd } from "@codeworksh/harness/effect";
 import { Actor } from "@codeworksh/schema/actor";
 import { DEFAULT_CONNECTOR_CATALOG, type ConnectorCatalog, type ConnectionSummary } from "@codeworksh/schema/connector";
-import { Deferred, Effect, Exit, Fiber, Redacted } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Redacted } from "effect";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
+import { authenticateConnection, type ConnectApi } from "../src/cli/cmd/handlers/connector/shared.ts";
 import * as ConnectorService from "../src/connector/service.ts";
 import { ConnectionsDb, connectionsDbPath } from "../src/connector/db.ts";
+import * as ServerOAuth from "../src/server/oauth.ts";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
@@ -1197,5 +1201,311 @@ describe("connectors & connections", () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+
+	it("drains in-flight vault OAuth refreshes before closing connections.db on shutdown", async () => {
+		const home = makeHome();
+		const makeJwt = (accountId: string) =>
+			`hdr.${Buffer.from(
+				JSON.stringify({
+					"https://api.openai.com/auth": { chatgpt_account_id: accountId },
+					"https://api.openai.com/profile": { email: `${accountId}@example.org` },
+				}),
+			).toString("base64url")}.sig`;
+		const oldAccess = makeJwt("acct_vault_drain");
+		const newAccess = makeJwt("acct_vault_drain");
+
+		let refreshCalls = 0;
+		const refreshStarted = Deferred.makeUnsafe<void>();
+		const releaseRefresh = Deferred.makeUnsafe<void>();
+		const mockFetch: typeof globalThis.fetch = async () => {
+			refreshCalls += 1;
+			Deferred.doneUnsafe(refreshStarted, Exit.void);
+			await Effect.runPromise(Deferred.await(releaseRefresh));
+			return Response.json({
+				access_token: newAccess,
+				refresh_token: "vault-refresh-v2",
+				expires_in: 3600,
+			});
+		};
+		vi.stubGlobal("fetch", mockFetch);
+
+		try {
+			await Effect.gen(function* () {
+				const serviceFiber = yield* Effect.forkChild(
+					Effect.gen(function* () {
+						const svc = yield* ConnectorService.Service;
+						const conn = yield* svc.create({ connector: "com.openai.codex", authType: "oauth" });
+						const seedDb = new ConnectionsDb(connectionsDbPath(home));
+						seedDb.upsertCredential({
+							connectionId: conn.id,
+							subjectType: "user",
+							subjectId: "local",
+							secret: {
+								type: "oauth",
+								accessToken: oldAccess,
+								refreshToken: "vault-refresh-v1",
+								expiresAt: Date.now() - 60_000,
+								accountId: "acct_vault_drain",
+							},
+							status: "active",
+							expiresAt: Date.now() - 60_000,
+							now: 1,
+						});
+						seedDb.close();
+
+						const resolveFiber = yield* Effect.forkChild(svc.resolveProvider("openai-codex"));
+						yield* Deferred.await(refreshStarted);
+						// Trigger scope teardown while vault refresh is still in flight; db.close() must wait.
+						yield* Fiber.interrupt(resolveFiber);
+					}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {}, fetch: mockFetch }))),
+				);
+
+				yield* Effect.gen(function* () {
+					yield* Deferred.await(refreshStarted);
+					yield* Effect.sleep("25 millis");
+					expect(serviceFiber.pollUnsafe()).toBeUndefined();
+				}).pipe(Effect.ensuring(Deferred.succeed(releaseRefresh, undefined)));
+				yield* Fiber.join(serviceFiber);
+			}).pipe(Effect.runPromise);
+
+			expect(refreshCalls).toBe(1);
+			const verifyDb = new ConnectionsDb(connectionsDbPath(home));
+			try {
+				const rows = verifyDb.listConnections("local", { connectorId: "com.openai.codex" });
+				expect(rows.length).toBe(1);
+				const cred = verifyDb.getCredential(rows[0]!.id, "user", "local");
+				expect(cred?.status).toBe("active");
+				expect(cred?.secret.type === "oauth" ? cred.secret.refreshToken : undefined).toBe("vault-refresh-v2");
+				expect(cred?.secret.type === "oauth" ? cred.secret.accessToken : undefined).toBe(newAccess);
+			} finally {
+				verifyDb.close();
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("does not clobber a newer active vault credential to expired when a stale refresh fails", async () => {
+		const home = makeHome();
+		const makeJwt = (accountId: string, sub: string) =>
+			`hdr.${Buffer.from(
+				JSON.stringify({
+					sub,
+					"https://api.openai.com/auth": { chatgpt_account_id: accountId },
+				}),
+			).toString("base64url")}.sig`;
+		const oldAccess = makeJwt("acct_vault_stale", "v1");
+		const newerAccess = makeJwt("acct_vault_stale", "v2");
+
+		const refreshStarted = Deferred.makeUnsafe<void>();
+		const releaseRefresh = Deferred.makeUnsafe<void>();
+		const mockFetch: typeof globalThis.fetch = async () => {
+			Deferred.doneUnsafe(refreshStarted, Exit.void);
+			await Effect.runPromise(Deferred.await(releaseRefresh));
+			return new Response(JSON.stringify({ error: { code: "refresh_token_reused" } }), { status: 401 });
+		};
+		vi.stubGlobal("fetch", mockFetch);
+
+		try {
+			const resolved = await Effect.gen(function* () {
+				const svc = yield* ConnectorService.Service;
+				const conn = yield* svc.create({ connector: "com.openai.codex", authType: "oauth" });
+				const writerDb = new ConnectionsDb(connectionsDbPath(home));
+				try {
+					writerDb.upsertCredential({
+						connectionId: conn.id,
+						subjectType: "user",
+						subjectId: "local",
+						secret: {
+							type: "oauth",
+							accessToken: oldAccess,
+							refreshToken: "vault-refresh-v1",
+							expiresAt: Date.now() - 60_000,
+							accountId: "acct_vault_stale",
+						},
+						status: "active",
+						expiresAt: Date.now() - 60_000,
+						now: 1,
+					});
+
+					const resolveFiber = yield* Effect.forkChild(svc.resolveProvider("openai-codex"));
+					yield* Deferred.await(refreshStarted);
+					// Simulate another process persisting a freshly rotated token while our refresh was in flight.
+					writerDb.upsertCredential({
+						connectionId: conn.id,
+						subjectType: "user",
+						subjectId: "local",
+						secret: {
+							type: "oauth",
+							accessToken: newerAccess,
+							refreshToken: "vault-refresh-v2",
+							expiresAt: Date.now() + 3_600_000,
+							accountId: "acct_vault_stale",
+						},
+						status: "active",
+						expiresAt: Date.now() + 3_600_000,
+						now: 2,
+					});
+					yield* Deferred.succeed(releaseRefresh, undefined);
+					const credential = yield* Fiber.join(resolveFiber);
+					const stored = writerDb.getCredential(conn.id, "user", "local");
+					return {
+						token: credential ? Redacted.value(credential.token) : undefined,
+						status: stored?.status,
+						refreshToken: stored?.secret.type === "oauth" ? stored.secret.refreshToken : undefined,
+					};
+				} finally {
+					writerDb.close();
+				}
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(ConnectorService.layer({ home, env: {}, fetch: mockFetch })),
+				Effect.runPromise,
+			);
+
+			expect(resolved).toEqual({
+				token: newerAccess,
+				status: "active",
+				refreshToken: "vault-refresh-v2",
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("server OAuth refresh cancels contended cross-process lock wait promptly on fiber interruption", async () => {
+		const home = makeHome();
+		mkdirSync(join(home, "aikit"), { recursive: true });
+		const authFile = join(home, "aikit", "auth.json");
+		writeFileSync(
+			authFile,
+			JSON.stringify({
+				"openai-codex": {
+					access: "expired-access",
+					refresh: "refresh-token",
+					expires: Date.now() - 60_000,
+					accountId: "acct_srv_lock",
+				},
+			}),
+		);
+		const lockDir = `${realpathSync(authFile)}.lock`;
+		mkdirSync(lockDir);
+
+		try {
+			const elapsed = await Effect.gen(function* () {
+				const oauth = yield* ServerOAuth.Service;
+				const started = Date.now();
+				const fiber = yield* Effect.forkChild(oauth.refresh("openai-codex"));
+				yield* Effect.sleep("30 millis");
+				yield* Fiber.interrupt(fiber);
+				return Date.now() - started;
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(
+					ServerOAuth.layer({ home }).pipe(Layer.provide(Layer.succeed(Global.Service, Global.make({ home })))),
+				),
+				Effect.runPromise,
+			);
+			expect(elapsed).toBeLessThan(2_000);
+		} finally {
+			rmSync(lockDir, { recursive: true, force: true });
+		}
+	});
+
+	it("CLI connector loopback callback rejects arbitrary-origin absolute and scheme-relative request targets without consuming state", async () => {
+		const evilStatuses: string[] = [];
+		let finishedCodeUrl: string | undefined;
+		let expectedRedirectUrl = "";
+
+		const sendRaw = async (host: string, port: number, requestLine: string) => {
+			const socket = createConnection({ host, port });
+			try {
+				await once(socket, "connect");
+				socket.write(`${requestLine}\r\nHost: ${host}:${port}\r\nConnection: close\r\n\r\n`);
+				let raw = "";
+				socket.on("data", (chunk: Buffer) => {
+					raw += chunk.toString("utf8");
+				});
+				await once(socket, "end");
+				return raw.split("\r\n")[0] ?? "";
+			} finally {
+				socket.destroy();
+			}
+		};
+
+		const summary: ConnectionSummary = {
+			id: "conn_loopback" as ConnectionSummary["id"],
+			uid: "linear/default",
+			connectorId: "com.linear",
+			workspaceId: "local",
+			label: "Linear",
+			source: "catalog",
+			kinds: ["mcp"],
+			authType: "oauth",
+			ownership: "personal",
+			enabled: true,
+			isDefault: true,
+			status: "not_connected",
+			sourceLabel: "OAuth (personal)",
+			allowedHosts: ["mcp.linear.app"],
+			config: {},
+			readOnly: false,
+			createdAt: 0,
+			updatedAt: 0,
+		};
+
+		const api: ConnectApi = {
+			catalog: () => Effect.die("unused"),
+			list: () => Effect.die("unused"),
+			get: () => Effect.die("unused"),
+			create: () => Effect.die("unused"),
+			createCustom: () => Effect.die("unused"),
+			updateCustom: () => Effect.die("unused"),
+			remove: () => Effect.die("unused"),
+			setApiKey: () => Effect.die("unused"),
+			disconnect: () => Effect.die("unused"),
+			deviceStart: () => Effect.die("unused"),
+			devicePoll: () => Effect.die("unused"),
+			oauthStart: ({ redirectUrl }) => {
+				expectedRedirectUrl = redirectUrl;
+				const parsed = new URL(redirectUrl);
+				setTimeout(() => {
+					void (async () => {
+						evilStatuses.push(
+							await sendRaw(
+								parsed.hostname,
+								Number(parsed.port),
+								"GET http://evil.example/oauth/callback?code=evil-1&state=state-conn HTTP/1.1",
+							),
+						);
+						evilStatuses.push(
+							await sendRaw(
+								parsed.hostname,
+								Number(parsed.port),
+								"GET //evil.example/oauth/callback?code=evil-2&state=state-conn HTTP/1.1",
+							),
+						);
+						await fetch(`${redirectUrl}?code=good-conn-code&state=state-conn`);
+					})();
+				}, 20);
+				return Effect.succeed({
+					state: "state-conn",
+					authorizeUrl: "https://auth.example/authorize",
+					redirectUrl,
+					expiresAt: Date.now() + 60_000,
+				});
+			},
+			oauthFinish: ({ code }) => {
+				finishedCodeUrl = code;
+				return Effect.succeed(Object.assign({}, summary, { status: "active" as const }));
+			},
+		};
+
+		const completed = await Effect.runPromise(authenticateConnection(api, summary, undefined, { browser: false }));
+
+		expect(completed.status).toBe("active");
+		expect(evilStatuses).toEqual(["HTTP/1.1 400 Bad Request", "HTTP/1.1 400 Bad Request"]);
+		expect(finishedCodeUrl).toBe(`${expectedRedirectUrl}?code=good-conn-code&state=state-conn`);
 	});
 });

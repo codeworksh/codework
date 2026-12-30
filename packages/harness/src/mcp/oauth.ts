@@ -179,8 +179,10 @@ export const store = (home: string): Store => {
 				// Indented: the file is the user's to read.
 				// @effect-diagnostics-next-line preferSchemaOverJson:off
 				const text = `${JSON.stringify(states, null, 2)}\n`;
-				yield* fileSystem.writeFileString(temporary, text, { mode: 0o600 });
-				yield* fileSystem.rename(temporary, path);
+				yield* fileSystem.writeFileString(temporary, text, { mode: 0o600 }).pipe(
+					Effect.andThen(fileSystem.rename(temporary, path)),
+					Effect.onError(() => fileSystem.remove(temporary, { force: true }).pipe(Effect.ignore)),
+				);
 			}).pipe(Effect.scoped, Effect.mapError(failed(server))),
 		withRefreshLock: (server, key, effect) =>
 			Effect.gen(function* () {

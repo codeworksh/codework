@@ -1,7 +1,7 @@
 import type { BrokerInterface } from "@codeworksh/plugin/connector";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import * as TestClock from "effect/testing/TestClock";
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -240,5 +240,75 @@ describe("ModelCatalog", () => {
 				vi.unstubAllEnvs();
 			}
 		}),
+	);
+
+	it.live(
+		"forwards AbortSignal so oauthCredentials and providerToken cancel contended cross-process lock waits promptly",
+		() =>
+			Effect.gen(function* () {
+				const catalogFile = join(home, "catalog-abort.json");
+				writeFileSync(
+					catalogFile,
+					JSON.stringify({
+						"openai-codex": {
+							"gpt-6-luna": {
+								id: "gpt-6-luna",
+								name: "GPT-6 Luna",
+								provider: {
+									id: "openai-codex",
+									name: "OpenAI Codex",
+									source: "custom",
+									env: ["OPENAI_CODEX_API_KEY"],
+								},
+								baseUrl: "https://chatgpt.com/backend-api",
+								reasoning: true,
+								input: ["text"],
+								cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+								contextWindow: 128_000,
+								maxTokens: 16_384,
+								protocol: "openai-codex",
+							},
+						},
+					}),
+				);
+				process.env.CODEWORK_MODELS_FILE = catalogFile;
+				yield* ModelCatalog.sync(home);
+
+				const authFile = join(home, "auth.json");
+				writeFileSync(
+					authFile,
+					JSON.stringify({
+						"openai-codex": {
+							access: "expired-access",
+							refresh: "refresh-token",
+							expires: Date.now() - 60_000,
+							accountId: "acct_locked",
+						},
+					}),
+				);
+				// Hold the proper-lockfile directory lock externally so refresh waits on the cross-process lock.
+				const lockDir = `${realpathSync(authFile)}.lock`;
+				mkdirSync(lockDir);
+
+				try {
+					const controller = new AbortController();
+					const startedDirect = Date.now();
+					setTimeout(() => controller.abort(new Error("caller aborted")), 30);
+					yield* Effect.promise(() =>
+						expect(
+							ModelCatalog.oauthCredentials("openai-codex", authFile, { signal: controller.signal }),
+						).rejects.toThrow("caller aborted"),
+					);
+					expect(Date.now() - startedDirect).toBeLessThan(2_000);
+
+					const startedFiber = Date.now();
+					const fiber = yield* Effect.forkChild(ModelCatalog.providerToken("openai-codex", authFile));
+					yield* Effect.sleep("30 millis");
+					yield* Fiber.interrupt(fiber);
+					expect(Date.now() - startedFiber).toBeLessThan(2_000);
+				} finally {
+					rmSync(lockDir, { recursive: true, force: true });
+				}
+			}),
 	);
 });

@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1410,5 +1410,87 @@ describe("mcp transport hardening", () => {
 				),
 			);
 		}),
+	);
+
+	it(
+		"http: teardown suppresses authProvider.onUnauthorized on 401 while terminating",
+		Effect.gen(function* () {
+			const callStarted = yield* Deferred.make<void>();
+			let holdCallRes: ServerResponse | undefined;
+			let deleteReceived = false;
+			const url = yield* listen(async (req, res) => {
+				if (req.method === "GET") {
+					res.writeHead(405).end();
+					return;
+				}
+				if (req.method === "DELETE") {
+					deleteReceived = true;
+					// While DELETE is in flight (terminating === true), answer the in-flight POST with 401
+					// before replying 401 to DELETE itself. Neither may invoke authProvider.onUnauthorized.
+					if (holdCallRes !== undefined) {
+						holdCallRes.writeHead(401, { "www-authenticate": 'Bearer error="invalid_token"' }).end();
+						holdCallRes = undefined;
+					}
+					setTimeout(() => {
+						res.writeHead(401, { "www-authenticate": 'Bearer error="invalid_token"' }).end();
+					}, 30);
+					return;
+				}
+				let raw = "";
+				req.on("data", (chunk: Buffer) => {
+					raw += chunk.toString("utf8");
+				});
+				req.on("end", () => {
+					const body = JSON.parse(raw) as { id?: number; method?: string };
+					if (body.method === "initialize") {
+						res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "teardown-401-session" });
+						res.end(
+							JSON.stringify({
+								jsonrpc: "2.0",
+								id: body.id,
+								result: {
+									protocolVersion: "2025-11-25",
+									capabilities: { tools: {} },
+									serverInfo: { name: "teardown-401", version: "1.0.0" },
+								},
+							}),
+						);
+						return;
+					}
+					if (body.method === "notifications/initialized") {
+						res.writeHead(202).end();
+						return;
+					}
+					if (body.method === "tools/call") {
+						holdCallRes = res;
+						Deferred.doneUnsafe(callStarted, Exit.void);
+						return;
+					}
+					res.writeHead(404).end();
+				});
+			});
+
+			let onUnauthorizedCalls = 0;
+			const authProvider: AuthProvider = {
+				token: async () => "valid-token",
+				onUnauthorized: async () => {
+					onUnauthorizedCalls += 1;
+				},
+			};
+
+			yield* Effect.gen(function* () {
+				const connection = yield* McpClient.connect({
+					server: "teardown-401",
+					endpoint: http(url),
+					authProvider,
+				});
+				yield* connection.callTool({ name: "slow" }).pipe(Effect.ignore, Effect.forkScoped);
+				yield* Deferred.await(callStarted);
+			}).pipe(Effect.scoped);
+
+			expect(deleteReceived).toBe(true);
+			expect(onUnauthorizedCalls).toBe(0);
+		}),
+		15_000,
 	);
 });

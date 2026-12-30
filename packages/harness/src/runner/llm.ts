@@ -208,6 +208,7 @@ interface AuthResolutionInput {
 	readonly baseURL?: string;
 	readonly factoryOptions?: Record<string, unknown>;
 	readonly settingsApiKey?: string;
+	readonly signal?: AbortSignal;
 }
 
 /** Shared credential + origin-guard resolution used by streaming turns and non-chat/plugin calls. */
@@ -361,7 +362,10 @@ const resolveRequestAuth = (options: OpenOptions) =>
 		}
 
 		const oauth = yield* Effect.tryPromise({
-			try: () => ModelCatalog.oauthCredentials(input.resolvedModel.protocol, options.authFile),
+			try: (effectSignal) =>
+				ModelCatalog.oauthCredentials(input.resolvedModel.protocol, options.authFile, {
+					signal: input.signal === undefined ? effectSignal : AbortSignal.any([input.signal, effectSignal]),
+				}),
 			catch: (cause) => providerErrorFromUnknown(input, cause),
 		});
 		if (oauth.apiKey !== undefined) {
@@ -397,13 +401,14 @@ export const openWith = (options: OpenOptions = {}): Open => {
 			...(configured.baseURL !== undefined ? { baseURL: configured.baseURL } : {}),
 			...(configured.factoryOptions !== undefined ? { factoryOptions: configured.factoryOptions } : {}),
 			...(input.settings?.apiKey !== undefined ? { settingsApiKey: input.settings.apiKey } : {}),
+			signal,
 		});
 		const effectiveBaseURL = overrideBaseURL ?? resolved.baseURL;
 		const model = Attribution.withAttribution(input.resolvedModel, effectiveBaseURL);
 		const request = {
 			...configured,
 			...resolved,
-			...(configured.baseURL === undefined ? {} : { baseURL: configured.baseURL }),
+			...(overrideBaseURL === undefined ? {} : { baseURL: overrideBaseURL }),
 		};
 
 		return yield* Effect.try({

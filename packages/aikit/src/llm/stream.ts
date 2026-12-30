@@ -661,6 +661,14 @@ export const stream: Protocol.StreamFunction<Model.KnownProviderEnum, typeof Opt
 						delete finish.raw;
 						delete finish.promptBlock;
 						delete pricing.providerMetadata;
+						output.usage = {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						};
 						output.stopReason = "stop";
 						delete output.responseId;
 						delete output.responseModel;
