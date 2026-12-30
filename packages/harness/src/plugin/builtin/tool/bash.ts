@@ -193,16 +193,40 @@ const cleanUpAndInspect = (shell: IToolShell, file: string, keep: boolean) =>
 const sweep = (shell: IToolShell, script: string) =>
 	shell.exec(script, { timeout: Duration.seconds(5) }).pipe(Effect.ignore);
 
+const clampExited = (
+	exited: typeof BashExited.Type | undefined,
+	timeoutMillis: number,
+): typeof BashExited.Type | undefined =>
+	exited === undefined
+		? undefined
+		: exited.afterMs === undefined
+			? exited
+			: { ...exited, afterMs: Math.min(timeoutMillis, Math.max(0, exited.afterMs)) };
+
 /** Variant A — buffered: one `exec` that returns the tail of the output and its size. No live progress. */
 const runBuffered = Effect.fnUntraced(function* (
 	shell: IToolShell,
 	params: typeof BashParams.Type,
 	file: string,
 ): Effect.fn.Return<typeof BashSuccess.Type, BashFailureError> {
+	let cleanupExited: Output.Exited | undefined;
+	let cleanedUp = false;
+	// Inspect `$f.rc` and kill the process tree while the wrapper is still alive, before
+	// `ToolShell.exec` interrupts the backing fiber (which would send SIGTERM first, potentially
+	// writing `$f.rc` during teardown or orphaning background descendants).
+	const beforeInterrupt = cleanUpAndInspect(shell, file, false).pipe(
+		Effect.tap((found) =>
+			Effect.sync(() => {
+				cleanupExited = found;
+				cleanedUp = true;
+			}),
+		),
+		Effect.asVoid,
+	);
 	const result = yield* shell
 		.exec(
 			Output.buffered(params.command, file, limits),
-			params.timeout !== undefined ? { timeout: Duration.seconds(params.timeout) } : undefined,
+			params.timeout !== undefined ? { timeout: Duration.seconds(params.timeout), beforeInterrupt } : undefined,
 		)
 		.pipe(
 			// A deadline becomes a model-visible BashTimedOut (no partial output is
@@ -210,9 +234,9 @@ const runBuffered = Effect.fnUntraced(function* (
 			// model-actionable, so it becomes a defect (run error).
 			Effect.catchTags({
 				ToolShellTimeout: (timeout) =>
-					cleanUpAndInspect(shell, file, false).pipe(
-						Effect.flatMap((cleanupExited) => {
-							const exited = cleanupExited ?? timeout.exited;
+					(cleanedUp ? Effect.succeed(cleanupExited) : cleanUpAndInspect(shell, file, false)).pipe(
+						Effect.flatMap((inspected) => {
+							const exited = clampExited(inspected ?? timeout.exited, timeout.timeoutMillis);
 							return Effect.fail(
 								new BashTimedOut({
 									timeoutSeconds: timeout.timeoutMillis / 1000,
@@ -358,7 +382,7 @@ const runStreaming = Effect.fnUntraced(function* (
 			// kill the wrapper alone, orphaning the command outside the tree cleanup walks.
 			// Cleanup reads `$f.rc` before killing in case the exit notice had not flushed.
 			const cleanupExited = yield* cleanUpAndInspect(shell, file, true);
-			timedOutExited = observed ?? cleanupExited;
+			timedOutExited = clampExited(observed ?? cleanupExited, timeoutMillis);
 			yield* Fiber.interrupt(fiber);
 		}
 	} else {

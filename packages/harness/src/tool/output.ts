@@ -231,7 +231,7 @@ export const window = (stdout: string): Window | undefined => {
 	const newline = stdout.indexOf("\n");
 	const match = header.exec(newline === -1 ? stdout : stdout.slice(0, newline));
 	if (match === null || match[6] === undefined) return undefined;
-	return { ...parse(match), text: stdout.slice(newline + 1), textBytes: Number(match[6]) };
+	return { ...parse(match), text: newline === -1 ? "" : stdout.slice(newline + 1), textBytes: Number(match[6]) };
 };
 
 /**

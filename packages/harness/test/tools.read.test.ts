@@ -9,6 +9,7 @@ import * as Harness from "../src/effect/harness.ts";
 import * as Session from "../src/effect/session.ts";
 import { defaultPromptPlugin } from "../src/plugin/builtin/prompt/default.ts";
 import { readPlugin } from "../src/plugin/builtin/tool/read.ts";
+import { resizeInProcess } from "../src/tool/image/resize.ts";
 import { toolTurn } from "./fixtures/llm.ts";
 import { withSettings } from "./fixtures/settings.ts";
 import { pendingCall } from "./tools.fixture.ts";
@@ -335,4 +336,14 @@ describe("read plugin through the local harness", () => {
 				"./__artifacts__/tools.read.large.json",
 			);
 		}));
+
+	it("fits a tightly constrained JPEG by falling back only to lower qualities", async () => {
+		const photo = photoLikeJpeg(800, 600);
+		const resized = await Effect.runPromise(
+			resizeInProcess(photo, "image/jpeg", { maxWidth: 800, maxHeight: 600, maxBytes: 120_000, jpegQuality: 80 }),
+		);
+		expect(resized).not.toBeNull();
+		expect(resized!.mimeType).toBe("image/jpeg");
+		expect(resized!.data.length).toBeLessThan(120_000);
+	});
 });

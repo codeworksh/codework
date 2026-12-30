@@ -857,11 +857,12 @@ describe("thread runs left to resume", () => {
 			yield* crash();
 			expect(yield* restartsOf()).toBe(1);
 
-			// Asleep in backoff: open run with attempt marked and no draft open -> spared.
+			// Resumed startup with attempt marked and no draft open (`run_state = 'starting'`) still counts,
+			// so repeated crashes during mount/snapshot after a backoff crash cannot bypass restartLimit.
 			yield* startRun(true);
 			yield* threads.setAttempt(main, 2);
 			yield* crash();
-			expect(yield* restartsOf()).toBe(1);
+			expect(yield* restartsOf()).toBe(2);
 
 			// Streaming that attempt: its draft is open -> counts again.
 			yield* startRun(true);
@@ -881,9 +882,11 @@ describe("thread runs left to resume", () => {
 				message: draft,
 			});
 			yield* crash();
-			expect(yield* restartsOf()).toBe(2);
+			expect(yield* restartsOf()).toBe(3);
 
-			// Entering retry backoff is durable progress and resets restarts.
+			// Entering retry backoff is durable progress: moves run_state to 'running', bumps attempt,
+			// and resets restarts. With no draft open, a crash while sleeping in backoff is spared.
+			yield* startRun(true);
 			yield* events.publish(EventList.RetryScheduled, {
 				timestamp: yield* DateTime.now,
 				sessionId,
@@ -893,6 +896,19 @@ describe("thread runs left to resume", () => {
 				delayMs: 100,
 				message: "transient",
 			});
+			expect(yield* restartsOf()).toBe(0);
+			expect(Option.getOrThrow(yield* threads.get(main)).attempt).toEqual(Option.some(3));
+
+			// Abort the draft to reflect settled failure before backoff sleep; crashing while sleeping is spared.
+			yield* events.publish(EventList.LLMFailed, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId: main,
+				messageId: SessionMessageSchema.ID.from(draft.messageId),
+				reason: "error",
+				message: { ...draft, stopReason: "error", errorMessage: "transient" },
+			});
+			yield* crash();
 			expect(yield* restartsOf()).toBe(0);
 			expect(Option.getOrThrow(yield* threads.get(main)).attempt).toEqual(Option.some(3));
 		}),

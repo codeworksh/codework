@@ -2243,3 +2243,160 @@ describe("runner loop — tool exposure", () => {
 		}),
 	);
 });
+
+describe("runner loop — backoff crash startup accounting and snapshot shutdown", () => {
+	const provider = scriptedProvider();
+	const { contexts } = provider;
+	const gate: { run: Effect.Effect<void> } = { run: Effect.void };
+	const { live: it } = testEffect(
+		runtime({ open: provider.open, settings: settings({ baseDelayMs: 1 }), beforeSettings: gate }),
+	);
+
+	it(
+		"counts startup crashes toward restartLimit after a retry-backoff crash instead of crashlooping forever",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			gate.run = Effect.void;
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const execution = yield* RunnerExecution.Service;
+			const threads = yield* Thread.Service;
+			const inputs = yield* Inbox.make;
+			const { threadId } = yield* seedSession();
+			const sessionId = yield* sessionOf(threadId);
+
+			// Seed a thread sleeping in retry backoff: attempt=2, no open draft, run_state='running'.
+			yield* admit({ id: "msg_backoff", threadId, delivery: "steer" });
+			yield* inputs.promote(threadId, Number.MAX_SAFE_INTEGER, "postTools");
+			yield* events.publish(EventList.ExecutionStarted, {
+				timestamp: DateTime.makeUnsafe(1),
+				sessionId,
+				threadId,
+				resumed: false,
+			});
+			yield* events.publish(EventList.RetryScheduled, {
+				timestamp: DateTime.makeUnsafe(2),
+				sessionId,
+				threadId,
+				attempt: 1,
+				maxRetries: 3,
+				delayMs: 60_000,
+				message: "transient failure",
+			});
+
+			// Initial crash while asleep in retry backoff stays uncounted (`asleepOf` is true).
+			yield* control.sweep;
+			const afterBackoffCrash = Option.getOrThrow(yield* threads.get(threadId));
+			expect(afterBackoffCrash.restarts).toBe(0);
+			expect(afterBackoffCrash.attempt).toEqual(Option.some(2));
+
+			// Subsequent crashes during resume startup (`state.snapshot`, while run_state='starting')
+			// must count toward restartLimit even though attempt=2 and no draft is open.
+			for (let crash = 1; crash <= Control.RESTART_LIMIT; crash++) {
+				const enteredSnapshot = yield* Deferred.make<void>();
+				let loadCount = 0;
+				gate.run = Effect.suspend(() => {
+					loadCount += 1;
+					// 1st settings.load is execute.ts restartLimit check; 2nd is inside state.snapshot.
+					if (loadCount < 2) return Effect.void;
+					return Deferred.succeed(enteredSnapshot, undefined).pipe(Effect.andThen(Effect.never));
+				});
+
+				yield* execution.wake(threadId);
+				yield* Deferred.await(enteredSnapshot);
+				yield* execution.interrupt(threadId, "crash", { awaitSettlement: true });
+				yield* settle(threadId);
+
+				const row = Option.getOrThrow(yield* threads.get(threadId));
+				expect(row.restarts).toBe(crash);
+				expect(row.attempt).toEqual(Option.some(2));
+			}
+
+			// At restartLimit, recovery abandons the thread visibly as `crashloop` without calling the model.
+			gate.run = Effect.void;
+			yield* control.resumeUnfinished;
+			const finalRow = Option.getOrThrow(yield* threads.get(threadId));
+			expect(finalRow.runError).toMatchObject(Option.some({ _tag: "runFailed", reason: "crashloop" }));
+			expect(finalRow.restarts).toBe(0);
+			expect(finalRow.attempt).toEqual(Option.none());
+			expect(yield* threads.resumable(threadId)).toBe(false);
+			expect(contexts).toEqual([]);
+		}),
+	);
+
+	it(
+		"preserves an open carried draft on clean shutdown during state.snapshot, while a user stop settles it",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			gate.run = Effect.void;
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const execution = yield* RunnerExecution.Service;
+			const threads = yield* Thread.Service;
+			const inputs = yield* Inbox.make;
+			const { threadId } = yield* seedSession();
+			const sessionId = yield* sessionOf(threadId);
+
+			// Seed a streaming request cut off by a host crash: attempt=1 and an open draft remain on disk.
+			yield* admit({ id: "msg_snap_shutdown", threadId, delivery: "steer" });
+			yield* inputs.promote(threadId, Number.MAX_SAFE_INTEGER, "postTools");
+			yield* threads.setAttempt(threadId, 1);
+			const input: LLM.Input = {
+				resolvedModel: yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" }),
+				threadId,
+				context: { messages: [] },
+				provider: "openai",
+				model: "gpt-6-luna",
+			};
+			const draft = assistant(input, 101, { parts: [{ type: "text", text: "partial stream" }] });
+			yield* events.publish(EventList.LLMStarted, {
+				timestamp: DateTime.makeUnsafe(1),
+				sessionId,
+				threadId,
+				messageId: SessionMessageSchema.ID.from(draft.messageId),
+				message: draft,
+			});
+			yield* events.publish(EventList.ExecutionInterrupted, {
+				timestamp: DateTime.makeUnsafe(2),
+				sessionId,
+				threadId,
+				reason: "crash",
+			});
+			expect(Option.isSome(yield* threads.draft(threadId))).toBe(true);
+			expect(Option.getOrThrow(yield* threads.get(threadId)).attempt).toEqual(Option.some(1));
+
+			// Clean shutdown during state.snapshot on resume must keep the carried draft intact.
+			const enteredSnapshot = yield* Deferred.make<void>();
+			let loadCount = 0;
+			gate.run = Effect.suspend(() => {
+				loadCount += 1;
+				if (loadCount < 2) return Effect.void;
+				return Deferred.succeed(enteredSnapshot, undefined).pipe(Effect.andThen(Effect.never));
+			});
+			yield* execution.wake(threadId);
+			yield* Deferred.await(enteredSnapshot);
+			yield* execution.interrupt(threadId, "shutdown", { awaitSettlement: true });
+			yield* settle(threadId);
+
+			expect(Option.isSome(yield* threads.draft(threadId))).toBe(true);
+			expect(Option.getOrThrow(yield* threads.get(threadId)).attempt).toEqual(Option.some(1));
+
+			// An explicit user stop during state.snapshot settles the carried draft.
+			const enteredForStop = yield* Deferred.make<void>();
+			loadCount = 0;
+			gate.run = Effect.suspend(() => {
+				loadCount += 1;
+				if (loadCount < 2) return Effect.void;
+				return Deferred.succeed(enteredForStop, undefined).pipe(Effect.andThen(Effect.never));
+			});
+			yield* execution.wake(threadId);
+			yield* Deferred.await(enteredForStop);
+			expect(yield* control.interrupt(threadId, { reason: "user", awaitSettlement: true })).toBe(true);
+			yield* settle(threadId);
+
+			gate.run = Effect.void;
+			expect(Option.isNone(yield* threads.draft(threadId))).toBe(true);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+		}),
+	);
+});

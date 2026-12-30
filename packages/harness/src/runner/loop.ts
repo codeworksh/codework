@@ -16,6 +16,7 @@ import * as Inbox from "../inbox/inbox.ts";
 import * as McpSection from "../mcp/section.ts";
 import * as SkillPrompt from "../plugin/builtin/prompt/skill.ts";
 import * as PromptRender from "../plugin/prompt/render.ts";
+import { SandboxInstance } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import * as SessionMessageSchema from "../session/message/schema.ts";
 import * as SessionSchema from "../session/schema.ts";
@@ -429,7 +430,9 @@ export const layer = (options: Options = {}) =>
 					const fs = yield* SandboxIO.FileSystem;
 					const cutoff = yield* events.latestSequence(sessionId);
 					const promoted = yield* inputs.promote(threadId, cutoff, promotion, (skills) =>
-						SkillPrompt.materialize(fs, snapshot.location.directory, skills),
+						SkillPrompt.materialize(fs, snapshot.location.directory, skills, {
+							local: snapshot.location.space.env === SandboxInstance.ID.local,
+						}),
 					);
 					// The pending input this turn was started for was cancelled before promotion: with no
 					// earlier work to continue there is nothing to answer, so no provider request.
@@ -652,13 +655,19 @@ export const layer = (options: Options = {}) =>
 					});
 
 				const drain = Effect.gen(function* () {
-					const start = yield* state
-						.snapshot(input.threadId)
-						.pipe(
-							Effect.onError(() =>
-								carried !== undefined ? healDraft(input.threadId, carried.failed) : Effect.void,
-							),
-						);
+					const start = yield* state.snapshot(input.threadId).pipe(
+						Effect.onError((cause) => {
+							if (carried === undefined) return Effect.void;
+							if (!Cause.hasInterruptsOnly(cause)) return healDraft(input.threadId, carried.failed);
+							// A clean shutdown interrupts the fiber without failing the run; keep the carried draft
+							// open for the next resume and settle it here only for an explicit user stop.
+							return Effect.flatMap(threads.get(input.threadId), (row) =>
+								Option.isSome(row) && Thread.stopping(row.value)
+									? healDraft(input.threadId, carried.failed)
+									: Effect.void,
+							);
+						}),
+					);
 					if (carried !== undefined) {
 						const failure = carried.failed;
 						if (failure !== undefined) {

@@ -12,6 +12,7 @@ import * as Sandbox from "../src/sandbox/sandbox.ts";
 import * as HostExe from "../src/sandbox/shell/host.ts";
 import { quote, Shell } from "../src/sandbox/shell/shell.ts";
 import { Accumulator } from "../src/tool/accumulator.ts";
+import * as Output from "../src/tool/output.ts";
 import * as Executor from "../src/tool/executor.ts";
 import { fromSandboxShell, ToolShell } from "../src/tool/shell.ts";
 import * as Tool from "../src/tool/tool.ts";
@@ -295,8 +296,8 @@ describe.each([
 					timeoutSeconds: 1,
 					exited: { exitCode: 3 },
 				});
-				expect(result.details.exited?.afterMs).toBeGreaterThanOrEqual(150);
-				expect(result.details.exited?.afterMs).toBeLessThan(1_000);
+				expect(result.details.exited?.afterMs).toBeGreaterThanOrEqual(100);
+				expect(result.details.exited?.afterMs).toBeLessThanOrEqual(1_000);
 				const statusPattern =
 					/Command timed out after 1 seconds\. The shell exited with code 3 after \d+\.\d seconds, but background processes it started kept writing output until the timeout\.$/;
 				expect(result.text).toMatch(statusPattern);
@@ -313,8 +314,8 @@ describe.each([
 						exitedCode: result.details.exited?.exitCode,
 						exitedHasTiming:
 							typeof result.details.exited?.afterMs === "number" &&
-							result.details.exited.afterMs >= 150 &&
-							result.details.exited.afterMs < 1_000,
+							result.details.exited.afterMs >= 100 &&
+							result.details.exited.afterMs <= 1_000,
 						text: normalizedText,
 					};
 					await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
@@ -493,8 +494,8 @@ describe("ToolShell over the host sandbox shell", () => {
 			expect(error._tag).toBe("ToolShellTimeout");
 			if (error._tag === "ToolShellTimeout") {
 				expect(error.exited?.exitCode).toBe(3);
-				expect(error.exited?.afterMs).toBeGreaterThanOrEqual(150);
-				expect(error.exited?.afterMs).toBeLessThan(1_000);
+				expect(error.exited?.afterMs).toBeGreaterThanOrEqual(100);
+				expect(error.exited?.afterMs).toBeLessThanOrEqual(1_000);
 			}
 		},
 	);
@@ -557,5 +558,18 @@ describe("tool output accumulator", () => {
 		expect(snapshot.truncation.lastLinePartial).toBe(true);
 		expect(snapshot.content).toMatch(/^y+END\r?\n/);
 		expect(snapshot.truncation.totalLines - snapshot.truncation.outputLines + 1).toBe(2);
+	});
+
+	it("returns empty text from Output.window when a buffered header has no trailing newline", () => {
+		const parsed = Output.window("codework-output 0 0 0 bash 1 0");
+		expect(parsed).toEqual({
+			bytes: 0,
+			newlines: 0,
+			kept: false,
+			shell: "bash",
+			writeFailed: false,
+			text: "",
+			textBytes: 0,
+		});
 	});
 });

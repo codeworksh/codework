@@ -41,9 +41,9 @@ export const daemon = Daemon.define({
 			const refresh = ctx.io.use(({ fs }) =>
 				Effect.gen(function* () {
 					// The skill prompt plugin reports a broken skill file each turn; this read stays quiet.
-					const discovered = yield* Skill.discover(fs, ctx.space.location).pipe(
-						Effect.provideService(References.MinimumLogLevel, "Error"),
-					);
+					const discovered = yield* Skill.discover(fs, ctx.space.location, {
+						local: ctx.space.placement.kind === "local",
+					}).pipe(Effect.provideService(References.MinimumLogLevel, "Error"));
 					const skills = discovered.map((skill) => ({
 						name: skill.name,
 						description: skill.description,

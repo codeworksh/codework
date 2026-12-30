@@ -68,10 +68,14 @@ export function diffSections(
 	previous: Readonly<Record<string, string>>,
 	current: Readonly<Record<string, string>>,
 ): Record<string, string | null> | undefined {
-	const patch: Record<string, string | null> = {};
-	for (const [name, text] of Object.entries(current)) if (previous[name] !== text) patch[name] = text;
-	for (const name of Object.keys(previous)) if (!Object.hasOwn(current, name)) patch[name] = null;
-	return Object.keys(patch).length === 0 ? undefined : patch;
+	const patch = new Map<string, string | null>();
+	for (const [name, text] of Object.entries(current)) {
+		if (!Object.hasOwn(previous, name) || previous[name] !== text) patch.set(name, text);
+	}
+	for (const name of Object.keys(previous)) {
+		if (!Object.hasOwn(current, name)) patch.set(name, null);
+	}
+	return patch.size === 0 ? undefined : Object.fromEntries(patch);
 }
 
 /** The prompt after every transcript change in order: content accumulates, sections as {@link getCurrentSections}. */

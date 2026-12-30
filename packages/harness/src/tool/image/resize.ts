@@ -84,7 +84,7 @@ export const resizeInProcess = (
 				height = options.maxHeight;
 			}
 
-			const fallbackQualities = [85, 70, 55, 40].filter((quality) => quality !== options.jpegQuality);
+			const fallbackQualities = [85, 70, 55, 40].filter((quality) => quality < options.jpegQuality);
 			while (true) {
 				const resized = photon.resize(image, width, height, photon.SamplingFilter.Lanczos3);
 				try {

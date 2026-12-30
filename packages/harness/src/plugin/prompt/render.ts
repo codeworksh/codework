@@ -92,24 +92,24 @@ export const render = (input: Input): Rendered => {
 		entries: [...guidelines, ...(written.get(Section.Rules.name)?.entries ?? [])],
 	});
 
-	const sections: Record<string, string> = { tools: tag("tools", toolIndex(input.tools)) };
+	const renderedSections = new Map<string, string>([["tools", tag("tools", toolIndex(input.tools))]]);
 	const push = (name: string) => {
 		const section = written.get(name);
 		const rendered = section === undefined ? undefined : body(section);
-		if (rendered !== undefined) sections[name] = section!.tag ? tag(name, rendered) : rendered;
+		if (rendered !== undefined) renderedSections.set(name, section!.tag ? tag(name, rendered) : rendered);
 		written.delete(name);
 	};
 
 	for (const section of Section.builtins) push(section.name);
-	if (input.model !== undefined) sections.model = tag("model", renderModel(input.model));
-	sections.cwd = tag("cwd", input.directory);
+	if (input.model !== undefined) renderedSections.set("model", tag("model", renderModel(input.model)));
+	renderedSections.set("cwd", tag("cwd", input.directory));
 	// The servers are listed only while the tool that reaches them is declared.
 	if (input.mcpservers !== undefined && input.tools.some((tool) => tool.name === ToolSearch.name))
-		sections[McpSection.name] = tag(McpSection.name, input.mcpservers);
+		renderedSections.set(McpSection.name, tag(McpSection.name, input.mcpservers));
 	for (const name of Array.from(written.keys())) push(name);
 
 	// A blank foundation would leave the Responses transport without instructions, and it would
 	// promote the first system message in its stead.
 	const foundation = input.prompt.foundation?.trim() ? input.prompt.foundation : fallback;
-	return { foundation, sections };
+	return { foundation, sections: Object.fromEntries(renderedSections) };
 };
