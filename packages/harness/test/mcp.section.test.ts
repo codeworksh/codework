@@ -1,11 +1,12 @@
 import "./utils/env.ts";
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
 import * as Harness from "../src/effect/harness.ts";
 import * as Session from "../src/effect/session.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
+import { isMcpInputSchemaDeclarable } from "../src/mcp/schema.ts";
 import * as McpSection from "../src/mcp/section.ts";
 import { defaultPromptPlugin } from "../src/plugin/builtin/prompt/default.ts";
 import type * as LLM from "../src/runner/llm.ts";
@@ -116,4 +117,107 @@ it("mcp: section summary skips heading lines ending in a colon when a line follo
 			"- mcp__solo (toolsearch): Only a heading:",
 		].join("\n"),
 	);
+});
+
+it("mcp: section truncation does not split UTF-16 surrogate pairs", () => {
+	// 248 BMP chars + 1 emoji (2 UTF-16 code units = 250 total) + trailing text forces truncation at 249 code units,
+	// right between the high and low surrogate of the emoji unless truncation is surrogate-safe.
+	const description = `${"a".repeat(248)}🚀tail`;
+	const rendered = McpSection.render([{ name: "emoji", description, instructions: undefined }]) ?? "";
+	expect(rendered).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+	expect(rendered).toContain(`${"a".repeat(248)}…`);
+});
+
+it("mcp: isMcpInputSchemaDeclarable handles $defs/definitions/patternProperties/dependentSchemas maps without false positives or false negatives", () => {
+	expect(
+		isMcpInputSchemaDeclarable({
+			type: "object",
+			$defs: {
+				properties: { $ref: "#/$defs/Inner" },
+				Inner: { type: "object", properties: { ok: { type: "string" } } },
+			},
+			definitions: {
+				properties: { type: "object", $comment: "definition named properties" },
+			},
+			patternProperties: {
+				properties: { $ref: "#/$defs/Inner" },
+			},
+			dependentSchemas: {
+				properties: { $comment: "dependent schema named properties" },
+			},
+		}),
+	).toBe(true);
+
+	for (const defName of ["default", "const", "enum", "examples"]) {
+		expect(
+			isMcpInputSchemaDeclarable({
+				type: "object",
+				$defs: {
+					[defName]: {
+						type: "object",
+						properties: { $vectorSearch: { type: "string" } },
+					},
+				},
+			}),
+		).toBe(false);
+	}
+});
+
+it("mcp: warns independently when deferred and codemode unreachable exposures appear on different turns", async () => {
+	await using dir = await tmpdir();
+	const home = join(dir.path, "home");
+	const work = join(dir.path, "work");
+	await fs.mkdir(work, { recursive: true });
+	await write(join(home, "mcp.json"), {
+		mcpServers: {
+			atlas: stdio({ exposure: "deferred" }),
+		},
+	});
+
+	const warnings: string[] = [];
+	const collector = Logger.make(({ logLevel, message }) => {
+		if (logLevel === "Warn") warnings.push(String(message));
+	});
+	const model = scripted();
+
+	await Effect.gen(function* () {
+		const session = yield* Session.create({ directory: work, model: { provider: "openai", id: "gpt-5.6-luna" } });
+		const main = session.main;
+		// Turn 1: deferred server without toolsearch -> warns for deferred.
+		model.turn(main.id);
+		yield* main.run("turn one");
+		yield* main.wait();
+
+		// Turn 2: add a codemode server -> must warn for codemode without re-warning deferred.
+		yield* Effect.promise(() =>
+			write(join(home, "mcp.json"), {
+				mcpServers: {
+					atlas: stdio({ exposure: "deferred" }),
+					forge: stdio({ exposure: "codemode" }),
+				},
+			}),
+		);
+		model.turn(main.id);
+		yield* main.run("turn two");
+		yield* main.wait();
+	}).pipe(
+		Effect.provide(
+			Harness.layer({
+				home,
+				hostCwd: dir.path,
+				database: ":memory:",
+				plugins: [defaultPromptPlugin],
+				llm: model.open,
+			}),
+		),
+		Effect.scoped,
+		Effect.provide(Logger.layer([collector])),
+		Effect.runPromise,
+	);
+
+	const unreachable = warnings.filter((line) => line.includes("are only reachable from"));
+	expect(unreachable).toEqual([
+		"MCP deferred tools are only reachable from the toolsearch tool, which is not active; they cannot be called.",
+		"MCP codemode tools are only reachable from the codemode tool, which is not active; they cannot be called.",
+	]);
 });

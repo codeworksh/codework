@@ -52,13 +52,15 @@ export const layer = (options: { readonly home?: string | undefined } = {}) =>
 			const codex = new OpenAICodexOAuthClient({ storage: new JsonOpenAICodexAuthStorage(file) });
 			const copilot = new GitHubCopilotOAuthClient({ storage: new JsonGitHubCopilotAuthStorage(file) });
 			yield* Effect.addFinalizer(() => Effect.promise(() => codex.dispose()));
-			const attempt = <A>(run: () => Promise<A>) =>
+			const attempt = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 				Effect.tryPromise({
 					try: run,
 					catch: (cause) => new Contract.OAuthError({ message: message(cause) }),
 				});
-			const optional = <A>(run: () => Promise<A | undefined>, info: (value: A) => Contract.OAuthInfo) =>
-				attempt(run).pipe(Effect.map((value) => (value === undefined ? null : info(value))));
+			const optional = <A>(
+				run: (signal: AbortSignal) => Promise<A | undefined>,
+				info: (value: A) => Contract.OAuthInfo,
+			) => attempt(run).pipe(Effect.map((value) => (value === undefined ? null : info(value))));
 
 			return Service.of({
 				// The `provider` tag is routing, not a credential: it never reaches disk.
@@ -89,7 +91,7 @@ export const layer = (options: { readonly home?: string | undefined } = {}) =>
 				// GitHub OAuth tokens never expire, so a Copilot "refresh" is a read.
 				refresh: (provider) =>
 					provider === "openai-codex"
-						? optional(() => codex.getCredentials(), codexInfo)
+						? optional((signal) => codex.getCredentials({ signal }), codexInfo)
 						: optional(() => copilot.getCredentials(), copilotInfo),
 				logout: (provider) => attempt(() => (provider === "openai-codex" ? codex.logout() : copilot.logout())),
 			});

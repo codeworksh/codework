@@ -6,6 +6,7 @@
  */
 
 import * as ToolSearch from "../tool/search.ts";
+import { sliceHead } from "../tool/truncate.ts";
 import { namespace } from "./config.ts";
 
 export const name = "mcpservers";
@@ -26,7 +27,7 @@ export interface Listing {
 }
 
 const truncate = (text: string, max: number) =>
-	text.length <= max ? text : max <= 1 ? "" : `${text.slice(0, max - 1).trimEnd()}…`;
+	text.length <= max ? text : max <= 1 ? "" : `${sliceHead(text, max - 1).trimEnd()}…`;
 
 /**
  * First meaningful line of the configured description, or of the server instructions once connected.

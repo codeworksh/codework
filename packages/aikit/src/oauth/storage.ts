@@ -252,21 +252,25 @@ export class JsonAuthStorage<T> {
 	}
 
 	async set(credentials: T, options?: AuthStorageOperationOptions): Promise<void> {
-		await this.withFileLock(async (filePath) => {
+		await this.withFileLock(async (filePath, throwIfCompromised) => {
 			const current = await this.readFile(filePath);
+			throwIfCompromised();
 			const next = isObject(current) && !this.isCredentials(current) ? current : {};
 			next[this.providerId] = credentials;
 			await this.writeFile(next, filePath);
+			throwIfCompromised();
 		}, options);
 	}
 
 	async clear(options?: AuthStorageOperationOptions): Promise<void> {
-		await this.withFileLock(async (filePath) => {
+		await this.withFileLock(async (filePath, throwIfCompromised) => {
 			const current = await this.readFile(filePath);
 			if (!current) return;
 
+			throwIfCompromised();
 			if (this.isCredentials(current)) {
 				await this.writeFile({}, filePath);
+				throwIfCompromised();
 				return;
 			}
 
@@ -274,6 +278,7 @@ export class JsonAuthStorage<T> {
 			const providers = current.providers;
 			if (isObject(providers)) delete providers[this.providerId];
 			await this.writeFile(current, filePath);
+			throwIfCompromised();
 		}, options);
 	}
 
@@ -401,9 +406,14 @@ export class JsonAuthStorage<T> {
 		const path = await import("node:path");
 		await fs.mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
 		const tempPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
-		await fs.writeFile(tempPath, `${JSON.stringify(value, null, "\t")}\n`, { encoding: "utf8", mode: 0o600 });
-		await fs.chmod(tempPath, 0o600);
-		await fs.rename(tempPath, filePath);
+		try {
+			await fs.writeFile(tempPath, `${JSON.stringify(value, null, "\t")}\n`, { encoding: "utf8", mode: 0o600 });
+			await fs.chmod(tempPath, 0o600);
+			await fs.rename(tempPath, filePath);
+		} catch (error) {
+			await fs.unlink(tempPath).catch(() => undefined);
+			throw error;
+		}
 	}
 }
 

@@ -1,7 +1,11 @@
 import "./utils/env.ts";
 
 import { createAssistantMessageEventStream, Message } from "@codeworksh/aikit";
-import { Effect, Layer, Schema } from "effect";
+import type { BrokerInterface } from "@codeworksh/plugin/connector";
+import { Effect, Layer, Redacted, Schema } from "effect";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect } from "vite-plus/test";
 import * as Database from "../src/db/db.ts";
 import * as Event from "../src/event/event.ts";
@@ -173,6 +177,110 @@ describe("runner LLM", () => {
 			expect(
 				Attribution.withAttribution(openai, "https://openrouter.ai/api/v1").headers?.["X-OpenRouter-Title"],
 			).toBe("CodeWork");
+		}),
+	);
+
+	it(
+		"openWith forwards AbortSignal when waiting on a contended OAuth credential lock",
+		Effect.gen(function* () {
+			const { threadId } = yield* setup;
+			const dir = mkdtempSync(join(tmpdir(), "codework-llm-abort-"));
+			const authFile = join(dir, "auth.json");
+			writeFileSync(
+				authFile,
+				JSON.stringify({
+					"openai-codex": {
+						access: "expired-access",
+						refresh: "refresh-token",
+						expires: Date.now() - 60_000,
+						accountId: "acct_llm_lock",
+					},
+				}),
+			);
+			const lockDir = `${realpathSync(authFile)}.lock`;
+			mkdirSync(lockDir);
+
+			try {
+				const { api: _api, ...baseResolved } = yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" });
+				const codexModel = {
+					...baseResolved,
+					protocol: "openai-codex" as const,
+					baseUrl: "https://chatgpt.com/backend-api",
+					provider: { ...baseResolved.provider, id: "openai-codex" },
+				};
+				const controller = new AbortController();
+				const started = Date.now();
+				setTimeout(() => controller.abort(new Error("llm signal aborted")), 30);
+				const error = yield* LLM.openWith({ authFile })(
+					{
+						threadId,
+						context,
+						provider: "openai-codex",
+						model: codexModel.id,
+						resolvedModel: codexModel,
+					},
+					controller.signal,
+				).pipe(Effect.flip);
+				expect(error._tag).toBe("Runner.ProviderError");
+				expect(Date.now() - started).toBeLessThan(2_000);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		}),
+	);
+
+	it(
+		"openWith preserves configured.factoryOptions.baseURL over resolved.baseURL when configured.baseURL is undefined",
+		Effect.gen(function* () {
+			const { threadId } = yield* setup;
+			const { api: _api, ...baseResolved } = yield* LLM.resolve({ provider: "openai", model: "gpt-6-luna" });
+			const seenUrls: string[] = [];
+			const mockFetch: typeof globalThis.fetch = async (input) => {
+				seenUrls.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+				return new Response("stop", { status: 400 });
+			};
+			const broker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: () =>
+					Effect.succeed({
+						connectionId: "conn_1",
+						uid: "openai/default",
+						token: Redacted.make("broker-token"),
+						baseUrl: "https://api.openai.com/v1/broker-default",
+						sourceLabel: "OAuth",
+					}),
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () => Effect.succeed([]),
+			};
+			const customModel = {
+				...baseResolved,
+				baseUrl: "https://api.openai.com/v1",
+			};
+			const controller = new AbortController();
+			const stream = yield* LLM.openWith({ broker })(
+				{
+					threadId,
+					context,
+					provider: "openai",
+					model: customModel.id,
+					resolvedModel: customModel,
+					options: {
+						factoryOptions: {
+							baseURL: "https://api.openai.com/v1/factory-override",
+							fetch: mockFetch,
+						},
+					},
+				},
+				controller.signal,
+			);
+			yield* Effect.promise(async () => {
+				for await (const _event of stream) {
+					// Drain terminal error event so fetch executes.
+				}
+			});
+			expect(seenUrls.length).toBeGreaterThan(0);
+			expect(seenUrls[0]).toContain("https://api.openai.com/v1/factory-override");
+			expect(seenUrls[0]).not.toContain("/broker-default");
 		}),
 	);
 });

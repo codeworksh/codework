@@ -250,8 +250,8 @@ interface Thread {
 	readonly names: ReturnType<typeof McpTool.names>;
 	readonly lock: Semaphore.Semaphore;
 	readonly reported: Set<string>;
-	/** Whether the thread was told its `deferred` or `codemode` tools cannot be reached. */
-	warnedUnreachable: boolean;
+	/** Unreachable exposure kinds (`deferred`, `codemode`) already warned about in this thread. */
+	readonly warnedUnreachable: Set<"deferred" | "codemode">;
 	/** Server tools (`<server>\0<tool>`) already reported as undeclarable in this thread. */
 	readonly warnedUndeclarable: Set<string>;
 	/** Running drains of this thread. */
@@ -918,7 +918,7 @@ export const layer = (options: {
 						names: McpTool.names(),
 						lock: Semaphore.makeUnsafe(1),
 						reported: new Set(),
-						warnedUnreachable: false,
+						warnedUnreachable: new Set(),
 						warnedUndeclarable: new Set(),
 					};
 					threads.set(threadId, thread);
@@ -1014,18 +1014,22 @@ export const layer = (options: {
 
 			const warnUnreachable = (thread: Thread, declared: ReadonlyArray<string>) =>
 				Effect.suspend(() => {
-					if (thread.warnedUnreachable) return Effect.void;
-					const missing: Array<{ readonly exposure: string; readonly tool: string }> = [];
-					if (deferring(thread).length > 0 && !declared.includes(ToolSearch.name))
+					const missing: Array<{ readonly exposure: "deferred" | "codemode"; readonly tool: string }> = [];
+					if (
+						!thread.warnedUnreachable.has("deferred") &&
+						deferring(thread).length > 0 &&
+						!declared.includes(ToolSearch.name)
+					)
 						missing.push({ exposure: "deferred", tool: ToolSearch.name });
 					if (
+						!thread.warnedUnreachable.has("codemode") &&
 						[...thread.servers.values()].some(
 							(entry) => entry.server !== undefined && hasTools(entry.config, "codemode"),
 						)
 					)
 						missing.push({ exposure: "codemode", tool: "codemode" });
 					if (missing.length === 0) return Effect.void;
-					thread.warnedUnreachable = true;
+					for (const one of missing) thread.warnedUnreachable.add(one.exposure);
 					const message =
 						missing.length === 1
 							? `MCP ${missing[0]!.exposure} tools are only reachable from the ${missing[0]!.tool} tool, which is not active; they cannot be called.`
@@ -1262,7 +1266,7 @@ export const layer = (options: {
 								thread.leases === 0 &&
 								thread.servers.size === 0 &&
 								thread.reported.size === 0 &&
-								!thread.warnedUnreachable &&
+								thread.warnedUnreachable.size === 0 &&
 								thread.warnedUndeclarable.size === 0 &&
 								threads.get(thread.id) === thread
 							)

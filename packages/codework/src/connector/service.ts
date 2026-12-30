@@ -32,7 +32,7 @@ import {
 	hostMatches,
 } from "@codeworksh/schema/connector";
 import { Connector, Global } from "@codeworksh/harness/effect";
-import { Clock, Context, Effect, Layer, Redacted, Semaphore } from "effect";
+import { Clock, Context, Deferred, Effect, Exit, Layer, Redacted, Semaphore } from "effect";
 import {
 	type CatalogFilter,
 	fetchCatalog,
@@ -481,7 +481,33 @@ const make = (options: LayerOptions = {}) =>
 			let cachedCatalog = loadLocalCatalog(home);
 			const pendingOAuth = new PendingOAuthStore();
 			const refreshLocks = new Map<string, Semaphore.Semaphore>();
+			const pendingVaultRefreshes = new Set<Deferred.Deferred<void>>();
+			let disposed = false;
 			const getEnv = () => options.env ?? process.env;
+
+			const trackVaultRefresh = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+				Effect.suspend(() => {
+					const done = Deferred.makeUnsafe<void>();
+					pendingVaultRefreshes.add(done);
+					return effect.pipe(
+						Effect.ensuring(
+							Effect.sync(() => {
+								pendingVaultRefreshes.delete(done);
+								Deferred.doneUnsafe(done, Exit.void);
+							}),
+						),
+					);
+				});
+
+			const disposeVault = Effect.gen(function* () {
+				disposed = true;
+				while (pendingVaultRefreshes.size > 0) {
+					yield* Effect.forEach([...pendingVaultRefreshes], Deferred.await, {
+						concurrency: "unbounded",
+						discard: true,
+					});
+				}
+			});
 
 			const semaphoreFor = (key: string): Semaphore.Semaphore => {
 				let lock = refreshLocks.get(key);
@@ -606,54 +632,83 @@ const make = (options: LayerOptions = {}) =>
 							if (!needsRefresh(latest.secret, yield* Clock.currentTimeMillis)) {
 								return latest.secret;
 							}
-							// Once the refresh request starts, do not drop a rotated refresh token on fiber cancel.
-							return yield* Effect.uninterruptible(
-								Effect.tryPromise({
-									try: () => refreshOAuthSecret(spec, latest.secret as StoredOAuthSecret, options.fetch),
-									catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
-								}).pipe(
-									Effect.tap((refreshed) =>
-										Clock.currentTimeMillis.pipe(
-											Effect.map((now) => {
-												db.withImmediateTx(() => {
-													db.upsertCredential({
-														connectionId: row.id,
-														subjectType: subject.type,
-														subjectId: subject.id,
-														secret: refreshed,
-														status: "active",
-														...(refreshed.expiresAt !== undefined
-															? { expiresAt: refreshed.expiresAt }
-															: {}),
-														now,
+							const attemptedSecret = latest.secret;
+							if (disposed) {
+								return yield* new AuthRequiredError({
+									connectionId: row.id,
+									uid: row.uid,
+									connectorId: row.connectorId,
+									reason: "expired",
+									message: `Connector service is shutting down before refreshing "${row.uid}"`,
+								});
+							}
+							// Once the refresh request starts, do not drop a rotated refresh token on fiber cancel or shutdown.
+							return yield* trackVaultRefresh(
+								Effect.uninterruptible(
+									Effect.tryPromise({
+										try: () => refreshOAuthSecret(spec, attemptedSecret, options.fetch),
+										catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
+									}).pipe(
+										Effect.tap((refreshed) =>
+											Clock.currentTimeMillis.pipe(
+												Effect.map((now) => {
+													db.withImmediateTx(() => {
+														db.upsertCredential({
+															connectionId: row.id,
+															subjectType: subject.type,
+															subjectId: subject.id,
+															secret: refreshed,
+															status: "active",
+															...(refreshed.expiresAt !== undefined
+																? { expiresAt: refreshed.expiresAt }
+																: {}),
+															now,
+														});
 													});
-												});
-											}),
-										),
-									),
-									Effect.catch((message) =>
-										Clock.currentTimeMillis.pipe(
-											Effect.flatMap((now) =>
-												Effect.sync(() => {
-													db.markCredentialStatus(
-														row.id,
-														subject.type,
-														subject.id,
-														"expired",
-														message,
-														now,
-													);
 												}),
 											),
-											Effect.flatMap(() =>
-												Effect.fail(
-													new AuthRequiredError({
-														connectionId: row.id,
-														uid: row.uid,
-														connectorId: row.connectorId,
-														reason: "expired",
-														message: `OAuth refresh failed for "${row.uid}": ${message}`,
-													}),
+										),
+										Effect.catch((message) =>
+											Clock.currentTimeMillis.pipe(
+												Effect.flatMap((now) =>
+													Effect.sync(() =>
+														db.withImmediateTx((): StoredOAuthSecret | undefined => {
+															const current = db.getCredential(row.id, subject.type, subject.id);
+															if (current === undefined || current.secret.type !== "oauth") {
+																return undefined;
+															}
+															if (
+																current.secret.accessToken !== attemptedSecret.accessToken ||
+																current.secret.refreshToken !== attemptedSecret.refreshToken
+															) {
+																return current.status === "active" && !needsRefresh(current.secret, now)
+																	? current.secret
+																	: undefined;
+															}
+															db.markCredentialStatus(
+																row.id,
+																subject.type,
+																subject.id,
+																"expired",
+																message,
+																now,
+															);
+															return undefined;
+														}),
+													),
+												),
+												Effect.flatMap((recovered) =>
+													recovered !== undefined
+														? Effect.succeed(recovered)
+														: Effect.fail(
+																new AuthRequiredError({
+																	connectionId: row.id,
+																	uid: row.uid,
+																	connectorId: row.connectorId,
+																	reason: "expired",
+																	message: `OAuth refresh failed for "${row.uid}": ${message}`,
+																}),
+															),
 												),
 											),
 										),
@@ -1525,10 +1580,11 @@ const make = (options: LayerOptions = {}) =>
 					}),
 			};
 
-			return { db, cli, service };
+			return { db, cli, disposeVault, service };
 		}),
-		({ db, cli }) =>
-			cli.dispose.pipe(
+		({ db, cli, disposeVault }) =>
+			disposeVault.pipe(
+				Effect.andThen(cli.dispose),
 				Effect.andThen(Effect.promise(() => settlePendingOAuthRefreshes())),
 				Effect.ensuring(Effect.sync(() => db.close())),
 			),

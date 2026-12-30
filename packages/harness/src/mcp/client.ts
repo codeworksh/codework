@@ -495,7 +495,12 @@ export const connect = Effect.fn("McpClient.connect")(function* (input: ConnectI
 						},
 						...(input.authProvider.onUnauthorized === undefined
 							? {}
-							: { onUnauthorized: (ctx) => input.authProvider!.onUnauthorized!(ctx) }),
+							: {
+									onUnauthorized: (ctx) => {
+										if (terminating) return Promise.resolve();
+										return input.authProvider!.onUnauthorized!(ctx);
+									},
+								}),
 					};
 		const boundedFetch: FetchLike =
 			// oxlint-disable-next-line effecttsgo/async-function -- SDK StreamableHTTPClientTransport takes a FetchLike callback.

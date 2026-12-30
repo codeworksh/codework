@@ -109,9 +109,12 @@ export const listen = Effect.fn("McpCallback.listen")(function* (settings: Setti
 			rawHost !== undefined && allowedHosts.has(rawHost.toLowerCase()) ? rawHost.toLowerCase() : defaultHostHeader;
 		const rawUrl = request.url ?? "/";
 		const base = `http://${effectiveHost}`;
-		// Any local process can send a request target `URL` refuses; it must not throw out of the handler.
-		if (!URL.canParse(rawUrl, base)) return reply(response, 400, oauthErrorHtml("Bad request."));
+		// Any local process can send a request target `URL` refuses or an absolute/scheme-relative URL
+		// that ignores `base`; reject both without throwing or touching pending state.
+		if (!rawUrl.startsWith("/") || rawUrl.startsWith("//") || !URL.canParse(rawUrl, base))
+			return reply(response, 400, oauthErrorHtml("Bad request."));
 		const url = new URL(rawUrl, base);
+		if (url.origin !== base) return reply(response, 400, oauthErrorHtml("Bad request."));
 		if (!allowedPaths.has(url.pathname)) return reply(response, 404, oauthErrorHtml("Not found."));
 		const state = url.searchParams.get("state");
 		const waiting = state === null ? undefined : pending.get(state);

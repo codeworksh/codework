@@ -819,6 +819,70 @@ describe("strict tools over Claude's limits", () => {
 		expect(await runOnce()).toEqual({ strict: [false], diagnostics: undefined });
 	});
 
+	it("resets output.usage before retrying non-strict after schema_enforcement_failed", async () => {
+		const claude56 = makeModel({ id: "claude-sonnet-5-6", npm: "@ai-sdk/anthropic" });
+		const singleToolContext: Message.Context = {
+			messages: [makeUserMessage("hi")],
+			tools: [
+				{
+					name: "prefer_tool",
+					description: "Preferred strict tool",
+					parameters: Type.Object({ value: Type.String() }),
+					constrainedSampling: { type: "json_schema", strict: "prefer" },
+				},
+			],
+		};
+		const session = `schema-enforcement-usage-reset-${crypto.randomUUID()}`;
+		const schemaFailedEvents = [
+			{
+				type: "message_start",
+				message: {
+					id: "msg_failed_usage",
+					model: "claude-sonnet-5-6",
+					role: "assistant",
+					content: [],
+					usage: { input_tokens: 42 },
+				},
+			},
+			{
+				type: "message_delta",
+				delta: { stop_reason: "schema_enforcement_failed", stop_sequence: null },
+				usage: { output_tokens: 5 },
+			},
+			{ type: "message_stop" },
+		];
+		const failed = fakeAnthropic(schemaFailedEvents);
+		let attempt = 0;
+		const fetch: typeof globalThis.fetch = (input, init) => {
+			attempt += 1;
+			if (attempt === 1) return failed.fetch(input, init);
+			return Promise.resolve(
+				new Response(JSON.stringify({ type: "error", error: { type: "api_error", message: "boom" } }), {
+					status: 500,
+					headers: { "content-type": "application/json" },
+				}),
+			);
+		};
+
+		const message = await stream(claude56, singleToolContext, {
+			apiKey: "test-key",
+			maxRetries: 0,
+			factoryOptions: { fetch },
+			sessionId: session,
+		}).result();
+
+		expect(attempt).toBe(2);
+		expect(message.stopReason).toBe("error");
+		expect(message.usage).toEqual({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		});
+	});
+
 	it("returns a retryable error and latches when schema_enforcement_failed happens after content streamed", async () => {
 		const claude56 = makeModel({ id: "claude-opus-5-6", npm: "@ai-sdk/anthropic" });
 		const singleToolContext: Message.Context = {

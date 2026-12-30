@@ -517,7 +517,21 @@ async function startLocalOAuthServer(
 
 	const server = http.createServer((req, res) => {
 		try {
-			const url = new URL(req.url || "", "http://localhost");
+			const rawUrl = req.url ?? "/";
+			const base = "http://localhost";
+			if (!rawUrl.startsWith("/") || rawUrl.startsWith("//") || !URL.canParse(rawUrl, base)) {
+				res.statusCode = 400;
+				res.setHeader("Content-Type", "text/html; charset=utf-8");
+				res.end(oauthErrorHtml("Bad request."));
+				return;
+			}
+			const url = new URL(rawUrl, base);
+			if (url.origin !== base) {
+				res.statusCode = 400;
+				res.setHeader("Content-Type", "text/html; charset=utf-8");
+				res.end(oauthErrorHtml("Bad request."));
+				return;
+			}
 			if (url.pathname !== callback.pathname) {
 				res.statusCode = 404;
 				res.setHeader("Content-Type", "text/html; charset=utf-8");
