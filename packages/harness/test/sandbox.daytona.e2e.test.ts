@@ -269,4 +269,33 @@ suite("Sandbox.EnvDaytona (fresh sandbox)", () => {
 		},
 		PROVISION_TIMEOUT,
 	);
+
+	it(
+		"closes a live interactive PTY scope cleanly without sending exit 0",
+		async () => {
+			const result = await run(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const shell = yield* Shell;
+						if (shell.pty === undefined) throw new Error("Daytona Shell should support PTY");
+						const pty = yield* shell.pty.open({ cols: 80, rows: 24, cwd: SANDBOX_CWD });
+						yield* pty.write(new TextEncoder().encode("printf 'pty-live-close-ok\\n'\n"));
+						const decoder = new TextDecoder();
+						let seen = "";
+						yield* pty.output.pipe(
+							Stream.takeUntil((bytes) => {
+								seen += decoder.decode(bytes, { stream: true });
+								return seen.includes("pty-live-close-ok");
+							}),
+							Stream.runDrain,
+						);
+						return seen;
+					}),
+				),
+			);
+
+			expect(result).toContain("pty-live-close-ok");
+		},
+		PROVISION_TIMEOUT,
+	);
 });

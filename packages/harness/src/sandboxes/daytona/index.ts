@@ -65,6 +65,7 @@ export type RuntimeConfig = typeof RuntimeConfig.Type;
 
 const name = SandboxDriver.Name.make("daytona");
 type DaytonaSdk = typeof import("@daytona/sdk");
+type DaytonaV2Sdk = typeof import("@daytona/sdk/v2");
 type DaytonaClient = import("@daytona/sdk").Daytona;
 type RemoteSandbox = import("@daytona/sdk/v2").Sandbox;
 type Resources = import("@daytona/sdk/v2").Resources;
@@ -107,16 +108,22 @@ export const make = (
 		return cached.v2;
 	};
 
+	const isNotFound = (cause: unknown, v2?: DaytonaV2Sdk) =>
+		v2 !== undefined &&
+		(cause instanceof v2.NotFoundError ||
+			cause instanceof v2.GoneError ||
+			(cause instanceof v2.SandboxTerminalStateError && cause.state === "destroyed"));
+
 	const attempt = <A>(
 		operation: string,
 		run: (sdk: DaytonaSdk) => Promise<A>,
 	): Effect.Effect<A, SandboxProvider.SandboxProviderError> =>
 		Effect.suspend(() => {
-			let sdk: DaytonaSdk | undefined;
+			let v2: DaytonaV2Sdk | undefined;
 			return Effect.tryPromise({
 				try: () =>
-					import("@daytona/sdk").then((loaded) => {
-						sdk = loaded;
+					Promise.all([import("@daytona/sdk"), import("@daytona/sdk/v2")]).then(([loaded, loadedV2]) => {
+						v2 = loadedV2;
 						return run(loaded);
 					}),
 				catch: (cause) =>
@@ -125,7 +132,7 @@ export const make = (
 						operation,
 						cause,
 						redact,
-						notFound: sdk !== undefined && cause instanceof sdk.DaytonaNotFoundError,
+						notFound: isNotFound(cause, v2),
 					}),
 			});
 		});
@@ -141,12 +148,34 @@ export const make = (
 		metadata: sandbox.region === undefined ? {} : { region: sandbox.region },
 	});
 
-	const wake = (sandbox: RemoteSandbox, operation: string) =>
-		sandbox.state === "paused"
+	const wake = (sandbox: RemoteSandbox, operation: string) => {
+		if (sandbox.state === "destroyed") {
+			return Effect.fail(
+				SandboxProvider.providerError({
+					driver: name,
+					operation,
+					cause: new Error(`Daytona sandbox ${sandbox.id} is destroyed`),
+					redact,
+					notFound: true,
+				}),
+			);
+		}
+		if (sandbox.state === "error" || sandbox.state === "destroying") {
+			return Effect.fail(
+				SandboxProvider.providerError({
+					driver: name,
+					operation,
+					cause: new Error(`Daytona sandbox ${sandbox.id} is ${sandbox.state}`),
+					redact,
+				}),
+			);
+		}
+		return sandbox.state === "paused"
 			? attempt(operation, () => sandbox.resume()).pipe(Effect.as(sandbox))
 			: sandbox.state === "stopped"
 				? attempt(operation, () => sandbox.start()).pipe(Effect.as(sandbox))
 				: Effect.succeed(sandbox);
+	};
 
 	const runtime = (
 		defaultCwd: string,
@@ -290,7 +319,7 @@ export const make = (
 					Option.getOrElse(input.providerResourceId, () => input.id),
 					"destroy",
 				),
-				(sandbox) => attempt("destroy", () => sandbox.delete()),
+				(sandbox) => (sandbox.state === "destroyed" ? Effect.void : attempt("destroy", () => sandbox.delete())),
 			),
 	});
 };
