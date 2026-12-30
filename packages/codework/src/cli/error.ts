@@ -38,6 +38,7 @@ const isProviderError = Schema.is(Runner.ProviderError);
 const isModelCatalogError = Schema.is(Runner.ModelCatalogError);
 const isModelCatalogRefreshError = Schema.is(ModelCatalog.RefreshError);
 const isModelNotFoundError = Schema.is(Runner.ModelNotFoundError);
+const isUnsupportedCapabilityError = Schema.is(Runner.UnsupportedCapabilityError);
 const isNoModelError = Schema.is(Runner.NoModelError);
 const isLLMStreamError = Schema.is(Runner.LLMStreamError);
 const isSandboxProviderError = Schema.is(SandboxProvider.SandboxProviderError);
@@ -357,6 +358,14 @@ export const renderError = (error: unknown): string => {
 			[
 				`error[model-not-found-error]: ${error.message}`,
 				"hint: check the provider/model IDs in models.gen.json or regenerate the catalog",
+			].join("\n") + "\n"
+		);
+	}
+	if (isUnsupportedCapabilityError(error)) {
+		return (
+			[
+				`error[unsupported-capability-error]: ${error.message}`,
+				`hint: run \`codework models --capability ${error.required}\` to list compatible models`,
 			].join("\n") + "\n"
 		);
 	}

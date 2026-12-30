@@ -139,9 +139,20 @@ describe("generateModels", () => {
 			expect(catalog.google?.["gemini-2.5-pro"]).toBeUndefined();
 			expect(catalog["google-vertex"]?.["gemini-2.5-pro"]).toBeUndefined();
 			expect(catalog.google?.["gemini-3.8-flash"]).toBeDefined();
-			// So are models.dev's models that are not chat models.
-			expect(catalog.google?.["gemini-3.1-flash-image"]).toBeUndefined();
-			expect(catalog["google-vertex"]?.["gemini-3.1-flash-image"]).toBeUndefined();
+			// Image models are now emitted with `capabilities.image` and top-level `api.method: "imageModel"`.
+			expect(catalog.google?.["gemini-3.1-flash-image"]).toMatchObject({
+				api: { method: "imageModel" },
+				capabilities: {
+					image: {
+						supportsAspectRatio: true,
+						supportsSize: true,
+						sizeFormat: "resolution",
+						supportsCount: true,
+						supportsSeed: true,
+					},
+				},
+			});
+			expect(catalog["google-vertex"]?.["gemini-3.1-flash-image"]?.capabilities?.image).toBeDefined();
 			// Vertex builds its URL from the GOOGLE_VERTEX_* settings.
 			expect(catalog["google-vertex"]?.["gemini-3.8-flash"]?.baseUrl).toBe("");
 
@@ -657,5 +668,131 @@ describe("Google catalog flags and rolling aliases", () => {
 			},
 		});
 		expect(catalog.google?.["gemini-flash-latest"]?.compat).toEqual(GEMINI_2_5_FLAGS);
+	});
+});
+
+describe("multimodal capabilities in modelgen and OpenRouter", () => {
+	it("merges dual chat+image OpenRouter entries and isolates pure image/decision top-level api.method", () => {
+		const catalog = buildCatalog({
+			modelsDev: {
+				google: modelsDevProvider("google", [
+					modelsDevModel("gemini-nano-banana-3", {
+						type: "image",
+						sdk: "@ai-sdk/google",
+						baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+						input: ["text", "image/png"],
+						cost: { input: 1.5, output: 7.5 },
+					}),
+				]),
+				openai: openAIProvider([
+					modelsDevModel("gpt-image-2.5-sunburst", {
+						type: "image",
+						sdk: "@ai-sdk/openai",
+						baseUrl: "https://api.openai.com/v1",
+						input: ["text", "image/png"],
+						cost: { input: 5, output: 0 },
+					}),
+				]),
+			},
+			openRouter: {
+				data: [
+					{
+						id: "google/gemini-nano-banana-3",
+						name: "Google: Gemini Nano Banana 3",
+						supported_parameters: ["tools", "reasoning"],
+						architecture: { input_modalities: ["text", "image"], output_modalities: ["text", "image"] },
+						pricing: { prompt: "0.0000015", completion: "0.0000075" },
+						top_provider: { context_length: 131072, max_completion_tokens: 65536 },
+					},
+				],
+			},
+			openRouterImages: {
+				data: [
+					{
+						id: "google/gemini-nano-banana-3",
+						name: "Google: Gemini Nano Banana 3",
+						endpoints: ["/api/v1/chat/completions", "/api/v1/images"],
+						architecture: { input_modalities: ["text", "image"], output_modalities: ["image", "text"] },
+						pricing: { prompt: "0.0000015", completion: "0.0000075", image_output: "0.00003" },
+					},
+					{
+						id: "acme/chat-only-image",
+						name: "Acme Chat Image",
+						endpoints: ["/api/v1/chat/completions"],
+						architecture: { input_modalities: ["text"], output_modalities: ["image", "text"] },
+						pricing: { prompt: "0.000001", completion: "0.000002", image_output: "0.00004" },
+					},
+				],
+			},
+			openRouterDecisions: {
+				data: [
+					{
+						id: "typesafe/jev-1.16",
+						name: "TypeSafe: Jev 1.16",
+						endpoints: ["/api/v1/decisions"],
+						architecture: { input_modalities: ["text", "image"], output_modalities: ["decisions"] },
+						pricing: { prompt: "0.000000021", completion: "0" },
+						context_length: 262144,
+					},
+				],
+			},
+		});
+
+		const dual = catalog.openrouter?.["google/gemini-nano-banana-3"];
+		expect(dual).toBeDefined();
+		expect(Model.isChatModel(dual!)).toBe(true);
+		expect(Model.isImageModel(dual!)).toBe(true);
+		// Dual chat+image keeps chat method at top level so older clients still see it as chat.
+		expect(dual!.api?.method).toBe("languageModel");
+		expect(Model.capabilityApi(dual!, "image")?.method).toBe("imageModel");
+		expect(dual!.cost.imageOutput).toBe(30);
+
+		const chatOnlyImage = catalog.openrouter?.["acme/chat-only-image"];
+		expect(chatOnlyImage).toBeDefined();
+		expect(Model.isChatModel(chatOnlyImage!)).toBe(false);
+		expect(Model.isImageModel(chatOnlyImage!)).toBe(true);
+		expect(chatOnlyImage!.api?.method).toBe("openrouterChatImages");
+		expect(chatOnlyImage!.capabilities?.image?.supportsCount).toBe(false);
+
+		const decision = catalog.openrouter?.["typesafe/jev-1.16"];
+		expect(decision).toBeDefined();
+		expect(Model.isChatModel(decision!)).toBe(false);
+		expect(Model.isDecisionModel(decision!)).toBe(true);
+		expect(decision!.api?.method).toBe("evaluationModel");
+		expect(decision!.cost.input).toBe(0.021);
+
+		// OpenAI pure image model marks aspectRatio/seed unsupported explicitly.
+		const openaiImage = catalog.openai?.["gpt-image-2.5-sunburst"];
+		expect(openaiImage?.api?.method).toBe("imageModel");
+		expect(openaiImage?.capabilities?.image).toMatchObject({
+			supportsAspectRatio: false,
+			supportsSize: true,
+			sizeFormat: "dimensions",
+			supportsSeed: false,
+		});
+
+		// Capability filtering in buildCatalog.
+		const imageOnly = buildCatalog({
+			modelsDev: {
+				google: modelsDevProvider("google", [
+					modelsDevModel("gemini-3.8-flash", {
+						sdk: "@ai-sdk/google",
+						baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+					}),
+				]),
+			},
+			openRouterImages: {
+				data: [
+					{
+						id: "acme/pure-img",
+						endpoints: ["/api/v1/images"],
+						architecture: { input_modalities: ["text"], output_modalities: ["image"] },
+					},
+				],
+			},
+			capabilities: ["image"],
+		});
+		expect(imageOnly.google).toBeUndefined();
+		expect(Object.keys(imageOnly.openrouter ?? {})).toEqual(["acme/pure-img"]);
 	});
 });

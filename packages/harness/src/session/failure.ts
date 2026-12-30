@@ -40,6 +40,8 @@ const category = (tag: string): string => {
 			return "model-catalog-error";
 		case "Runner.ModelNotFoundError":
 			return "model-not-found-error";
+		case "Model.UnsupportedCapabilityError":
+			return "unsupported-capability-error";
 		case "Runner.NoModelError":
 			return "no-model-error";
 		case "Runner.LLMStreamError":

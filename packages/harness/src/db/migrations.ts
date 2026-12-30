@@ -511,6 +511,39 @@ export const migrations: MigrationRecord = {
 		`;
 		yield* sql`CREATE INDEX thread_updated_idx ON thread (updated_at)`;
 	}),
+	"3_multimodal_usage": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`
+			CREATE TABLE multimodal_usage (
+				id               TEXT PRIMARY KEY,
+				session_id       TEXT NOT NULL REFERENCES session(id) ON DELETE CASCADE,
+				thread_id        TEXT NOT NULL,
+				call_id          TEXT,
+				capability       TEXT NOT NULL,
+				provider         TEXT NOT NULL,
+				model            TEXT NOT NULL,
+				input            INTEGER NOT NULL DEFAULT 0,
+				output           INTEGER NOT NULL DEFAULT 0,
+				image_input      INTEGER NOT NULL DEFAULT 0,
+				image_output     INTEGER NOT NULL DEFAULT 0,
+				cache_read       INTEGER NOT NULL DEFAULT 0,
+				cache_write      INTEGER NOT NULL DEFAULT 0,
+				reasoning        INTEGER NOT NULL DEFAULT 0,
+				cost             REAL NOT NULL DEFAULT 0,
+				cost_input       REAL NOT NULL DEFAULT 0,
+				cost_output      REAL NOT NULL DEFAULT 0,
+				cost_cache_read  REAL NOT NULL DEFAULT 0,
+				cost_cache_write REAL NOT NULL DEFAULT 0,
+				duration_ms      INTEGER NOT NULL DEFAULT 0,
+				response_id      TEXT,
+				created_at       INTEGER NOT NULL,
+				FOREIGN KEY (session_id, thread_id) REFERENCES thread(session_id, id) ON DELETE CASCADE
+			)
+		`;
+		yield* sql`CREATE INDEX multimodal_usage_session_idx ON multimodal_usage (session_id, thread_id, call_id)`;
+		yield* sql`CREATE INDEX multimodal_usage_thread_idx ON multimodal_usage (thread_id, created_at)`;
+		yield* sql`CREATE INDEX multimodal_usage_created_idx ON multimodal_usage (created_at)`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

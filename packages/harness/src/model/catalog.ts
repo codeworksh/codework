@@ -320,6 +320,8 @@ export const customModelInfo = (state: ProviderConnectionState, spec: ProviderMo
 			output: spec.cost?.output ?? 0,
 			cacheRead: spec.cost?.cacheRead ?? 0,
 			cacheWrite: spec.cost?.cacheWrite ?? 0,
+			...(spec.cost?.imageInput !== undefined ? { imageInput: spec.cost.imageInput } : {}),
+			...(spec.cost?.imageOutput !== undefined ? { imageOutput: spec.cost.imageOutput } : {}),
 			...(spec.cost?.tiers !== undefined ? { tiers: spec.cost.tiers.map((tier) => ({ ...tier })) } : {}),
 			...(spec.cost?.serviceTierMultipliers !== undefined
 				? { serviceTierMultipliers: { ...spec.cost.serviceTierMultipliers } }
@@ -329,6 +331,7 @@ export const customModelInfo = (state: ProviderConnectionState, spec: ProviderMo
 		maxTokens: spec.maxTokens ?? DEFAULT_CUSTOM_MAX_TOKENS,
 		...(mergedHeaders !== undefined ? { headers: mergedHeaders } : {}),
 		...(spec.compat !== undefined ? { compat: spec.compat as Model.Compatibility } : {}),
+		...(spec.capabilities !== undefined ? { capabilities: spec.capabilities as Model.Capabilities } : {}),
 		...(spec.thinkingLevelMap !== undefined
 			? { thinkingLevelMap: spec.thinkingLevelMap as Model.ThinkingLevelMap }
 			: {}),
@@ -422,9 +425,23 @@ const oauthProtocols: ReadonlySet<string> = new Set(["openai-codex", "github-cop
  * Presence, not validity: nothing is sent over the network, so a revoked key still counts. A
  * client showing a model picker should still add the session's current model.
  */
+const filterModelsByCapability = (
+	entries: Record<string, Model.Info>,
+	capability: Model.Capability | "all",
+): Record<string, Model.Info> => {
+	if (capability === "all") return entries;
+	return Object.fromEntries(Object.entries(entries).filter(([, model]) => Model.hasCapability(model, capability)));
+};
+
 export const available = Effect.fn("ModelCatalog.available")(function* (
-	filter: { readonly hostDir?: string; readonly credential?: Credential } = {},
+	filter: {
+		readonly hostDir?: string;
+		readonly credential?: Credential;
+		/** Defaults to `"chat"` so chat pickers never surface pure image or decision models. */
+		readonly capability?: Model.Capability | "all";
+	} = {},
 ) {
+	const capability = filter.capability ?? Model.CapabilityEnum.chat;
 	const { authFile, broker } = yield* Credentials;
 	const settings = yield* Settings.Service;
 	const rawStates =
@@ -440,8 +457,9 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 	}
 	const usable: Array<Provider> = [];
 	for (const [id, entries] of Object.entries(catalog)) {
-		const first = entries === undefined ? undefined : Object.values(entries)[0];
-		if (entries === undefined || first === undefined) continue;
+		const filtered = entries === undefined ? undefined : filterModelsByCapability(entries, capability);
+		const first = filtered === undefined ? undefined : Object.values(filtered)[0];
+		if (filtered === undefined || first === undefined) continue;
 		const brokerState = brokerStates.get(id);
 		if (brokerState !== undefined) {
 			if (brokerState.status !== "active") continue;
@@ -449,10 +467,11 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 			if (filter.credential !== undefined && filter.credential !== credential) continue;
 			const models =
 				credential === "oauth" && first.protocol === "github-copilot" && brokerState.availableModelIds !== undefined
-					? filterGitHubCopilotModels(entries, {
+					? filterGitHubCopilotModels(filtered, {
 							availableModelIds: [...brokerState.availableModelIds],
 						})
-					: entries;
+					: filtered;
+			if (Object.keys(models).length === 0) continue;
 			usable.push({
 				id,
 				...(brokerState.icon !== undefined ? { icon: brokerState.icon } : {}),
@@ -475,8 +494,9 @@ export const available = Effect.fn("ModelCatalog.available")(function* (
 		if (credential === undefined || (filter.credential !== undefined && filter.credential !== credential)) continue;
 		const models =
 			credential === "oauth" && first.protocol === "github-copilot" && login !== undefined && "access" in login
-				? filterGitHubCopilotModels(entries, login)
-				: entries;
+				? filterGitHubCopilotModels(filtered, login)
+				: filtered;
+		if (Object.keys(models).length === 0) continue;
 		usable.push({ id, credential, models });
 	}
 	return usable;

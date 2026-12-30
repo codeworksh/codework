@@ -31,6 +31,7 @@
 		"@acme/codework-local-plugins": "workspace:*",
 		"@acme/codework-prompt-life": "workspace:*",
 		"@acme/codework-sandbox-vercel": "workspace:*",
+		"@acme/codework-tool-image": "workspace:*",
 		"@acme/codework-tool-proc": "workspace:*",
 		"@effect/tsgo": "catalog:",
 		"@shadcn/lint": "0.1.5",

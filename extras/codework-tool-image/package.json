@@ -1,0 +1,26 @@
+{
+	"name": "@acme/codework-tool-image",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Example third-party codework plugin: image generation and model discovery via ctx.models.",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"check": "vp check",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@types/node": "catalog:",
+		"effect": "catalog:"
+	},
+	"peerDependencies": {
+		"@codeworksh/plugin": "workspace:*",
+		"@codeworksh/schema": "workspace:*",
+		"effect": "catalog:"
+	},
+	"engines": {
+		"node": ">=22.0.0"
+	}
+}

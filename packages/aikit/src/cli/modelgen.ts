@@ -70,8 +70,9 @@ interface ModelsDevModel {
 	};
 	cost?: {
 		text?: { input?: ModelsDevPrice; output?: ModelsDevPrice };
+		image?: { input?: ModelsDevPrice; output?: ModelsDevPrice };
 		/** Price factors per request variant, such as OpenAI's `service_tier: "priority"`. */
-		multipliers?: Array<{ when: Record<string, unknown>; factor: { text?: number } }>;
+		multipliers?: Array<{ when: Record<string, unknown>; factor: { text?: number; image?: number } }>;
 	};
 	/** Each API the model is served on, keyed by protocol (`chat-completions`, `responses`, `messages`, ...). */
 	api: Record<string, ModelsDevApi>;
@@ -92,10 +93,14 @@ export type BuiltInModels = Model.BuiltInModels;
 // Represents the provider entries on a best-effort basis.
 type ModelsDevCatalog = Record<string, ModelsDevProvider>;
 
-/** The catalog's sources, fetched: models.dev, and OpenRouter's own listing when it answered. */
+/** The catalog's sources, fetched: models.dev, and OpenRouter's own listings when they answered. */
 export interface Sources {
 	readonly modelsDev: ModelsDevCatalog;
 	readonly openRouter?: unknown;
+	readonly openRouterImages?: unknown;
+	readonly openRouterDecisions?: unknown;
+	/** Optional subset of capabilities to include (defaults to all: chat, decision, image). */
+	readonly capabilities?: ReadonlyArray<Model.Capability>;
 }
 
 /** Providers bundled with aikit as the baseline catalog, read until a generated one exists. */
@@ -121,14 +126,27 @@ async function pullModelsDevData(): Promise<ModelsDevCatalog> {
 	return (await response.json()) as ModelsDevCatalog;
 }
 
-/** OpenRouter's public listing, or undefined when it cannot be had: models.dev's copy stands in. */
-async function pullOpenRouterData(): Promise<unknown> {
+async function fetchOpenRouterEndpoint(query = ""): Promise<unknown> {
 	try {
-		const response = await fetch(`${OpenRouter.BASE_URL}/models`, { signal: AbortSignal.timeout(30_000) });
+		const response = await fetch(`${OpenRouter.BASE_URL}/models${query}`, { signal: AbortSignal.timeout(30_000) });
 		return response.ok ? await response.json() : undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+/** OpenRouter's public listings (chat, image, decision), or undefined when unreachable. */
+async function pullOpenRouterData(): Promise<{
+	readonly chat?: unknown;
+	readonly image?: unknown;
+	readonly decision?: unknown;
+}> {
+	const [chat, image, decision] = await Promise.all([
+		fetchOpenRouterEndpoint(),
+		fetchOpenRouterEndpoint("?output_modalities=image"),
+		fetchOpenRouterEndpoint("?output_modalities=decisions"),
+	]);
+	return { chat, image, decision };
 }
 
 const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
@@ -143,21 +161,158 @@ const MODELS_DEV_UNSUPPORTED_MODEL_IDS = new Set([
 // OpenAI deprecates models ahead of their API shutdown.
 const DROPS_DEPRECATED_MODELS = new Set(["anthropic", "google", "google-vertex", "openai"]);
 
+const SUPPORTED_IMAGE_SDKS = new Set<string>([
+	"@ai-sdk/openai",
+	"@ai-sdk/google",
+	"@ai-sdk/google-vertex",
+	"@ai-sdk/xai",
+	"@openrouter/ai-sdk-provider",
+	"@ai-sdk/openai-compatible",
+]);
+
+const SYSTEM_ONE_ASSET_IMAGE_PROVIDERS = new Set<string>(["typesafe", "decisionmodels"]);
+
+function resolveDecisionSpec(
+	providerId: string,
+	model: ModelsDevModel,
+):
+	| {
+			readonly npm: string;
+			readonly api: ModelsDevApi;
+			readonly method: Model.APIMethodEnum;
+			readonly capability: Model.DecisionCapability;
+	  }
+	| undefined {
+	const rec = model.recommended_api;
+	const recApi = recommendedApi(model);
+	if (!recApi) return undefined;
+
+	if (rec === "gemini-decisions" && (providerId === "google" || providerId === "google-vertex")) {
+		const npm = providerId === "google" ? "@ai-sdk/google" : "@ai-sdk/google-vertex";
+		return {
+			npm,
+			api: recApi,
+			method: Model.APIMethodEnum.decisionModel,
+			capability: {
+				questionTypes: ["choice", "score", "boolean"],
+				imageInput: "file",
+			},
+		};
+	}
+
+	if (rec === "decisions" && recApi.sdk?.aisdk !== undefined && isAISDKPackage(recApi.sdk.aisdk)) {
+		return {
+			npm: recApi.sdk.aisdk,
+			api: recApi,
+			method: Model.APIMethodEnum.decisionModel,
+			capability: {
+				questionTypes: ["choice", "score", "boolean"],
+				imageInput: "file",
+			},
+		};
+	}
+
+	if (rec === "systemone") {
+		const usesAssets = SYSTEM_ONE_ASSET_IMAGE_PROVIDERS.has(providerId);
+		return {
+			npm: "@ai-sdk/openai-compatible",
+			api: recApi,
+			method: Model.APIMethodEnum.systemOne,
+			capability: {
+				questionTypes: ["choice", "score", "boolean"],
+				imageInput: usesAssets ? "assets" : "state-image-urls",
+				...(usesAssets ? { sendImageOptInHeader: true } : {}),
+			},
+		};
+	}
+
+	return undefined;
+}
+
+function imageCapabilityForProtocol(
+	protocol: Model.KnownProviderEnum,
+	outputModalities: string[] | undefined,
+): Model.ImageCapability {
+	const out: Array<"image" | "text"> = ["image"];
+	if ((outputModalities ?? []).includes("text")) out.push("text");
+
+	if (protocol === Model.KnownProviderEnum.openai) {
+		return {
+			output: out,
+			supportsAspectRatio: false,
+			supportsSize: true,
+			sizeFormat: "dimensions",
+			supportsCount: true,
+			supportsSeed: false,
+		};
+	}
+	if (protocol === Model.KnownProviderEnum.google || protocol === Model.KnownProviderEnum.googleVertex) {
+		return {
+			output: out,
+			supportsAspectRatio: true,
+			supportsSize: true,
+			sizeFormat: "resolution",
+			supportsCount: true,
+			supportsSeed: true,
+		};
+	}
+	if (protocol === Model.KnownProviderEnum.xai) {
+		return {
+			output: out,
+			supportsAspectRatio: true,
+			supportsSize: false,
+			supportsCount: true,
+			supportsSeed: false,
+		};
+	}
+	if (protocol === Model.KnownProviderEnum.openaiCompatible) {
+		// `@ai-sdk/openai-compatible` OpenAICompatibleImageModel ignores `aspectRatio` and `seed`.
+		return {
+			output: out,
+			supportsAspectRatio: false,
+			supportsSize: true,
+			sizeFormat: "dimensions",
+			supportsCount: true,
+			supportsSeed: false,
+		};
+	}
+	return {
+		output: out,
+		supportsAspectRatio: true,
+		supportsSize: true,
+		sizeFormat: "dimensions",
+		supportsCount: true,
+		supportsSeed: true,
+	};
+}
+
 /**
- * Only chat models for now; image, realtime and other model types are not served as chat. OpenAI's
- * audio models are typed chat but served on Chat Completions only, and aikit calls OpenAI on Responses.
+ * Determine whether a models.dev entry can be called by aikit (chat, image, or decision).
  */
 function usable(providerId: string, model: ModelsDevModel): boolean {
+	if (MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${providerId}/${model.id}`)) return false;
+	if (DROPS_DEPRECATED_MODELS.has(providerId) && model.status === "deprecated") return false;
+
 	const npm = recommendedApi(model)?.sdk?.aisdk;
-	return (
-		model.type === "chat" &&
-		(providerId !== Model.KnownProviderEnum.openai || model.api?.responses !== undefined) &&
-		model.capabilities?.tools?.supported === true &&
-		!MODELS_DEV_UNSUPPORTED_MODEL_IDS.has(`${providerId}/${model.id}`) &&
-		!(DROPS_DEPRECATED_MODELS.has(providerId) && model.status === "deprecated") &&
-		npm !== undefined &&
-		isAISDKPackage(npm)
-	);
+	if (model.type === "chat") {
+		return (
+			(providerId !== Model.KnownProviderEnum.openai || model.api?.responses !== undefined) &&
+			model.capabilities?.tools?.supported === true &&
+			npm !== undefined &&
+			isAISDKPackage(npm)
+		);
+	}
+	if (model.type === "image") {
+		// `@ai-sdk/google` and `@ai-sdk/google-vertex` image models only support Gemini image models (not Imagen).
+		if ((npm === "@ai-sdk/google" || npm === "@ai-sdk/google-vertex") && !model.id.startsWith("gemini-")) {
+			return false;
+		}
+		return npm !== undefined && SUPPORTED_IMAGE_SDKS.has(npm) && isAISDKPackage(npm);
+	}
+	if (model.type === "decision") {
+		return resolveDecisionSpec(providerId, model) !== undefined;
+	}
+	return false;
 }
 
 function loadBuiltInFromModelsDev(catalog: ModelsDevCatalog) {
@@ -239,26 +394,42 @@ function contextThreshold(when: Record<string, unknown>): number | undefined {
 function modelsDevCost(cost: ModelsDevModel["cost"]): Model.Info["cost"] {
 	const input = cost?.text?.input;
 	const output = cost?.text?.output;
+	const imageInputPrice = cost?.image?.input;
+	const imageOutputPrice = cost?.image?.output;
 	const perToken = (unit: string | undefined) => unit === undefined || unit === "token";
-	if (!input || !output || !perToken(input.unit) || !perToken(output.unit)) {
+
+	const validTextInput = input && perToken(input.unit) ? input : undefined;
+	const validTextOutput = output && perToken(output.unit) ? output : undefined;
+	const validImageInput = imageInputPrice && perToken(imageInputPrice.unit) ? imageInputPrice : undefined;
+	const validImageOutput = imageOutputPrice && perToken(imageOutputPrice.unit) ? imageOutputPrice : undefined;
+
+	if (!validTextInput && !validTextOutput && !validImageInput && !validImageOutput) {
 		return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 	}
 	const base = {
-		input: input.price || 0,
-		output: output.price || 0,
-		cacheRead: input.cache?.read || 0,
-		cacheWrite: cacheWritePrice(input.cache) || 0,
+		input: validTextInput?.price || 0,
+		output: validTextOutput?.price || 0,
+		cacheRead: validTextInput?.cache?.read || 0,
+		cacheWrite: cacheWritePrice(validTextInput?.cache) || 0,
+		...(validImageInput && validImageInput.price > 0 ? { imageInput: validImageInput.price } : {}),
+		...(validImageOutput && validImageOutput.price > 0 ? { imageOutput: validImageOutput.price } : {}),
 	};
 	const tiers = new Map<number, NonNullable<Model.Info["cost"]["tiers"]>[number]>();
 	const tier = (above: number) => {
 		let entry = tiers.get(above);
 		if (!entry) {
-			entry = { ...base, inputTokensAbove: above };
+			entry = {
+				input: base.input,
+				output: base.output,
+				cacheRead: base.cacheRead,
+				cacheWrite: base.cacheWrite,
+				inputTokensAbove: above,
+			};
 			tiers.set(above, entry);
 		}
 		return entry;
 	};
-	for (const override of input.overrides ?? []) {
+	for (const override of validTextInput?.overrides ?? []) {
 		const above = contextThreshold(override.when);
 		if (above === undefined) continue;
 		const entry = tier(above);
@@ -267,7 +438,7 @@ function modelsDevCost(cost: ModelsDevModel["cost"]): Model.Info["cost"] {
 		const cacheWrite = cacheWritePrice(override.cache);
 		if (cacheWrite !== undefined) entry.cacheWrite = cacheWrite;
 	}
-	for (const override of output.overrides ?? []) {
+	for (const override of validTextOutput?.overrides ?? []) {
 		const above = contextThreshold(override.when);
 		if (above !== undefined && override.price !== undefined) tier(above).output = override.price;
 	}
@@ -480,7 +651,7 @@ function openAiSupportsPromptCacheOptions(
 function applyOpenAiPromptCacheOptions(catalog: BuiltInModels, modelsDev: ModelsDevCatalog): void {
 	for (const [providerId, models] of Object.entries(catalog)) {
 		for (const model of Object.values(models ?? {})) {
-			if (model.protocol !== Model.KnownProviderEnum.openai) continue;
+			if (model.protocol !== Model.KnownProviderEnum.openai || !Model.isChatModel(model)) continue;
 			const source = modelsDev[providerId]?.models[model.id];
 			mergeCompat(model, {
 				supportsPromptCacheOptions: openAiSupportsPromptCacheOptions(model, source, modelsDev.openai),
@@ -716,8 +887,9 @@ function openAICodexBuiltInModels(openai: Record<string, Model.Info>): Record<st
 	for (const seed of OPENAI_CODEX_MODELS) {
 		const base = openai[seed.id];
 		if (!base) continue;
+		const { capabilities: _capabilities, ...chatBase } = base;
 		const info: Model.Info = {
-			...base,
+			...chatBase,
 			provider: {
 				id: OPENAI_CODEX_PROVIDER_ID,
 				name: "OpenAI Codex (ChatGPT)",
@@ -913,15 +1085,45 @@ export function githubCopilotBuiltInModels(provider: ModelsDevProvider | undefin
 	return models;
 }
 
-/** OpenRouter's listing as catalog entries, or undefined when it is missing or unreadable. */
-function openRouterModels(listing: unknown): Record<string, Model.Info> | undefined {
-	if (listing === undefined) return undefined;
+/** OpenRouter's listings as catalog entries, or undefined when missing or unreadable. */
+function openRouterModels(
+	sources: Pick<Sources, "openRouter" | "openRouterImages" | "openRouterDecisions">,
+): Record<string, Model.Info> | undefined {
+	if (
+		sources.openRouter === undefined &&
+		sources.openRouterImages === undefined &&
+		sources.openRouterDecisions === undefined
+	) {
+		return undefined;
+	}
 	try {
-		const models = OpenRouter.catalog(listing);
+		const models = OpenRouter.catalog(sources.openRouter, {
+			image: sources.openRouterImages,
+			decision: sources.openRouterDecisions,
+		});
 		return Object.keys(models).length > 0 ? models : undefined;
 	} catch {
 		return undefined;
 	}
+}
+
+function filterCatalogByCapabilities(
+	catalog: BuiltInModels,
+	capabilities: ReadonlyArray<Model.Capability> | undefined,
+): BuiltInModels {
+	if (!capabilities || capabilities.length === 0) return catalog;
+	const allowed = new Set(capabilities);
+	const out: BuiltInModels = {};
+	for (const [providerId, models] of Object.entries(catalog)) {
+		const kept: Record<string, Model.Info> = {};
+		for (const [id, model] of Object.entries(models ?? {})) {
+			if (Model.supportedCapabilities(model).some((cap) => allowed.has(cap))) {
+				kept[id] = model;
+			}
+		}
+		if (Object.keys(kept).length > 0) out[providerId] = kept;
+	}
+	return out;
 }
 
 /** Object keys in order at every level, so identical content serializes to identical bytes. */
@@ -941,7 +1143,7 @@ function sortKeys(value: unknown): unknown {
  */
 export function buildCatalog(sources: Sources): BuiltInModels {
 	const modelsDev = loadBuiltInFromModelsDev(sources.modelsDev);
-	const openrouter = openRouterModels(sources.openRouter);
+	const openrouter = openRouterModels(sources);
 	const copilotProvider = sources.modelsDev[GITHUB_COPILOT_PROVIDER_ID];
 	const catalog: BuiltInModels = {
 		...modelsDev,
@@ -951,8 +1153,9 @@ export function buildCatalog(sources: Sources): BuiltInModels {
 	};
 	applyClaudeThinkingOff(catalog, sources.modelsDev);
 	applyOpenAiPromptCacheOptions(catalog, sources.modelsDev);
+	const filtered = filterCatalogByCapabilities(catalog, sources.capabilities);
 	return sortKeys(
-		Object.fromEntries(Object.entries(catalog).filter(([, models]) => Object.keys(models ?? {}).length > 0)),
+		Object.fromEntries(Object.entries(filtered).filter(([, models]) => Object.keys(models ?? {}).length > 0)),
 	) as BuiltInModels;
 }
 
@@ -961,19 +1164,30 @@ export interface GenerateOptions {
 	readonly path?: string | undefined;
 	/** Keep only {@link BASELINE_PROVIDERS}, for the catalog bundled with aikit. */
 	readonly baseline?: boolean | undefined;
+	/** Optional subset of capabilities to emit (defaults to all: chat, decision, image). */
+	readonly capabilities?: ReadonlyArray<Model.Capability> | undefined;
 }
 
 export async function generateModels(args: GenerateOptions = {}): Promise<string> {
 	const path = resolve(args.path ?? ModelCatalog.path());
 	const [modelsDev, openRouter] = await Promise.all([pullModelsDevData(), pullOpenRouterData()]);
-	const catalog = buildCatalog({ modelsDev, openRouter });
+	const catalog = buildCatalog({
+		modelsDev,
+		openRouter: openRouter.chat,
+		openRouterImages: openRouter.image,
+		openRouterDecisions: openRouter.decision,
+		...(args.capabilities !== undefined ? { capabilities: args.capabilities } : {}),
+	});
 	await Filesystem.writeJsonAtomic(path, args.baseline ? pick(catalog, BASELINE_PROVIDERS) : catalog);
 	return path;
 }
 
 //
 // CLI entry
-export const ModelgenCommand: CommandModule<object, { path?: string | undefined; baseline?: boolean | undefined }> = {
+export const ModelgenCommand: CommandModule<
+	object,
+	{ path?: string | undefined; baseline?: boolean | undefined; capabilities?: string[] | undefined }
+> = {
 	command: "modelgen [path]",
 	describe: "generate models.gen.json",
 	builder: (yargs) =>
@@ -985,9 +1199,19 @@ export const ModelgenCommand: CommandModule<object, { path?: string | undefined;
 			.option("baseline", {
 				type: "boolean",
 				describe: `keep only the bundled baseline providers (${BASELINE_PROVIDERS.join(", ")})`,
+			})
+			.option("capabilities", {
+				type: "array",
+				string: true,
+				choices: Object.values(Model.CapabilityEnum),
+				describe: "limit generated models to specific capabilities (default: all)",
 			}),
 	handler: async (args) => {
-		const path = await generateModels(args);
+		const path = await generateModels({
+			path: args.path,
+			baseline: args.baseline,
+			capabilities: args.capabilities as Model.Capability[] | undefined,
+		});
 		console.log(`Generated model catalog at ${path}`);
 	},
 };
@@ -997,39 +1221,128 @@ export function applyModification(
 	provider: ModelsDevProvider,
 	model: ModelsDevModel,
 ): Model.Info | undefined {
-	const modelApi = recommendedApi(model);
-	const npm = modelApi?.sdk?.aisdk;
-	if (!modelApi || !npm || !isAISDKPackage(npm)) return;
-
-	const protocol = protocolForPackage(npm);
-	const baseUrl = resolveModelBaseUrl(modelApi, protocol);
 	const providerInfo: Model.ProviderInfo = {
 		id: providerId,
 		name: provider.name,
 		source: "api",
 		env: provider.env,
 	};
+	const input = Model.normalizeInput(
+		model.modalities?.input.map((modality) => (modality.startsWith("image/") ? "image" : modality)),
+	);
+
+	if (model.type === "image") {
+		const modelApi = recommendedApi(model);
+		const npm = modelApi?.sdk?.aisdk;
+		if (!modelApi || !npm || !isAISDKPackage(npm)) return;
+		const protocol = protocolForPackage(npm);
+		const baseUrl = resolveModelBaseUrl(modelApi, protocol);
+		const api: Model.APIMetadata = {
+			id: model.id,
+			method: Model.APIMethodEnum.imageModel,
+		};
+		if (baseUrl) api.url = baseUrl;
+		return {
+			id: model.id,
+			name: model.name,
+			provider: providerInfo,
+			baseUrl,
+			reasoning: false,
+			input,
+			cost: modelsDevCost(model.cost),
+			contextWindow: model.limit?.context ?? 0,
+			maxTokens: 0,
+			npm,
+			api,
+			providerOptionsKey: resolveProviderOptionsKey(protocol),
+			capabilities: {
+				image: imageCapabilityForProtocol(protocol, model.modalities?.output),
+			},
+			protocol,
+		};
+	}
+
+	if (model.type === "decision") {
+		const spec = resolveDecisionSpec(providerId, model);
+		if (!spec) return;
+		const protocol = protocolForPackage(spec.npm);
+		const baseUrl = resolveModelBaseUrl(spec.api, protocol);
+		const api: Model.APIMetadata = {
+			id: model.id,
+			method: spec.method,
+		};
+		if (baseUrl) api.url = baseUrl;
+		return {
+			id: model.id,
+			name: model.name,
+			provider: providerInfo,
+			baseUrl,
+			reasoning: false,
+			input,
+			cost: modelsDevCost(model.cost),
+			contextWindow: model.limit?.context ?? 0,
+			maxTokens: 0,
+			npm: spec.npm,
+			api,
+			providerOptionsKey: resolveProviderOptionsKey(protocol),
+			capabilities: {
+				decision: spec.capability,
+			},
+			protocol,
+		};
+	}
+
+	const modelApi = recommendedApi(model);
+	const npm = modelApi?.sdk?.aisdk;
+	if (!modelApi || !npm || !isAISDKPackage(npm)) return;
+
+	const protocol = protocolForPackage(npm);
+	const baseUrl = resolveModelBaseUrl(modelApi, protocol);
 	const api: Model.APIMetadata = {
 		id: model.id,
 		method: resolveModelAPIMethod(npm),
 	};
 	if (baseUrl) api.url = baseUrl;
 
+	// Chat models that also advertise an OpenAI/Google Decisions endpoint become dual chat+decision entries
+	// while keeping their chat `api.method` at top level for backward compat with older clients.
+	const decisionsApi = model.api?.decisions;
+	const hasDecisionsCapability =
+		decisionsApi !== undefined &&
+		decisionsApi.sdk?.aisdk !== undefined &&
+		isAISDKPackage(decisionsApi.sdk.aisdk) &&
+		protocolForPackage(decisionsApi.sdk.aisdk) === protocol;
+
+	const decisionBaseUrl =
+		hasDecisionsCapability && decisionsApi !== undefined ? resolveModelBaseUrl(decisionsApi, protocol) : undefined;
 	const info: Model.Info = {
 		id: model.id,
 		name: model.name,
 		provider: providerInfo,
 		baseUrl,
 		reasoning: model.capabilities?.reasoning?.supported === true,
-		input: Model.normalizeInput(
-			model.modalities?.input.map((modality) => (modality.startsWith("image/") ? "image" : modality)),
-		),
+		input,
 		cost: modelsDevCost(model.cost),
 		contextWindow: model.limit?.context ?? 4096,
 		maxTokens: model.limit?.output ?? 4096,
 		npm,
 		api,
 		providerOptionsKey: resolveProviderOptionsKey(protocol),
+		...(hasDecisionsCapability
+			? {
+					capabilities: {
+						chat: {},
+						decision: {
+							api: {
+								method: Model.APIMethodEnum.decisionModel,
+								...(decisionBaseUrl && decisionBaseUrl !== baseUrl ? { url: decisionBaseUrl } : {}),
+							},
+							questionTypes: ["choice", "score", "boolean"],
+							imageInput: "file",
+						},
+					},
+				}
+			: {}),
 		protocol,
 	};
 	applyModelMetadata(info, model);

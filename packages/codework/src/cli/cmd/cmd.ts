@@ -1319,12 +1319,20 @@ export const Cmd = Spec.make("codework", {
 			description: "List or refresh the model catalog",
 			params: {
 				provider: Flag.String("provider").pipe(Flag.withDescription("Model catalog provider ID"), Flag.optional),
+				capability: Flag.String("capability").pipe(
+					Flag.withDescription("Filter by model capability (chat, decision, image, all)"),
+					Flag.optional,
+				),
 			},
 			examples: [
 				{ command: "codework models", description: "List all models from all providers" },
 				{
 					command: "codework models --provider openai",
 					description: "List models for a specific provider",
+				},
+				{
+					command: "codework models --capability image",
+					description: "List image-generation models",
 				},
 				{ command: "codework models providers", description: "List all available provider IDs" },
 			],

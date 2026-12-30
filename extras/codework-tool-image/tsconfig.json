@@ -1,0 +1,13 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		"allowImportingTsExtensions": true,
+		"paths": {
+			"@codeworksh/plugin": ["../../packages/plugin/src/index.ts"],
+			"@codeworksh/plugin/*": ["../../packages/plugin/src/*.ts"],
+			"@codeworksh/schema/*": ["../../packages/schema/src/*.ts"]
+		},
+		"tsBuildInfoFile": "../../.cache/typescript/codework-tool-image.tsbuildinfo"
+	},
+	"include": ["src/**/*.ts"]
+}

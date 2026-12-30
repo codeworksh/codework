@@ -8,6 +8,18 @@
  */
 export { MessageID, SessionID, ThreadID } from "@codeworksh/schema/ids";
 export type { Config, Events, Paths, PromptResolver, SharedPluginContext } from "./plugin/context.ts";
+export * as Models from "./plugin/models.ts";
+export type {
+	AvailableProvider,
+	CallOptions,
+	CompleteOptions,
+	DecideOptions,
+	GenerateImagesOptions,
+	ModelCallError,
+	ModelCredential,
+	ModelFilter,
+	ModelRef,
+} from "./plugin/models.ts";
 export { define, domains, type Mount, type Plugin, type PluginKind, rank } from "./plugin/plugin.ts";
 export * as Daemon from "./plugin/daemon.ts";
 export * as Mcp from "./plugin/mcp.ts";

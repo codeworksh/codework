@@ -85,6 +85,8 @@ const CostRatesSchema = Type.Object({
 	output: Type.Number(),
 	cacheRead: Type.Number(),
 	cacheWrite: Type.Number(),
+	imageInput: Type.Optional(Type.Number()),
+	imageOutput: Type.Optional(Type.Number()),
 });
 const CostTierSchema = Type.Object({
 	...CostRatesSchema.properties,
@@ -117,6 +119,11 @@ export const APIMethodEnum = {
 	completionModel: "completionModel",
 	messages: "messages",
 	responses: "responses",
+	decisionModel: "decisionModel",
+	evaluationModel: "evaluationModel",
+	systemOne: "systemOne",
+	imageModel: "imageModel",
+	openrouterChatImages: "openrouterChatImages",
 } as const;
 export const APIMethodEnumSchema = Type.Union([
 	Type.Literal(APIMethodEnum.languageModel),
@@ -125,6 +132,11 @@ export const APIMethodEnumSchema = Type.Union([
 	Type.Literal(APIMethodEnum.completionModel),
 	Type.Literal(APIMethodEnum.messages),
 	Type.Literal(APIMethodEnum.responses),
+	Type.Literal(APIMethodEnum.decisionModel),
+	Type.Literal(APIMethodEnum.evaluationModel),
+	Type.Literal(APIMethodEnum.systemOne),
+	Type.Literal(APIMethodEnum.imageModel),
+	Type.Literal(APIMethodEnum.openrouterChatImages),
 ]);
 export type APIMethodEnum = Static<typeof APIMethodEnumSchema>;
 
@@ -134,6 +146,72 @@ export const APIMetadataSchema = Type.Object({
 	method: Type.Optional(APIMethodEnumSchema),
 });
 export type APIMetadata = Static<typeof APIMetadataSchema>;
+
+export const CapabilityEnum = {
+	chat: "chat",
+	decision: "decision",
+	image: "image",
+} as const;
+export const CapabilitySchema = Type.Union([
+	Type.Literal(CapabilityEnum.chat),
+	Type.Literal(CapabilityEnum.decision),
+	Type.Literal(CapabilityEnum.image),
+]);
+export type Capability = Static<typeof CapabilitySchema>;
+
+export const ChatCapabilitySchema = Type.Object({
+	api: Type.Optional(APIMetadataSchema),
+});
+export type ChatCapability = Static<typeof ChatCapabilitySchema>;
+
+export const DecisionQuestionTypeSchema = Type.Union([
+	Type.Literal("choice"),
+	Type.Literal("score"),
+	Type.Literal("box"),
+	Type.Literal("boolean"),
+]);
+export type DecisionQuestionType = Static<typeof DecisionQuestionTypeSchema>;
+
+export const DecisionImageInputSchema = Type.Union([
+	Type.Literal("file"),
+	Type.Literal("assets"),
+	Type.Literal("state-image-urls"),
+]);
+export type DecisionImageInput = Static<typeof DecisionImageInputSchema>;
+
+export const DecisionCapabilitySchema = Type.Object({
+	api: Type.Optional(APIMetadataSchema),
+	/** Question types supported by this model/adapter; omitted means ["choice", "score", "boolean"]. */
+	questionTypes: Type.Optional(Type.Array(DecisionQuestionTypeSchema)),
+	/** How image state is carried on the wire for this endpoint. */
+	imageInput: Type.Optional(DecisionImageInputSchema),
+	/** System One endpoints that require the `TypeSafe-Danger-Zone-Images: true` opt-in header. */
+	sendImageOptInHeader: Type.Optional(Type.Boolean()),
+});
+export type DecisionCapability = Static<typeof DecisionCapabilitySchema>;
+
+export const ImageSizeFormatSchema = Type.Union([Type.Literal("dimensions"), Type.Literal("resolution")]);
+export type ImageSizeFormat = Static<typeof ImageSizeFormatSchema>;
+
+export const ImageCapabilitySchema = Type.Object({
+	api: Type.Optional(APIMetadataSchema),
+	/** Output modalities returned by this image route (e.g. ["image"] or ["image", "text"]). */
+	output: Type.Optional(Type.Array(Type.Union([Type.Literal("image"), Type.Literal("text")]))),
+	/** Explicit per-model/adapter option support flags populated by modelgen so callers fail fast pre-flight. */
+	supportsAspectRatio: Type.Optional(Type.Boolean()),
+	supportsSize: Type.Optional(Type.Boolean()),
+	sizeFormat: Type.Optional(ImageSizeFormatSchema),
+	supportsCount: Type.Optional(Type.Boolean()),
+	supportsSeed: Type.Optional(Type.Boolean()),
+});
+export type ImageCapability = Static<typeof ImageCapabilitySchema>;
+
+export const CapabilitiesSchema = Type.Object({
+	chat: Type.Optional(ChatCapabilitySchema),
+	decision: Type.Optional(DecisionCapabilitySchema),
+	image: Type.Optional(ImageCapabilitySchema),
+});
+export type Capabilities = Static<typeof CapabilitiesSchema>;
 
 export const ThinkingLevelMapSchema = Type.Partial(
 	Type.Record(
@@ -274,9 +352,53 @@ export const Schema = Type.Object({
 	options: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 	providerOptions: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
 	compat: Type.Optional(CompatibilitySchema),
+	/** Model capabilities; omitted defaults to `{ chat: {} }` for backward compatibility. */
+	capabilities: Type.Optional(CapabilitiesSchema),
 	protocol: KnownProviderEnumSchema, // provider as the underlying protocol
 	supportedProtocols: Type.Optional(SupportedProtocolsSchema), // provider as the underlying supported protocols
 });
+
+const DEFAULT_CAPABILITIES: Capabilities = { chat: {} };
+
+/** Capabilities declared on a model; entries omitting `capabilities` default to chat-only. */
+export function capabilitiesOf(model: Pick<Info, "capabilities">): Capabilities {
+	return model.capabilities ?? DEFAULT_CAPABILITIES;
+}
+
+export function hasCapability(model: Pick<Info, "capabilities">, capability: Capability): boolean {
+	return capabilitiesOf(model)[capability] !== undefined;
+}
+
+export function supportedCapabilities(model: Pick<Info, "capabilities">): Capability[] {
+	const caps = capabilitiesOf(model);
+	const result: Capability[] = [];
+	if (caps.chat !== undefined) result.push(CapabilityEnum.chat);
+	if (caps.decision !== undefined) result.push(CapabilityEnum.decision);
+	if (caps.image !== undefined) result.push(CapabilityEnum.image);
+	return result;
+}
+
+/** Resolved API metadata for a specific capability, layering `capabilities[cap].api` over top-level `model.api`. */
+export function capabilityApi(
+	model: Pick<Info, "api" | "capabilities">,
+	capability: Capability,
+): APIMetadata | undefined {
+	const capApi = capabilitiesOf(model)[capability]?.api;
+	if (!model.api && !capApi) return undefined;
+	return { ...model.api, ...capApi };
+}
+
+export function isChatModel(model: Pick<Info, "capabilities">): boolean {
+	return hasCapability(model, CapabilityEnum.chat);
+}
+
+export function isDecisionModel(model: Pick<Info, "capabilities">): boolean {
+	return hasCapability(model, CapabilityEnum.decision);
+}
+
+export function isImageModel(model: Pick<Info, "capabilities">): boolean {
+	return hasCapability(model, CapabilityEnum.image);
+}
 
 export const ExtrasSchema = Type.Object({});
 
@@ -289,6 +411,8 @@ export function calculateCost(
 	usage: {
 		input: number;
 		output: number;
+		imageInput?: number;
+		imageOutput?: number;
 		cacheRead: number;
 		cacheWrite: number;
 		cacheWrite1h?: number;
@@ -300,9 +424,10 @@ export function calculateCost(
 			total: number;
 		};
 	},
+	options?: { readonly reportedCostUsd?: number },
 ): void {
 	const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
-	let rates = model.cost;
+	let rates: Static<typeof CostRatesSchema> = model.cost;
 	let matchedThreshold = -1;
 	for (const tier of model.cost.tiers ?? []) {
 		if (inputTokens > tier.inputTokensAbove && tier.inputTokensAbove > matchedThreshold) {
@@ -315,11 +440,31 @@ export function calculateCost(
 	const longWrite = usage.cacheWrite1h ?? 0;
 	const shortWrite = usage.cacheWrite - longWrite;
 
-	usage.cost.input = (usage.input / 1_000_000) * rates.input;
-	usage.cost.output = (usage.output / 1_000_000) * rates.output;
+	const imageInputRate = rates.imageInput ?? model.cost.imageInput;
+	const imageOutputRate = rates.imageOutput ?? model.cost.imageOutput;
+
+	if (usage.imageInput !== undefined && usage.imageInput > 0 && imageInputRate !== undefined) {
+		const textInput = Math.max(0, usage.input - usage.imageInput);
+		usage.cost.input = (textInput / 1_000_000) * rates.input + (usage.imageInput / 1_000_000) * imageInputRate;
+	} else {
+		usage.cost.input = (usage.input / 1_000_000) * rates.input;
+	}
+
+	if (usage.imageOutput !== undefined && usage.imageOutput > 0 && imageOutputRate !== undefined) {
+		const textOutput = Math.max(0, usage.output - usage.imageOutput);
+		usage.cost.output = (textOutput / 1_000_000) * rates.output + (usage.imageOutput / 1_000_000) * imageOutputRate;
+	} else if (imageOutputRate !== undefined && rates.output === 0 && usage.output > 0) {
+		usage.cost.output = (usage.output / 1_000_000) * imageOutputRate;
+	} else {
+		usage.cost.output = (usage.output / 1_000_000) * rates.output;
+	}
+
 	usage.cost.cacheRead = (usage.cacheRead / 1_000_000) * rates.cacheRead;
 	usage.cost.cacheWrite = (rates.cacheWrite * shortWrite + rates.input * 2 * longWrite) / 1_000_000;
-	usage.cost.total = usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
+	usage.cost.total =
+		options?.reportedCostUsd !== undefined && Number.isFinite(options.reportedCostUsd)
+			? options.reportedCostUsd
+			: usage.cost.input + usage.cost.output + usage.cost.cacheRead + usage.cost.cacheWrite;
 }
 
 export type BuiltInModels = Partial<Record<string, Record<string, Info>>>;
@@ -435,10 +580,15 @@ export async function getProviders(): Promise<string[]> {
 	return Array.from(data.keys());
 }
 
-export async function getModels<TProvider extends string>(provider: TProvider): Promise<Info[]> {
+export async function getModels<TProvider extends string>(
+	provider: TProvider,
+	options?: { readonly capability?: Capability },
+): Promise<Info[]> {
 	const data = await registry();
 	const models = data.get(provider);
-	return models ? Array.from(models.values()) : [];
+	if (!models) return [];
+	const all = Array.from(models.values());
+	return options?.capability ? all.filter((model) => hasCapability(model, options.capability!)) : all;
 }
 
 /**

@@ -10,13 +10,34 @@ import type { SandboxMountError } from "../sandbox/errors.ts";
 import { SandboxFileSystem } from "../sandbox/fs/filesystem.ts";
 import { SandboxInstance } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
-import { optional } from "../schema.ts";
 import type * as Settings from "../settings/settings.ts";
 import type { SessionLinkedSpaceNotFoundError, SessionNotFoundError } from "../session/session.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
 import type { ThreadNotFoundError } from "../thread/thread.ts";
 import type * as State from "../state/state.ts";
-import { ModelCatalogError } from "@codeworksh/schema/model";
+import {
+	InvalidModelInputError,
+	ModelCatalogError,
+	ModelNotFoundError,
+	ProviderAuthenticationError,
+	ProviderAuthorizationError,
+	ProviderConfigurationError,
+	ProviderContentPolicyError,
+	ProviderError,
+	ProviderFailureReason,
+	ProviderInvalidRequestError,
+	ProviderInvalidResponseError,
+	ProviderModelUnavailableError,
+	ProviderQuotaError,
+	ProviderRateLimitError,
+	ProviderTimeoutError,
+	ProviderTransportError,
+	ProviderUnavailableError,
+	ProviderUnknownError,
+	UnsupportedCapabilityError,
+	UnsupportedInputError,
+	UnsupportedOptionError,
+} from "@codeworksh/schema/model";
 
 export class SandboxDirectoryNotFoundError extends Schema.TaggedError<SandboxDirectoryNotFoundError>()(
 	"Runner.SandboxDirectoryNotFoundError",
@@ -31,127 +52,29 @@ export class SandboxDirectoryNotFoundError extends Schema.TaggedError<SandboxDir
 	}
 }
 
-const ProviderFailureFields = {
-	message: Schema.String,
-	isRetryable: Schema.Boolean,
-	status: optional(Schema.Finite),
-	code: optional(Schema.String),
-	requestId: optional(Schema.String),
-	retryAfter: optional(Schema.Duration),
-};
-
-export class ProviderAuthenticationError extends Schema.TaggedError<ProviderAuthenticationError>()(
-	"Runner.ProviderAuthenticationError",
-	{
-		authentication: Schema.Literals(["missing", "invalid", "expired"]),
-		...ProviderFailureFields,
-	},
-) {}
-
-export class ProviderConfigurationError extends Schema.TaggedError<ProviderConfigurationError>()(
-	"Runner.ProviderConfigurationError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderAuthorizationError extends Schema.TaggedError<ProviderAuthorizationError>()(
-	"Runner.ProviderAuthorizationError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderModelUnavailableError extends Schema.TaggedError<ProviderModelUnavailableError>()(
-	"Runner.ProviderModelUnavailableError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderRateLimitError extends Schema.TaggedError<ProviderRateLimitError>()(
-	"Runner.ProviderRateLimitError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderQuotaError extends Schema.TaggedError<ProviderQuotaError>()(
-	"Runner.ProviderQuotaError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderInvalidRequestError extends Schema.TaggedError<ProviderInvalidRequestError>()(
-	"Runner.ProviderInvalidRequestError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderContentPolicyError extends Schema.TaggedError<ProviderContentPolicyError>()(
-	"Runner.ProviderContentPolicyError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderTimeoutError extends Schema.TaggedError<ProviderTimeoutError>()(
-	"Runner.ProviderTimeoutError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderTransportError extends Schema.TaggedError<ProviderTransportError>()(
-	"Runner.ProviderTransportError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderUnavailableError extends Schema.TaggedError<ProviderUnavailableError>()(
-	"Runner.ProviderUnavailableError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderInvalidResponseError extends Schema.TaggedError<ProviderInvalidResponseError>()(
-	"Runner.ProviderInvalidResponseError",
-	ProviderFailureFields,
-) {}
-
-export class ProviderUnknownError extends Schema.TaggedError<ProviderUnknownError>()(
-	"Runner.ProviderUnknownError",
-	ProviderFailureFields,
-) {}
-
-export const ProviderFailureReason = Schema.Union([
+export {
+	InvalidModelInputError,
+	ModelCatalogError,
+	ModelNotFoundError,
 	ProviderAuthenticationError,
-	ProviderConfigurationError,
 	ProviderAuthorizationError,
-	ProviderModelUnavailableError,
-	ProviderRateLimitError,
-	ProviderQuotaError,
-	ProviderInvalidRequestError,
+	ProviderConfigurationError,
 	ProviderContentPolicyError,
+	ProviderError,
+	ProviderFailureReason,
+	ProviderInvalidRequestError,
+	ProviderInvalidResponseError,
+	ProviderModelUnavailableError,
+	ProviderQuotaError,
+	ProviderRateLimitError,
 	ProviderTimeoutError,
 	ProviderTransportError,
 	ProviderUnavailableError,
-	ProviderInvalidResponseError,
 	ProviderUnknownError,
-]);
-export type ProviderFailureReason = Schema.Schema.Type<typeof ProviderFailureReason>;
-
-/** Stable provider boundary for SDK and RPC consumers; inspect `reason._tag` for the category. */
-export class ProviderError extends Schema.TaggedError<ProviderError>()("Runner.ProviderError", {
-	provider: Schema.String,
-	model: Schema.String,
-	reason: ProviderFailureReason,
-}) {
-	override readonly cause = this.reason;
-
-	override get message(): string {
-		return `${this.provider}/${this.model}: ${this.reason.message}`;
-	}
-
-	get isRetryable(): boolean {
-		return this.reason.isRetryable;
-	}
-}
-
-export { ModelCatalogError };
-
-export class ModelNotFoundError extends Schema.TaggedError<ModelNotFoundError>()("Runner.ModelNotFoundError", {
-	provider: Schema.String,
-	model: Schema.String,
-}) {
-	override get message(): string {
-		return `model "${this.model}" is not present for provider "${this.provider}" in the model catalog`;
-	}
-}
+	UnsupportedCapabilityError,
+	UnsupportedInputError,
+	UnsupportedOptionError,
+};
 
 export class NoModelError extends Schema.TaggedError<NoModelError>()("Runner.NoModelError", {}) {
 	override get message(): string {
@@ -172,6 +95,7 @@ export type RunError =
 	| ModelCatalogError
 	| ModelNotFoundError
 	| NoModelError
+	| UnsupportedCapabilityError
 	| ProviderError
 	| LLMStreamError
 	| ContextDecodeError

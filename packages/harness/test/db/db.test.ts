@@ -94,6 +94,7 @@ describe("Database", () => {
 				expect(applied.map((row) => `${row.migrationId}_${row.name}`)).toEqual([
 					"1_init",
 					"2_document_thread_indexes",
+					"3_multimodal_usage",
 				]);
 				const tables = yield* sql<{ name: string }>`
 					SELECT name FROM sqlite_master
@@ -107,6 +108,7 @@ describe("Database", () => {
 					"event",
 					"inbox",
 					"mcp_account",
+					"multimodal_usage",
 					"part",
 					"project",
 					"project_mcp",

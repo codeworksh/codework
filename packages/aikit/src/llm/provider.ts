@@ -1,10 +1,19 @@
+import type { ImageModelV4 } from "@ai-sdk/provider";
 import type { LanguageModel } from "ai";
 import * as Model from "../model/model.ts";
 import { withOpenRouterReasoning } from "../providers/openrouter/reasoning.ts";
 import type { Options } from "./options.ts";
 import { matchesModelExpectedOrigin, matchesProtocolDefaultOrigin } from "./origin.ts";
 import * as Protocol from "./protocol.ts";
-import { loadProviderFactory, packageForModel, resolveLanguageModel } from "./registry.ts";
+import {
+	type AISDKDecisionModel,
+	type AISDKPackage,
+	loadProviderFactory,
+	packageForModel,
+	resolveDecisionModel,
+	resolveImageModel,
+	resolveLanguageModel,
+} from "./registry.ts";
 import { getEnvApiKeyMatch, mergeHeaders } from "./runtime.ts";
 
 const BUILTIN_PROTOCOL_ENV_VARS: ReadonlySet<string> = new Set([
@@ -41,13 +50,105 @@ function nonEmptyString(value: unknown): string | undefined {
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function hasExplicitCredentials(options: Options): boolean {
+export interface ProviderAuthOptions {
+	readonly apiKey?: string;
+	readonly baseURL?: string;
+	readonly headers?: Record<string, string>;
+	readonly factoryOptions?: Record<string, unknown>;
+}
+
+function hasExplicitCredentials(options: ProviderAuthOptions): boolean {
 	return (
 		nonEmptyString(options.apiKey) !== undefined ||
 		nonEmptyString(options.factoryOptions?.apiKey) !== undefined ||
 		typeof options.factoryOptions?.apiKey === "function" ||
 		nonEmptyString(options.factoryOptions?.authToken) !== undefined
 	);
+}
+
+export interface ResolvedProviderConfig {
+	readonly npm: AISDKPackage;
+	readonly apiKey: string | undefined;
+	readonly baseURL: string | undefined;
+	readonly headers: Record<string, string>;
+	readonly factoryOptions: Record<string, unknown>;
+}
+
+/**
+ * Shared credential, baseURL, header, and origin-guard resolution used by chat, image,
+ * decision, and direct-HTTP transports so every capability enforces the exact same
+ * ambient-credential protections.
+ */
+export function resolveProviderConfig(
+	model: Model.Info,
+	options: ProviderAuthOptions,
+	capability: Model.Capability = Model.CapabilityEnum.chat,
+): ResolvedProviderConfig {
+	const npm = packageForModel(model);
+	const capApi = Model.capabilityApi(model, capability);
+	const modelBaseURL =
+		nonEmptyString(capApi?.url) ??
+		nonEmptyString(model.api?.url) ??
+		nonEmptyString(model.baseUrl) ??
+		nonEmptyString(model.options?.baseURL);
+	const overrideBaseURL = nonEmptyString(options.baseURL) ?? nonEmptyString(options.factoryOptions?.baseURL);
+	const baseURL = overrideBaseURL ?? modelBaseURL;
+	const overrideDecisionsBaseURL =
+		capability === Model.CapabilityEnum.decision
+			? nonEmptyString(options.factoryOptions?.decisionsBaseURL)
+			: undefined;
+	const modelDecisionsBaseURL =
+		capability === Model.CapabilityEnum.decision ? nonEmptyString(model.options?.decisionsBaseURL) : undefined;
+	const explicit = hasExplicitCredentials(options);
+	const envMatch = explicit ? undefined : getEnvApiKeyMatch(model.provider);
+
+	const checkOrigin = (targetOverride: string | undefined, targetModel: string | undefined) => {
+		if (targetOverride !== undefined) {
+			const originMatches = matchesModelExpectedOrigin(model, modelBaseURL, targetOverride);
+			if (!originMatches && (npm !== "@ai-sdk/openai-compatible" || envMatch !== undefined)) {
+				throw new Protocol.ProtocolAuthError({
+					protocol: model.protocol,
+					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${targetOverride}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
+				});
+			}
+		} else if (targetModel !== undefined && !matchesProtocolDefaultOrigin(model.protocol, targetModel)) {
+			// A genuinely custom model with its own non-builtin env key may target a custom host;
+			// anything else risks leaking a built-in provider's ambient env key (either via getEnvApiKey
+			// or via the AI SDK provider's own process.env fallback).
+			const allowedCustomEnv =
+				model.provider.source === "custom" &&
+				!BUILTIN_PROTOCOL_PROVIDER_IDS.has(model.provider.id) &&
+				envMatch !== undefined &&
+				!BUILTIN_PROTOCOL_ENV_VARS.has(envMatch.name);
+			if (!allowedCustomEnv) {
+				throw new Protocol.ProtocolAuthError({
+					protocol: model.protocol,
+					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${targetModel}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
+				});
+			}
+		}
+	};
+
+	if (!explicit) {
+		checkOrigin(overrideBaseURL, modelBaseURL);
+		if (overrideDecisionsBaseURL !== undefined || modelDecisionsBaseURL !== undefined) {
+			checkOrigin(overrideDecisionsBaseURL, modelDecisionsBaseURL);
+		}
+	}
+
+	const apiKey = options.apiKey ?? nonEmptyString(options.factoryOptions?.apiKey) ?? envMatch?.value;
+	const headers = cleanHeaders(mergeHeaders(model.headers, options.headers));
+
+	const factoryOptions: Record<string, unknown> = {
+		...model.options,
+		...options.factoryOptions,
+	};
+
+	if (apiKey) factoryOptions.apiKey = apiKey;
+	if (Object.keys(headers).length > 0) factoryOptions.headers = headers;
+	if (baseURL) factoryOptions.baseURL = baseURL;
+
+	return { npm, apiKey, baseURL, headers, factoryOptions };
 }
 
 /**
@@ -77,53 +178,8 @@ export async function resolveAISDKLanguageModel(
 	options: Options,
 	thinkingTokenBudget?: number,
 ): Promise<LanguageModel> {
-	const npm = packageForModel(model);
-	const modelBaseURL =
-		nonEmptyString(model.api?.url) ?? nonEmptyString(model.baseUrl) ?? nonEmptyString(model.options?.baseURL);
-	const overrideBaseURL = nonEmptyString(options.baseURL) ?? nonEmptyString(options.factoryOptions?.baseURL);
-	const baseURL = overrideBaseURL ?? modelBaseURL;
-	const explicit = hasExplicitCredentials(options);
-	const envMatch = explicit ? undefined : getEnvApiKeyMatch(model.provider);
-
-	if (!explicit) {
-		if (overrideBaseURL !== undefined) {
-			const originMatches = matchesModelExpectedOrigin(model, modelBaseURL, overrideBaseURL);
-			if (!originMatches && (npm !== "@ai-sdk/openai-compatible" || envMatch !== undefined)) {
-				throw new Protocol.ProtocolAuthError({
-					protocol: model.protocol,
-					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${overrideBaseURL}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
-				});
-			}
-		} else if (modelBaseURL !== undefined && !matchesProtocolDefaultOrigin(model.protocol, modelBaseURL)) {
-			// A genuinely custom model with its own non-builtin env key may target a custom host;
-			// anything else risks leaking a built-in provider's ambient env key (either via getEnvApiKey
-			// or via the AI SDK provider's own process.env fallback).
-			const allowedCustomEnv =
-				model.provider.source === "custom" &&
-				!BUILTIN_PROTOCOL_PROVIDER_IDS.has(model.provider.id) &&
-				envMatch !== undefined &&
-				!BUILTIN_PROTOCOL_ENV_VARS.has(envMatch.name);
-			if (!allowedCustomEnv) {
-				throw new Protocol.ProtocolAuthError({
-					protocol: model.protocol,
-					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${modelBaseURL}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
-				});
-			}
-		}
-	}
-
+	const { npm, baseURL, factoryOptions } = resolveProviderConfig(model, options, Model.CapabilityEnum.chat);
 	const createProvider = await loadProviderFactory(npm);
-	const apiKey = options.apiKey ?? envMatch?.value;
-	const headers = cleanHeaders(mergeHeaders(model.headers, options.headers));
-
-	const factoryOptions: Record<string, unknown> = {
-		...model.options,
-		...options.factoryOptions,
-	};
-
-	if (apiKey) factoryOptions.apiKey = apiKey;
-	if (Object.keys(headers).length > 0) factoryOptions.headers = headers;
-	if (baseURL) factoryOptions.baseURL = baseURL;
 
 	if (npm === "@ai-sdk/openai-compatible") {
 		if (!baseURL) {
@@ -181,4 +237,41 @@ export async function resolveAISDKLanguageModel(
 	const provider = createProvider(factoryOptions);
 	const languageModel = resolveLanguageModel(provider, model, options.method);
 	return npm === "@openrouter/ai-sdk-provider" ? withOpenRouterReasoning(languageModel) : languageModel;
+}
+
+export async function resolveAISDKImageModel(
+	model: Model.Info,
+	options: ProviderAuthOptions,
+): Promise<ImageModelV4 | undefined> {
+	const { npm, baseURL, factoryOptions } = resolveProviderConfig(model, options, Model.CapabilityEnum.image);
+	if (npm === "@ai-sdk/openai-compatible") {
+		if (!baseURL) {
+			throw new Protocol.ProtocolAuthError({
+				protocol: model.protocol,
+				message: "AI SDK openai-compatible transport requires model.baseUrl, model.api.url, or options.baseURL",
+			});
+		}
+		factoryOptions.name ??= model.provider.id;
+	}
+	const createProvider = await loadProviderFactory(npm);
+	const provider = createProvider(factoryOptions);
+	return resolveImageModel(provider, model);
+}
+
+export async function resolveAISDKDecisionModel(
+	model: Model.Info,
+	options: ProviderAuthOptions,
+	method?: Model.APIMethodEnum,
+): Promise<AISDKDecisionModel | undefined> {
+	const { npm, baseURL, factoryOptions } = resolveProviderConfig(model, options, Model.CapabilityEnum.decision);
+	if (
+		npm === "@openrouter/ai-sdk-provider" &&
+		factoryOptions.decisionsBaseURL === undefined &&
+		baseURL !== undefined
+	) {
+		factoryOptions.decisionsBaseURL = baseURL;
+	}
+	const createProvider = await loadProviderFactory(npm);
+	const provider = createProvider(factoryOptions);
+	return resolveDecisionModel(provider, model, method);
 }
