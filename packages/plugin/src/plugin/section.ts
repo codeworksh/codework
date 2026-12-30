@@ -24,16 +24,19 @@ export const reserved: ReadonlySet<string> = new Set(["tools", "model", "cwd", "
 
 const pattern = /^[a-z][a-z0-9_-]*$/;
 
+const forbiddenKeys: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 const formats: ReadonlySet<unknown> = new Set<Format>(["text", "list"]);
 
 /** Runtime check: a JavaScript plugin can pass anything. */
 export const isFormat = (format: unknown): format is Format => formats.has(format);
 
 export const invalid = (name: unknown, tagged = true): string | undefined => {
-	if (typeof name !== "string" || name.length === 0)
+	if (typeof name !== "string" || name.trim().length === 0)
 		return `prompt section name must be a non-empty string: ${JSON.stringify(name)}`;
 	if (tagged && !pattern.test(name))
 		return `prompt section name must be lowercase letters, digits, "_" or "-": ${JSON.stringify(name)}`;
+	if (forbiddenKeys.has(name)) return `prompt section name is forbidden: ${name}`;
 	if (reserved.has(name)) return `prompt section name is reserved: ${name}`;
 	return undefined;
 };

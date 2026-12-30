@@ -11,6 +11,7 @@ import { parse as parseYaml } from "yaml";
 import * as Global from "../../../global.ts";
 import { SandboxFileSystem } from "../../../sandbox/fs/filesystem.ts";
 import * as SandboxFs from "../../../sandbox/fs/util.ts";
+import { SandboxInstance } from "../../../sandbox/instance.ts";
 import { SandboxIO } from "../../../sandbox/io.ts";
 import { declared } from "../../../tool/tool.ts";
 import { posix } from "../../../util/posix.ts";
@@ -197,9 +198,10 @@ const scanDir = (
 	root: string,
 	ig: IgnoreMatcher,
 	visited: ReadonlySet<string>,
+	caseInsensitive: boolean,
 ): Effect.Effect<Skill[]> =>
 	Effect.gen(function* () {
-		const realDir = yield* realPathKey(fs, dir);
+		const realDir = yield* realPathKey(fs, dir, caseInsensitive);
 		if (visited.has(realDir)) return [];
 		const nextVisited = new Set([...visited, realDir]);
 
@@ -248,7 +250,7 @@ const scanDir = (
 			if (ig.ignores(stat.isDirectory ? `${relPath}/` : relPath)) continue;
 
 			if (stat.isDirectory) {
-				const nested = yield* scanDir(fs, fullPath, mode, root, ig, nextVisited);
+				const nested = yield* scanDir(fs, fullPath, mode, root, ig, nextVisited, caseInsensitive);
 				skills.push(...nested);
 				continue;
 			}
@@ -279,14 +281,20 @@ const loadSkillsFromDir = (
 	fs: SandboxFileSystem.Interface,
 	dir: string,
 	mode: SkillDiscoveryMode,
-): Effect.Effect<Skill[]> => scanDir(fs, dir, mode, dir, ignore(), new Set());
+	caseInsensitive: boolean,
+): Effect.Effect<Skill[]> => scanDir(fs, dir, mode, dir, ignore(), new Set(), caseInsensitive);
 
 /**
  * Discover skills inside the sandbox: `.codework/skills` at the cwd, then
  * `.agents/skills` from the cwd up to the git root (the closest ancestor holding `.git`), or up to
  * the sandbox root outside a repository. Earlier skills win name collisions.
  */
-export const discover = Effect.fnUntraced(function* (fs: SandboxFileSystem.Interface, directory: string) {
+export const discover = Effect.fnUntraced(function* (
+	fs: SandboxFileSystem.Interface,
+	directory: string,
+	options?: { readonly local?: boolean },
+) {
+	const caseInsensitive = process.platform === "win32" && (options?.local ?? true);
 	const chain = ancestors(directory);
 	const own = posix.join(directory, Global.appConfigDir, "skills");
 	const agents = chain.map((directory) => posix.join(directory, ".agents", "skills"));
@@ -310,7 +318,7 @@ export const discover = Effect.fnUntraced(function* (fs: SandboxFileSystem.Inter
 		{ dir: own, mode: "codework" as const },
 		...walked.map((dir) => ({ dir, mode: "agents" as const })),
 	].filter(({ dir }) => dirs.has(dir));
-	const found = yield* Effect.forEach(sources, ({ dir, mode }) => loadSkillsFromDir(fs, dir, mode), {
+	const found = yield* Effect.forEach(sources, ({ dir, mode }) => loadSkillsFromDir(fs, dir, mode, caseInsensitive), {
 		concurrency: "unbounded",
 	});
 
@@ -318,7 +326,7 @@ export const discover = Effect.fnUntraced(function* (fs: SandboxFileSystem.Inter
 	const realPathSet = new Set<string>();
 
 	for (const skill of found.flat()) {
-		const realPath = yield* realPathKey(fs, skill.filePath);
+		const realPath = yield* realPathKey(fs, skill.filePath, caseInsensitive);
 		if (realPathSet.has(realPath)) continue;
 
 		const existing = skillMap.get(skill.name);
@@ -395,6 +403,7 @@ export const materialize = Effect.fn("Skill.materialize")(function* (
 	fs: SandboxFileSystem.Interface,
 	directory: string,
 	names: ReadonlyArray<string>,
+	options?: { readonly local?: boolean },
 ) {
 	if (names.length === 0) return [] as ReadonlyArray<{ readonly name: string; readonly text: string }>;
 	const unique: string[] = [];
@@ -405,7 +414,7 @@ export const materialize = Effect.fn("Skill.materialize")(function* (
 			unique.push(name);
 		}
 	}
-	const discovered = yield* discover(fs, directory);
+	const discovered = yield* discover(fs, directory, options);
 	const byName = new Map(discovered.map((skill) => [skill.name, skill] as const));
 	const resolved: Array<{ readonly name: string; readonly text: string }> = [];
 	for (const name of unique) {
@@ -487,7 +496,9 @@ export const skillPlugin = define({
 		if (fileReadTool === undefined) return;
 
 		const fs = yield* SandboxIO.FileSystem;
-		const skills = yield* discover(fs, ctx.location.directory);
+		const skills = yield* discover(fs, ctx.location.directory, {
+			local: ctx.location.space.env === SandboxInstance.ID.local,
+		});
 		const formatted = formatSkillsForPrompt(skills, fileReadTool);
 		if (formatted.length === 0) return;
 

@@ -457,6 +457,56 @@ describe("codework.prompt.skill", () => {
 		expect(warnings[0]).toContain("could not stat skill directory /a/b/.agents/skills");
 	});
 
+	it("preserves case-distinct skills on remote sandboxes even when the host platform is win32", async () => {
+		const files: Record<string, string> = {
+			"/repo/.codework/skills/Foo.md": "---\nname: foo-upper\ndescription: Uppercase skill.\n---\n",
+			"/repo/.codework/skills/foo.md": "---\nname: foo-lower\ndescription: Lowercase skill.\n---\n",
+			"/repo/.agents/skills/Deploy/SKILL.md": "---\nname: deploy-upper\ndescription: Upper dir.\n---\n",
+			"/repo/.agents/skills/deploy/SKILL.md": "---\nname: deploy-lower\ndescription: Lower dir.\n---\n",
+		};
+		const dirs: Record<string, string[]> = {
+			"/repo/.codework/skills": ["Foo.md", "foo.md"],
+			"/repo/.agents/skills": ["Deploy", "deploy"],
+			"/repo/.agents/skills/Deploy": ["SKILL.md"],
+			"/repo/.agents/skills/deploy": ["SKILL.md"],
+		};
+		const unused = () => Promise.reject(new Error("unused"));
+		const caseFs = SandboxFileSystem.fromProvider({
+			readFile: async (path) => files[path] ?? unused(),
+			readFileBuffer: unused,
+			readBytes: unused,
+			writeFile: unused,
+			stat: async (path) => {
+				if (path in dirs) return { isFile: false, isDirectory: true };
+				if (path in files) return { isFile: true, isDirectory: false };
+				throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+			},
+			readdir: async (path) => dirs[path] ?? [],
+			exists: async (path) => path in dirs || path in files,
+			mkdir: unused,
+			rm: unused,
+			realpath: async (path) => path,
+			scanLines: unused,
+		});
+
+		const originalPlatform = process.platform;
+		Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+		try {
+			const localFound = await Effect.runPromise(discover(caseFs, "/repo", { local: true }));
+			expect(localFound.map((skill) => skill.name)).toEqual(["foo-upper", "deploy-upper"]);
+
+			const remoteFound = await Effect.runPromise(discover(caseFs, "/repo", { local: false }));
+			expect(remoteFound.map((skill) => skill.name)).toEqual([
+				"foo-upper",
+				"foo-lower",
+				"deploy-upper",
+				"deploy-lower",
+			]);
+		} finally {
+			Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
+		}
+	});
+
 	it(
 		"reads only the host sandbox's cwd walk, honours the nested worktree and the host dir link",
 		scenario({}),

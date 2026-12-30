@@ -42,7 +42,12 @@ export interface ToolShellExecOptions {
 	readonly timeout?: Duration.Input;
 	readonly onSpawn?: (startedAtNanos: bigint) => void;
 	readonly onExit?: (exited: ShellExited) => void;
+	/** Runs on timeout before the backing shell fiber is interrupted (e.g. to inspect/kill the process group first). */
+	readonly beforeInterrupt?: Effect.Effect<void>;
 }
+
+const clampExited = (exited: ShellExited | undefined, timeoutMillis: number): ShellExited | undefined =>
+	exited === undefined ? undefined : { ...exited, afterMs: Math.min(timeoutMillis, Math.max(0, exited.afterMs)) };
 
 const widenExecError = <A>(
 	effect: Effect.Effect<A, ToolShellError>,
@@ -161,7 +166,10 @@ export const fromSandboxShell: Layer.Layer<ToolShell, never, Shell> = Layer.effe
 				if (outcome._tag === "Done") {
 					return yield* outcome.exit;
 				}
-				const exitedBeforeDeadline = yield* pollDeferred(exited);
+				const exitedBeforeDeadline = clampExited((yield* pollDeferred(exited)) || undefined, timeoutMillis);
+				if (options.beforeInterrupt !== undefined) {
+					yield* options.beforeInterrupt.pipe(Effect.ignore);
+				}
 				yield* Fiber.interrupt(fiber);
 				return yield* new ToolShellTimeout({
 					command,

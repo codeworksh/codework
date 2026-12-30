@@ -426,6 +426,8 @@ describe("search tools across sandboxes", () => {
 			expect(sliceHead(ascii, n)).toBe(ascii.slice(0, n));
 			expect(sliceTail(ascii, n)).toBe(n === 0 ? "" : ascii.slice(-n));
 		}
+		expect(sliceHead(ascii, Number.NaN)).toBe("");
+		expect(sliceTail(ascii, Number.NaN)).toBe("");
 
 		const helpers = {
 			truncateSplit: truncateLine("a".repeat(9) + "😀z", 10),

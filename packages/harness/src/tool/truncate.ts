@@ -34,7 +34,7 @@ export function sliceHead(text: string, maxUnits: number): string {
 /** Returns at most the last `maxUnits` UTF-16 code units of `text`, without splitting a surrogate pair. */
 export function sliceTail(text: string, maxUnits: number): string {
 	const units = Math.floor(maxUnits);
-	if (units <= 0) return "";
+	if (!(units > 0)) return "";
 	const start = Math.max(0, text.length - units);
 	return isLowSurrogate(text.charCodeAt(start)) && isHighSurrogate(text.charCodeAt(start - 1))
 		? text.slice(start + 1)

@@ -968,14 +968,14 @@ export const layer = Layer.effect(
 			sql`(thread.run_outcome = 'interrupted' AND json_extract(thread.run_error, '$.reason') IN ${sql.in(reasons)})`;
 		const unfinishedOf = sql`(${interruptedOf(["crash", "shutdown"])} OR ${runnableOf})`;
 		/*
-		 * Over a `thread` row: its run sleeps in retry backoff, its attempt set and no draft open (the failed
-		 * attempt's draft was aborted before the sleep). A crash there is no restart: a receive count, as SQS
-		 * keeps one per message, counts only deliveries being worked on, and a sleeping one is not. The
-		 * resume counts the attempt it slept for as failed, so the retry budget bounds a host that keeps dying
-		 * there. The moment between setting the attempt and opening its draft reads as asleep too, bounded
-		 * the same way.
+		 * Over a `thread` row: its run sleeps in retry backoff — already `running`, its attempt set and no
+		 * draft open (the failed attempt's draft was aborted before the sleep). A crash there is no restart:
+		 * a receive count, as SQS keeps one per message, counts only deliveries being worked on, and a
+		 * sleeping one is not. Requiring `run_state = 'running'` ensures a resumed run that crashes during
+		 * startup (`starting`: sandbox mount, MCP lease, state snapshot) before reaching retry backoff still
+		 * counts toward `restartLimit`, so repeated startup crashes cannot bypass it.
 		 */
-		const asleepOf = sql`(thread.attempt IS NOT NULL AND NOT EXISTS (
+		const asleepOf = sql`(thread.run_state = 'running' AND thread.attempt IS NOT NULL AND NOT EXISTS (
 			SELECT 1 FROM entry WHERE entry.thread_id = thread.id AND entry.state = 'draft'
 		))`;
 

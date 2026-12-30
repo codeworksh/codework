@@ -746,6 +746,21 @@ describe("toolsearch ranking", () => {
 		expect(resolveSchemaRef("#/$defs/%E0%A4%A", root)).toBeUndefined();
 		expect(resolveSchemaRef("#/$defs/toString", root)).toBeUndefined();
 
+		const rfc6901Doc = {
+			"": { type: "null" },
+			$defs: { "": { Foo: { type: "boolean" } }, Foo: { type: "integer" } },
+			anyOf: [{ type: "string" }, { type: "number" }],
+			prefixItems: [{ type: "string" }, { type: "object" }],
+		};
+		expect(resolveSchemaRef("#/", rfc6901Doc)).toEqual({ type: "null" });
+		expect(resolveSchemaRef("#/$defs//Foo", rfc6901Doc)).toEqual({ type: "boolean" });
+		expect(resolveSchemaRef("#/anyOf/0", rfc6901Doc)).toEqual({ type: "string" });
+		expect(resolveSchemaRef("#/prefixItems/1", rfc6901Doc)).toEqual({ type: "object" });
+		expect(resolveSchemaRef("#/anyOf/01", rfc6901Doc)).toBeUndefined();
+		expect(resolveSchemaRef("#/anyOf/length", rfc6901Doc)).toBeUndefined();
+		expect(resolveSchemaRef("#/anyOf/-", rfc6901Doc)).toBeUndefined();
+		expect(resolveSchemaRef("#/anyOf/99", rfc6901Doc)).toBeUndefined();
+
 		const toolText = (parameters: Record<string, unknown>) =>
 			ToolSearch.text({
 				name: "mcp__ledger__inspect",

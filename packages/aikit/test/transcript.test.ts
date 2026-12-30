@@ -484,3 +484,30 @@ describe("transcript tool changes on the Anthropic wire", () => {
 		]);
 	});
 });
+
+describe("Transcript.diffSections prototype-key safety", () => {
+	it("records adding, updating, and removing own __proto__ and toString section keys without prototype mutation", () => {
+		const withProto = Object.fromEntries([
+			["__proto__", "proto body"],
+			["toString", "toString body"],
+		]) as Record<string, string>;
+
+		const added = Transcript.diffSections({}, withProto);
+		expect(added).toBeDefined();
+		expect(Object.hasOwn(added!, "__proto__")).toBe(true);
+		expect(added!["__proto__"]).toBe("proto body");
+		expect(Object.hasOwn(added!, "toString")).toBe(true);
+		expect(added!.toString).toBe("toString body");
+
+		const unchanged = Transcript.diffSections(withProto, withProto);
+		expect(unchanged).toBeUndefined();
+
+		const removed = Transcript.diffSections(withProto, {});
+		expect(removed).toBeDefined();
+		expect(Object.getPrototypeOf(removed)).toBe(Object.prototype);
+		expect(Object.hasOwn(removed!, "__proto__")).toBe(true);
+		expect(removed!["__proto__"]).toBeNull();
+		expect(Object.hasOwn(removed!, "toString")).toBe(true);
+		expect(removed!.toString).toBeNull();
+	});
+});

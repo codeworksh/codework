@@ -327,8 +327,10 @@ export const layer = Layer.effectDiscard(
 
 		yield* events.project(EventList.RetryScheduled, (event) =>
 			Effect.gen(function* () {
-				// Entering retry backoff is durable progress: record the next attempt and clear consecutive
-				// crash restarts atomically with the event.
+				// Entering retry backoff is durable progress: mark the run as running (so a resumed run
+				// sleeping in backoff reads as asleep even before LLMStarted), record the next attempt,
+				// and clear consecutive crash restarts atomically with the event.
+				yield* threads.projectRun(event.data.threadId, event.data.timestamp, { _tag: "running" });
 				yield* threads.setAttempt(event.data.threadId, event.data.attempt + 1);
 				yield* threads.resetRestarts(event.data.threadId);
 			}),
