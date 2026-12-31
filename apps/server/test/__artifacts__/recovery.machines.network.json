@@ -6,6 +6,8 @@
 		"session.prompt.promoted steer \"gate\"",
 		"session.llm.started",
 		"session.prompt.admitted followUp \"sent while cut\"",
+		"session.execution.succeeded",
+		"session.execution.started resumed=false",
 		"session.prompt.promoted followUp \"sent while cut\"",
 		"session.llm.started",
 		"session.execution.succeeded",

@@ -273,9 +273,8 @@ describeMachines("durable runs across real machine failures", () => {
 		await record("resumed");
 		const resumedAttempt = await attemptOf(ids);
 		await releases(4);
-		await logged(ids, "session.execution.succeeded", 1, 120_000);
+		await logged(ids, "session.execution.succeeded", 2, 120_000);
 		await waitFor(async () => ((await queue(ids)).length === 0 ? true : undefined), "the follow-up to run", 120_000);
-		await logged(ids, "session.execution.succeeded");
 		await idle(ids);
 		await record("finished");
 
@@ -393,7 +392,7 @@ describeMachines("durable runs across real machine failures", () => {
 		// Inside the machine, over loopback: a follow-up, and the held reply let through.
 		await cw.drive([["thread.prompt", { ...ref(ids), text: "sent while cut", delivery: "followUp" }]]);
 		await releases(4);
-		await logged(ids, "session.execution.succeeded");
+		await logged(ids, "session.execution.succeeded", 2, 120_000);
 		await waitFor(
 			async () => ((await rows(ids)).prompts.every((one) => one.promoted !== null) ? true : undefined),
 			"the follow-up to run",
@@ -456,9 +455,9 @@ describeMachines("durable runs across real machine failures", () => {
 			expect(current.prompts.find((one) => one.text === "steer while streaming")?.promoted).toBeNull();
 		}
 
-		// Let attempt 3 finish: `gate` completes, then the deferred steer promotes at the final boundary.
+		// Let attempt 3 finish: `gate` completes, then the deferred steer promotes at the next run's final boundary.
 		await releases(4);
-		await logged(ids, "session.execution.succeeded");
+		await logged(ids, "session.execution.succeeded", 2);
 		await idle(ids);
 		await record("finished");
 

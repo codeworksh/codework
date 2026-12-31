@@ -138,7 +138,7 @@
 		},
 		{
 			"step": "next prompt",
-			"head": 10,
+			"head": 0,
 			"restarts": 0,
 			"prompts": [
 				{

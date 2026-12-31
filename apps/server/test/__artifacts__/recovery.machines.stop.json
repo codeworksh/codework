@@ -72,7 +72,7 @@
 		},
 		{
 			"step": "next prompt",
-			"head": "session.execution.interrupted user",
+			"head": null,
 			"restarts": 0,
 			"runState": "idle",
 			"outcome": "succeeded",

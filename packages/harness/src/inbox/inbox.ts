@@ -107,7 +107,7 @@ export interface ProjectPromptedInput extends AdmitInput {
 	readonly timeCreated: DateTime.Utc;
 }
 
-/** Where a run promotes: before a reply without tool results (`final`), or after tool results. */
+/** Where a run promotes: at run start (`final`), or after tool results (`postTools`). */
 export type Boundary = "final" | "postTools";
 
 export interface Interface {
@@ -143,8 +143,8 @@ export interface Interface {
 	readonly hasPending: (threadId: ThreadSchema.ID, delivery: Delivery) => Effect.Effect<boolean>;
 	/**
 	 * Promotes, in admission order, every pending input admitted at or before `cutoff` that the boundary
-	 * takes: at `final` (a run's first promotion, or a reply without tool results) every steer and the
-	 * oldest follow-up, placed together; at `postTools` (tool results waiting for a reply) steers only.
+	 * takes: at `final` (a run's first promotion) every steer and the oldest follow-up, placed together;
+	 * at `postTools` (tool results waiting for a reply) steers only.
 	 * One follow-up per boundary is what makes that lane turn-at-a-time. The cutoff keeps an input that
 	 * lands mid-promotion out of a request that is already being assembled.
 	 *

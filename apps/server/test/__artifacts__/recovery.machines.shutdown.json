@@ -10,6 +10,8 @@
 		"session.execution.interrupted shutdown",
 		"session.execution.started resumed=true",
 		"session.llm.started",
+		"session.execution.succeeded",
+		"session.execution.started resumed=false",
 		"session.prompt.promoted followUp \"after the boot\"",
 		"session.llm.started",
 		"session.execution.succeeded"

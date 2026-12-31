@@ -67,7 +67,7 @@ The domains and the processes that make up CodeWork.
 | Prompt     | A user message admitted to a thread under a stable id, so a retry is idempotent.                                                   |
 | Inbox      | A thread's durable queue of prompts not yet sent to the model.                                                                     |
 | Steer      | Delivery that joins running work at the next boundary. The default.                                                                |
-| Follow-up  | Delivery (`followUp`) that waits for a reply without tool calls. One is promoted at each such boundary, inside the same run.       |
+| Follow-up  | Delivery (`followUp`) that waits for a reply without tool calls. One is promoted at each `final` boundary, starting a new run.       |
 | Run        | A thread working through its prompts until it settles. State: idle, starting or running.                                           |
 | Execution  | One process's attempt at a run, ending in exactly one terminal. After a restart, a resumed one picks it up.                        |
 | Turn       | One model request and the tool calls it makes. A committed turn resets the crash count, unless it is a recovered one.              |

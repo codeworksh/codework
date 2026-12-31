@@ -80,7 +80,7 @@
 		},
 		{
 			"step": "next prompt",
-			"head": "session.run.failed crashloop",
+			"head": null,
 			"restarts": 0,
 			"runState": "idle",
 			"outcome": "succeeded",

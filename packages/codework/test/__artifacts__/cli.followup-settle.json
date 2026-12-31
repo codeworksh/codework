@@ -1,0 +1,12 @@
+{
+	"first": {
+		"status": 0,
+		"stdout": "First answer.\n",
+		"error": null
+	},
+	"second": {
+		"status": 1,
+		"stdout": "",
+		"error": "error[provider-invalid-request-error]: mcp/mcp-model: follow-up request failed\nstatus: 400\n"
+	}
+}

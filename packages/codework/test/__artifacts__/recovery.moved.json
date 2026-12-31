@@ -205,7 +205,7 @@
 		},
 		{
 			"step": "finished",
-			"head": 15,
+			"head": 0,
 			"restarts": 0,
 			"prompts": [
 				{

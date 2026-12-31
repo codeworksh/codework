@@ -77,7 +77,8 @@ export const make = <Key, E, Reason = never>(options: {
 			).pipe(
 				Effect.andThen(
 					Effect.suspend(() => {
-						if (execution.stopping || !execution.pendingWake) return Effect.void;
+						if (execution.stopping) return Effect.interrupt;
+						if (!execution.pendingWake) return Effect.void;
 						execution.pendingWake = false;
 						// Trampoline so drains that complete synchronously cannot grow the stack.
 						return Effect.yieldNow.pipe(Effect.andThen(loop(key, execution, false)));

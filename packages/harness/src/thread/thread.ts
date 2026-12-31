@@ -251,8 +251,9 @@ export interface Interface {
 	/**
 	 * Projector-only: the `run_*` columns, at the time `at` of the event that changed them, and what a
 	 * run's end settles: `head` moves to an unanswered end (a failure or a user stop), which parks the
-	 * queue; the restart count and the request in flight clear, except where the run resumes. An end
-	 * landing on a run already ended only moves `head`. Dies when the thread is gone, rolling the event back.
+	 * queue, and clears to `0` when an unstopped run succeeds so remaining follow-ups drain; the restart
+	 * count and the request in flight clear, except where the run resumes. An end landing on a run
+	 * already ended only moves `head`. Dies when the thread is gone, rolling the event back.
 	 */
 	readonly projectRun: (threadId: ThreadSchema.ID, at: DateTime.Utc, change: RunChange) => Effect.Effect<void>;
 	/** Threads whose stored run is not idle: at startup, the runs a dead process left open. */
@@ -1101,7 +1102,8 @@ export const layer = Layer.effect(
 			const error = change.error === undefined ? null : yield* encodeRunError(change.error);
 			const interrupted = change.error?._tag === "interrupted" ? change.error.reason : undefined;
 			// An unanswered end parks what is queued: a prompt woken before it waits for the next one.
-			const head = change.outcome === "failed" || interrupted === "user" ? sql`MAX(head, ${change.seq})` : sql`head`;
+			const parkHead =
+				change.outcome === "failed" || interrupted === "user" ? sql`MAX(head, ${change.seq})` : sql`head`;
 			const stopSeq = interrupted === "user" ? sql`MAX(stop_seq, ${change.seq})` : sql`stop_seq`;
 			if (change.expectedIdle === true) {
 				const open = yield* sql`SELECT 1 FROM thread WHERE id = ${threadId} AND run_state <> 'idle'`;
@@ -1110,7 +1112,7 @@ export const layer = Layer.effect(
 			// A run already ended keeps the outcome of the terminal that ended it; a later one only parks. One the
 			// host cut off is still owed its end: a stop before its resume is that end.
 			const parked = yield* sql`
-				UPDATE thread SET head = ${head}, stop_seq = ${stopSeq}, rev = ${rev}
+				UPDATE thread SET head = ${parkHead}, stop_seq = ${stopSeq}, rev = ${rev}
 				WHERE id = ${threadId} AND run_state = 'idle' AND NOT ${interruptedOf(["crash", "shutdown"])}
 				RETURNING id
 			`;
@@ -1136,6 +1138,9 @@ export const layer = Layer.effect(
 						? sql`restarts`
 						: sql`0`;
 			const attempt = cutOff ? sql`attempt` : sql`NULL`;
+			// A succeeded run clears the park watermark so any remaining older follow-ups drain in the next run,
+			// unless a user stop (`ExecutionStopping`) landed during this run (`stoppedOf`).
+			const head = change.outcome === "succeeded" ? sql`CASE WHEN ${stoppedOf} THEN head ELSE 0 END` : parkHead;
 			yield* found(
 				yield* sql`
 				UPDATE thread SET

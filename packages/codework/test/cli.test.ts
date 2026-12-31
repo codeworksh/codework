@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EventList } from "@codeworksh/harness/effect";
+import { Effect, Stream } from "effect";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import * as Client from "../src/server/client.ts";
+import * as Envelope from "../src/server/envelope.ts";
 import { runCli, serveCli, streaming, toolCalls, truncating, writeSettings } from "./fixtures/cli.ts";
 
 const cli = fileURLToPath(new URL("../src/index.ts", import.meta.url));
@@ -534,6 +538,107 @@ describe("codework CLI", () => {
 		await expect(
 			`${JSON.stringify({ status: result.status, stderr: result.stderr.slice(result.stderr.indexOf("error")) }, null, "\t")}\n`,
 		).toMatchFileSnapshot("./__artifacts__/cli.run-failed.json");
+	}, 60_000);
+
+	// A client waiting on `codework run --server` settles on its own run's answer, even when a
+	// follow-up queued behind it subsequently fails with a provider error.
+	it("settles the first remote run on its own answer when a queued follow-up fails", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-followup-settle-"));
+		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+		let firstEntered!: () => void;
+		const entered = new Promise<void>((resolve) => {
+			firstEntered = resolve;
+		});
+		let releaseFirst!: () => void;
+		const release = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const fake = await streaming((_body, response, index) => {
+			if (index === 0) {
+				response.send({ role: "assistant", content: "First answer." });
+				firstEntered();
+				void release.then(() => response.finish("stop"));
+				return;
+			}
+			response.fail(400, "Follow-up request failed.");
+		});
+		writeSettings(home, fake.url);
+		const env = { ...process.env, HOME: home, CODEWORK_HOME_DIR: home, CODEWORK_MODELS_FILE: models };
+		const server = await serveCli(["--home", home, "--user-config-dir", home], { cwd: home, env });
+
+		let onSession!: (id: string) => void;
+		const sessionReady = new Promise<string>((resolve) => {
+			onSession = resolve;
+		});
+		const firstRun = runCli(["run", "--server", server.url, "First prompt."], {
+			cwd: home,
+			env,
+			onStderr: (text) => {
+				const match = /\b(ses_[A-Za-z0-9-]+)\b/.exec(text);
+				if (match?.[1] !== undefined) onSession(match[1]);
+			},
+		});
+
+		const sessionId = await sessionReady;
+		await entered;
+
+		// Watch live admissions on the server so we release the first answer only once the follow-up is queued.
+		let secondRun!: Promise<Awaited<ReturnType<typeof runCli>>>;
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const rpc = yield* Client.make;
+				yield* rpc["event.subscribe"]({}).pipe(
+					Stream.tap((envelope) => {
+						if (envelope.type === Envelope.Connected.type) {
+							secondRun = runCli(["run", "--server", server.url, "--session", sessionId, "Second prompt."], {
+								cwd: home,
+								env,
+							});
+						}
+						return Effect.void;
+					}),
+					Stream.filter((envelope) => {
+						if (envelope.type !== EventList.PromptAdmitted.type) return false;
+						const data = envelope.data as {
+							readonly prompt?: { readonly parts?: ReadonlyArray<{ readonly text?: string }> };
+						};
+						return data.prompt?.parts?.some((part) => part.text === "Second prompt.") === true;
+					}),
+					Stream.take(1),
+					Stream.runDrain,
+				);
+			}).pipe(
+				Effect.scoped,
+				Effect.provide(Client.layer({ url: server.url, token: server.token })),
+				Effect.timeout("15 seconds"),
+			),
+		);
+
+		releaseFirst();
+		const [first, second] = await Promise.all([firstRun, secondRun]);
+
+		expect(fake.requests).toHaveLength(2);
+		expect(first.status, first.stderr).toBe(0);
+		expect(first.stdout, first.stderr).toBe("First answer.\n");
+		expect(first.stderr).not.toContain("follow-up request failed");
+		expect(second.status, second.stderr).toBe(1);
+		expect(second.stdout, second.stderr).toBe("");
+		expect(second.stderr, second.stderr).toContain("follow-up request failed");
+
+		const errorText = (stderr: string) => {
+			const idx = stderr.indexOf("error");
+			return idx === -1 ? null : stderr.slice(idx);
+		};
+		await expect(
+			`${JSON.stringify(
+				{
+					first: { status: first.status, stdout: first.stdout, error: errorText(first.stderr) },
+					second: { status: second.status, stdout: second.stdout, error: errorText(second.stderr) },
+				},
+				null,
+				"\t",
+			)}\n`,
+		).toMatchFileSnapshot("./__artifacts__/cli.followup-settle.json");
 	}, 60_000);
 
 	it("tells the model when its tool call arguments are not valid JSON", async () => {

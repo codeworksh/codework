@@ -852,4 +852,30 @@ describe("RunCoordinator", () => {
 			expect(order).toEqual(["before:start", "before:end", "settled:true:user:true"]);
 		}),
 	);
+
+	it.effect(
+		"interrupt racing a drain's normal completion still delivers Exit.interrupt to settled",
+		Effect.gen(function* () {
+			const settledExits: string[] = [];
+			let stop: Effect.Effect<boolean> = Effect.succeed(false);
+			const coordinator = yield* RunCoordinator.make<string, never, "user">({
+				drain: () =>
+					// Request an interrupt synchronously right before `drain` returns normally (before the
+					// forked `Fiber.interrupt` can run), modeling a stop racing teardown.
+					Effect.flatMap(
+						Effect.suspend(() => stop),
+						() => Effect.void,
+					),
+				settled: (_key, exit, reason) =>
+					Effect.sync(() => {
+						settledExits.push(`${Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)}:${String(reason)}`);
+					}),
+			});
+			stop = coordinator.interrupt("thread", "user");
+
+			yield* coordinator.wake("thread");
+			yield* coordinator.awaitIdle("thread");
+			expect(settledExits).toEqual(["true:user"]);
+		}),
+	);
 });
