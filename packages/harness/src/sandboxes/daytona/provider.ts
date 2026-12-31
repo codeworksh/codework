@@ -218,6 +218,8 @@ const remote = (options: Options) =>
 const isSymlinkMode = (mode: string | undefined): boolean =>
 	mode !== undefined && (mode.startsWith("l") || mode.startsWith("L"));
 
+const isSpecialMode = (mode: string | undefined): boolean => mode !== undefined && /^[DpSscb?]/.test(mode);
+
 const readdirWithFileTypesScript = [
 	'[ -e "$1" ] || exit 2',
 	'[ -d "$1" ] || exit 3',
@@ -234,7 +236,7 @@ const statsFrom = (info: FileInfo): RemoteFileSystem.FileStat => {
 
 	// omit size/mtime/isSymbolicLink the toolbox did not report — never fabricate
 	return {
-		isFile: !info.isDir && symlink !== true,
+		isFile: !info.isDir && symlink !== true && !isSpecialMode(info.mode),
 		isDirectory: info.isDir,
 		...(symlink === undefined ? {} : { isSymbolicLink: symlink }),
 		...(info.size === undefined ? {} : { size: info.size }),

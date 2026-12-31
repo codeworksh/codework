@@ -724,18 +724,19 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 	 * online) or after the transport is pinned. Only a transport some lease or hold already attached
 	 * is pinned, so this returns at once and never attaches.
 	 */
+	const borrowableUnlocked = (id: SandboxInstance.ID, allow: () => boolean) =>
+		Effect.gen(function* () {
+			const row = yield* requireRow(id);
+			// A lease or hold says one was attached; the map says it still is (an invalidated one would be rebuilt).
+			const attached =
+				((attachedLeases.get(id) ?? 0) > 0 || holding(id)) && (yield* RcMap.has(transports.rcMap, id));
+			if (!allow() || !attached || row.status !== "online") return yield* new SandboxNotHeldError({ id });
+			const context = yield* transports.contextEffect(id);
+			return { row, context };
+		});
+
 	const borrowable = (id: SandboxInstance.ID, allow: () => boolean) =>
-		gate.withPermits(1)(
-			Effect.gen(function* () {
-				const row = yield* requireRow(id);
-				// A lease or hold says one was attached; the map says it still is (an invalidated one would be rebuilt).
-				const attached =
-					((attachedLeases.get(id) ?? 0) > 0 || holding(id)) && (yield* RcMap.has(transports.rcMap, id));
-				if (!allow() || !attached || row.status !== "online") return yield* new SandboxNotHeldError({ id });
-				const context = yield* transports.contextEffect(id);
-				return { row, context };
-			}),
-		);
+		gate.withPermits(1)(borrowableUnlocked(id, allow));
 
 	const borrow: Interface["borrow"] = (id = SandboxInstance.ID.local, mountOptions = {}) =>
 		Layer.unwrap(
@@ -787,21 +788,33 @@ export const make = Effect.fn("Sandbox.Controller.make")(function* (options: Opt
 				);
 
 	const hold: Interface["hold"] = (id, holdOptions) =>
-		Effect.gen(function* () {
-			if (id === SandboxInstance.ID.local) return;
-			yield* borrowable(id, () => refCount(id) > 0);
-			const token = holdOptions?.onRevoke === undefined ? {} : { onRevoke: holdOptions.onRevoke };
-			holds.set(id, (holds.get(id) ?? new Set()).add(token));
-			yield* Effect.addFinalizer(() =>
-				gate.withPermits(1)(
-					Effect.sync(() => {
-						const tokens = holds.get(id);
-						tokens?.delete(token);
-						if (tokens?.size === 0) holds.delete(id);
+		id === SandboxInstance.ID.local
+			? Effect.void
+			: Effect.uninterruptible(
+					Effect.gen(function* () {
+						const token = yield* gate.withPermits(1)(
+							Effect.gen(function* () {
+								yield* borrowableUnlocked(id, () => refCount(id) > 0);
+								const entry = holdOptions?.onRevoke === undefined ? {} : { onRevoke: holdOptions.onRevoke };
+								const set = holds.get(id) ?? new Set();
+								set.add(entry);
+								holds.set(id, set);
+								return entry;
+							}),
+						);
+						// Register outside `gate` (still uninterruptible) so a closed calling scope
+						// running the finalizer immediately does not self-deadlock on `gate`.
+						yield* Effect.addFinalizer(() =>
+							gate.withPermits(1)(
+								Effect.sync(() => {
+									const tokens = holds.get(id);
+									tokens?.delete(token);
+									if (tokens?.size === 0) holds.delete(id);
+								}),
+							),
+						);
 					}),
-				),
-			);
-		});
+				);
 
 	const withMount: Interface["withMount"] = (id, use, mountOptions) =>
 		use.pipe(Effect.provide(mount(id, mountOptions)), Effect.scoped);
