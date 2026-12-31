@@ -42,7 +42,7 @@ export const cliLogins = (db: ConnectionsDb, authFile: string | undefined) => {
 			};
 		} else if (spec.id === "com.github.copilot" && spec.capabilities.provider?.providerId === "github-copilot") {
 			const login = yield* Effect.promise(() => copilot.get());
-			if (!login?.access || "accountId" in login) return undefined;
+			if (!login?.access) return undefined;
 			secret = {
 				type: "oauth",
 				accessToken: login.access,

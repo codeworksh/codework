@@ -130,7 +130,9 @@ export function normalizeGitHubDomain(input: string | undefined): string | undef
 	if (!trimmed) return undefined;
 	try {
 		const url = trimmed.includes("://") ? new URL(trimmed) : new URL(`https://${trimmed}`);
-		return url.hostname;
+		if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return undefined;
+		const host = url.hostname.toLowerCase();
+		return host.length > 0 ? host : undefined;
 	} catch {
 		return undefined;
 	}
@@ -312,6 +314,29 @@ export async function pollGitHubCopilotDeviceToken(
 	});
 }
 
+function parseTrustedCopilotApiEndpoint(value: unknown, domain: string): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const trimmed = value.trim();
+	if (!trimmed) return undefined;
+	let parsed: URL;
+	try {
+		parsed = new URL(trimmed);
+	} catch {
+		return undefined;
+	}
+	if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return undefined;
+	const host = parsed.hostname.toLowerCase();
+	if (!host) return undefined;
+	const isPublicCopilot =
+		parsed.port === "" && (host === "api.githubcopilot.com" || host.endsWith(".githubcopilot.com"));
+	if (domain === DEFAULT_DOMAIN) {
+		return isPublicCopilot ? trimmed.replace(/\/+$/, "") : undefined;
+	}
+	const normalizedDomain = domain.toLowerCase();
+	const matchesEnterpriseDomain = host === normalizedDomain || host.endsWith(`.${normalizedDomain}`);
+	return matchesEnterpriseDomain || isPublicCopilot ? trimmed.replace(/\/+$/, "") : undefined;
+}
+
 /**
  * Look up the account's Copilot entitlement and per-plan API endpoint.
  *
@@ -337,10 +362,11 @@ export async function fetchGitHubCopilotUser(
 		const data: unknown = await response.json();
 		if (!isObject(data)) return undefined;
 		const endpoints = isObject(data.endpoints) ? data.endpoints : undefined;
+		const apiEndpoint = parseTrustedCopilotApiEndpoint(endpoints?.api, domain);
 		return {
 			...(typeof data.chat_enabled === "boolean" && { chatEnabled: data.chat_enabled }),
 			...(typeof data.can_signup_for_limited === "boolean" && { canSignupForLimited: data.can_signup_for_limited }),
-			...(typeof endpoints?.api === "string" && endpoints.api && { apiEndpoint: endpoints.api.replace(/\/+$/, "") }),
+			...(apiEndpoint !== undefined && { apiEndpoint }),
 		};
 	} catch (error) {
 		if (options.signal?.aborted) throw error;
@@ -482,6 +508,7 @@ export async function enableGitHubCopilotModels(
 
 function isGitHubCopilotCredentials(value: unknown): value is GitHubCopilotOAuthCredentials {
 	if (!isObject(value)) return false;
+	if ("accountId" in value) return false;
 	return typeof value.access === "string" && typeof value.refresh === "string" && typeof value.expires === "number";
 }
 

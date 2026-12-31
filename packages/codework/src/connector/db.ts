@@ -356,8 +356,9 @@ export class ConnectionsDb {
 	}
 
 	insertConnection(input: InsertConnectionInput): ConnectionRow {
+		const effectiveDefault = input.enabled && input.isDefault;
 		this.withImmediateTx(() => {
-			if (input.isDefault) {
+			if (effectiveDefault) {
 				if (input.clearCliDefault) this.clearCliDefault(input.workspaceId, input.connectorId);
 				this.db
 					.prepare("UPDATE connection SET is_default = 0 WHERE workspace_id = ? AND connector_id = ?")
@@ -382,7 +383,7 @@ export class ConnectionsDb {
 					input.authType,
 					input.ownership,
 					input.enabled ? 1 : 0,
-					input.isDefault ? 1 : 0,
+					effectiveDefault ? 1 : 0,
 					JSON.stringify(input.allowedHosts),
 					JSON.stringify(input.config),
 					input.spec === undefined ? null : JSON.stringify(input.spec),
@@ -397,17 +398,25 @@ export class ConnectionsDb {
 		return this.withImmediateTx(() => {
 			const existing = this.findConnectionById(id);
 			if (existing === undefined) return undefined;
-			if (input.isDefault === true) {
+			const nextUid = input.uid ?? existing.uid;
+			const nextLabel = input.label === undefined ? (existing.label ?? null) : input.label;
+			const nextOwnership = input.ownership ?? existing.ownership;
+			const nextEnabled = input.enabled === undefined ? existing.enabled : input.enabled;
+			const nextDefault = !nextEnabled
+				? false
+				: input.isDefault === undefined
+					? existing.isDefault
+					: input.isDefault;
+			if (input.isDefault === true && nextEnabled) {
 				this.clearCliDefault(existing.workspaceId, existing.connectorId);
 				this.db
 					.prepare("UPDATE connection SET is_default = 0 WHERE workspace_id = ? AND connector_id = ? AND id != ?")
 					.run(existing.workspaceId, existing.connectorId, id);
 			}
-			const nextUid = input.uid ?? existing.uid;
-			const nextLabel = input.label === undefined ? (existing.label ?? null) : input.label;
-			const nextOwnership = input.ownership ?? existing.ownership;
-			const nextEnabled = input.enabled === undefined ? existing.enabled : input.enabled;
-			const nextDefault = input.isDefault === undefined ? existing.isDefault : input.isDefault;
+			if (nextOwnership !== existing.ownership) {
+				// Changing ownership changes the credential subject key; clear prior secrets so they cannot be orphaned or resurrected.
+				this.db.prepare("DELETE FROM credential WHERE connection_id = ?").run(id);
+			}
 			const nextAllowedHosts = input.allowedHosts === undefined ? existing.allowedHosts : input.allowedHosts;
 			const nextConfig = input.config === undefined ? existing.config : input.config;
 			const nextSpec = input.spec === undefined ? existing.spec : input.spec;
@@ -445,7 +454,7 @@ export class ConnectionsDb {
 			if (info.changes === 0 || existing === undefined || !existing.isDefault) return info.changes > 0;
 			const next = this.db
 				.prepare(
-					"SELECT id FROM connection WHERE workspace_id = ? AND connector_id = ? ORDER BY enabled DESC, created_at ASC LIMIT 1",
+					"SELECT id FROM connection WHERE workspace_id = ? AND connector_id = ? AND enabled = 1 ORDER BY created_at ASC LIMIT 1",
 				)
 				.get(existing.workspaceId, existing.connectorId) as { id: string } | undefined;
 			if (next !== undefined) this.db.prepare("UPDATE connection SET is_default = 1 WHERE id = ?").run(next.id);

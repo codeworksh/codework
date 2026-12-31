@@ -33,9 +33,27 @@ import type { ConnectionRow, StoredOAuthClient, StoredOAuthSecret } from "./db.t
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const HTTP_TIMEOUT_MS = 15_000;
+const MAX_ERROR_BODY_CHARS = 512;
 const CODEX_DEVICE_TOKEN_URL = "https://auth.openai.com/api/accounts/deviceauth/token";
 const CODEX_DEVICE_REDIRECT_URI = "https://auth.openai.com/deviceauth/callback";
 const GITHUB_COPILOT_CLIENT_ID = "Iv1.b507a08c87ecfe98";
+
+const redactOAuthErrorDetail = (value: string, secrets: ReadonlyArray<string | undefined> = []): string => {
+	let redacted = value;
+	for (const secret of secrets
+		.filter((s): s is string => typeof s === "string" && s.length > 0)
+		.toSorted((a, b) => b.length - a.length)) {
+		redacted = redacted.replaceAll(secret, "[REDACTED]");
+	}
+	redacted = redacted
+		.replace(
+			/((?:"?(?:access_token|refresh_token|id_token|client_secret|code_verifier)"?)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&\s,}]+)/gi,
+			'$1"[REDACTED]"',
+		)
+		.replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+		.trim();
+	return redacted.length > MAX_ERROR_BODY_CHARS ? `${redacted.slice(0, MAX_ERROR_BODY_CHARS)}...` : redacted;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -203,7 +221,8 @@ const registerDynamicClient = async (
 	});
 	if (!response.ok) {
 		const body = await response.text().catch(() => "");
-		throw new Error(`Dynamic client registration failed (${response.status}): ${body || response.statusText}`);
+		const detail = redactOAuthErrorDetail(body || response.statusText);
+		throw new Error(`Dynamic client registration failed (${response.status}): ${detail}`);
 	}
 	const data: unknown = await response.json();
 	if (!isRecord(data) || typeof data["client_id"] !== "string" || data["client_id"].length === 0) {
@@ -611,7 +630,12 @@ export const finishAuthCodeFlow = (input: {
 			});
 			if (!response.ok) {
 				const text = await response.text().catch(() => "");
-				throw new Error(`OAuth token exchange failed (${response.status}): ${text || response.statusText}`);
+				const detail = redactOAuthErrorDetail(text || response.statusText, [
+					code,
+					pending.codeVerifier,
+					pending.client.clientSecret,
+				]);
+				throw new Error(`OAuth token exchange failed (${response.status}): ${detail}`);
 			}
 			const data: unknown = await response.json();
 			return {
@@ -641,8 +665,12 @@ export const startDeviceCodeFlow = (input: {
 			const now = Date.now();
 
 			if (spec.handler === "github-copilot") {
-				const enterpriseUrl = input.enterpriseUrl ?? input.connection.config.fields?.["enterpriseUrl"];
+				const rawEnterpriseUrl = (input.enterpriseUrl ?? input.connection.config.fields?.["enterpriseUrl"])?.trim();
+				const enterpriseUrl = rawEnterpriseUrl && rawEnterpriseUrl.length > 0 ? rawEnterpriseUrl : undefined;
 				const domain = normalizeGitHubDomain(enterpriseUrl);
+				if (enterpriseUrl !== undefined && domain === undefined) {
+					throw new Error("Invalid GitHub Enterprise URL/domain");
+				}
 				const flow = await createGitHubCopilotDeviceFlow({
 					...(domain !== undefined ? { domain } : {}),
 					...(input.fetch !== undefined ? { fetch: input.fetch } : {}),
@@ -903,7 +931,9 @@ export const refreshOAuthSecret = async (
 	}
 
 	if (handler === "openai-codex") {
-		const refreshed = await refreshOpenAICodexToken(current.refreshToken);
+		const refreshed = await refreshOpenAICodexToken(current.refreshToken, {
+			signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+		});
 		return {
 			...current,
 			accessToken: refreshed.access,
@@ -939,7 +969,11 @@ export const refreshOAuthSecret = async (
 	});
 	if (!response.ok) {
 		const text = await response.text().catch(() => "");
-		throw new Error(`OAuth refresh failed (${response.status}): ${text || response.statusText}`);
+		const detail = redactOAuthErrorDetail(text || response.statusText, [
+			current.refreshToken,
+			current.client?.clientSecret,
+		]);
+		throw new Error(`OAuth refresh failed (${response.status}): ${detail}`);
 	}
 	const data: unknown = await response.json();
 	const refreshed = parseTokenResponse(

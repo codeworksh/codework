@@ -57,12 +57,14 @@ export interface ProviderAuthOptions {
 	readonly factoryOptions?: Record<string, unknown>;
 }
 
-function hasExplicitCredentials(options: ProviderAuthOptions): boolean {
+function hasExplicitCredentials(options: ProviderAuthOptions, npm: AISDKPackage): boolean {
 	return (
 		nonEmptyString(options.apiKey) !== undefined ||
 		nonEmptyString(options.factoryOptions?.apiKey) !== undefined ||
 		typeof options.factoryOptions?.apiKey === "function" ||
-		nonEmptyString(options.factoryOptions?.authToken) !== undefined
+		(npm === "@ai-sdk/anthropic" &&
+			(nonEmptyString(options.factoryOptions?.authToken) !== undefined ||
+				typeof options.factoryOptions?.authToken === "function"))
 	);
 }
 
@@ -99,31 +101,33 @@ export function resolveProviderConfig(
 			: undefined;
 	const modelDecisionsBaseURL =
 		capability === Model.CapabilityEnum.decision ? nonEmptyString(model.options?.decisionsBaseURL) : undefined;
-	const explicit = hasExplicitCredentials(options);
+	const explicit = hasExplicitCredentials(options, npm);
 	const envMatch = explicit ? undefined : getEnvApiKeyMatch(model.provider);
+	const allowedCustomEnv =
+		model.provider.source === "custom" &&
+		!BUILTIN_PROTOCOL_PROVIDER_IDS.has(model.provider.id) &&
+		envMatch !== undefined &&
+		!BUILTIN_PROTOCOL_ENV_VARS.has(envMatch.name);
 
 	const checkOrigin = (targetOverride: string | undefined, targetModel: string | undefined) => {
 		if (targetOverride !== undefined) {
-			const originMatches = matchesModelExpectedOrigin(model, modelBaseURL, targetOverride);
+			const originMatches = matchesModelExpectedOrigin(model, targetModel ?? modelBaseURL, targetOverride);
 			if (!originMatches && (npm !== "@ai-sdk/openai-compatible" || envMatch !== undefined)) {
 				throw new Protocol.ProtocolAuthError({
 					protocol: model.protocol,
 					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${targetOverride}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
 				});
 			}
-		} else if (targetModel !== undefined && !matchesProtocolDefaultOrigin(model.protocol, targetModel)) {
+		}
+		const effectiveTarget = targetOverride ?? targetModel;
+		if (effectiveTarget !== undefined && !matchesProtocolDefaultOrigin(model.protocol, effectiveTarget)) {
 			// A genuinely custom model with its own non-builtin env key may target a custom host;
 			// anything else risks leaking a built-in provider's ambient env key (either via getEnvApiKey
 			// or via the AI SDK provider's own process.env fallback).
-			const allowedCustomEnv =
-				model.provider.source === "custom" &&
-				!BUILTIN_PROTOCOL_PROVIDER_IDS.has(model.provider.id) &&
-				envMatch !== undefined &&
-				!BUILTIN_PROTOCOL_ENV_VARS.has(envMatch.name);
 			if (!allowedCustomEnv) {
 				throw new Protocol.ProtocolAuthError({
 					protocol: model.protocol,
-					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${targetModel}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
+					message: `Refusing to use ambient ${model.provider.id} credentials with custom baseURL "${effectiveTarget}". Pass an explicit apiKey or configure a custom provider connection for this host.`,
 				});
 			}
 		}

@@ -440,6 +440,7 @@ function formatRefreshFailure(status: number, body: string, statusText: string, 
 }
 
 async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): Promise<OpenAICodexTokenResult> {
+	const effectiveSignal = signal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS);
 	try {
 		const response = await fetch(TOKEN_URL, {
 			method: "POST",
@@ -449,7 +450,7 @@ async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): P
 				refresh_token: refreshToken,
 				client_id: CLIENT_ID,
 			}),
-			signal: signal ?? null,
+			signal: effectiveSignal,
 		});
 
 		if (!response.ok) {
@@ -463,7 +464,8 @@ async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): P
 
 		return tokenEndpointResult((await response.json()) as TokenEndpointPayload, "refresh");
 	} catch (error) {
-		if (signal?.aborted) throw new Error("Token refresh cancelled");
+		const isTimeout = signal?.reason instanceof Error && signal.reason.name === "TimeoutError";
+		if (signal?.aborted && !isTimeout) throw new Error("Token refresh cancelled");
 		return {
 			type: "failed",
 			message: `OpenAI Codex token refresh error: ${redactOAuthSecrets(

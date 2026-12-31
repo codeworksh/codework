@@ -1,4 +1,5 @@
 /* @effect-diagnostics processEnv:off -- machine-global env connector projection reads host process.env. */
+import { normalizeGitHubDomain } from "@codeworksh/aikit/oauth/github/copilot";
 import { settlePendingOAuthRefreshes } from "@codeworksh/aikit/oauth/openai/codex";
 import { Actor } from "@codeworksh/schema/actor";
 import { cliLogins, codexDetails } from "./cli.ts";
@@ -481,6 +482,7 @@ const make = (options: LayerOptions = {}) =>
 			let cachedCatalog = loadLocalCatalog(home);
 			const pendingOAuth = new PendingOAuthStore();
 			const refreshLocks = new Map<string, Semaphore.Semaphore>();
+			const pendingRefreshes = new Map<string, Deferred.Deferred<StoredOAuthSecret, ConnectorError>>();
 			const pendingVaultRefreshes = new Set<Deferred.Deferred<void>>();
 			let disposed = false;
 			const getEnv = () => options.env ?? process.env;
@@ -507,7 +509,7 @@ const make = (options: LayerOptions = {}) =>
 						discard: true,
 					});
 				}
-			});
+			}).pipe(Effect.timeoutOption("20 seconds"), Effect.asVoid);
 
 			const semaphoreFor = (key: string): Semaphore.Semaphore => {
 				let lock = refreshLocks.get(key);
@@ -570,7 +572,26 @@ const make = (options: LayerOptions = {}) =>
 
 				const fields = resolveFields(spec, row, getEnv());
 
+				if (cred.status === "revoked" || cred.status === "error") {
+					return yield* new AuthRequiredError({
+						connectionId: row.id,
+						uid: row.uid,
+						connectorId: row.connectorId,
+						reason: cred.status === "revoked" ? "revoked" : "expired",
+						message: cred.lastError ?? `Connection "${row.uid}" requires re-authentication`,
+					});
+				}
+
 				if (row.authType === "apikey") {
+					if (cred.status === "expired") {
+						return yield* new AuthRequiredError({
+							connectionId: row.id,
+							uid: row.uid,
+							connectorId: row.connectorId,
+							reason: "expired",
+							message: cred.lastError ?? `Connection "${row.uid}" credentials expired; please sign in again`,
+						});
+					}
 					if (cred.secret.type !== "apikey" || (row.source !== "custom" && cred.secret.apiKey.length === 0)) {
 						return yield* new AuthRequiredError({
 							connectionId: row.id,
@@ -597,7 +618,7 @@ const make = (options: LayerOptions = {}) =>
 					};
 				}
 
-				// OAuth resolution with double-checked locking & uncancellable refresh write.
+				// OAuth resolution with single-flight coalescing & uncancellable refresh write.
 				if (cred.secret.type !== "oauth") {
 					return yield* new AuthRequiredError({
 						connectionId: row.id,
@@ -608,115 +629,222 @@ const make = (options: LayerOptions = {}) =>
 					});
 				}
 
+				if (cred.status === "expired" && !cred.secret.refreshToken) {
+					return yield* new AuthRequiredError({
+						connectionId: row.id,
+						uid: row.uid,
+						connectorId: row.connectorId,
+						reason: "expired",
+						message: cred.lastError ?? `Connection "${row.uid}" credentials expired; please sign in again`,
+					});
+				}
+
 				const minValidity = Math.max(DEFAULT_OAUTH_MIN_VALIDITY_MS, input.minValidityMs ?? 0);
 				const needsRefresh = (secret: StoredOAuthSecret, now: number) =>
 					secret.expiresAt !== undefined && secret.expiresAt > 0 && now + minValidity >= secret.expiresAt;
 
 				let activeSecret = cred.secret;
-				if (needsRefresh(activeSecret, yield* Clock.currentTimeMillis)) {
+				if (cred.status === "expired" || needsRefresh(activeSecret, yield* Clock.currentTimeMillis)) {
 					const lockKey = `${row.id}:${subject.type}:${subject.id}`;
-					const lock = semaphoreFor(lockKey);
-					activeSecret = yield* lock.withPermits(1)(
-						Effect.gen(function* () {
-							// Re-check authoritative DB state inside the lock (another fiber/process may have refreshed).
-							const latest = db.getCredential(row.id, subject.type, subject.id);
-							if (latest === undefined || latest.secret.type !== "oauth") {
-								return yield* new AuthRequiredError({
-									connectionId: row.id,
-									uid: row.uid,
-									connectorId: row.connectorId,
-									reason: "not_connected",
-									message: `Connection "${row.uid}" was disconnected`,
-								});
-							}
-							if (!needsRefresh(latest.secret, yield* Clock.currentTimeMillis)) {
-								return latest.secret;
-							}
-							const attemptedSecret = latest.secret;
-							if (disposed) {
-								return yield* new AuthRequiredError({
-									connectionId: row.id,
-									uid: row.uid,
-									connectorId: row.connectorId,
-									reason: "expired",
-									message: `Connector service is shutting down before refreshing "${row.uid}"`,
-								});
-							}
-							// Once the refresh request starts, do not drop a rotated refresh token on fiber cancel or shutdown.
-							return yield* trackVaultRefresh(
-								Effect.uninterruptible(
-									Effect.tryPromise({
+					activeSecret = yield* Effect.suspend((): Effect.Effect<StoredOAuthSecret, ConnectorError> => {
+						const inFlight = pendingRefreshes.get(lockKey);
+						if (inFlight !== undefined) return Deferred.await(inFlight);
+						const deferred = Deferred.makeUnsafe<StoredOAuthSecret, ConnectorError>();
+						pendingRefreshes.set(lockKey, deferred);
+						return trackVaultRefresh(
+							Effect.uninterruptible(
+								Effect.gen(function* () {
+									// Re-check authoritative DB state before calling the token endpoint.
+									const latest = db.getCredential(row.id, subject.type, subject.id);
+									if (latest === undefined || latest.secret.type !== "oauth") {
+										return yield* new AuthRequiredError({
+											connectionId: row.id,
+											uid: row.uid,
+											connectorId: row.connectorId,
+											reason: "not_connected",
+											message: `Connection "${row.uid}" was disconnected`,
+										});
+									}
+									if (latest.status === "revoked" || latest.status === "error") {
+										return yield* new AuthRequiredError({
+											connectionId: row.id,
+											uid: row.uid,
+											connectorId: row.connectorId,
+											reason: latest.status === "revoked" ? "revoked" : "expired",
+											message: latest.lastError ?? `Connection "${row.uid}" requires re-authentication`,
+										});
+									}
+									if (latest.status === "expired" && !latest.secret.refreshToken) {
+										return yield* new AuthRequiredError({
+											connectionId: row.id,
+											uid: row.uid,
+											connectorId: row.connectorId,
+											reason: "expired",
+											message:
+												latest.lastError ??
+												`Connection "${row.uid}" credentials expired; please sign in again`,
+										});
+									}
+									if (
+										latest.status === "active" &&
+										!needsRefresh(latest.secret, yield* Clock.currentTimeMillis)
+									) {
+										return latest.secret;
+									}
+									const attemptedSecret = latest.secret;
+									if (disposed) {
+										return yield* new AuthRequiredError({
+											connectionId: row.id,
+											uid: row.uid,
+											connectorId: row.connectorId,
+											reason: "expired",
+											message: `Connector service is shutting down before refreshing "${row.uid}"`,
+										});
+									}
+									// Once the refresh request starts, do not drop a rotated refresh token on fiber cancel or shutdown.
+									return yield* Effect.tryPromise({
 										try: () => refreshOAuthSecret(spec, attemptedSecret, options.fetch),
 										catch: (cause) => (cause instanceof Error ? cause.message : String(cause)),
 									}).pipe(
-										Effect.tap((refreshed) =>
-											Clock.currentTimeMillis.pipe(
-												Effect.map((now) => {
-													db.withImmediateTx(() => {
-														db.upsertCredential({
-															connectionId: row.id,
-															subjectType: subject.type,
-															subjectId: subject.id,
-															secret: refreshed,
-															status: "active",
-															...(refreshed.expiresAt !== undefined
-																? { expiresAt: refreshed.expiresAt }
-																: {}),
-															now,
-														});
-													});
-												}),
-											),
-										),
-										Effect.catch((message) =>
-											Clock.currentTimeMillis.pipe(
-												Effect.flatMap((now) =>
-													Effect.sync(() =>
-														db.withImmediateTx((): StoredOAuthSecret | undefined => {
-															const current = db.getCredential(row.id, subject.type, subject.id);
-															if (current === undefined || current.secret.type !== "oauth") {
-																return undefined;
-															}
-															if (
-																current.secret.accessToken !== attemptedSecret.accessToken ||
-																current.secret.refreshToken !== attemptedSecret.refreshToken
-															) {
-																return current.status === "active" && !needsRefresh(current.secret, now)
-																	? current.secret
-																	: undefined;
-															}
-															db.markCredentialStatus(
-																row.id,
-																subject.type,
-																subject.id,
-																"expired",
-																message,
-																now,
-															);
-															return undefined;
-														}),
-													),
-												),
-												Effect.flatMap((recovered) =>
-													recovered !== undefined
-														? Effect.succeed(recovered)
-														: Effect.fail(
-																new AuthRequiredError({
+										Effect.matchEffect({
+											onSuccess: (refreshed) =>
+												Clock.currentTimeMillis.pipe(
+													Effect.flatMap((now) => {
+														const outcome = db.withImmediateTx(
+															():
+																| { readonly ok: true; readonly secret: StoredOAuthSecret }
+																| {
+																		readonly ok: false;
+																		readonly reason: "not_connected" | "expired";
+																		readonly message: string;
+																  } => {
+																const current = db.getCredential(row.id, subject.type, subject.id);
+																if (current === undefined || current.secret.type !== "oauth") {
+																	return {
+																		ok: false,
+																		reason: "not_connected",
+																		message: `Connection "${row.uid}" was disconnected`,
+																	};
+																}
+																if (
+																	current.secret.accessToken !== attemptedSecret.accessToken ||
+																	current.secret.refreshToken !== attemptedSecret.refreshToken
+																) {
+																	if (
+																		current.status === "active" &&
+																		!needsRefresh(current.secret, now)
+																	) {
+																		return { ok: true, secret: current.secret };
+																	}
+																	return {
+																		ok: false,
+																		reason: "expired",
+																		message: `Connection "${row.uid}" changed during OAuth refresh`,
+																	};
+																}
+																db.upsertCredential({
 																	connectionId: row.id,
-																	uid: row.uid,
-																	connectorId: row.connectorId,
+																	subjectType: subject.type,
+																	subjectId: subject.id,
+																	secret: refreshed,
+																	status: "active",
+																	...(refreshed.expiresAt !== undefined
+																		? { expiresAt: refreshed.expiresAt }
+																		: {}),
+																	now,
+																});
+																return { ok: true, secret: refreshed };
+															},
+														);
+														return outcome.ok
+															? Effect.succeed(outcome.secret)
+															: Effect.fail(
+																	new AuthRequiredError({
+																		connectionId: row.id,
+																		uid: row.uid,
+																		connectorId: row.connectorId,
+																		reason: outcome.reason,
+																		message: outcome.message,
+																	}),
+																);
+													}),
+												),
+											onFailure: (message) =>
+												Clock.currentTimeMillis.pipe(
+													Effect.flatMap((now) => {
+														const outcome = db.withImmediateTx(
+															():
+																| { readonly ok: true; readonly secret: StoredOAuthSecret }
+																| {
+																		readonly ok: false;
+																		readonly reason: "not_connected" | "expired";
+																		readonly message: string;
+																  } => {
+																const current = db.getCredential(row.id, subject.type, subject.id);
+																if (current === undefined || current.secret.type !== "oauth") {
+																	return {
+																		ok: false,
+																		reason: "not_connected",
+																		message: `Connection "${row.uid}" was disconnected`,
+																	};
+																}
+																if (
+																	current.secret.accessToken !== attemptedSecret.accessToken ||
+																	current.secret.refreshToken !== attemptedSecret.refreshToken
+																) {
+																	if (
+																		current.status === "active" &&
+																		!needsRefresh(current.secret, now)
+																	) {
+																		return { ok: true, secret: current.secret };
+																	}
+																	return {
+																		ok: false,
+																		reason: "expired",
+																		message: `OAuth refresh failed for "${row.uid}": ${message}`,
+																	};
+																}
+																db.markCredentialStatus(
+																	row.id,
+																	subject.type,
+																	subject.id,
+																	"expired",
+																	message,
+																	now,
+																);
+																return {
+																	ok: false,
 																	reason: "expired",
 																	message: `OAuth refresh failed for "${row.uid}": ${message}`,
-																}),
-															),
+																};
+															},
+														);
+														return outcome.ok
+															? Effect.succeed(outcome.secret)
+															: Effect.fail(
+																	new AuthRequiredError({
+																		connectionId: row.id,
+																		uid: row.uid,
+																		connectorId: row.connectorId,
+																		reason: outcome.reason,
+																		message: outcome.message,
+																	}),
+																);
+													}),
 												),
-											),
-										),
-									),
-								),
-							);
-						}),
-					);
+										}),
+									);
+								}),
+							),
+						).pipe(
+							Effect.onExit((exit) =>
+								Effect.sync(() => {
+									if (pendingRefreshes.get(lockKey) === deferred) pendingRefreshes.delete(lockKey);
+									Deferred.doneUnsafe(deferred, exit);
+								}),
+							),
+						);
+					});
 				}
 
 				const derived = deriveOAuthRequestAuth(spec, activeSecret);
@@ -762,6 +890,9 @@ const make = (options: LayerOptions = {}) =>
 				spec.capabilities.provider !== undefined &&
 				(spec.id === "com.openai.codex" || spec.id === "com.github.copilot");
 
+			const isProviderConnector = (spec: ConnectorSpec | undefined): spec is ConnectorSpec =>
+				spec !== undefined && spec.capabilities.provider !== undefined;
+
 			const providerSources = Effect.fn("Connector.providerSources")(function* (
 				spec: ConnectorSpec,
 				actor: Actor.ActorRef,
@@ -770,26 +901,38 @@ const make = (options: LayerOptions = {}) =>
 				const allRows = db.listConnections(actor.scope, { connectorId: spec.id });
 				const enabledRows = allRows.filter((row) => row.enabled);
 				const stored = enabledRows[0];
-				const activeStored = enabledRows.find((row) => {
+				const statusOf = (row: ConnectionRow) => {
 					const subject = subjectFor(row, actor);
-					return summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now).status === "active";
-				});
+					return summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now).status;
+				};
+				const defaultRow = enabledRows.find((row) => row.isDefault);
+				const defaultStatus = defaultRow === undefined ? undefined : statusOf(defaultRow);
+				// Keep an explicitly chosen default stored profile pinned when expired/revoked/error so we fail
+				// closed instead of silently failing over to another stored account.
+				const pinnedFailedDefault =
+					defaultRow !== undefined &&
+					(defaultStatus === "expired" || defaultStatus === "revoked" || defaultStatus === "error")
+						? defaultRow
+						: undefined;
+				const activeStored =
+					pinnedFailedDefault !== undefined ? undefined : enabledRows.find((row) => statusOf(row) === "active");
+				const selectedStored = pinnedFailedDefault ?? activeStored ?? stored;
 				const env = spec.auth.env && readEnvVar(getEnv(), spec.auth.env.vars);
-				const login = yield* cli.read(spec, actor, allRows, now);
+				const login = isCliConnector(spec) ? yield* cli.read(spec, actor, allRows, now) : undefined;
 				const cliActive = login !== undefined && login.summary.status === "active";
 				const useCli =
+					pinnedFailedDefault === undefined &&
 					login !== undefined &&
 					((login.preferred && cliActive) ||
 						(activeStored === undefined && !env && (cliActive || stored === undefined)));
 				return {
 					activeStored,
 					stored,
+					selectedStored,
 					env,
 					login,
 					useCli,
-					defaultId: useCli
-						? login.summary.id
-						: (activeStored?.id ?? stored?.id ?? (env ? `env:${spec.id}` : undefined)),
+					defaultId: useCli ? login.summary.id : (selectedStored?.id ?? (env ? `env:${spec.id}` : undefined)),
 				};
 			});
 
@@ -885,7 +1028,7 @@ const make = (options: LayerOptions = {}) =>
 							for (const spec of Object.values(cachedCatalog.connectors)) {
 								if (filter.kind !== undefined && !spec.kinds.includes(filter.kind)) continue;
 								if (filter.connectorId !== undefined && spec.id !== filter.connectorId) continue;
-								if (isCliConnector(spec)) {
+								if (isProviderConnector(spec)) {
 									const { login, defaultId } = yield* providerSources(spec, actor, now);
 									if (login) summaries.push(login.summary);
 									if (defaultId) defaults.set(spec.id, defaultId);
@@ -909,7 +1052,7 @@ const make = (options: LayerOptions = {}) =>
 							const subject = subjectFor(row, actor);
 							const summary = summarizeStored(row, db.getCredential(row.id, subject.type, subject.id), now);
 							const spec = specForRow(row);
-							if (isCliConnector(spec)) {
+							if (isProviderConnector(spec)) {
 								const { defaultId } = yield* providerSources(spec, actor, now);
 								if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
 							}
@@ -925,7 +1068,7 @@ const make = (options: LayerOptions = {}) =>
 						const envMatch = findEnvRef(ref);
 						if (envMatch !== undefined) {
 							const summary = summarizeEnv(envMatch.spec, actor.scope, envMatch.found.name);
-							if (isCliConnector(envMatch.spec)) {
+							if (isProviderConnector(envMatch.spec)) {
 								const { defaultId } = yield* providerSources(envMatch.spec, actor, now);
 								if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
 							}
@@ -986,8 +1129,14 @@ const make = (options: LayerOptions = {}) =>
 								? (spec.auth.oauth?.defaultOwnership ?? "personal")
 								: (spec.auth.apikey?.defaultOwnership ?? "shared"));
 
-						const existingSame = db.listConnections(actor.scope, { connectorId: spec.id });
-						const isDefault = input.isDefault ?? existingSame.length === 0;
+						const enabled = input.enabled ?? true;
+						if (input.isDefault === true && !enabled) {
+							return yield* new ConnectorValidationError({
+								message: `Disabled connection "${uid}" cannot be set as default`,
+							});
+						}
+						const existingEnabled = db.listConnections(actor.scope, { connectorId: spec.id, enabled: true });
+						const isDefault = enabled ? (input.isDefault ?? existingEnabled.length === 0) : false;
 
 						const now = yield* Clock.currentTimeMillis;
 						const row = db.insertConnection({
@@ -1000,9 +1149,9 @@ const make = (options: LayerOptions = {}) =>
 							kinds: spec.kinds,
 							authType: chosenAuth,
 							ownership,
-							enabled: input.enabled ?? true,
+							enabled,
 							isDefault,
-							clearCliDefault: input.isDefault === true,
+							clearCliDefault: isDefault && input.isDefault === true,
 							allowedHosts: spec.allowedHosts,
 							config: input.config ?? {},
 							now,
@@ -1029,9 +1178,15 @@ const make = (options: LayerOptions = {}) =>
 						}
 						const apiKey = input.apiKey?.trim() ?? "";
 
+						const enabled = input.enabled ?? true;
+						if (input.isDefault === true && !enabled) {
+							return yield* new ConnectorValidationError({
+								message: `Disabled connection "${uid}" cannot be set as default`,
+							});
+						}
 						const ownership: Ownership = input.ownership ?? spec.auth.apikey?.defaultOwnership ?? "shared";
-						const existingSame = db.listConnections(actor.scope, { connectorId: spec.id });
-						const isDefault = input.isDefault ?? existingSame.length === 0;
+						const existingEnabled = db.listConnections(actor.scope, { connectorId: spec.id, enabled: true });
+						const isDefault = enabled ? (input.isDefault ?? existingEnabled.length === 0) : false;
 
 						const now = yield* Clock.currentTimeMillis;
 						const row = db.insertConnection({
@@ -1044,9 +1199,9 @@ const make = (options: LayerOptions = {}) =>
 							kinds: spec.kinds,
 							authType: "apikey",
 							ownership,
-							enabled: input.enabled ?? true,
+							enabled,
 							isDefault,
-							clearCliDefault: input.isDefault === true,
+							clearCliDefault: isDefault && input.isDefault === true,
 							allowedHosts: spec.allowedHosts,
 							config: input.config ?? {},
 							spec,
@@ -1125,6 +1280,11 @@ const make = (options: LayerOptions = {}) =>
 								});
 							}
 						}
+						if (input.isDefault === true && !(input.enabled ?? row.enabled)) {
+							return yield* new ConnectorValidationError({
+								message: `Disabled connection "${row.uid}" cannot be set as default`,
+							});
+						}
 						const updated = db.updateConnection(row.id, {
 							uid: input.uid,
 							label: input.label,
@@ -1143,7 +1303,7 @@ const make = (options: LayerOptions = {}) =>
 						const subject = subjectFor(updated, actor);
 						const summary = summarizeStored(updated, db.getCredential(updated.id, subject.type, subject.id), now);
 						const spec = specForRow(updated);
-						if (isCliConnector(spec)) {
+						if (isProviderConnector(spec)) {
 							const { defaultId } = yield* providerSources(spec, actor, now);
 							if (defaultId !== undefined) return withDefault(summary, summary.id === defaultId);
 						}
@@ -1328,11 +1488,17 @@ const make = (options: LayerOptions = {}) =>
 							});
 						}
 						if (input.enterpriseUrl !== undefined) {
+							const trimmedEnterpriseUrl = input.enterpriseUrl.trim();
+							if (trimmedEnterpriseUrl.length > 0 && normalizeGitHubDomain(trimmedEnterpriseUrl) === undefined) {
+								return yield* new ConnectorValidationError({
+									message: "Invalid GitHub Enterprise URL/domain",
+								});
+							}
 							const now = yield* Clock.currentTimeMillis;
 							db.updateConnection(row.id, {
 								config: {
 									...row.config,
-									fields: { ...row.config.fields, enterpriseUrl: input.enterpriseUrl },
+									fields: { ...row.config.fields, enterpriseUrl: trimmedEnterpriseUrl },
 								},
 								now,
 							});
@@ -1424,15 +1590,14 @@ const make = (options: LayerOptions = {}) =>
 						const actor = yield* Actor.Current;
 						const spec = findConnectorByProviderId(cachedCatalog, providerId);
 						if (spec !== undefined) {
-							const { activeStored, stored, login, useCli } = yield* providerSources(
+							const { selectedStored, login, useCli } = yield* providerSources(
 								spec,
 								actor,
 								yield* Clock.currentTimeMillis,
 							);
 							if (useCli && login) return yield* resolveCli(spec, login.summary, login.secret);
-							const chosen = activeStored ?? stored;
-							if (chosen !== undefined) {
-								return yield* resolveRowSecret(chosen, actor, {});
+							if (selectedStored !== undefined) {
+								return yield* resolveRowSecret(selectedStored, actor, {});
 							}
 							return yield* resolveEnvFallback(spec, undefined);
 						}
@@ -1490,13 +1655,7 @@ const make = (options: LayerOptions = {}) =>
 						for (const spec of Object.values(cachedCatalog.connectors)) {
 							const providerId = spec.capabilities.provider?.providerId;
 							if (providerId === undefined) continue;
-							const {
-								activeStored,
-								stored,
-								login,
-								useCli,
-								env: found,
-							} = yield* providerSources(spec, actor, now);
+							const { selectedStored, login, useCli, env: found } = yield* providerSources(spec, actor, now);
 							if (useCli && login) {
 								const { summary, secret } = login;
 								states.push({
@@ -1513,7 +1672,7 @@ const make = (options: LayerOptions = {}) =>
 								});
 								continue;
 							}
-							const chosen = activeStored ?? stored;
+							const chosen = selectedStored;
 							if (chosen !== undefined) {
 								const subject = subjectFor(chosen, actor);
 								const cred = db.getCredential(chosen.id, subject.type, subject.id);
