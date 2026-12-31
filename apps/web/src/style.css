@@ -128,6 +128,22 @@
 	background-clip: padding-box;
 }
 
+.cw-new-session-composer {
+	@apply rounded-[20px] border-ink/10 shadow-[0_2px_5px_rgb(0_0_0/0.04),0_8px_24px_rgb(0_0_0/0.04)] focus-within:border-ink/20 focus-within:ring-2 focus-within:ring-ink/5;
+
+	& :is([data-slot="popover-trigger"], [data-slot="menu-trigger"]) {
+		@apply rounded-full text-ink/80 hover:text-ink;
+
+		&:not(:hover, [data-open]) {
+			background: transparent;
+		}
+	}
+
+	& button[type="submit"] {
+		@apply rounded-full disabled:bg-ink/10 disabled:text-ink/50;
+	}
+}
+
 @keyframes cw-bars-spin {
 	to {
 		transform: rotate(360deg);
@@ -290,6 +306,15 @@
 		color: var(--cw-ink);
 	}
 
+	[data-slot="shell"] {
+		background: color-mix(in oklab, var(--cw-desktop) 98%, var(--cw-ink));
+	}
+
+	[data-slot="shell"] > .cw-workspace-body > div {
+		border-top-left-radius: 14px;
+		overflow: clip;
+	}
+
 	.cw-workspace-body {
 		display: flex;
 		flex: 1;
@@ -307,6 +332,10 @@
 	@apply z-10 w-px cursor-col-resize bg-edge before:absolute before:inset-y-0 before:-inset-x-1 hover:bg-ink/25;
 }
 
+[data-slot="shell-sidebar"] > .cw-column-resizer:not(:hover) {
+	background: transparent;
+}
+
 .cw-mp-tab {
 	border-right: 1px solid var(--cw-edge);
 	background: transparent;
@@ -315,6 +344,26 @@
 .cw-mp-tab[data-active="true"] {
 	background: var(--cw-frame);
 	color: var(--cw-ink);
+}
+
+[data-slot="titlebar"] .cw-mp-tab {
+	border-color: transparent;
+	border-radius: 8px;
+	background: transparent;
+	isolation: isolate;
+}
+
+[data-slot="titlebar"] .cw-mp-tab:is(:hover, [data-active="true"])::before {
+	content: "";
+	position: absolute;
+	inset: 5px 1px;
+	z-index: -1;
+	border-radius: inherit;
+	background: var(--cw-selection-subtle);
+}
+
+[data-slot="titlebar"] .cw-mp-tab[data-active="true"]::before {
+	background: var(--cw-selection-hover);
 }
 
 .cw-markdown {

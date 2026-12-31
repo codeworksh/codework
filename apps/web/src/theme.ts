@@ -24,7 +24,7 @@ const SKIN_SURFACES: Record<
 	SkinId,
 	{ readonly light: readonly [string, string]; readonly dark: readonly [string, string] }
 > = {
-	monochrome: { light: ["#fafafa", "#262626"], dark: ["#111111", "#f5f5f5"] },
+	monochrome: { light: ["#fafafa", "#262626"], dark: ["#191a1c", "#f5f5f5"] },
 	oled: { light: ["#f5f5f5", "#09090b"], dark: ["#000000", "#fafafa"] },
 	grove: { light: ["#e2ede7", "#241523"], dark: ["#21362b", "#fffaff"] },
 	ocean: { light: ["#e4ecf2", "#241523"], dark: ["#1e2d3b", "#fffaff"] },

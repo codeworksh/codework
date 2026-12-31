@@ -48,7 +48,7 @@ export function SearchField({
 				placeholder={placeholder}
 				className={
 					sidebar
-						? "h-8 bg-frame-top/80 pr-7 pl-8 text-ui focus-visible:bg-frame-top"
+						? "h-8 border-transparent bg-ink/5 pr-7 pl-8 text-ui shadow-none placeholder:text-ink/60 hover:border-ink/10 focus-visible:bg-frame-top"
 						: "h-9 bg-frame-top pr-8 pl-8 sm:h-9"
 				}
 			/>

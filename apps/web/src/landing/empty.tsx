@@ -14,7 +14,7 @@ const FOLDER_ICON = {
 export function Empty({ children }: { children: ReactNode }) {
 	return (
 		<div className="flex w-full min-w-0 flex-col items-center gap-3 px-6 py-8 text-center text-body leading-relaxed text-ink-muted">
-			<span aria-hidden className="size-18 bg-ink-muted select-none" style={FOLDER_ICON} />
+			<span aria-hidden className="size-18 bg-ink-muted/60 select-none" style={FOLDER_ICON} />
 			<div className="flex flex-col items-center gap-2.5">{children}</div>
 		</div>
 	);
@@ -37,7 +37,7 @@ export function EmptyAction({
 			type="button"
 			disabled={disabled}
 			onClick={onClick}
-			className="inline-flex min-h-10 items-center gap-1.5 rounded-md border border-edge px-2.5 py-1 text-xs font-medium text-ink motion-safe:transition-colors outline-none hover:bg-ink/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60"
+			className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-ink/10 bg-frame-top px-2.5 py-1 text-xs font-medium text-ink motion-safe:transition-colors outline-none hover:bg-ink/5 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60"
 		>
 			{icon}
 			{children}

@@ -241,7 +241,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 			aria-label="Sidebar"
 			onPointerDown={() => controller.setActiveRegion("lp")}
 			style={{ width: "var(--cw-lp-width)" }}
-			className="relative flex h-full shrink-0 flex-col bg-[var(--cw-desktop)] pr-px select-none"
+			className="relative flex h-full shrink-0 flex-col pr-px select-none"
 		>
 			{/* Top: Workspace Switcher & Primary/View Navigation */}
 			<div className="flex shrink-0 flex-col gap-0.5 px-[var(--cw-space-2)] pt-[var(--cw-space-1)] pb-[var(--cw-space-2)]">
@@ -262,7 +262,9 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 							}}
 							className={cn(
 								NAV_ROW,
-								active ? "bg-selection-hover text-ink" : "text-ink/85 hover:bg-selection-subtle hover:text-ink",
+								active
+									? "bg-selection-strong text-ink inset-ring inset-ring-ink/5"
+									: "text-ink/95 hover:bg-selection-subtle hover:text-ink",
 							)}
 						>
 							<span
@@ -310,7 +312,9 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 							}}
 							className={cn(
 								NAV_ROW,
-								active ? "bg-selection-hover text-ink" : "text-ink/85 hover:bg-selection-subtle hover:text-ink",
+								active
+									? "bg-selection-strong text-ink inset-ring inset-ring-ink/5"
+									: "text-ink/95 hover:bg-selection-subtle hover:text-ink",
 							)}
 						>
 							<span
@@ -335,7 +339,7 @@ export function ShellSidebar({ controller }: { readonly controller: ShellControl
 							type="button"
 							aria-label="New Session"
 							onClick={() => controller.newTab(NEWTAB_ADDRESS)}
-							className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-input bg-frame-top/80 text-ink-muted shadow-xs/5 outline-none transition-[background-color,color,scale] duration-100 not-dark:bg-clip-padding hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-safe:active:scale-[0.97]"
+							className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-ink/8 bg-frame-top text-ink/85 shadow-xs/5 outline-none transition-[background-color,color,scale] duration-100 not-dark:bg-clip-padding hover:bg-selection-hover hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-safe:active:scale-[0.97]"
 						>
 							<SquarePen size={14} aria-hidden />
 						</TooltipTrigger>
@@ -527,7 +531,7 @@ const GroupSection = memo(function GroupSection({
 					title={isProject ? `${group.project.path} on ${group.project.machine.name}` : undefined}
 					onClick={() => onToggleGroup(group.key)}
 					className={cn(
-						"group/toggle flex h-8 w-full min-w-0 items-center gap-2 rounded-md pl-2.5 text-left text-ui font-medium text-ink transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+						"group/toggle flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pl-2.5 text-left text-ui font-medium text-ink-muted transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
 						"group-hover/project:bg-selection-subtle group-hover/project:text-ink",
 						!isProject ? "pr-2.5" : "pr-8",
 					)}
@@ -611,15 +615,17 @@ const SessionRow = memo(function SessionRow({
 					onMenu(session.id, { x: event.clientX, y: event.clientY });
 				}}
 				className={cn(
-					"relative flex w-full min-w-0 items-start gap-2 rounded-md px-2.5 py-2 text-left text-sm text-ink/90 transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-					state === "current" ? "bg-selection-hover text-ink" : "hover:bg-selection-subtle hover:text-ink",
+					"relative flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ink/90 transition-colors duration-75 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+					state === "current"
+						? "bg-selection-strong text-ink inset-ring inset-ring-ink/5"
+						: "hover:bg-selection-subtle hover:text-ink",
 					state === "shown" && "text-ink",
 				)}
 			>
 				{session.color !== null && (
 					<span
 						aria-hidden
-						className="pointer-events-none absolute inset-y-0 right-0 w-2/5 rounded-r-md"
+						className="pointer-events-none absolute inset-y-0 right-0 w-2/5 rounded-r-lg"
 						style={{
 							backgroundImage: `linear-gradient(to left, color-mix(in srgb, ${session.color} 22%, transparent), transparent)`,
 						}}

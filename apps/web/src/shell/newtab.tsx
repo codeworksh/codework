@@ -255,12 +255,12 @@ export function NewTabView({
 		<div className="flex h-full min-h-0 flex-col overflow-y-auto overscroll-none px-[var(--cw-space-4)] py-[var(--cw-space-6)] select-none">
 			<div className="mx-auto flex w-full max-w-conversation flex-1 flex-col justify-center gap-3">
 				<div className="flex flex-col gap-1.5">
-					<h1 className={cn("font-medium tracking-tight text-balance text-ink", compact ? "text-lg" : "text-2xl")}>
+					<h1 className={cn("font-[550] tracking-tight text-balance text-ink", compact ? "text-lg" : "text-2xl")}>
 						What should we work on?
 					</h1>
 
 					{/* Machine & Project selector row (bleeds -ml-2 so icon aligns flush with heading & composer left edge) */}
-					<div className="-ml-2 flex min-h-8 min-w-0 items-center gap-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&_button:focus-visible]:ring-1 [&_button:focus-visible]:ring-inset [&_button:focus-visible]:ring-ink/35 [&>button]:text-ink">
+					<div className="-ml-2 flex min-h-8 min-w-0 items-center gap-1 [--machine-ready:var(--cw-success)] [&>button]:h-8 [&>button]:shrink [&_button:focus-visible]:ring-1 [&_button:focus-visible]:ring-inset [&_button:focus-visible]:ring-ink/35 [&>button]:text-ink-muted [&>button:hover]:text-ink [&>button[data-open]]:text-ink">
 						{machine === undefined ? (
 							<div className="h-8 w-32" aria-hidden />
 						) : (
@@ -282,7 +282,7 @@ export function NewTabView({
 								aria-haspopup="dialog"
 								title={place.kind === "folder" ? place.path : undefined}
 								onClick={addProject}
-								className={cn(headerTrigger, "h-8 max-w-80 shrink text-ink")}
+								className={cn(headerTrigger, "h-8 max-w-80 shrink")}
 							>
 								{place.kind === "none" ? (
 									<Plus className="size-3.5 shrink-0" aria-hidden />
@@ -316,6 +316,7 @@ export function NewTabView({
 				<div className="relative w-full">
 					<ComposerAlertStack items={alerts} />
 					<Composer
+						className="cw-new-session-composer"
 						autoFocus
 						value={query}
 						onChange={setQuery}

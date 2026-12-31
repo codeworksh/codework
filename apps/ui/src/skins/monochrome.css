@@ -1,4 +1,4 @@
-/* Monochrome — coss default neutral palette (white/black with translucent borders and subtle surface lifts)
+/* Monochrome — coss default neutral palette (white/charcoal with translucent borders and subtle surface lifts)
    paired with a dense desktop radius scale (`--radius: 0.5rem`). */
 
 :root,
@@ -112,10 +112,10 @@
 	--lightningcss-light: ;
 	--lightningcss-dark: initial;
 
-	--ui-background: color-mix(in srgb, var(--color-neutral-950) 96%, var(--color-white));
+	--ui-background: #242528;
 	--ui-foreground: var(--color-neutral-100);
 	--ui-muted: --alpha(var(--color-white) / 4%);
-	--ui-muted-foreground: oklch(0.645 0 0);
+	--ui-muted-foreground: #acadb2;
 	--ui-border: --alpha(var(--color-white) / 6%);
 	--ui-input: --alpha(var(--color-white) / 8%);
 	--ui-primary: var(--color-neutral-100);
@@ -126,9 +126,9 @@
 	--ui-overlay: --alpha(var(--color-black) / 32%);
 	--ui-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.28), 0 4px 6px -4px rgb(0 0 0 / 0.2);
 
-	--cw-card: color-mix(in srgb, var(--ui-background) 98%, var(--color-white));
-	--cw-popover: color-mix(in srgb, var(--ui-background) 96%, var(--color-white));
-	--cw-desktop: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
+	--cw-card: #303135;
+	--cw-popover: #343539;
+	--cw-desktop: #191a1c;
 	--cw-frame: var(--ui-background);
 	--cw-frame-top: var(--cw-popover);
 	--cw-sidebar-border: --alpha(var(--color-white) / 5%);

@@ -155,14 +155,14 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 		<header
 			data-slot="titlebar"
 			style={{ height: "var(--cw-titlebar-height)" }}
-			className="drag-region box-content flex shrink-0 items-center border-b border-edge bg-[var(--cw-desktop)] pr-3 select-none"
+			className="drag-region box-content flex shrink-0 items-center border-b border-transparent pr-3 select-none"
 		>
 			{/* Left clearance for macOS traffic lights (88px) + Linear-style LP toggle (left) & Back/Forward (right) */}
 			<div
 				data-slot="lp-rail"
 				style={lpRailStyle}
 				className={cn(
-					"flex h-full shrink-0 items-center justify-between gap-[var(--cw-space-2)] border-r border-edge pr-[var(--cw-space-2)]",
+					"flex h-full shrink-0 items-center justify-between gap-[var(--cw-space-2)] border-r border-transparent pr-[var(--cw-space-2)]",
 					isMacDesktop ? "pl-[88px]" : "pl-[var(--cw-space-3)]",
 				)}
 			>
@@ -274,7 +274,7 @@ export function Titlebar({ controller }: { readonly controller: ShellController 
 							title={displayRaw}
 							className={cn(
 								"cw-mp-tab group relative flex h-full shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[12px] text-[var(--cw-ink-muted)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [-webkit-app-region:no-drag]",
-								"hover:bg-[var(--cw-selection)] hover:text-[var(--cw-ink-secondary)]",
+								"hover:text-[var(--cw-ink-secondary)]",
 								tab.pinned ? "max-w-[148px] min-w-[36px] px-2" : "max-w-[260px] min-w-[116px]",
 								dropIndicator === "before" && "shadow-[inset_2px_0_0_var(--cw-brand)]",
 								dropIndicator === "after" && "shadow-[inset_-2px_0_0_var(--cw-brand)]",

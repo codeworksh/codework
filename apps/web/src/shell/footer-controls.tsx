@@ -21,7 +21,7 @@ export function SidebarFooterBar() {
 	const inMetrics = workspaceView === "codework://metrics";
 
 	return (
-		<div className="flex shrink-0 flex-col items-stretch gap-1.5 border-t border-edge/70 p-[var(--cw-space-2)]">
+		<div className="flex shrink-0 flex-col items-stretch gap-1.5 border-t border-edge/40 p-[var(--cw-space-2)]">
 			<ConnectionStatus />
 			<div className="relative z-30 flex min-w-0 items-center gap-1.5">
 				<Tooltip>
