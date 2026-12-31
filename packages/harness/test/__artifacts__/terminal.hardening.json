@@ -1,0 +1,16 @@
+{
+	"ghostResizeIgnored": true,
+	"dsrBurstOk": true,
+	"floodMonotonic": true,
+	"exitedStatus": "exited",
+	"exitedCode": 3,
+	"exitedTextHasBye": true,
+	"restartedRunning": true,
+	"restartedEpochAdvanced": true,
+	"snapshotFirstDuringResize": true,
+	"wideRestoredOnNarrowInterrupt": true,
+	"naturalExitClosedPtyScope": true,
+	"restartRecoveredAfterInterrupt": true,
+	"hungFinalizerBounded": true,
+	"deadResizeDetached": true
+}

@@ -4,12 +4,13 @@ import {
 	type WorktreeCreated,
 	type WorktreeEntry,
 } from "@codeworksh/schema/worktree";
-import { DateTime, Effect, Layer, Option, Schema } from "effect";
+import { Clock, DateTime, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import * as Control from "../control.ts";
 import * as DaemonHost from "../daemon/host.ts";
 import * as TerminalManager from "../terminal/manager.ts";
 import { SpaceRow } from "../db/schema.sql.ts";
+import * as Store from "../db/store.ts";
 import * as Git from "../git/git.ts";
 import * as Global from "../global.ts";
 import { DirectoryNotFoundError, NotDirectoryError } from "../location/error.ts";
@@ -40,6 +41,30 @@ const gitLayer = Project.layer.pipe(
 	Layer.provideMerge(Layer.mergeAll(Repo.layer, WorktreeService.layer, Space.layer)),
 	Layer.provideMerge(Git.layer),
 );
+
+const spaceRemoveLocks = new Map<string, { readonly sem: Semaphore.Semaphore; waiters: number }>();
+
+const withSpaceRemoveLock = <A, E, R>(spaceId: string, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+	Effect.suspend(() => {
+		let entry = spaceRemoveLocks.get(spaceId);
+		if (entry === undefined) {
+			entry = { sem: Semaphore.makeUnsafe(1), waiters: 0 };
+			spaceRemoveLocks.set(spaceId, entry);
+		}
+		entry.waiters += 1;
+		return entry.sem
+			.withPermits(1)(effect)
+			.pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						entry.waiters -= 1;
+						if (entry.waiters === 0 && spaceRemoveLocks.get(spaceId) === entry) {
+							spaceRemoveLocks.delete(spaceId);
+						}
+					}),
+				),
+			);
+	});
 
 /**
  * True if any currently active or open thread runs in `spaceId`, respecting per-thread
@@ -396,9 +421,17 @@ export const create = Effect.fn("Worktree.create")(function* (input: CreateInput
 				});
 			}
 
+			// Anchor remote worktree root and `.worktreeinclude` copy on the main checkout when
+			// `input.directory` is itself a linked worktree.
+			const entries = yield* wt
+				.list(repo)
+				.pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<WorktreeService.Entry>));
+			const mainEntry = entries.find((entry) => entry.main);
+			const anchorDir = mainEntry?.location ?? repo.directory;
+
 			const rootDir = resolveRootDir({
 				env: sandboxId,
-				repoDir: repo.directory,
+				repoDir: anchorDir,
 				project: source.project,
 				...(settings.worktree.directory === undefined ? {} : { configuredDir: settings.worktree.directory }),
 				global,
@@ -407,6 +440,7 @@ export const create = Effect.fn("Worktree.create")(function* (input: CreateInput
 			const created = yield* wt.create({
 				repo,
 				rootDir,
+				copyFrom: anchorDir,
 				...(input.baseRef === undefined ? {} : { baseRef: input.baseRef }),
 				defaultBaseRef: settings.worktree.baseRef,
 				...(input.branch === undefined ? {} : { branch: input.branch }),
@@ -418,10 +452,25 @@ export const create = Effect.fn("Worktree.create")(function* (input: CreateInput
 				setup: settings.worktree.setup,
 			});
 
-			const registered = yield* projects.resolveOrCreate(
-				created.directory,
-				input.project === undefined ? undefined : { name: input.project.name },
+			const rollbackRegistered = Effect.uninterruptible(
+				wt
+					.safeRemove({
+						repo,
+						directory: created.directory,
+						force: true,
+						deleteBranch: created.branchCreated,
+						worktreeName: created.name,
+						...(created.baseRef === undefined ? {} : { baseRef: created.baseRef }),
+					})
+					.pipe(Effect.ignore),
 			);
+
+			const registered = yield* projects
+				.resolveOrCreate(created.directory, input.project === undefined ? undefined : { name: input.project.name })
+				.pipe(
+					Effect.tapError(() => rollbackRegistered),
+					Effect.onInterrupt(() => rollbackRegistered),
+				);
 
 			return {
 				spaceId: registered.space.id,
@@ -432,7 +481,7 @@ export const create = Effect.fn("Worktree.create")(function* (input: CreateInput
 				...(created.baseRef === undefined ? {} : { baseRef: created.baseRef }),
 				branchCreated: created.branchCreated,
 				repo,
-				primaryDirectory: repo.directory,
+				primaryDirectory: anchorDir,
 			} satisfies CreatedInternal;
 		}).pipe(Effect.provide(gitLayer)),
 		{ cwd: input.directory },
@@ -479,6 +528,7 @@ export interface RemoveInput {
 
 export const remove = Effect.fn("Worktree.remove")(function* (input: RemoveInput) {
 	const sql = yield* SqlClient.SqlClient;
+	const store = yield* Store.Service;
 	const sandboxes = yield* SandboxController.Controller;
 	const settingsSvc = yield* Settings.Service;
 	const daemonHost = yield* Effect.serviceOption(DaemonHost.Service);
@@ -549,61 +599,114 @@ export const remove = Effect.fn("Worktree.remove")(function* (input: RemoveInput
 		});
 	}
 
-	if (yield* isSpaceInUse(space.id)) {
-		return yield* new WorktreeError({
-			operation: "remove",
-			directory: space.location,
-			inUse: true,
-			message: "Cannot remove a worktree while an agent thread is actively running in it.",
-		});
-	}
-
-	// Stop any running space daemon and terminals immediately so they release the directory.
-	if (Option.isSome(daemonHost)) {
-		yield* daemonHost.value.stopSpace(space.id);
-	}
-	if (Option.isSome(terminalManager)) {
-		yield* terminalManager.value.stopSpace(space.id);
-	}
-
-	// Read archive script from user + project settings (when host checkout is known).
-	const hostMain = yield* Project.mainCheckout(space.projectId).pipe(Effect.orElseSucceed(() => undefined));
-	const settings = yield* settingsSvc.load(hostMain);
-
-	const envPrimary = yield* Project.primaryCheckout(space.projectId, space.env).pipe(
-		Effect.orElseSucceed(() => undefined),
-	);
-	const mountCwd = envPrimary ?? path.dirname(space.location);
-
-	const result = yield* sandboxes.withMount(
-		space.env,
+	return yield* withSpaceRemoveLock(
+		space.id,
 		Effect.gen(function* () {
-			const fs = yield* SandboxIO.FileSystem;
-			const repos = yield* Repo.Service;
-			const wt = yield* WorktreeService.Service;
-			const spaceSvc = yield* Space.Service;
-
-			let repo: RepoSchema.Info | undefined;
-			if (envPrimary !== undefined && (yield* fs.exists(envPrimary).pipe(Effect.orElseSucceed(() => false)))) {
-				repo = yield* repos.find(AbsolutePath.make(envPrimary));
+			const freshRow = Option.getOrUndefined(yield* findSpaceById(space.id).pipe(Effect.orDie));
+			if (freshRow === undefined || freshRow.status !== "active") {
+				return yield* new WorktreeError({
+					operation: "remove",
+					directory: space.location,
+					message: `Worktree space '${space.id}' is no longer active.`,
+				});
 			}
-			if (repo === undefined && (yield* fs.exists(space.location).pipe(Effect.orElseSucceed(() => false)))) {
-				repo = yield* repos.find(space.location);
+			const current = Space.fromRow(freshRow);
+			if (current.kind !== "linked") {
+				return yield* new WorktreeError({
+					operation: "remove",
+					directory: current.location,
+					message: `Cannot remove space '${current.id}' (kind: ${current.kind}): only linked git worktrees can be removed.`,
+				});
 			}
 
-			const removed = yield* wt.safeRemove({
-				...(repo === undefined ? {} : { repo }),
-				directory: space.location,
-				...(input.force === undefined ? {} : { force: input.force }),
-				...(input.deleteBranch === undefined ? {} : { deleteBranch: input.deleteBranch }),
-				archiveScript: settings.worktree.archive,
-			});
+			if (yield* isSpaceInUse(current.id)) {
+				return yield* new WorktreeError({
+					operation: "remove",
+					directory: current.location,
+					inUse: true,
+					message: "Cannot remove a worktree while an agent thread is actively running in it.",
+				});
+			}
 
-			yield* spaceSvc.refresh(space.projectId);
-			return removed;
-		}).pipe(Effect.provide(gitLayer)),
-		{ cwd: mountCwd },
+			// Read archive script from user + project settings (when host checkout is known).
+			const hostMain = yield* Project.mainCheckout(current.projectId).pipe(Effect.orElseSucceed(() => undefined));
+			const settings = yield* settingsSvc.load(hostMain);
+
+			const envPrimary = yield* Project.primaryCheckout(current.projectId, current.env).pipe(
+				Effect.orElseSucceed(() => undefined),
+			);
+			const mountCwd = envPrimary ?? path.dirname(current.location);
+
+			const result = yield* sandboxes.withMount(
+				current.env,
+				Effect.gen(function* () {
+					const fs = yield* SandboxIO.FileSystem;
+					const repos = yield* Repo.Service;
+					const wt = yield* WorktreeService.Service;
+					const spaceSvc = yield* Space.Service;
+
+					let repo: RepoSchema.Info | undefined;
+					if (envPrimary !== undefined && (yield* fs.exists(envPrimary).pipe(Effect.orElseSucceed(() => false)))) {
+						repo = yield* repos.find(AbsolutePath.make(envPrimary));
+					}
+					if (repo === undefined) {
+						const locLstat =
+							fs.lstat === undefined
+								? undefined
+								: yield* fs.lstat(current.location).pipe(Effect.orElseSucceed(() => undefined));
+						const safeToProbe = locLstat === undefined ? true : !locLstat.isSymbolicLink && locLstat.isDirectory;
+						if (safeToProbe && (yield* fs.exists(current.location).pipe(Effect.orElseSucceed(() => false)))) {
+							repo = yield* repos.find(current.location);
+						}
+					}
+
+					const removeInput: WorktreeService.SafeRemoveInput = {
+						...(repo === undefined ? {} : { repo }),
+						directory: current.location,
+						...(input.force === undefined ? {} : { force: input.force }),
+						...(input.deleteBranch === undefined ? {} : { deleteBranch: input.deleteBranch }),
+						archiveScript: settings.worktree.archive,
+					};
+
+					// Run non-destructive pre-flight checks BEFORE stopping live daemons/terminals so a
+					// `forceRequired` refusal on a dirty/locked/missing-repo worktree leaves them untouched.
+					yield* wt.checkRemove(removeInput);
+
+					// Re-check in-use right before committing to teardown, then mark the space archived
+					// inside the `ensuring(spaceSvc.refresh)` region so no interrupt can strand an intact
+					// directory in `'archived'`.
+					if (yield* isSpaceInUse(current.id)) {
+						return yield* new WorktreeError({
+							operation: "remove",
+							directory: current.location,
+							inUse: true,
+							message: "Cannot remove a worktree while an agent thread is actively running in it.",
+						});
+					}
+
+					return yield* Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis;
+						yield* store
+							.write(
+								Effect.gen(function* () {
+									const rev = yield* store.rev;
+									yield* sql`UPDATE space SET status = 'archived', updated_at = ${now}, rev = ${rev} WHERE id = ${current.id}`;
+								}),
+							)
+							.pipe(Effect.orDie);
+						if (Option.isSome(daemonHost)) {
+							yield* daemonHost.value.stopSpace(current.id);
+						}
+						if (Option.isSome(terminalManager)) {
+							yield* terminalManager.value.stopSpace(current.id);
+						}
+						return yield* wt.safeRemove(removeInput);
+					}).pipe(Effect.ensuring(spaceSvc.refresh(current.projectId).pipe(Effect.ignore)));
+				}).pipe(Effect.provide(gitLayer)),
+				{ cwd: mountCwd },
+			);
+
+			return { removed: result.removed };
+		}),
 	);
-
-	return { removed: result.removed };
 });

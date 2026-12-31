@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Effect, Option, Result } from "effect";
+import { Effect, Fiber, Option, Result } from "effect";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { Event, Harness, Session, ThreadStore, Worktree } from "../src/effect.ts";
+import { Event, Harness, Session, TerminalManager, ThreadStore, Worktree } from "../src/effect.ts";
 
 const GIT_ENV = {
 	GIT_AUTHOR_NAME: "CodeWork Test",
@@ -391,6 +391,267 @@ describe("Worktree E2E (local git)", () => {
 				expect(Option.isSome(Option.some(attached.spaceId))).toBe(true);
 				yield* Worktree.remove({ spaceId: attached.spaceId, force: true });
 			}).pipe(Effect.scoped, Effect.provide(Harness.layer({ home, hostCwd: repo, plugins: [] }))),
+		);
+	}, 60_000);
+
+	it("hardens fetch injection, destination symlinks, locked/symlinked/dirty/missing-primary safeRemove, setup interrupt rollback, and remote branch checkout", async () => {
+		const { root, home, repo } = makeRepo("codework-wt-harden-");
+		const bare = path.join(root, "origin.git");
+		fs.mkdirSync(bare, { recursive: true });
+		git(bare, ["init", "--bare", "--initial-branch=main"]);
+		git(repo, ["remote", "add", "origin", bare]);
+		git(repo, ["push", "-u", "origin", "main"]);
+		// Create a remote-only branch `origin/remote-feat` to test `git.checkout` tracking
+		git(repo, ["checkout", "-b", "remote-feat"]);
+		fs.writeFileSync(path.join(repo, "remote.txt"), "from-remote\n");
+		git(repo, ["add", "."]);
+		git(repo, ["commit", "-m", "remote feat"]);
+		git(repo, ["push", "origin", "remote-feat"]);
+		git(repo, ["checkout", "main"]);
+		git(repo, ["branch", "-D", "remote-feat"]);
+
+		// Tracked destination symlink matching `.worktreeinclude` must NOT overwrite outside target
+		const outsideVictim = path.join(root, "victim.txt");
+		fs.writeFileSync(outsideVictim, "ORIGINAL_SAFE_CONTENT\n");
+		fs.writeFileSync(path.join(repo, ".worktreeinclude"), "secret.env\n");
+		fs.writeFileSync(path.join(repo, ".gitignore"), ".env\n.env.local\nsecret.env\n");
+		fs.writeFileSync(path.join(repo, "secret.env"), "ATTACKER_OVERWRITE\n");
+		git(repo, ["checkout", "-b", "symlink-branch"]);
+		// Track a symlink named `secret.env` pointing outside the worktree
+		git(repo, ["rm", "--cached", "--ignore-unmatch", "secret.env"]);
+		fs.unlinkSync(path.join(repo, "secret.env"));
+		fs.symlinkSync(outsideVictim, path.join(repo, "secret.env"));
+		git(repo, ["add", "-f", "secret.env"]);
+		git(repo, ["commit", "-m", "add tracked symlink"]);
+		git(repo, ["checkout", "main"]);
+		// Re-create ignored local `secret.env` in main checkout
+		fs.writeFileSync(path.join(repo, "secret.env"), "ATTACKER_OVERWRITE\n");
+
+		const pwnMarker = path.join(root, "pwned");
+		const decoyDir = path.join(root, "decoy-home");
+		fs.mkdirSync(decoyDir, { recursive: true });
+		fs.writeFileSync(path.join(decoyDir, "keep.txt"), "precious\n");
+
+		const artifact = await Effect.runPromise(
+			Effect.gen(function* () {
+				// 1. Fetch argument & refspec injection rejected before git fetch runs
+				const flagInject = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "bad-flag",
+					baseRef: `origin/--upload-pack=touch ${pwnMarker}`,
+					startFromRemote: true,
+				}).pipe(Effect.flip);
+				const refspecInject = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "bad-refspec",
+					baseRef: "+HEAD:refs/heads/main",
+					startFromRemote: true,
+				}).pipe(Effect.flip);
+
+				// 2. Destination tracked symlink skipped by copyIncludedFiles (outside file untouched)
+				const symWt = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "dest-sym",
+					baseRef: "symlink-branch",
+				});
+				const victimAfterCopy = fs.readFileSync(outsideVictim, "utf8").trim();
+				yield* Worktree.remove({ spaceId: symWt.spaceId, force: true, deleteBranch: true });
+
+				// 3. Dirty Worktree.remove({ force: false }) refuses WITHOUT killing live terminals
+				const dirtyWt = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "dirty-term",
+					baseRef: "main",
+				});
+				const tm = yield* TerminalManager.Service;
+				const term = yield* tm.open({ spaceId: dirtyWt.spaceId, cols: 80, rows: 24, shell: "/bin/sh" });
+				fs.writeFileSync(path.join(dirtyWt.directory, "uncommitted.txt"), "wip\n");
+				const dirtyRefused = yield* Worktree.remove({ spaceId: dirtyWt.spaceId, force: false }).pipe(Effect.flip);
+				const termsAfterRefusal = (yield* tm.list(dirtyWt.spaceId)).map((t) => t.id);
+				const termStillAlive = termsAfterRefusal.includes(term.id);
+
+				// 4. Locked worktree refused even with force: true (never rm -rf'd)
+				git(repo, ["worktree", "lock", dirtyWt.directory]);
+				const lockedRefused = yield* Worktree.remove({ spaceId: dirtyWt.spaceId, force: true }).pipe(Effect.flip);
+				const lockedStillExists = fs.existsSync(dirtyWt.directory);
+				git(repo, ["worktree", "unlock", dirtyWt.directory]);
+				yield* Worktree.remove({ spaceId: dirtyWt.spaceId, force: true, deleteBranch: true });
+
+				// 5. Symlinked worktree path refused even with force: true (symlink target untouched)
+				const linkWt = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "symlink-wt",
+					baseRef: "main",
+				});
+				fs.rmSync(linkWt.directory, { recursive: true, force: true });
+				fs.symlinkSync(decoyDir, linkWt.directory);
+				const symlinkRefused = yield* Worktree.remove({ spaceId: linkWt.spaceId, force: true }).pipe(Effect.flip);
+				const decoyIntact = fs.existsSync(path.join(decoyDir, "keep.txt"));
+				fs.unlinkSync(linkWt.directory);
+				// Now prunable (!dirExists) worktree removal deletes the branch too!
+				const prunedRes = yield* Worktree.remove({
+					spaceId: linkWt.spaceId,
+					force: true,
+					deleteBranch: true,
+				});
+				const prunedBranchRemaining = git(repo, ["branch", "--list", linkWt.branch!]);
+
+				// 6. Interrupting Worktree.create during setup rolls back directory and branch
+				fs.mkdirSync(path.join(repo, ".codework"), { recursive: true });
+				const setupStarted = path.join(root, "setup-started");
+				fs.writeFileSync(
+					path.join(repo, ".codework", "settings.jsonc"),
+					JSON.stringify({
+						worktree: { setup: `touch "${setupStarted}" && sleep 30` },
+					}),
+				);
+				const createFiber = yield* Effect.forkChild(
+					Worktree.create({
+						directory: repo,
+						hostDir: repo,
+						name: "interrupted-setup",
+						baseRef: "main",
+					}),
+				);
+				yield* Effect.promise(async () => {
+					const deadline = Date.now() + 10_000;
+					while (Date.now() < deadline && !fs.existsSync(setupStarted)) {
+						await new Promise((r) => setTimeout(r, 25));
+					}
+				});
+				yield* Fiber.interrupt(createFiber);
+				fs.rmSync(path.join(repo, ".codework"), { recursive: true, force: true });
+				const interruptedBranchRemaining = git(repo, ["branch", "--list", "codework/interrupted-setup"]);
+				const listAfterInterrupt = yield* Worktree.list({ directory: repo });
+
+				// 7. Remote branch checkout (`origin/remote-feat`) tracks cleanly instead of double-prefixing `origin/`
+				const switched = yield* Worktree.checkout({ directory: repo, branch: "origin/remote-feat" });
+				yield* Worktree.checkout({ directory: repo, branch: "main" });
+
+				// 8. Deleted `codework-base` branch fails closed (`forceRequired: true`)
+				git(repo, ["branch", "temp-base"]);
+				const baseWt = yield* Worktree.create({
+					directory: repo,
+					hostDir: repo,
+					name: "stale-base",
+					baseRef: "temp-base",
+				});
+				git(repo, ["branch", "-D", "temp-base"]);
+				const staleBaseErr = yield* Worktree.remove({ spaceId: baseWt.spaceId, force: false }).pipe(Effect.flip);
+				yield* Worktree.remove({ spaceId: baseWt.spaceId, force: true, deleteBranch: true });
+
+				// 9. Local-only default baseRef resolves to current branch (never literal `HEAD`),
+				//    and legacy `codework-base = HEAD` still catches unpushed commits on remove.
+				const localOnlyRepo = path.join(root, "local-only");
+				fs.mkdirSync(localOnlyRepo, { recursive: true });
+				git(localOnlyRepo, ["init", "-b", "main"]);
+				git(localOnlyRepo, ["config", "user.name", "Test"]);
+				git(localOnlyRepo, ["config", "user.email", "test@example.com"]);
+				fs.writeFileSync(path.join(localOnlyRepo, "README.md"), "# local\n");
+				fs.writeFileSync(path.join(localOnlyRepo, ".gitignore"), "secret.env\n");
+				fs.writeFileSync(path.join(localOnlyRepo, ".worktreeinclude"), "secret.env\n");
+				fs.writeFileSync(path.join(localOnlyRepo, "secret.env"), "FROM_MAIN_CHECKOUT\n");
+				git(localOnlyRepo, ["add", "README.md", ".gitignore", ".worktreeinclude"]);
+				git(localOnlyRepo, ["commit", "-m", "initial"]);
+
+				const defaultBaseWt = yield* Worktree.create({
+					directory: localOnlyRepo,
+					hostDir: localOnlyRepo,
+					name: "default-local",
+				});
+				fs.writeFileSync(path.join(defaultBaseWt.directory, "local-commit.txt"), "unpushed\n");
+				git(defaultBaseWt.directory, ["add", "local-commit.txt"]);
+				git(defaultBaseWt.directory, ["commit", "-m", "unpushed local work"]);
+				const unpushedRefused = yield* Worktree.remove({
+					spaceId: defaultBaseWt.spaceId,
+					force: false,
+				}).pipe(Effect.flip);
+				// Also verify legacy `codework-base = HEAD` does not bypass unpushed commit guard.
+				git(localOnlyRepo, ["config", "--local", `branch.${defaultBaseWt.branch!}.codework-base`, "HEAD"]);
+				const legacyHeadRefused = yield* Worktree.remove({
+					spaceId: defaultBaseWt.spaceId,
+					force: false,
+				}).pipe(Effect.flip);
+
+				// 10. Creating a worktree from inside a linked worktree still copies `.worktreeinclude` from main checkout.
+				const nestedFromLinked = yield* Worktree.create({
+					directory: defaultBaseWt.directory,
+					hostDir: localOnlyRepo,
+					name: "from-linked",
+				});
+				const nestedCopiedMainSecret =
+					fs.existsSync(path.join(nestedFromLinked.directory, "secret.env")) &&
+					fs.readFileSync(path.join(nestedFromLinked.directory, "secret.env"), "utf8").trim() ===
+						"FROM_MAIN_CHECKOUT";
+
+				// 11. Concurrent `Worktree.remove` on the same spaceId serializes cleanly (1 succeeds, 1 fails).
+				const concurrentRemoves = yield* Effect.all(
+					[
+						Worktree.remove({ spaceId: nestedFromLinked.spaceId, force: true, deleteBranch: true }).pipe(
+							Effect.result,
+						),
+						Worktree.remove({ spaceId: nestedFromLinked.spaceId, force: true, deleteBranch: true }).pipe(
+							Effect.result,
+						),
+					],
+					{ concurrency: "unbounded" },
+				);
+				const concurrentSucceeded = concurrentRemoves.filter((r) => r._tag === "Success").length;
+				const concurrentFailed = concurrentRemoves.filter(
+					(r) => r._tag === "Failure" && r.failure._tag === "Worktree.WorktreeError",
+				).length;
+				yield* Worktree.remove({ spaceId: defaultBaseWt.spaceId, force: true, deleteBranch: true });
+
+				return {
+					flagInjectRejected: flagInject._tag === "Worktree.WorktreeError" && !fs.existsSync(pwnMarker),
+					refspecInjectRejected: refspecInject._tag === "Worktree.WorktreeError",
+					victimAfterCopy,
+					dirtyForceRequired:
+						dirtyRefused._tag === "Worktree.WorktreeError" && dirtyRefused.forceRequired === true,
+					termStillAlive,
+					lockedRejected: lockedRefused._tag === "Worktree.WorktreeError" && lockedStillExists,
+					symlinkRejected: symlinkRefused._tag === "Worktree.WorktreeError" && decoyIntact,
+					prunedRemoved: prunedRes.removed && prunedBranchRemaining === "",
+					interruptedCleanedUp: interruptedBranchRemaining === "" && listAfterInterrupt.length === 1,
+					remoteSwitchBranch: switched.branch,
+					staleBaseForceRequired:
+						staleBaseErr._tag === "Worktree.WorktreeError" && staleBaseErr.forceRequired === true,
+					localDefaultBaseRef: defaultBaseWt.baseRef,
+					unpushedLocalForceRequired:
+						unpushedRefused._tag === "Worktree.WorktreeError" && unpushedRefused.forceRequired === true,
+					legacyHeadForceRequired:
+						legacyHeadRefused._tag === "Worktree.WorktreeError" && legacyHeadRefused.forceRequired === true,
+					nestedCopiedMainSecret,
+					concurrentRemoveOnce: concurrentSucceeded === 1 && concurrentFailed === 1,
+				};
+			}).pipe(Effect.scoped, Effect.provide(Harness.layer({ home, hostCwd: repo, plugins: [] }))),
+		);
+
+		expect(artifact).toEqual({
+			flagInjectRejected: true,
+			refspecInjectRejected: true,
+			victimAfterCopy: "ORIGINAL_SAFE_CONTENT",
+			dirtyForceRequired: true,
+			termStillAlive: true,
+			lockedRejected: true,
+			symlinkRejected: true,
+			prunedRemoved: true,
+			interruptedCleanedUp: true,
+			remoteSwitchBranch: "remote-feat",
+			staleBaseForceRequired: true,
+			localDefaultBaseRef: "main",
+			unpushedLocalForceRequired: true,
+			legacyHeadForceRequired: true,
+			nestedCopiedMainSecret: true,
+			concurrentRemoveOnce: true,
+		});
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/worktree.hardening.json",
 		);
 	}, 60_000);
 });

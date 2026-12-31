@@ -141,9 +141,35 @@ export const copyIncludedFiles = Effect.fn("Worktree.copyIncludedFiles")(functio
 
 	const fromReal = yield* SandboxFs.realpath(fs, input.from);
 	const fromPrefix = fromReal.endsWith("/") ? fromReal : `${fromReal}/`;
+	const toReal = yield* SandboxFs.realpath(fs, input.to);
+	const toPrefix = toReal.endsWith("/") ? toReal : `${toReal}/`;
 	const candidates = listed.text
 		.split("\0")
 		.filter((rel) => rel !== "" && isSafeRelativePath(rel) && matchesInclude(rel, rules));
+
+	const isSafeDestination = Effect.fnUntraced(function* (rel: string) {
+		const segments = rel.split("/");
+		let current = toReal;
+		let deepestExisting = toReal;
+		for (let i = 0; i < segments.length; i++) {
+			current = path.join(current, segments[i]!);
+			const isLeaf = i === segments.length - 1;
+			if (fs.lstat !== undefined) {
+				const lstat = yield* fs.lstat(current).pipe(Effect.orElseSucceed(() => undefined));
+				if (lstat !== undefined) {
+					if (lstat.isSymbolicLink) return false;
+					if (!isLeaf && !lstat.isDirectory) return false;
+					if (isLeaf && !lstat.isFile) return false;
+					deepestExisting = current;
+				}
+			} else if (yield* fs.exists(current).pipe(Effect.orElseSucceed(() => false))) {
+				deepestExisting = current;
+			}
+		}
+		const resolved = yield* fs.realpath(deepestExisting).pipe(Effect.orElseSucceed(() => undefined));
+		if (resolved === undefined) return false;
+		return resolved === toReal || resolved.startsWith(toPrefix);
+	});
 
 	let copied = 0;
 	let skipped = 0;
@@ -171,9 +197,14 @@ export const copyIncludedFiles = Effect.fn("Worktree.copyIncludedFiles")(functio
 			skipped += 1;
 			continue;
 		}
-		// Reject files whose resolved target escapes the source repo even when `lstat` is unavailable.
+		// Fail closed: reject files whose resolved target cannot be verified inside the source repo.
 		const resolved = yield* fs.realpath(src).pipe(Effect.orElseSucceed(() => undefined));
-		if (resolved !== undefined && !resolved.startsWith(fromPrefix)) {
+		if (resolved === undefined || !resolved.startsWith(fromPrefix)) {
+			skipped += 1;
+			continue;
+		}
+		// Refuse writing through any tracked or dangling destination symlink inside the new worktree.
+		if (!(yield* isSafeDestination(rel))) {
 			skipped += 1;
 			continue;
 		}
@@ -192,7 +223,7 @@ export const copyIncludedFiles = Effect.fn("Worktree.copyIncludedFiles")(functio
 			skipped += 1;
 			continue;
 		}
-		const written = yield* fs.writeFile(path.join(input.to, rel), bytes).pipe(
+		const written = yield* fs.writeFile(path.join(toReal, rel), bytes).pipe(
 			Effect.as(true),
 			Effect.orElseSucceed(() => false),
 		);

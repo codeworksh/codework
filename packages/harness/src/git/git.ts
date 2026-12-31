@@ -48,6 +48,8 @@ export interface WorktreeStatus {
 	readonly dirtyFiles: number;
 	readonly untrackedFiles: number;
 	readonly unpushedCommits: number;
+	/** Present when git status or base-ref verification failed and removal must fail closed. */
+	readonly error?: string;
 }
 
 export type RevParse = "--show-toplevel" | "--git-dir" | "--git-common-dir";
@@ -363,35 +365,53 @@ export const layer = Layer.effect(
 				return input.branch;
 			}
 
+			const qualifiedRemoteRef = yield* run(directory)(
+				["show-ref", "--verify", "--quiet", `refs/remotes/${input.branch}`],
+				{ env: { GIT_OPTIONAL_LOCKS: "0" } },
+			);
+			if (qualifiedRemoteRef.exitCode === 0) {
+				yield* operation("checkout", directory, ["switch", "--track", "--", input.branch]);
+				return (yield* branch(directory)) ?? input.branch;
+			}
+
 			const remoteRef = yield* run(directory)(
 				["show-ref", "--verify", "--quiet", `refs/remotes/origin/${input.branch}`],
 				{ env: { GIT_OPTIONAL_LOCKS: "0" } },
 			);
 			if (remoteRef.exitCode === 0) {
-				yield* operation("checkout", directory, ["switch", "--track", `origin/${input.branch}`]);
-				return input.branch;
+				yield* operation("checkout", directory, ["switch", "--track", "--", `origin/${input.branch}`]);
+				return (yield* branch(directory)) ?? input.branch;
 			}
 
 			if (input.startPoint !== undefined) {
-				yield* operation("checkout", directory, ["switch", "-c", input.branch, input.startPoint]);
+				yield* operation("checkout", directory, ["switch", "-c", input.branch, "--", input.startPoint]);
 				return input.branch;
 			}
 
-			yield* operation("checkout", directory, ["switch", input.branch]);
+			yield* operation("checkout", directory, ["switch", "--", input.branch]);
 			return input.branch;
 		});
 
 		const worktreeStatus = Effect.fn("Git.worktreeStatus")(function* (directory: string, baseRef?: string) {
 			const readEnv = { env: { GIT_OPTIONAL_LOCKS: "0" } };
 			const statusRes = yield* run(directory)(["status", "--porcelain"], readEnv);
+			if (statusRes.exitCode !== 0) {
+				return {
+					dirtyFiles: 0,
+					untrackedFiles: 0,
+					unpushedCommits: 0,
+					error:
+						statusRes.stderr.trim() ||
+						statusRes.text.trim() ||
+						"Could not inspect worktree git status. Pass force to remove anyway.",
+				} satisfies WorktreeStatus;
+			}
 			let dirtyFiles = 0;
 			let untrackedFiles = 0;
-			if (statusRes.exitCode === 0) {
-				for (const line of statusRes.text.split("\n")) {
-					if (line.length < 2) continue;
-					if (line.startsWith("??")) untrackedFiles += 1;
-					else dirtyFiles += 1;
-				}
+			for (const line of statusRes.text.split("\n")) {
+				if (line.length < 2) continue;
+				if (line.startsWith("??")) untrackedFiles += 1;
+				else dirtyFiles += 1;
 			}
 
 			let unpushedCommits = 0;
@@ -400,13 +420,18 @@ export const layer = Layer.effect(
 				unpushedCommits = Number.parseInt(upstream.text.trim(), 10) || 0;
 			} else {
 				const current = yield* branch(directory);
-				let compareRef = baseRef;
+				let compareRef = baseRef === "HEAD" ? undefined : baseRef;
+				let explicitBase = compareRef !== undefined;
 				if (compareRef === undefined && current !== undefined) {
 					const stored = yield* run(directory)(
 						["config", "--local", "--get", `branch.${current}.codework-base`],
 						readEnv,
 					);
-					if (stored.exitCode === 0 && stored.text.trim() !== "") compareRef = stored.text.trim();
+					const value = stored.exitCode === 0 ? stored.text.trim() : "";
+					if (value !== "" && value !== "HEAD") {
+						compareRef = value;
+						explicitBase = true;
+					}
 				}
 				if (compareRef === undefined) {
 					compareRef = yield* remoteHead(directory);
@@ -427,6 +452,13 @@ export const layer = Layer.effect(
 					const ahead = yield* run(directory)(["rev-list", "--count", `${compareRef}..HEAD`], readEnv);
 					if (ahead.exitCode === 0) {
 						unpushedCommits = Number.parseInt(ahead.text.trim(), 10) || 0;
+					} else if (explicitBase) {
+						return {
+							dirtyFiles,
+							untrackedFiles,
+							unpushedCommits,
+							error: `Cannot verify unpushed commits because base ref '${compareRef}' no longer exists. Pass force to remove anyway.`,
+						} satisfies WorktreeStatus;
 					}
 				}
 			}
