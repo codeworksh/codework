@@ -214,11 +214,17 @@ interface AuthResolutionInput {
 /** Shared credential + origin-guard resolution used by streaming turns and non-chat/plugin calls. */
 const resolveRequestAuth = (options: OpenOptions) =>
 	Effect.fn("LLM.resolveRequestAuth")(function* (input: AuthResolutionInput) {
+		const isAnthropicSdk =
+			input.resolvedModel.npm !== undefined
+				? input.resolvedModel.npm === "@ai-sdk/anthropic"
+				: input.resolvedModel.protocol === "anthropic";
 		const hasExplicitApiKey =
 			nonEmptyString(input.apiKey) !== undefined ||
 			nonEmptyString(input.factoryOptions?.apiKey) !== undefined ||
 			typeof input.factoryOptions?.apiKey === "function" ||
-			nonEmptyString(input.factoryOptions?.authToken) !== undefined;
+			(isAnthropicSdk &&
+				(nonEmptyString(input.factoryOptions?.authToken) !== undefined ||
+					typeof input.factoryOptions?.authToken === "function"));
 		if (hasExplicitApiKey) return {} as { readonly apiKey?: string; readonly baseURL?: string };
 
 		const overrideBaseURL = nonEmptyString(input.baseURL) ?? nonEmptyString(input.factoryOptions?.baseURL);

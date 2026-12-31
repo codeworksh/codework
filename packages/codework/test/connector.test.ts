@@ -1508,4 +1508,352 @@ describe("connectors & connections", () => {
 		expect(evilStatuses).toEqual(["HTTP/1.1 400 Bad Request", "HTTP/1.1 400 Bad Request"]);
 		expect(finishedCodeUrl).toBe(`${expectedRedirectUrl}?code=good-conn-code&state=state-conn`);
 	});
+
+	it("enforces refresh CAS, fails closed on expired default profile, clears credentials on ownership change, rejects bad enterpriseUrl, and redacts refresh errors", async () => {
+		const home = makeHome();
+		const gate: { release?: (() => void) | undefined; onEntered?: (() => void) | undefined } = {};
+		const armGate = (onEntered: () => void) => {
+			gate.release = undefined;
+			gate.onEntered = onEntered;
+		};
+		const releaseGate = () => {
+			const fn = gate.release;
+			gate.release = undefined;
+			fn?.();
+		};
+		let failNextRefresh = false;
+		let failedRefreshCalls = 0;
+
+		const { url } = await listenServer((req, res) => {
+			const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+			if (reqUrl.pathname === "/token" && req.method === "POST") {
+				const chunks: Array<Buffer> = [];
+				req.on("data", (chunk: Buffer) => chunks.push(chunk));
+				req.on("end", () => {
+					const params = new URLSearchParams(Buffer.concat(chunks).toString("utf-8"));
+					const grant = params.get("grant_type");
+					if (grant === "authorization_code") {
+						const code = params.get("code") ?? "unknown";
+						res.writeHead(200, { "content-type": "application/json" }).end(
+							JSON.stringify({
+								access_token: `access-${code}`,
+								refresh_token: `refresh-${code}`,
+								expires_in: code === "acct-b" ? 3600 : 60,
+							}),
+						);
+						return;
+					}
+					if (grant === "refresh_token") {
+						if (failNextRefresh) {
+							failedRefreshCalls++;
+							const rt = params.get("refresh_token") ?? "";
+							const cs = params.get("client_secret") ?? "";
+							const respondFailure = () => {
+								failNextRefresh = false;
+								res.writeHead(400, { "content-type": "application/json" }).end(
+									JSON.stringify({
+										error: { code: "invalid_grant" },
+										detail: `refresh_token=${rt} client_secret=${cs} Bearer secret-bearer ${"x".repeat(700)}`,
+									}),
+								);
+							};
+							if (gate.release === undefined && gate.onEntered !== undefined) {
+								gate.release = respondFailure;
+								gate.onEntered();
+							} else {
+								respondFailure();
+							}
+							return;
+						}
+						const finish = () => {
+							res.writeHead(200, { "content-type": "application/json" }).end(
+								JSON.stringify({
+									access_token: "access-acct-a-refreshed",
+									refresh_token: "refresh-acct-a-refreshed",
+									expires_in: 3600,
+								}),
+							);
+						};
+						if (gate.release === undefined) {
+							gate.release = finish;
+							gate.onEntered?.();
+						} else {
+							gate.onEntered?.();
+							finish();
+						}
+						return;
+					}
+					res.writeHead(400).end();
+				});
+				return;
+			}
+			res.writeHead(404).end();
+		});
+
+		const mockCatalog: ConnectorCatalog = {
+			...DEFAULT_CONNECTOR_CATALOG,
+			connectors: {
+				...DEFAULT_CONNECTOR_CATALOG.connectors,
+				"app.linear": {
+					...DEFAULT_CONNECTOR_CATALOG.connectors["app.linear"]!,
+					allowedHosts: ["127.0.0.1"],
+					auth: {
+						oauth: {
+							grants: ["authorization_code"],
+							authorizeUrl: `${url}/authorize`,
+							tokenUrl: `${url}/token`,
+							clientId: "test-client",
+							pkce: true,
+						},
+					},
+					capabilities: {
+						mcp: { url: `${url}/mcp`, transport: "http", defaultExposure: "eager" },
+					},
+				},
+			},
+		};
+		const catalogDir = join(home, "cache");
+		mkdirSync(catalogDir, { recursive: true });
+		writeFileSync(join(catalogDir, "connectors.json"), JSON.stringify(mockCatalog));
+
+		const artifact = await Effect.gen(function* () {
+			const svc = yield* ConnectorService.Service;
+
+			// Helper: create OAuth linear connection authenticated with expiring acct-a token.
+			const makeExpiringConn = (slug: string) =>
+				Effect.gen(function* () {
+					const conn = yield* svc.create({
+						connector: "app.linear",
+						slug,
+						authType: "oauth",
+						ownership: "personal",
+					});
+					const started = yield* svc.oauthStart({
+						ref: conn.uid,
+						redirectUrl: "http://127.0.0.1:43210/oauth/callback",
+					});
+					yield* svc.oauthFinish({ state: started.state, code: "acct-a" });
+					return conn;
+				});
+
+			// 1a. CAS: concurrent re-auth to Account B during in-flight Account A refresh must not be overwritten.
+			const connReauth = yield* makeExpiringConn("cas-reauth");
+			const entered1 = Deferred.makeUnsafe<void>();
+			armGate(() => Deferred.doneUnsafe(entered1, Exit.void));
+			const refreshFiber1 = yield* Effect.forkChild(svc.resolve({ ref: connReauth.uid, targetHost: "127.0.0.1" }));
+			yield* Deferred.await(entered1);
+			const reauthStart = yield* svc.oauthStart({
+				ref: connReauth.uid,
+				redirectUrl: "http://127.0.0.1:43210/oauth/callback",
+			});
+			yield* svc.oauthFinish({ state: reauthStart.state, code: "acct-b" });
+			releaseGate();
+			const reauthResolved = yield* Fiber.join(refreshFiber1);
+			const reauthStored = yield* svc.resolve({ ref: connReauth.uid, targetHost: "127.0.0.1" });
+
+			// 1b. CAS: concurrent disconnect() during in-flight refresh must NOT resurrect credential.
+			const connDisc = yield* makeExpiringConn("cas-disc");
+			const entered2 = Deferred.makeUnsafe<void>();
+			armGate(() => Deferred.doneUnsafe(entered2, Exit.void));
+			const refreshFiber2 = yield* Effect.forkChild(
+				svc.resolve({ ref: connDisc.uid, targetHost: "127.0.0.1" }).pipe(Effect.flip),
+			);
+			yield* Deferred.await(entered2);
+			yield* svc.disconnect(connDisc.uid);
+			releaseGate();
+			const discErr = yield* Fiber.join(refreshFiber2);
+			const discStatus = (yield* svc.get(connDisc.uid)).status;
+
+			// 1c. CAS: concurrent remove() during in-flight refresh must fail cleanly (no SQLite FK defect).
+			const connRem = yield* makeExpiringConn("cas-rem");
+			const entered3 = Deferred.makeUnsafe<void>();
+			armGate(() => Deferred.doneUnsafe(entered3, Exit.void));
+			const refreshFiber3 = yield* Effect.forkChild(
+				svc.resolve({ ref: connRem.uid, targetHost: "127.0.0.1" }).pipe(Effect.flip),
+			);
+			yield* Deferred.await(entered3);
+			yield* svc.remove(connRem.uid);
+			releaseGate();
+			const remErr = yield* Fiber.join(refreshFiber3);
+
+			// 2. OAuth error redaction & truncation in credential.last_error / ConnectionSummary.lastError,
+			//    preserving JSON error codes ("invalid_grant") and coalescing concurrent failing refreshes (singleflight).
+			const connErr = yield* makeExpiringConn("redact-err");
+			const dbSecret = new ConnectionsDb(connectionsDbPath(home));
+			const existingCred = dbSecret.getCredential(connErr.id, "user", "local");
+			if (existingCred?.secret.type === "oauth") {
+				dbSecret.upsertCredential({
+					connectionId: connErr.id,
+					subjectType: "user",
+					subjectId: "local",
+					secret: {
+						...existingCred.secret,
+						client: { ...existingCred.secret.client!, clientSecret: "super-secret-client" },
+					},
+					status: "active",
+					expiresAt: Date.now() + 30_000,
+					now: Date.now(),
+				});
+			}
+			dbSecret.close();
+			failNextRefresh = true;
+			const enteredFail = Deferred.makeUnsafe<void>();
+			armGate(() => Deferred.doneUnsafe(enteredFail, Exit.void));
+			const failFiber1 = yield* Effect.forkChild(
+				svc.resolve({ ref: connErr.uid, targetHost: "127.0.0.1" }).pipe(Effect.flip),
+			);
+			yield* Deferred.await(enteredFail);
+			const failFiber2 = yield* Effect.forkChild(
+				svc.resolve({ ref: connErr.uid, targetHost: "127.0.0.1" }).pipe(Effect.flip),
+			);
+			yield* Effect.yieldNow;
+			releaseGate();
+			const failErr1 = yield* Fiber.join(failFiber1);
+			const failErr2 = yield* Fiber.join(failFiber2);
+			gate.onEntered = undefined;
+			const errSummary = yield* svc.get(connErr.uid);
+
+			// 3. Expired explicit default profile fails closed (no silent failover to second active account)
+			//    + disabled connections cannot be made default + non-CLI default projection consistency.
+			const work = yield* svc.create({ connector: "com.openai.codex", slug: "work", authType: "oauth" });
+			const personal = yield* svc.create({ connector: "com.openai.codex", slug: "personal", authType: "oauth" });
+			const dbProfiles = new ConnectionsDb(connectionsDbPath(home));
+			dbProfiles.upsertCredential({
+				connectionId: work.id,
+				subjectType: "user",
+				subjectId: "local",
+				secret: { type: "oauth", accessToken: "work-expired-tok", accountId: "acct_work" },
+				status: "expired",
+				now: 10,
+			});
+			dbProfiles.upsertCredential({
+				connectionId: personal.id,
+				subjectType: "user",
+				subjectId: "local",
+				secret: { type: "oauth", accessToken: "personal-active-tok", accountId: "acct_personal" },
+				status: "active",
+				now: 11,
+			});
+			dbProfiles.close();
+			yield* svc.update({ ref: work.uid, isDefault: true });
+			const expiredDefaultErr = yield* svc.resolveProvider("openai-codex").pipe(Effect.flip);
+			const workSummary = yield* svc.get(work.uid);
+			const personalSummary = yield* svc.get(personal.uid);
+
+			// Disabled non-CLI connection cannot be created or updated as default, disabling clears isDefault,
+			// and deleting the default never promotes a disabled sibling.
+			const createDisabledDefaultErr = yield* svc
+				.create({
+					connector: "com.anthropic",
+					slug: "ant-disabled-def",
+					authType: "apikey",
+					enabled: false,
+					isDefault: true,
+				})
+				.pipe(Effect.flip);
+			const antDisabledFirst = yield* svc.create({
+				connector: "com.anthropic",
+				slug: "ant-disabled-first",
+				authType: "apikey",
+				enabled: false,
+			});
+			const antA = yield* svc.create({ connector: "com.anthropic", slug: "ant-a", authType: "apikey" });
+			const antB = yield* svc.create({ connector: "com.anthropic", slug: "ant-b", authType: "apikey" });
+			yield* svc.setApiKey(antA.uid, "sk-ant-a");
+			yield* svc.setApiKey(antB.uid, "sk-ant-b");
+			const disabledA = yield* svc.update({ ref: antA.uid, enabled: false });
+			const setDisabledDefaultErr = yield* svc.update({ ref: antA.uid, isDefault: true }).pipe(Effect.flip);
+			const antBGet = yield* svc.get(antB.uid);
+			// Revoked API key fails closed in resolveRowSecret.
+			const dbRevoke = new ConnectionsDb(connectionsDbPath(home));
+			dbRevoke.markCredentialStatus(antB.id, "app", "local", "revoked", "API key revoked", 20);
+			dbRevoke.close();
+			const revokedApiKeyErr = yield* svc.resolve({ ref: antB.uid }).pipe(Effect.flip);
+			yield* svc.remove(antB.uid);
+			const antDisabledAfterDelete = yield* svc.get(antDisabledFirst.uid);
+
+			// 4. Ownership toggle deletes prior credentials so toggle-back never resurrects secrets.
+			const ownConn = yield* svc.create({
+				connector: "com.openai",
+				slug: "own-test",
+				authType: "apikey",
+				ownership: "personal",
+			});
+			yield* svc.setApiKey(ownConn.uid, "sk-own-secret");
+			yield* svc.update({ ref: ownConn.uid, ownership: "shared" });
+			yield* svc.disconnect(ownConn.uid);
+			const ownBack = yield* svc.update({ ref: ownConn.uid, ownership: "personal" });
+
+			// 5. Invalid enterpriseUrl (including file:/// empty-host URLs) rejected before persisting on deviceStart.
+			const copilotConn = yield* svc.create({ connector: "com.github.copilot", slug: "ghe-bad", authType: "oauth" });
+			const badEnterpriseErr = yield* svc
+				.deviceStart({ ref: copilotConn.uid, enterpriseUrl: "https://bad host name/[invalid" })
+				.pipe(Effect.flip);
+			const fileSchemeEnterpriseErr = yield* svc
+				.deviceStart({ ref: copilotConn.uid, enterpriseUrl: "file:///etc/passwd" })
+				.pipe(Effect.flip);
+			const copilotAfter = yield* svc.get(copilotConn.uid);
+
+			return {
+				reauthToken: Redacted.value(reauthResolved.token),
+				reauthStoredToken: Redacted.value(reauthStored.token),
+				discErrTag: discErr._tag,
+				discStatus,
+				remErrTag: remErr._tag,
+				singleflightFailedRefreshCalls: failedRefreshCalls,
+				singleflightBothFailed:
+					failErr1._tag === "Connector.AuthRequiredError" && failErr2._tag === "Connector.AuthRequiredError",
+				lastErrorPreservesErrorCode: errSummary.lastError?.includes("invalid_grant") ?? false,
+				lastErrorRedactsRefresh:
+					errSummary.lastError !== undefined &&
+					!errSummary.lastError.includes("refresh-acct-a") &&
+					!errSummary.lastError.includes("super-secret-client") &&
+					!errSummary.lastError.includes("secret-bearer") &&
+					errSummary.lastError.length <= 600,
+				expiredDefaultErrTag: expiredDefaultErr._tag,
+				workIsDefault: workSummary.isDefault,
+				personalIsDefault: personalSummary.isDefault,
+				createDisabledDefaultErrTag: createDisabledDefaultErr._tag,
+				antDisabledFirstIsDefault: antDisabledFirst.isDefault,
+				disabledAIsDefault: disabledA.isDefault,
+				setDisabledDefaultErrTag: setDisabledDefaultErr._tag,
+				antBIsDefault: antBGet.isDefault,
+				revokedApiKeyErrTag: revokedApiKeyErr._tag,
+				antDisabledAfterDeleteIsDefault: antDisabledAfterDelete.isDefault,
+				ownBackStatus: ownBack.status,
+				badEnterpriseErrTag: badEnterpriseErr._tag,
+				fileSchemeEnterpriseErrTag: fileSchemeEnterpriseErr._tag,
+				copilotPersistedBadUrl: copilotAfter.config.fields?.["enterpriseUrl"] ?? null,
+			};
+		}).pipe(Effect.scoped, Effect.provide(ConnectorService.layer({ home, env: {} })), Effect.runPromise);
+
+		expect(artifact).toEqual({
+			reauthToken: "access-acct-b",
+			reauthStoredToken: "access-acct-b",
+			discErrTag: "Connector.AuthRequiredError",
+			discStatus: "not_connected",
+			remErrTag: "Connector.AuthRequiredError",
+			singleflightFailedRefreshCalls: 1,
+			singleflightBothFailed: true,
+			lastErrorPreservesErrorCode: true,
+			lastErrorRedactsRefresh: true,
+			expiredDefaultErrTag: "Connector.AuthRequiredError",
+			workIsDefault: true,
+			personalIsDefault: false,
+			createDisabledDefaultErrTag: "Connector.ValidationError",
+			antDisabledFirstIsDefault: false,
+			disabledAIsDefault: false,
+			setDisabledDefaultErrTag: "Connector.ValidationError",
+			antBIsDefault: true,
+			revokedApiKeyErrTag: "Connector.AuthRequiredError",
+			antDisabledAfterDeleteIsDefault: false,
+			ownBackStatus: "not_connected",
+			badEnterpriseErrTag: "Connector.ValidationError",
+			fileSchemeEnterpriseErrTag: "Connector.ValidationError",
+			copilotPersistedBadUrl: null,
+		});
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/connector.hardening.json",
+		);
+	});
 });

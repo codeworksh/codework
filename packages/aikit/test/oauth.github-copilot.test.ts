@@ -8,6 +8,7 @@ import {
 	GitHubCopilotOAuthClient,
 	GITHUB_COPILOT_PROVIDER_ID,
 	JsonGitHubCopilotAuthStorage,
+	normalizeGitHubDomain,
 	selectGitHubCopilotModelIds,
 } from "../src/oauth/github/copilot.ts";
 
@@ -112,6 +113,23 @@ describe("JsonGitHubCopilotAuthStorage", () => {
 
 		await storage.clear();
 		expect(JSON.parse(await readFile(path, "utf8"))["openai-codex"]).toEqual({ access: "codex" });
+	});
+
+	it("does not misidentify or wipe a flat OpenAI Codex auth.json", async () => {
+		const dir = await scratchDir();
+		const path = join(dir, "auth.json");
+		const flatCodex = {
+			access: "codex-jwt-token",
+			refresh: "codex-refresh-token",
+			expires: 4102444800000,
+			accountId: "acct_codex_flat",
+		};
+		await writeFile(path, JSON.stringify(flatCodex), "utf8");
+		const storage = new JsonGitHubCopilotAuthStorage({ path });
+
+		expect(await storage.get()).toBeUndefined();
+		await storage.clear();
+		expect(JSON.parse(await readFile(path, "utf8"))).toEqual(flatCodex);
 	});
 });
 
@@ -232,6 +250,29 @@ describe("GitHubCopilotOAuthClient", () => {
 		});
 		expect(receivedComplete).toBe("https://github.com/login/device?user_code=WDJB-MJHT");
 	});
+
+	it(
+		"ignores untrusted non-Copilot endpoints.api and falls back to the default Copilot host",
+		{ timeout: 20_000 },
+		async () => {
+			const dir = await scratchDir();
+			const path = join(dir, "auth.json");
+			vi.stubEnv("CODEWORK_CREDENTIALS", path);
+			const { calls, send } = makeFetch(
+				deviceFlowHandlers({
+					interval: 1,
+					user: { chat_enabled: true, endpoints: { api: "http://169.254.169.254/latest/meta-data" } },
+				}),
+			);
+			const client = new GitHubCopilotOAuthClient({ storage: new JsonGitHubCopilotAuthStorage({ path }) });
+
+			const credentials = await client.login({ onAuth: () => {}, fetch: send });
+
+			expect(credentials.apiEndpoint).toBe("https://api.githubcopilot.com");
+			expect(calls.some((call) => call.url.includes("169.254.169.254"))).toBe(false);
+			expect(calls.some((call) => call.url === "https://api.githubcopilot.com/models")).toBe(true);
+		},
+	);
 });
 
 describe("selectGitHubCopilotModelIds", () => {
@@ -296,5 +337,16 @@ describe("filterGitHubCopilotModels", () => {
 		expect(Object.keys(filterGitHubCopilotModels(models, { availableModelIds: ["gpt-6-luna"] }))).toEqual(["fast"]);
 		expect(Object.keys(filterGitHubCopilotModels(models, { availableModelIds: [] }))).toEqual([]);
 		expect(Object.keys(filterGitHubCopilotModels(models, {}))).toEqual(["fast", "slow", "gpt-6-sol"]);
+	});
+});
+
+describe("normalizeGitHubDomain", () => {
+	it("requires HTTPS and a non-empty hostname without credentials", () => {
+		expect(normalizeGitHubDomain("ghe.corp.com")).toBe("ghe.corp.com");
+		expect(normalizeGitHubDomain("https://GHE.CORP.COM/")).toBe("ghe.corp.com");
+		expect(normalizeGitHubDomain("file:///etc/passwd")).toBeUndefined();
+		expect(normalizeGitHubDomain("ftp://ghe.corp.com")).toBeUndefined();
+		expect(normalizeGitHubDomain("http://ghe.corp.com")).toBeUndefined();
+		expect(normalizeGitHubDomain("https://user:pass@ghe.corp.com")).toBeUndefined();
 	});
 });

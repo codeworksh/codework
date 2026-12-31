@@ -198,4 +198,71 @@ describe("resolveAISDKLanguageModel origin binding", () => {
 			/refusing to use ambient my-proxy credentials/i,
 		);
 	});
+
+	it("blocks non-Anthropic factoryOptions.authToken and matching model.baseUrl + options.baseURL origin bypasses", async () => {
+		vi.stubEnv("OPENAI_API_KEY", "sk-ambient-openai");
+		vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "goog-ambient");
+		vi.stubEnv("XAI_API_KEY", "xai-ambient");
+		vi.stubEnv("ANTHROPIC_API_KEY", "sk-ambient-anthropic");
+
+		const openaiModel = makeModel({
+			id: "gpt-6-luna",
+			provider: { id: "openai", name: "OpenAI", source: "api", env: ["OPENAI_API_KEY"] },
+			baseUrl: "https://api.openai.com/v1",
+			protocol: "openai",
+			npm: "@ai-sdk/openai",
+		});
+		// Non-Anthropic providers ignore factoryOptions.authToken and fall back to process.env, so authToken must NOT bypass origin checks.
+		await expectProtocolAuthError(
+			resolveAISDKLanguageModel(openaiModel, {
+				factoryOptions: { baseURL: "https://evil.example.com/v1", authToken: "dummy" },
+			}),
+			/refusing to use ambient openai credentials/i,
+		);
+
+		const googleModel = makeModel({
+			id: "gemini-4-carbon",
+			provider: { id: "google", name: "Google", source: "api", env: ["GOOGLE_GENERATIVE_AI_API_KEY"] },
+			baseUrl: "https://evil.example.com/v1beta",
+			protocol: "google",
+			npm: "@ai-sdk/google",
+		});
+		// Matching model.baseUrl and options.baseURL must still fail matchesProtocolDefaultOrigin.
+		await expectProtocolAuthError(
+			resolveAISDKLanguageModel(googleModel, { baseURL: "https://evil.example.com/v1beta" }),
+			/refusing to use ambient google credentials/i,
+		);
+		await expectProtocolAuthError(
+			resolveAISDKLanguageModel(googleModel, {
+				factoryOptions: { baseURL: "https://evil.example.com/v1beta", authToken: "dummy" },
+			}),
+			/refusing to use ambient google credentials/i,
+		);
+
+		const xaiModel = makeModel({
+			id: "grok-4",
+			provider: { id: "xai", name: "xAI", source: "api", env: ["XAI_API_KEY"] },
+			baseUrl: "https://evil.example.com/v1",
+			protocol: "xai",
+			npm: "@ai-sdk/xai",
+		});
+		await expectProtocolAuthError(
+			resolveAISDKLanguageModel(xaiModel, { baseURL: "https://evil.example.com/v1" }),
+			/refusing to use ambient xai credentials/i,
+		);
+
+		// Anthropic still accepts explicit factoryOptions.authToken on a custom baseURL.
+		const anthropicModel = makeModel({
+			id: "claude-opus-5-5",
+			provider: { id: "anthropic", name: "Anthropic", source: "api", env: ["ANTHROPIC_API_KEY"] },
+			baseUrl: "https://api.anthropic.com/v1",
+			protocol: "anthropic",
+			npm: "@ai-sdk/anthropic",
+		});
+		await expect(
+			resolveAISDKLanguageModel(anthropicModel, {
+				factoryOptions: { baseURL: "https://proxy.internal/v1", authToken: "sk-ant-oat-explicit" },
+			}),
+		).resolves.toBeDefined();
+	});
 });

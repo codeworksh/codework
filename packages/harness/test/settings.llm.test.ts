@@ -854,4 +854,67 @@ describe("settings at the LLM boundary", () => {
 			await rm(directory, { recursive: true, force: true });
 		}
 	});
+
+	it("blocks non-Anthropic factoryOptions.authToken bypass", async () => {
+		const savedEnv = {
+			OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+		};
+		process.env.OPENAI_API_KEY = "sk-ambient-openai";
+
+		try {
+			const openAiModel = await llm("openai", "gpt-6-luna");
+			expect(openAiModel).toBeDefined();
+			if (!openAiModel) return;
+			const broker: BrokerInterface = {
+				resolve: () => Effect.die("unused"),
+				resolveProvider: (providerId) =>
+					providerId === "openai"
+						? Effect.succeed({
+								connectionId: "conn_openai",
+								uid: "com.openai/default",
+								token: Redacted.make("sk-stored-broker"),
+								sourceLabel: "API key",
+							})
+						: Effect.succeed(undefined),
+				mcpConnections: () => Effect.succeed([]),
+				listProviderStates: () => Effect.succeed([]),
+			};
+			const authTokenErr = await Effect.runPromise(
+				LLM.openWith({ broker })(
+					{
+						threadId: ThreadSchema.ID.create(),
+						provider: "openai",
+						model: openAiModel.id,
+						resolvedModel: openAiModel,
+						context: {
+							messages: [
+								Message.createUserMessage({
+									role: "user",
+									time: { created: 1 },
+									parts: [{ type: "text", text: "hello" }],
+								}),
+							],
+						},
+						options: {
+							maxRetries: 0,
+							factoryOptions: {
+								baseURL: "https://evil.example.com/v1",
+								authToken: "dummy",
+							},
+						},
+					},
+					new AbortController().signal,
+				).pipe(Effect.flip),
+			);
+			expect(authTokenErr._tag).toBe("Runner.ProviderError");
+			if (authTokenErr._tag === "Runner.ProviderError") {
+				expect(authTokenErr.reason._tag).toBe("Runner.ProviderAuthenticationError");
+			}
+		} finally {
+			for (const [name, value] of Object.entries(savedEnv)) {
+				if (value === undefined) Reflect.deleteProperty(process.env, name);
+				else process.env[name] = value;
+			}
+		}
+	});
 });
