@@ -32,6 +32,16 @@ export class RunStaleError extends Schema.TaggedError<RunStaleError>()("RunStale
 	threadId: Schema.String,
 }) {}
 
+/** Publish-time CAS guard for `ExecutionStarted`: rejects if `stop_seq` advanced past this seq. */
+export const ExpectedStopSeq = Context.Reference<number | undefined>("@codeworksh/harness/thread/ExpectedStopSeq", {
+	defaultValue: () => undefined,
+});
+
+/** Publish-time CAS guard for `stopIdle`: rejects `ExecutionInterrupted` if a drain opened the run meanwhile. */
+export const ExpectedIdle = Context.Reference<boolean>("@codeworksh/harness/thread/ExpectedIdle", {
+	defaultValue: () => false,
+});
+
 export { ForkError, ThreadNotFoundError };
 
 export class EntryNotFoundError extends Schema.TaggedError<EntryNotFoundError>()("EntryNotFoundError", {
@@ -130,22 +140,31 @@ export interface InsertThread {
 
 /** One step of a thread's run lifecycle, from the event that projects it. */
 export type RunChange =
-	| { readonly _tag: "started"; readonly resumed?: boolean }
+	| {
+			readonly _tag: "started";
+			readonly seq: number;
+			readonly resumed?: boolean;
+			readonly expectedStopSeq?: number;
+	  }
 	| { readonly _tag: "running" }
-	/** A user stop accepted for the open run: kept on the row until the run's terminal lands. */
-	| { readonly _tag: "stopping" }
+	/** A user stop accepted for the thread: moves `stop_seq` and `head` to the event's seq. */
+	| { readonly _tag: "stopping"; readonly seq: number }
 	| {
 			readonly _tag: "ended";
 			readonly outcome: ThreadSchema.RunOutcome;
 			readonly error?: ThreadSchema.RunError;
 			/** The ending event's seq. */
 			readonly seq: number;
+			readonly expectedIdle?: boolean;
 	  };
 
+/** Whether a user stop landed at or after the thread's latest run started. */
+export const stopped = (row: Pick<ThreadRow, "runStartedSeq" | "stopSeq">) =>
+	row.stopSeq > 0 && row.stopSeq >= row.runStartedSeq;
+
 /** Whether the row's open run was asked to stop by the user; see `session.execution.stopping`. */
-export const stopping = (row: Pick<ThreadRow, "runState" | "runError">) =>
-	row.runState !== "idle" &&
-	Option.exists(row.runError, (error) => error._tag === "interrupted" && error.reason === "user");
+export const stopping = (row: Pick<ThreadRow, "runState" | "runStartedSeq" | "stopSeq">) =>
+	row.runState !== "idle" && stopped(row);
 
 // Entry row + its part rows, zipped. Message decode happens above this layer.
 export interface HydratedEntry {
@@ -963,9 +982,11 @@ export const layer = Layer.effect(
 			WHERE inbox.thread_id = thread.id AND inbox.promoted_seq IS NULL AND inbox.cancelled_seq IS NULL
 				AND inbox.tail > thread.head
 		)`;
+		/** Over a `thread` row: a user stop landed at or after its latest run started. */
+		const stoppedOf = sql`(thread.stop_seq > 0 AND thread.stop_seq >= thread.run_started_seq)`;
 		/** Over a `thread` row: its last run was cut off by the host, not ended. */
 		const interruptedOf = (reasons: ReadonlyArray<SessionSchema.InterruptReason>) =>
-			sql`(thread.run_outcome = 'interrupted' AND json_extract(thread.run_error, '$.reason') IN ${sql.in(reasons)})`;
+			sql`(thread.run_outcome IS 'interrupted' AND COALESCE(json_extract(thread.run_error, '$.reason'), '') IN ${sql.in(reasons)})`;
 		const unfinishedOf = sql`(${interruptedOf(["crash", "shutdown"])} OR ${runnableOf})`;
 		/*
 		 * Over a `thread` row: its run sleeps in retry backoff — already `running`, its attempt set and no
@@ -1027,10 +1048,18 @@ export const layer = Layer.effect(
 			const time = DateTime.toEpochMillis(at);
 			const rev = yield* store.rev;
 			if (change._tag === "stopping") {
-				// Only an open run is asked to stop: one that ended meanwhile keeps the error it ended with.
+				// Record the stop position and park pre-stop prompts unconditionally. If idle and cut off by
+				// the host (crash/shutdown), close the cut-off run atomically right here so nothing can resume it.
 				const stop = yield* encodeRunError({ _tag: "interrupted", reason: "user" });
+				const cutOffIdle = sql`(run_state = 'idle' AND ${interruptedOf(["crash", "shutdown"])})`;
 				const rows = yield* sql`
-					UPDATE thread SET run_error = CASE WHEN run_state <> 'idle' THEN ${stop} ELSE run_error END, rev = ${yield* store.rev}
+					UPDATE thread SET
+						stop_seq = MAX(stop_seq, ${change.seq}),
+						head = MAX(head, ${change.seq}),
+						run_error = CASE WHEN ${cutOffIdle} THEN ${stop} ELSE run_error END,
+						restarts = CASE WHEN ${cutOffIdle} THEN 0 ELSE restarts END,
+						attempt = CASE WHEN ${cutOffIdle} THEN NULL ELSE attempt END,
+						rev = ${rev}
 					WHERE id = ${threadId}
 					RETURNING id
 				`;
@@ -1050,38 +1079,38 @@ export const layer = Layer.effect(
 				);
 			}
 			if (change._tag === "started") {
-				if (change.resumed === true) {
-					const rows = yield* sql`
-						UPDATE thread SET
-							run_state_at = ${stateAt}, run_state = ${state}, run_started_at = ${time},
-							run_ended_at = NULL, run_outcome = NULL, run_error = NULL, rev = ${rev}
-						WHERE id = ${threadId} AND run_state = 'idle' AND ${interruptedOf(["crash", "shutdown"])}
-						RETURNING id
-					`;
-					if (rows.length > 0) return;
-					if (Option.isNone(yield* findThread(threadId))) {
-						return yield* Effect.die(new ThreadNotFoundError({ threadId }));
-					}
-					return yield* Effect.die(new RunStaleError({ threadId }));
-				}
-				return yield* found(
-					yield* sql`
+				const where = [
+					sql`id = ${threadId}`,
+					...(change.resumed === true ? [sql`run_state = 'idle'`, interruptedOf(["crash", "shutdown"])] : []),
+					...(change.expectedStopSeq === undefined ? [] : [sql`stop_seq <= ${change.expectedStopSeq}`]),
+				];
+				const rows = yield* sql`
 					UPDATE thread SET
 						run_state_at = ${stateAt}, run_state = ${state}, run_started_at = ${time},
+						run_started_seq = ${change.seq},
 						run_ended_at = NULL, run_outcome = NULL, run_error = NULL, rev = ${rev}
-					WHERE id = ${threadId}
+					WHERE ${sql.and(where)}
 					RETURNING id
-				`,
-				);
+				`;
+				if (rows.length > 0) return;
+				if (Option.isNone(yield* findThread(threadId))) {
+					return yield* Effect.die(new ThreadNotFoundError({ threadId }));
+				}
+				return yield* Effect.die(new RunStaleError({ threadId }));
 			}
 			const error = change.error === undefined ? null : yield* encodeRunError(change.error);
 			const interrupted = change.error?._tag === "interrupted" ? change.error.reason : undefined;
 			// An unanswered end parks what is queued: a prompt woken before it waits for the next one.
 			const head = change.outcome === "failed" || interrupted === "user" ? sql`MAX(head, ${change.seq})` : sql`head`;
+			const stopSeq = interrupted === "user" ? sql`MAX(stop_seq, ${change.seq})` : sql`stop_seq`;
+			if (change.expectedIdle === true) {
+				const open = yield* sql`SELECT 1 FROM thread WHERE id = ${threadId} AND run_state <> 'idle'`;
+				if (open.length > 0) return yield* Effect.die(new RunStaleError({ threadId }));
+			}
 			// A run already ended keeps the outcome of the terminal that ended it; a later one only parks. One the
 			// host cut off is still owed its end: a stop before its resume is that end.
 			const parked = yield* sql`
-				UPDATE thread SET head = ${head}, rev = ${rev}
+				UPDATE thread SET head = ${head}, stop_seq = ${stopSeq}, rev = ${rev}
 				WHERE id = ${threadId} AND run_state = 'idle' AND NOT ${interruptedOf(["crash", "shutdown"])}
 				RETURNING id
 			`;
@@ -1094,7 +1123,7 @@ export const layer = Layer.effect(
 			if (cutOff) {
 				const asked = yield* sql`
 					SELECT 1 FROM thread
-					WHERE id = ${threadId} AND run_state <> 'idle' AND json_extract(run_error, '$.reason') = 'user'
+					WHERE id = ${threadId} AND run_state <> 'idle' AND ${stoppedOf}
 				`;
 				if (asked.length > 0) return yield* Effect.die(new RunStoppingError({ threadId }));
 			}
@@ -1111,8 +1140,8 @@ export const layer = Layer.effect(
 				yield* sql`
 				UPDATE thread SET
 					run_state_at = ${stateAt}, run_state = ${state}, run_ended_at = ${time},
-					run_outcome = ${change.outcome}, run_error = ${error}, head = ${head}, restarts = ${restarts},
-					attempt = ${attempt}, rev = ${rev}
+					run_outcome = ${change.outcome}, run_error = ${error}, head = ${head}, stop_seq = ${stopSeq},
+					restarts = ${restarts}, attempt = ${attempt}, rev = ${rev}
 				WHERE id = ${threadId}
 				RETURNING id
 			`,

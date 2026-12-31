@@ -95,6 +95,7 @@ describe("Database", () => {
 					"1_init",
 					"2_document_thread_indexes",
 					"3_multimodal_usage",
+					"4_thread_stop_seq",
 				]);
 				const tables = yield* sql<{ name: string }>`
 					SELECT name FROM sqlite_master

@@ -375,7 +375,9 @@ export const threadSummary = Effect.fn("Session.threadSummary")(function* (id: T
 	const startedAt = millis(row.runStartedAt);
 	const endedAt = millis(row.runEndedAt);
 	const outcome = Option.getOrUndefined(row.runOutcome);
-	const error = Option.getOrUndefined(row.runError);
+	const error = Thread.stopping(row)
+		? ({ _tag: "interrupted", reason: "user" } as const)
+		: Option.getOrUndefined(row.runError);
 	const attempt = Option.getOrUndefined(row.attempt);
 	return {
 		id,

@@ -153,6 +153,10 @@ export class ThreadRow extends Model.Class<ThreadRow>("ThreadRow")({
 	// The seq of the last run end that parks the queue (`run.failed`, `execution.failed`, a user stop),
 	// written only by the session projector. A pending prompt whose `tail` is past it is runnable.
 	head: Model.GeneratedByDb(NonNegativeInt),
+	// The seq of the `session.execution.started` that opened the current (or last) run; 0 before the first.
+	runStartedSeq: Model.GeneratedByDb(NonNegativeInt),
+	// The seq of the latest user stop (`session.execution.stopping` or `execution.interrupted` / `user`).
+	stopSeq: Model.GeneratedByDb(NonNegativeInt),
 	// The 1-based number of the provider request in flight, from its start until its response ends, the
 	// turn commits or the run ends: still set on recovery, the host died with that request out.
 	attempt: Model.FieldOption(Schema.Int),

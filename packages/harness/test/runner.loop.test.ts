@@ -53,6 +53,10 @@ const runtime = (
 		readonly hooks?: Hooks.Interface;
 		/** Runs as each turn's snapshot loads settings: after the loop checks for pending input, before it promotes. */
 		readonly beforeSettings?: { run: Effect.Effect<void> };
+		/** Runs right before `ExecutionStarted` publishes (after the drain's runnable check). */
+		readonly beforeExecutionStarted?: { run: Effect.Effect<void> };
+		/** Runs right after `ExecutionStarted` commits (before `Effect.uninterruptible` exits). */
+		readonly afterExecutionStarted?: { run: Effect.Effect<void> };
 	} = {},
 ) => {
 	const database = Database.layer(":memory:");
@@ -61,6 +65,27 @@ const runtime = (
 		Layer.provideMerge(SandboxDriverRegistry.layer()),
 		Layer.provideMerge(database),
 	);
+	const eventLayer =
+		options.beforeExecutionStarted === undefined && options.afterExecutionStarted === undefined
+			? Event.layer
+			: Layer.effect(
+					Event.Service,
+					Effect.gen(function* () {
+						const base = yield* Event.Service;
+						return Event.Service.of({
+							...base,
+							publish: (definition, data, publishOptions) =>
+								definition.type !== EventList.ExecutionStarted.type
+									? base.publish(definition, data, publishOptions)
+									: Effect.suspend(() => options.beforeExecutionStarted?.run ?? Effect.void).pipe(
+											Effect.andThen(base.publish(definition, data, publishOptions)),
+											Effect.tap(() =>
+												Effect.suspend(() => options.afterExecutionStarted?.run ?? Effect.void),
+											),
+										),
+						});
+					}),
+				).pipe(Layer.provide(Event.layer));
 	return Control.layer.pipe(
 		Layer.provideMerge(
 			RunnerExecute.layer.pipe(
@@ -95,7 +120,7 @@ const runtime = (
 		Layer.provideMerge(Context.layer),
 		Layer.provideMerge(SessionProjector.layer),
 		Layer.provideMerge(Session.storeLayer),
-		Layer.provideMerge(Event.layer),
+		Layer.provideMerge(eventLayer),
 		Layer.provideMerge(EventRegistry.layer()),
 		Layer.provideMerge(database),
 		Layer.provideMerge(Layer.succeed(Global.Service, Global.make({ home: "/unused/home" }))),
@@ -2396,6 +2421,283 @@ describe("runner loop — backoff crash startup accounting and snapshot shutdown
 
 			gate.run = Effect.void;
 			expect(Option.isNone(yield* threads.draft(threadId))).toBe(true);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+		}),
+	);
+});
+
+describe("runner loop — stop position races", () => {
+	const provider = scriptedProvider();
+	const { contexts, script } = provider;
+	const beforeStart = { run: Effect.void as Effect.Effect<void> };
+	const afterStart = { run: Effect.void as Effect.Effect<void> };
+	const { live: it } = testEffect(
+		runtime({
+			open: provider.open,
+			beforeExecutionStarted: beforeStart,
+			afterExecutionStarted: afterStart,
+		}),
+	);
+
+	// Ordering 1: forced resume paused after its runnable check and before `execution.started` commits;
+	// user stops it (`ExecutionStopping` commits first); `execution.started` rolls back with `RunStaleError`,
+	// and sweeping + resuming as after a kill does not open or resume the run.
+	it(
+		"stops a forced resume between its runnable check and execution.started (stopping commits first)",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			beforeStart.run = Effect.void;
+			afterStart.run = Effect.void;
+			const control = yield* Control.Service;
+			const threads = yield* Thread.Service;
+			const sql = yield* SqlClient.SqlClient;
+			const { sessionId, threadId } = yield* seedSession();
+
+			const reachedStart = yield* Deferred.make<void>();
+			const releaseStart = yield* Deferred.make<void>();
+			beforeStart.run = Deferred.succeed(reachedStart, undefined).pipe(Effect.andThen(Deferred.await(releaseStart)));
+
+			const resuming = yield* Effect.forkChild(control.resume(threadId));
+			yield* Deferred.await(reachedStart);
+
+			// Stop lands while the drain is inside uninterruptible `publishLifecycle(ExecutionStarted)` before SQLite.
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			beforeStart.run = Effect.void;
+			yield* Deferred.succeed(releaseStart, undefined);
+
+			// Even before `settled`, sweep + resumeUnfinished sees no open or unfinished run.
+			yield* control.sweep;
+			yield* Fiber.join(resuming).pipe(Effect.exit);
+			yield* control.resumeUnfinished;
+
+			const row = Option.getOrThrow(yield* threads.get(threadId));
+			expect(row.runState).toBe("idle");
+			expect(row.stopSeq).toBeGreaterThan(0);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+			expect(contexts).toEqual([]);
+			const started = yield* sql<{ type: string }>`
+				SELECT type FROM event WHERE aggregate_id = ${sessionId} AND type = 'session.execution.started.1'
+			`;
+			expect(started).toEqual([]);
+		}),
+	);
+
+	// Ordering 2: forced resume commits `execution.started` just before `execution.stopping` lands,
+	// then the host is killed before `settled`; `sweep` compares `stop_seq >= run_started_seq`, ends it as `user`,
+	// and `resumeUnfinished` does not resume it.
+	it(
+		"sweeps a forced resume as user when execution.started commits just before execution.stopping and host dies",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			beforeStart.run = Effect.void;
+			afterStart.run = Effect.void;
+			const control = yield* Control.Service;
+			const threads = yield* Thread.Service;
+			const { threadId } = yield* seedSession();
+
+			const committedStart = yield* Deferred.make<void>();
+			const holdBeforeExit = yield* Deferred.make<void>();
+			afterStart.run = Deferred.succeed(committedStart, undefined).pipe(
+				Effect.andThen(Deferred.await(holdBeforeExit)),
+			);
+
+			const resuming = yield* Effect.forkChild(control.resume(threadId));
+			yield* Deferred.await(committedStart);
+
+			// Stop commits `ExecutionStopping` while the drain is still inside uninterruptible start (`settled` hasn't run).
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			const beforeSweep = Option.getOrThrow(yield* threads.get(threadId));
+			expect(beforeSweep.runState).toBe("starting");
+			expect(beforeSweep.stopSeq).toBeGreaterThan(beforeSweep.runStartedSeq);
+			expect(Thread.stopping(beforeSweep)).toBe(true);
+
+			// Simulate SIGKILL before `settled`: run `control.sweep` immediately against the open row.
+			yield* control.sweep;
+			const swept = Option.getOrThrow(yield* threads.get(threadId));
+			expect(swept.runState).toBe("idle");
+			expect(Option.getOrUndefined(swept.runOutcome)).toBe("interrupted");
+			expect(Option.getOrUndefined(swept.runError)).toEqual({ _tag: "interrupted", reason: "user" });
+			expect(yield* threads.resumable(threadId)).toBe(false);
+
+			afterStart.run = Effect.void;
+			yield* Deferred.succeed(holdBeforeExit, undefined);
+			yield* Fiber.join(resuming).pipe(Effect.exit);
+			yield* control.resumeUnfinished;
+
+			expect(contexts).toEqual([]);
+		}),
+	);
+
+	// Stopping a prompt drain before `execution.started` parks the pre-stop prompt durably, and a brand-new
+	// prompt sent immediately after `control.interrupt` returns is NOT swallowed by `settled`.
+	it(
+		"parks a pre-stop prompt before execution.started without swallowing a prompt sent right after stop returns",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			beforeStart.run = Effect.void;
+			afterStart.run = Effect.void;
+			const control = yield* Control.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			const reachedStart = yield* Deferred.make<void>();
+			const releaseStart = yield* Deferred.make<void>();
+			beforeStart.run = Deferred.succeed(reachedStart, undefined).pipe(Effect.andThen(Deferred.await(releaseStart)));
+
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				id: SessionMessageSchema.ID.make("P1"),
+				prompt: PromptSchema.Prompt.fromText("P1"),
+			});
+			yield* Deferred.await(reachedStart);
+
+			// Stop returns without awaiting settlement: `P1` is already parked durably by `ExecutionStopping`.
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			expect(yield* threads.parked(threadId)).toBe(true);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+
+			// Immediately send `P2` before `settled` runs; releasing the paused drain must NOT swallow `P2`.
+			beforeStart.run = Effect.void;
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				id: SessionMessageSchema.ID.make("P2"),
+				prompt: PromptSchema.Prompt.fromText("P2"),
+			});
+			yield* Deferred.succeed(releaseStart, undefined);
+			yield* control.wait(threadId);
+
+			// Both `P1` (parked, promoted with `P2`) and `P2` were answered by the successor run.
+			expect(contexts).toHaveLength(1);
+			expect(contexts[0]!.messages.filter((m) => m.role === "user")).toHaveLength(2);
+			expect(yield* threads.parked(threadId)).toBe(false);
+		}),
+	);
+
+	// Stopping a crashed run before its recovery drain opens `execution.started` closes the cut-off row
+	// atomically (`restarts = 0`, `threads.open` empty), and a subsequent new run that crashes still resumes.
+	it(
+		"closes an idle crashed run atomically on ExecutionStopping and still resumes a later run that crashes",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			beforeStart.run = Effect.void;
+			afterStart.run = Effect.void;
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			// Seed a crashed run (`restarts = 1`).
+			yield* events.publish(EventList.ExecutionStarted, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId,
+				resumed: false,
+			});
+			yield* events.publish(EventList.ExecutionInterrupted, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId,
+				reason: "crash",
+			});
+			expect(Option.getOrThrow(yield* threads.get(threadId)).restarts).toBe(1);
+
+			const reachedStart = yield* Deferred.make<void>();
+			const releaseStart = yield* Deferred.make<void>();
+			beforeStart.run = Deferred.succeed(reachedStart, undefined).pipe(Effect.andThen(Deferred.await(releaseStart)));
+
+			const resuming = yield* Effect.forkChild(control.resumeUnfinished);
+			yield* Deferred.await(reachedStart);
+
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			// Immediately after `control.interrupt` returns (before `settled` or `sweep`): cut-off row is closed, `open` is empty.
+			const stopped = Option.getOrThrow(yield* threads.get(threadId));
+			expect(stopped.runState).toBe("idle");
+			expect(Option.getOrUndefined(stopped.runError)).toEqual({ _tag: "interrupted", reason: "user" });
+			expect(stopped.restarts).toBe(0);
+			expect((yield* threads.open).map((r) => r.id)).not.toContain(threadId);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+
+			beforeStart.run = Effect.void;
+			yield* Deferred.succeed(releaseStart, undefined);
+			yield* Fiber.join(resuming);
+			expect(contexts).toEqual([]);
+
+			// Now start a legitimate new run AFTER the stop and simulate a crash mid-run: `run_started_seq > stop_seq`,
+			// so `sweep` must end it as `crash` (not `user`) and `resumeUnfinished` must resume and answer it.
+			const committedNew = yield* Deferred.make<void>();
+			const holdNew = yield* Deferred.make<void>();
+			afterStart.run = Deferred.succeed(committedNew, undefined).pipe(Effect.andThen(Deferred.await(holdNew)));
+
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				id: SessionMessageSchema.ID.make("AfterStop"),
+				prompt: PromptSchema.Prompt.fromText("AfterStop"),
+			});
+			yield* Deferred.await(committedNew);
+
+			const opened = Option.getOrThrow(yield* threads.get(threadId));
+			expect(opened.runStartedSeq).toBeGreaterThan(opened.stopSeq);
+			expect(Thread.stopping(opened)).toBe(false);
+
+			// Sweep as crash (before `settled`), interrupt the simulated-dead drain so `runner.run` never runs,
+			// then verify `resumeUnfinished` resumes and answers `AfterStop`.
+			afterStart.run = Effect.void;
+			yield* control.sweep;
+			expect(Option.getOrUndefined(Option.getOrThrow(yield* threads.get(threadId)).runError)).toEqual({
+				_tag: "interrupted",
+				reason: "crash",
+			});
+			const execution = yield* RunnerExecution.Service;
+			const stoppingDead = yield* Effect.forkChild(
+				execution.interrupt(threadId, "crash", { awaitSettlement: true }),
+			);
+			yield* Deferred.succeed(holdNew, undefined);
+			yield* Fiber.join(stoppingDead);
+			expect(contexts).toEqual([]);
+			yield* control.resumeUnfinished;
+
+			expect(contexts).toHaveLength(1);
+			expect(yield* threads.resumable(threadId)).toBe(false);
+		}),
+	);
+
+	// A user stop arriving while a host `shutdown` is unwinding upgrades the stop to `user`, so the run is not resumed.
+	it(
+		"upgrades an in-flight shutdown interruption to a user stop",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			beforeStart.run = Effect.void;
+			afterStart.run = Effect.void;
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			const streaming = yield* Deferred.make<void>();
+			yield* events.listen((event) =>
+				Schema.is(EventList.LLMTextDelta)(event)
+					? Deferred.succeed(streaming, undefined).pipe(Effect.asVoid)
+					: Effect.void,
+			);
+			script.push("hang");
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				id: SessionMessageSchema.ID.make("H"),
+				prompt: PromptSchema.Prompt.fromText("H"),
+			});
+			yield* Deferred.await(streaming);
+
+			// Host begins shutdown, and before it settles, user explicitly stops the thread.
+			expect(yield* control.interrupt(threadId, { reason: "shutdown" })).toBe(true);
+			expect(yield* control.interrupt(threadId, { reason: "user", awaitSettlement: true })).toBe(true);
+			yield* control.wait(threadId);
+
+			const row = Option.getOrThrow(yield* threads.get(threadId));
+			expect(Option.getOrUndefined(row.runError)).toEqual({ _tag: "interrupted", reason: "user" });
 			expect(yield* threads.resumable(threadId)).toBe(false);
 		}),
 	);

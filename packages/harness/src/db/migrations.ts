@@ -544,6 +544,42 @@ export const migrations: MigrationRecord = {
 		yield* sql`CREATE INDEX multimodal_usage_thread_idx ON multimodal_usage (thread_id, created_at)`;
 		yield* sql`CREATE INDEX multimodal_usage_created_idx ON multimodal_usage (created_at)`;
 	}),
+	"4_thread_stop_seq": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE thread ADD COLUMN run_started_seq INTEGER NOT NULL DEFAULT 0`;
+		yield* sql`ALTER TABLE thread ADD COLUMN stop_seq INTEGER NOT NULL DEFAULT 0`;
+		// Preserve any in-flight stopping or run-start positions from existing logs without churning `rev`
+		// on untouched idle rows. `thread_rev_update` requires `rev = (SELECT rev FROM store)`.
+		yield* sql`
+			UPDATE thread SET
+				run_started_seq = COALESCE(
+					(SELECT MAX(seq) FROM event
+					 WHERE aggregate_id = thread.session_id
+						AND type = 'session.execution.started.1'
+						AND json_extract(data, '$.threadId') = thread.id),
+					0
+				),
+				stop_seq = COALESCE(
+					(SELECT MAX(seq) FROM event
+					 WHERE aggregate_id = thread.session_id
+						AND type = 'session.execution.stopping.1'
+						AND json_extract(data, '$.threadId') = thread.id),
+					0
+				),
+				run_error = CASE
+					WHEN run_state <> 'idle' AND json_extract(run_error, '$.reason') = 'user' THEN NULL
+					ELSE run_error
+				END,
+				rev = (SELECT rev FROM store)
+			WHERE run_state <> 'idle'
+				OR EXISTS (
+					SELECT 1 FROM event
+					WHERE aggregate_id = thread.session_id
+						AND type IN ('session.execution.started.1', 'session.execution.stopping.1')
+						AND json_extract(data, '$.threadId') = thread.id
+				)
+		`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

@@ -170,11 +170,24 @@ export const layer = Layer.effectDiscard(
 		);
 
 		// The run lifecycle onto the thread row, at each event's own time.
-		yield* events.project(EventList.ExecutionStarted, ({ data }) =>
-			threads.projectRun(data.threadId, data.timestamp, { _tag: "started", resumed: data.resumed }),
+		yield* events.project(EventList.ExecutionStarted, (event) =>
+			Effect.gen(function* () {
+				const seq = yield* seqOf(event);
+				const expectedStopSeq = yield* Thread.ExpectedStopSeq;
+				yield* threads.projectRun(event.data.threadId, event.data.timestamp, {
+					_tag: "started",
+					seq,
+					resumed: event.data.resumed,
+					...(expectedStopSeq === undefined ? {} : { expectedStopSeq }),
+				});
+			}),
 		);
-		yield* events.project(EventList.ExecutionStopping, ({ data }) =>
-			threads.projectRun(data.threadId, data.timestamp, { _tag: "stopping" }),
+		yield* events.project(EventList.ExecutionStopping, (event) =>
+			seqOf(event).pipe(
+				Effect.flatMap((seq) =>
+					threads.projectRun(event.data.threadId, event.data.timestamp, { _tag: "stopping", seq }),
+				),
+			),
 		);
 		// A run's end settles the thread at the event's own seq: an unanswered end moves its head.
 		const ended = (
@@ -183,6 +196,7 @@ export const layer = Layer.effectDiscard(
 			at: DateTime.Utc,
 			outcome: ThreadSchema.RunOutcome,
 			error?: ThreadSchema.RunError,
+			expectedIdle?: boolean,
 		) =>
 			seqOf(event).pipe(
 				Effect.flatMap((seq) =>
@@ -191,6 +205,7 @@ export const layer = Layer.effectDiscard(
 						outcome,
 						seq,
 						...(error === undefined ? {} : { error }),
+						...(expectedIdle === true ? { expectedIdle: true } : {}),
 					}),
 				),
 			);
@@ -201,10 +216,19 @@ export const layer = Layer.effectDiscard(
 			ended(event, event.data.threadId, event.data.timestamp, "failed", { _tag: "failed", error: event.data.error }),
 		);
 		yield* events.project(EventList.ExecutionInterrupted, (event) =>
-			ended(event, event.data.threadId, event.data.timestamp, "interrupted", {
-				_tag: "interrupted",
-				reason: event.data.reason,
-			}),
+			Effect.flatMap(Thread.ExpectedIdle, (expectedIdle) =>
+				ended(
+					event,
+					event.data.threadId,
+					event.data.timestamp,
+					"interrupted",
+					{
+						_tag: "interrupted",
+						reason: event.data.reason,
+					},
+					expectedIdle,
+				),
+			),
 		);
 		yield* events.project(EventList.RunFailed, (event) =>
 			ended(event, event.data.threadId, event.data.timestamp, "failed", {

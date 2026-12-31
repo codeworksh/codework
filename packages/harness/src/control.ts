@@ -212,36 +212,11 @@ export const layer = Layer.effect(
 		});
 
 		const isThreadNotFound = Schema.is(Thread.ThreadNotFoundError);
-
-		/**
-		 * A user stop that found no execution here still ends what durable state says is owed a run: a run
-		 * cut off by the last process and not resumed yet, or a prompt left runnable. It is recorded as the
-		 * stop it is, and lands on an execution a wake started meanwhile too.
-		 */
-		const stopIdle = Effect.fnUntraced(function* (
-			threadId: ThreadSchema.ID,
-			options?: { readonly awaitSettlement?: boolean },
-		) {
-			const thread = yield* threads.get(threadId);
-			if (Option.isNone(thread) || !(yield* threads.resumable(threadId))) return false;
-			yield* events
-				.publish(EventList.ExecutionInterrupted, {
-					timestamp: yield* DateTime.now,
-					sessionId: SessionSchema.ID.make(thread.value.sessionId),
-					threadId,
-					reason: "user",
-				})
-				.pipe(
-					// Deleted between the read and the commit: the projector rolled the event back.
-					Effect.catchDefect((defect) => (isThreadNotFound(defect) ? Effect.void : Effect.die(defect))),
-				);
-			if ((yield* execution.active).has(threadId)) yield* execution.interrupt(threadId, "user", options);
-			return true;
-		});
+		const isRunStale = Schema.is(Thread.RunStaleError);
 
 		const requestStop = Effect.fnUntraced(function* (threadId: ThreadSchema.ID) {
 			const thread = yield* threads.get(threadId);
-			if (Option.isNone(thread) || thread.value.runState === "idle" || Thread.stopping(thread.value)) return;
+			if (Option.isNone(thread)) return;
 			yield* events
 				.publish(EventList.ExecutionStopping, {
 					timestamp: yield* DateTime.now,
@@ -251,6 +226,65 @@ export const layer = Layer.effect(
 				.pipe(Effect.catchDefect((defect) => (isThreadNotFound(defect) ? Effect.void : Effect.die(defect))));
 		});
 
+		/**
+		 * A user stop that claimed no active drain still ends what durable state says is owed a run: an open
+		 * unmarked run (e.g. settling a shutdown), a run cut off by the last process, or a runnable prompt.
+		 */
+		const stopResidual = (
+			threadId: ThreadSchema.ID,
+			options?: { readonly awaitSettlement?: boolean },
+		): Effect.Effect<boolean> =>
+			Effect.gen(function* () {
+				const thread = yield* threads.get(threadId);
+				if (Option.isNone(thread)) return false;
+				if (thread.value.runState !== "idle") {
+					// Duplicate user stop on an already-stopping run is a no-op.
+					if (Thread.stopping(thread.value)) return false;
+					// Open run not yet marked (e.g. `settled` is publishing `shutdown` before closing `run_state`).
+					yield* requestStop(threadId);
+					if ((yield* execution.active).has(threadId)) {
+						yield* execution.interrupt(threadId, "user", { ...options, recorded: true });
+					}
+					return true;
+				}
+				if (!(yield* threads.resumable(threadId))) return false;
+				const ended = yield* events
+					.publish(EventList.ExecutionInterrupted, {
+						timestamp: yield* DateTime.now,
+						sessionId: SessionSchema.ID.make(thread.value.sessionId),
+						threadId,
+						reason: "user",
+					})
+					.pipe(
+						Effect.provideService(Thread.ExpectedIdle, true),
+						Effect.as(true),
+						// Deleted between read and commit, or a drain opened a run concurrently: projector rolled back.
+						Effect.catchDefect((defect): Effect.Effect<boolean | "opened"> =>
+							isThreadNotFound(defect)
+								? Effect.succeed(false)
+								: isRunStale(defect)
+									? Effect.succeed("opened")
+									: Effect.die(defect),
+						),
+					);
+				if (ended === "opened") {
+					if (
+						yield* execution.interrupt(threadId, "user", {
+							...options,
+							beforeInterrupt: requestStop(threadId),
+						})
+					) {
+						return true;
+					}
+					return yield* stopResidual(threadId, options);
+				}
+				if (!ended) return false;
+				if ((yield* execution.active).has(threadId)) {
+					yield* execution.interrupt(threadId, "user", { ...options, recorded: true });
+				}
+				return true;
+			});
+
 		const interrupt = Effect.fn("Control.interrupt")(
 			(
 				threadId: ThreadSchema.ID,
@@ -259,20 +293,21 @@ export const layer = Layer.effect(
 				Effect.uninterruptible(
 					Effect.gen(function* () {
 						const reason = options?.reason ?? "user";
-						// Recorded before anything is interrupted, as a prompt is admitted before its wake: a host
-						// that dies while the stop winds down ends the run as stopped instead of resuming it.
-						if (reason === "user") yield* requestStop(threadId);
-						if (yield* execution.interrupt(threadId, reason)) {
-							// Checked again, as a futex re-reads before it sleeps: a drain that opened its run
-							// between the record above and the interrupt would otherwise wind down unmarked.
-							if (reason === "user") yield* requestStop(threadId);
-							if (options?.awaitSettlement === true) yield* execution.interrupt(threadId, reason, options);
+						// Claimed synchronously in the coordinator, then recorded durably (`ExecutionStopping`) before
+						// the owner fiber is interrupted: a host that dies while the stop winds down ends the run as
+						// stopped instead of resuming it, and a drain that had not opened yet cannot open past the stop.
+						if (
+							yield* execution.interrupt(threadId, reason, {
+								...(options?.awaitSettlement === undefined ? {} : { awaitSettlement: options.awaitSettlement }),
+								...(reason === "user" ? { beforeInterrupt: requestStop(threadId) } : {}),
+							})
+						) {
 							return true;
 						}
-						// Nothing here to interrupt: durable state says whether work is still owed, now or on the
+						// Nothing here was newly claimed: durable state says whether work is still owed, now or on the
 						// next start, and the stop is recorded against it.
 						if (reason !== "user") return false;
-						return yield* stopIdle(threadId, options);
+						return yield* stopResidual(threadId, options);
 					}),
 				),
 		);
