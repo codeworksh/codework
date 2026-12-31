@@ -13,6 +13,8 @@
 		"session.execution.started resumed=true",
 		"session.llm.failed",
 		"session.llm.started",
+		"session.execution.succeeded",
+		"session.execution.started resumed=false",
 		"session.prompt.promoted steer \"steer while streaming\"",
 		"session.llm.started",
 		"session.execution.succeeded"

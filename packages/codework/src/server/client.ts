@@ -53,18 +53,9 @@ export const run = Effect.fn("Client.run")(function* <E, R>(
 	let admitted = false;
 	let promoted = false;
 	let settled = false;
-	// By log position, since notifications may arrive out of order: a run that started after our
-	// admission is one our prompt woke, so its failure before promoting us is ours. A run already going
-	// fails on its own, and parks our prompt behind it.
 	let admittedAt: number | undefined;
-	const starts: Array<number> = [];
-	// Runs that ended before promoting us, failed ones with their error.
-	const ends: Array<{ readonly at: number; readonly error: ExecutionError | undefined }> = [];
-	const ours = () =>
-		ends.findLast(({ at, error }) => {
-			const start = Math.max(...starts.filter((seq) => seq < at));
-			return error !== undefined && admittedAt !== undefined && start > admittedAt;
-		})?.error;
+	let promotedAt: number | undefined;
+	let lastEndedAt = 0;
 	// Raised once a run ends after our admission without our prompt in it: the session may be about to
 	// go idle, and only idleness proves our prompt is never running.
 	const stalled = yield* Deferred.make<void>();
@@ -99,23 +90,25 @@ export const run = Effect.fn("Client.run")(function* <E, R>(
 				);
 				if (event === undefined) return;
 				const seq = event.durable?.seq;
-				if (Schema.is(EventList.ExecutionStarted)(event) && seq !== undefined) starts.push(seq);
 				if (Schema.is(EventList.PromptAdmitted)(event) && event.data.messageId === id) {
 					admitted = true;
 					admittedAt = seq;
 				}
-				if (Schema.is(EventList.Prompted)(event) && event.data.messageId === id) promoted = true;
+				if (Schema.is(EventList.Prompted)(event) && event.data.messageId === id) {
+					promoted = true;
+					promotedAt = seq;
+				}
 
 				const ended = EventList.isRunEnded(event);
 				const error = ended ? failure(event) : undefined;
 				if (!promoted) {
 					// Kept whatever arrives first: our admission comes from another fiber than the runs, so a
 					// run's end may be notified before it.
-					if (ended && seq !== undefined) ends.push({ at: seq, error });
-					if (admitted && ends.some(({ at }) => admittedAt === undefined || at > admittedAt))
-						yield* Deferred.succeed(stalled, undefined);
+					if (ended) lastEndedAt = Math.max(lastEndedAt, seq ?? Number.MAX_SAFE_INTEGER);
+					if (admitted && lastEndedAt > (admittedAt ?? 0)) yield* Deferred.succeed(stalled, undefined);
 					return;
 				}
+				if (ended && seq !== undefined && promotedAt !== undefined && seq < promotedAt) return;
 				if (error !== undefined) return yield* error;
 				if (ended) {
 					settled = true;
@@ -127,6 +120,58 @@ export const run = Effect.fn("Client.run")(function* <E, R>(
 		Stream.takeUntil(() => settled),
 		Stream.runDrain,
 	);
+
+	// On abandonment (idle and never promoted), read the committed durable log after our admission in
+	// strict seq order instead of relying on live-stream delivery order: a run that started after our
+	// admission and failed before promoting any prompt explains why ours never ran, while a run that
+	// promoted someone else's prompt failed on theirs.
+	const abandonedError = Effect.fnUntraced(function* () {
+		if (admittedAt === undefined) return undefined;
+		let inRun = false;
+		let sawPrompt = false;
+		let cancelled = false;
+		let found: ExecutionError | undefined;
+		yield* rpc["session.log"]({
+			sessionId: input.sessionId,
+			threadId: input.threadId,
+			after: admittedAt,
+			follow: false,
+		}).pipe(
+			Stream.runForEach((item) => {
+				if (!("data" in item)) return Effect.void;
+				return Envelope.decode(item).pipe(
+					Effect.catchTag("UnknownEventTypeError", () => Effect.void),
+					Effect.tap((event) =>
+						Effect.sync(() => {
+							if (event === undefined || cancelled) return;
+							if (Schema.is(EventList.PromptCancelled)(event) && event.data.messageId === id) {
+								cancelled = true;
+								return;
+							}
+							if (Schema.is(EventList.ExecutionStarted)(event)) {
+								inRun = true;
+								sawPrompt = false;
+								return;
+							}
+							if (Schema.is(EventList.Prompted)(event)) {
+								if (inRun) sawPrompt = true;
+								return;
+							}
+							if (EventList.isRunEnded(event)) {
+								if (inRun && !sawPrompt) {
+									const error = failure(event);
+									if (error !== undefined) found = error;
+								}
+								inRun = false;
+								sawPrompt = false;
+							}
+						}),
+					),
+				);
+			}),
+		);
+		return found;
+	});
 
 	// Idle is the cue to reconcile, not the verdict. `wait` follows successors, so
 	// it resolves only once the session is quiet -- then the projection says
@@ -148,7 +193,11 @@ export const run = Effect.fn("Client.run")(function* <E, R>(
 
 	yield* Effect.raceFirst(consume, reconcile);
 	if (settled) return;
-	if (abandoned) return yield* ours() ?? new ExecutionError({ type: "unknown", message: "Prompt was not promoted" });
+	if (abandoned) {
+		return yield* (
+			(yield* abandonedError()) ?? new ExecutionError({ type: "unknown", message: "Prompt was not promoted" })
+		);
+	}
 	return yield* new ExecutionError({
 		type: "transport.disconnected",
 		message: "Event stream ended before the prompt finished; its output was not rendered",

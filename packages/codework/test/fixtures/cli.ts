@@ -42,6 +42,7 @@ const chunk = (choice: object) => ({
 export interface Reply {
 	readonly send: (delta: object) => void;
 	readonly finish: (reason: string) => void;
+	readonly fail: (status: number, message: string, type?: string) => void;
 }
 
 /**
@@ -53,13 +54,24 @@ export const streaming = async (reply: (body: ChatRequest, response: Reply, inde
 	const server = createServer(async (request, response) => {
 		const body = JSON.parse(await read(request)) as ChatRequest;
 		requests.push(body);
-		response.writeHead(200, { "content-type": "text/event-stream" });
+		const ensureHead = () => {
+			if (!response.headersSent) response.writeHead(200, { "content-type": "text/event-stream" });
+		};
 		reply(
 			body,
 			{
-				send: (delta) => response.write(`data: ${JSON.stringify(chunk({ delta }))}\n\n`),
-				finish: (reason) =>
-					response.end(`data: ${JSON.stringify(chunk({ delta: {}, finish_reason: reason }))}\n\ndata: [DONE]\n\n`),
+				send: (delta) => {
+					ensureHead();
+					response.write(`data: ${JSON.stringify(chunk({ delta }))}\n\n`);
+				},
+				finish: (reason) => {
+					ensureHead();
+					response.end(`data: ${JSON.stringify(chunk({ delta: {}, finish_reason: reason }))}\n\ndata: [DONE]\n\n`);
+				},
+				fail: (status, message, type = "invalid_request_error") => {
+					response.writeHead(status, { "content-type": "application/json" });
+					response.end(JSON.stringify({ error: { message, type } }));
+				},
 			},
 			requests.length - 1,
 		);

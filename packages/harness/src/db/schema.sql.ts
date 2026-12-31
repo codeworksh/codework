@@ -151,7 +151,8 @@ export class ThreadRow extends Model.Class<ThreadRow>("ThreadRow")({
 	runError: Model.GeneratedByDb(Schema.OptionFromNullOr(Schema.fromJsonString(ThreadSchema.RunError))),
 	restarts: Model.GeneratedByDb(Schema.Int),
 	// The seq of the last run end that parks the queue (`run.failed`, `execution.failed`, a user stop),
-	// written only by the session projector. A pending prompt whose `tail` is past it is runnable.
+	// cleared to 0 when an unstopped run succeeds; written only by the session projector. A pending
+	// prompt whose `tail` is past it is runnable.
 	head: Model.GeneratedByDb(NonNegativeInt),
 	// The seq of the `session.execution.started` that opened the current (or last) run; 0 before the first.
 	runStartedSeq: Model.GeneratedByDb(NonNegativeInt),

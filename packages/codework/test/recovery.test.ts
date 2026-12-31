@@ -1252,9 +1252,9 @@ describe("recovery after the host is killed", () => {
 		await call(second, (rpc) => rpc["thread.prompt"]({ ...ids, text: "S2", delivery: "steer" }));
 		await second.stop();
 
-		// After SIGTERM, S1 is resent alone at attempt 1, then S2 promotes at the final boundary.
+		// After SIGTERM, S1 is resent alone at attempt 1, then S2 promotes at the next run's final boundary.
 		const third = await start();
-		const events = await logged(third, ids, "session.execution.succeeded");
+		const events = await logged(third, ids, "session.execution.succeeded", 3);
 		await call(third, (rpc) => rpc["thread.wait"](ids));
 
 		expect(fake.requests).toHaveLength(5);

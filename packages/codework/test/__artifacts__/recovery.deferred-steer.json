@@ -44,6 +44,13 @@
 			"type": "session.turn.ended"
 		},
 		{
+			"type": "session.execution.succeeded"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
 			"type": "session.prompt.promoted",
 			"delivery": "steer",
 			"text": "S1"
@@ -71,6 +78,13 @@
 			"type": "session.turn.ended"
 		},
 		{
+			"type": "session.execution.succeeded"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
 			"type": "session.prompt.promoted",
 			"delivery": "steer",
 			"text": "S2"
@@ -87,9 +101,9 @@
 	],
 	"row": {
 		"state": "idle",
-		"stateAt": "28 session.execution.succeeded",
-		"startedAt": "20 session.execution.started",
-		"endedAt": "28 session.execution.succeeded",
+		"stateAt": "32 session.execution.succeeded",
+		"startedAt": "27 session.execution.started",
+		"endedAt": "32 session.execution.succeeded",
 		"outcome": "succeeded",
 		"error": null,
 		"head": 0

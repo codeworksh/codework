@@ -693,7 +693,8 @@ export const layer = (options: Options = {}) =>
 					let continuing = input.force;
 					let resent = carried;
 					let truncations = 0;
-					// Tool results and steers continue first; a follow-up only once both are exhausted.
+					// Tool results (and hook continuations) keep this run going; once a turn answers,
+					// the run ends and any queued steers or follow-ups start the next run at `final`.
 					while (true) {
 						const result: TurnResult = yield* runTurn(promotion, snapshot, continuing, resent);
 						resent = undefined;
@@ -723,14 +724,11 @@ export const layer = (options: Options = {}) =>
 						// A forced continuation after a finished reply sends nothing: the leaf guard in
 						// `runTurnAttempt` ends the turn unless something was appended after it.
 						continuing = toolUse || decision === "continue";
-						const steer = yield* inputs.hasPending(input.threadId, "steer");
-						// Only tool results hold a follow-up back: past them steers alone join. A reply without them is
-						// a final boundary, where steers and the oldest follow-up go in together, in admission order. A
-						// forced continuation rides along: the follow-up is the natural next request, the continuation
-						// only its fallback.
-						const followUp = !toolUse && (yield* inputs.hasPending(input.threadId, "followUp"));
-						if (!continuing && !steer && !followUp) return "drained" as const;
-						promotion = toolUse ? "postTools" : "final";
+						if (!continuing) return "drained" as const;
+						// Only tool results open a `postTools` boundary (steers only). A hook continuation after a
+						// non-tool reply runs without touching the inbox, so queued steers and follow-ups stay in
+						// admission order for the next run's `final` boundary.
+						promotion = toolUse ? "postTools" : undefined;
 
 						const next = holdServers(start, yield* state.snapshot(input.threadId));
 						snapshot = completed === undefined ? next : yield* hooks.prepareNextTurn(completed, next);

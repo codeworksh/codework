@@ -36,6 +36,7 @@ import * as Thread from "../src/thread/thread.ts";
 import { pooled } from "./fixtures/pool.ts";
 import * as Tool from "../src/tool/tool.ts";
 import { assistant, immediateOpen, toolTurn } from "./fixtures/llm.ts";
+import { pendingCall } from "./tools.fixture.ts";
 import { seedSpace } from "./fixtures/space.ts";
 import { testEffect } from "./utils/effect.ts";
 import * as Mcp from "../src/mcp/mcp.ts";
@@ -901,7 +902,7 @@ describe("runner loop — retry", () => {
 const scriptedProvider = () => {
 	const contexts: Message.Context[] = [];
 	/** What each provider request does, in order; past the end every request answers. */
-	const script: Array<"answer" | "fail" | "hang"> = [];
+	const script: Array<"answer" | "fail" | "hang" | "tool"> = [];
 	/** Runs at the start of the next request, while the run is still working. */
 	const during = { run: Effect.void as Effect.Effect<void> };
 	const answer = immediateOpen(contexts);
@@ -915,9 +916,23 @@ const scriptedProvider = () => {
 			Effect.sync(() => {
 				contexts.push(input.context);
 				const events = createAssistantMessageEventStream();
+				if (step === "tool") {
+					const call = assistant(input, 0, {
+						messageId: `script_${contexts.length}`,
+						stopReason: "toolUse",
+						parts: [pendingCall("missing_tool", {}, `call_${contexts.length}`)],
+					});
+					events.push({ type: "start", partial: call });
+					events.push({ type: "done", reason: "toolUse", message: call });
+					return events;
+				}
 				if (step === "fail") {
 					const failed = Object.assign(
-						assistant(input, 0, { stopReason: "error", errorMessage: "provider failed" }),
+						assistant(input, 0, {
+							messageId: `script_${contexts.length}`,
+							stopReason: "error",
+							errorMessage: "provider failed",
+						}),
 						{
 							failure: {
 								_tag: "Authentication",
@@ -932,14 +947,21 @@ const scriptedProvider = () => {
 					return events;
 				}
 				// Streams until the run is interrupted.
-				const partial = assistant(input, 0, { parts: [{ type: "text", text: "partial" }] });
+				const partial = assistant(input, 0, {
+					messageId: `script_${contexts.length}`,
+					parts: [{ type: "text", text: "partial" }],
+				});
 				events.push({ type: "start", partial });
 				events.push({ type: "text.delta", partIndex: 0, delta: "partial", partial });
 				const abort = () =>
 					events.push({
 						type: "error",
 						reason: "aborted",
-						error: assistant(input, 0, { stopReason: "aborted", errorMessage: "Request was aborted" }),
+						error: assistant(input, 0, {
+							messageId: `script_${contexts.length}`,
+							stopReason: "aborted",
+							errorMessage: "Request was aborted",
+						}),
 					});
 				if (signal.aborted) abort();
 				else signal.addEventListener("abort", abort, { once: true });
@@ -1138,8 +1160,40 @@ describe("runner loop — queued input", () => {
 			yield* admit({ id: "C", threadId, delivery: "followUp" });
 			yield* control.resumeUnfinished;
 
-			expect(seen).toEqual(["failed", "succeeded"]);
+			expect(seen).toEqual(["failed", "succeeded", "succeeded"]);
 			expect(contexts.map(texts)).toEqual([["A"], ["A", "F1"], ["A", "F1", "C"]]);
+		}),
+	);
+
+	// Two follow-ups parked behind a failure: a waking steer promotes the first with it; once that run
+	// succeeds (`head` clears to 0), the second follow-up drains in its own run rather than staying parked.
+	it(
+		"unparks a second parked follow-up once the run woken by a steer succeeds",
+		Effect.gen(function* () {
+			yield* reset;
+			const seen = yield* outcomes;
+			const threads = yield* Thread.Service;
+			const { threadId } = yield* seedSession();
+			const services = yield* Effect.context<Control.Service | Thread.Service>();
+			script.push("fail");
+			during.run = send(threadId, "F1", "followUp").pipe(
+				Effect.andThen(send(threadId, "F2", "followUp")),
+				Effect.asVoid,
+				Effect.orDie,
+				Effect.provideContext(services),
+			);
+
+			yield* send(threadId, "A");
+			yield* settle(threadId);
+			expect(seen).toEqual(["failed"]);
+			expect(yield* threads.parked(threadId)).toBe(true);
+
+			yield* send(threadId, "N");
+			yield* settle(threadId);
+
+			expect(seen).toEqual(["failed", "succeeded", "succeeded"]);
+			expect(contexts.map(texts)).toEqual([["A"], ["A", "F1", "N"], ["A", "F1", "N", "F2"]]);
+			expect(Option.getOrThrow(yield* threads.get(threadId)).head).toBe(0);
 		}),
 	);
 
@@ -1314,9 +1368,12 @@ describe("runner loop — resume after restart", () => {
 			yield* control.resumeUnfinished;
 
 			// S1 and F1 are still queued as the resumed run starts; A is retried with no inbox boundary,
-			// then S1 and F1 promote together at the final boundary.
-			expect(atStart).toEqual([{ unfinished: true, restarts: 0 }]);
-			expect(seen).toEqual(["interrupted", "succeeded"]);
+			// then A's run ends and S1 + F1 promote together at the next run's final boundary.
+			expect(atStart).toEqual([
+				{ unfinished: true, restarts: 0 },
+				{ unfinished: true, restarts: 0 },
+			]);
+			expect(seen).toEqual(["interrupted", "succeeded", "succeeded"]);
 			expect(contexts.map(texts).slice(1)).toEqual([["A"], ["A", "S1", "F1"]]);
 			expect(yield* stateOf(threadId)).toEqual({ unfinished: false, restarts: 0 });
 		}),
@@ -1393,8 +1450,11 @@ describe("runner loop — resume after restart", () => {
 			yield* settle(threadId);
 			yield* control.resumeUnfinished;
 
-			expect(atStart).toEqual([{ unfinished: true, restarts: 1 }]);
-			expect(resumed).toEqual([true]);
+			expect(atStart).toEqual([
+				{ unfinished: true, restarts: 1 },
+				{ unfinished: true, restarts: 0 },
+			]);
+			expect(resumed).toEqual([true, false]);
 			expect(contexts.map(texts)).toEqual([["A"], ["A", "B"]]);
 		}),
 	);
@@ -1731,18 +1791,54 @@ describe("runner loop — resume after restart", () => {
 			yield* provider.reset;
 			const sql = yield* SqlClient.SqlClient;
 			const execution = yield* RunnerExecution.Service;
+			const seen = yield* outcomes;
 			const { threadId } = yield* seedSession();
 			yield* sql`UPDATE thread SET restarts = 3, rev = (SELECT rev FROM store) WHERE id = ${threadId}`;
 			const streaming = yield* hanging;
-			const services = yield* Effect.context<Control.Service | Thread.Service>();
-			script.push("answer", "hang");
-			provider.during.run = send(threadId, "S").pipe(Effect.orDie, Effect.provideContext(services));
+			script.push("tool", "hang");
 
 			yield* send(threadId, "A");
 			yield* streaming;
 
+			// Still inside the same run (no ExecutionSucceeded yet), yet TurnEnded already reset restarts.
+			expect(seen).toEqual([]);
 			expect(yield* stateOf(threadId)).toEqual({ unfinished: false, restarts: 0 });
 			yield* execution.interrupt(threadId, "user", { awaitSettlement: true });
+		}),
+	);
+
+	// A user stop (`ExecutionStopping`) that lands while an open run is publishing `ExecutionSucceeded`
+	// must keep `head` at the stop position so a queued follow-up stays parked rather than unparking.
+	it(
+		"keeps a follow-up parked when ExecutionStopping lands just before ExecutionSucceeded",
+		Effect.gen(function* () {
+			yield* provider.reset;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			yield* events.publish(EventList.ExecutionStarted, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId,
+				resumed: false,
+			});
+			yield* admit({ id: "B", threadId, delivery: "followUp" });
+			const stopping = yield* events.publish(EventList.ExecutionStopping, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId,
+			});
+			yield* events.publish(EventList.ExecutionSucceeded, {
+				timestamp: yield* DateTime.now,
+				sessionId,
+				threadId,
+			});
+
+			const row = Option.getOrThrow(yield* threads.get(threadId));
+			expect(row.head).toBe(stopping.durable?.seq);
+			expect(yield* threads.runnable(threadId)).toBe(false);
+			expect(yield* threads.parked(threadId)).toBe(true);
 		}),
 	);
 });

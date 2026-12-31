@@ -36,12 +36,12 @@ Prompt ids make retries safe. Re-admitting an id returns the stored row. A reuse
 
 Delivery picks a lane. `steer` is the default: it joins running work at the next boundary. `followUp` waits for the agent to finish a reply. A run promotes at two kinds of boundary:
 
-| Boundary    | When                                                   | What it promotes                                         |
-| ----------- | ------------------------------------------------------ | -------------------------------------------------------- |
-| `final`     | A run's first promotion, or a reply without tool calls | Every steer and the oldest follow-up, in admission order |
-| `postTools` | Tool results are waiting for a reply                   | Steers only                                              |
+| Boundary    | When                                 | What it promotes                                         |
+| ----------- | ------------------------------------ | -------------------------------------------------------- |
+| `final`     | A run's first promotion              | Every steer and the oldest follow-up, in admission order |
+| `postTools` | Tool results are waiting for a reply | Steers only                                              |
 
-One follow-up per boundary makes that lane turn-at-a-time. Steers promote all at once, on purpose. Promotion only takes prompts admitted at or before a cutoff read when the turn starts, so a prompt landing mid-promotion stays out of a request that is already being assembled.
+When a reply finishes without tool calls (and no hook continues it), the run ends with `execution.succeeded`, settling its promoted prompts; any queued steers or follow-ups immediately start the next run at a fresh `final` boundary. One follow-up per boundary makes that lane turn-at-a-time. Steers promote all at once, on purpose. Promotion only takes prompts admitted at or before a cutoff read when the turn starts, so a prompt landing mid-promotion stays out of a request that is already being assembled.
 
 Promotion, cancel and update are compare-and-set on the inbox row: whichever commits first wins, and the loser's event rolls back. `promote` counts only the promotions this caller won. Counting another drainer's promotion would have two workers answer one prompt. Moving a pending prompt to the steer lane wakes the thread, which is how a parked prompt is made to run now.
 
@@ -74,7 +74,7 @@ Traps here:
 
 ## Durability
 
-The thread row carries two log positions that decide what runs ([thread.ts](../../packages/harness/src/thread/thread.ts)). `thread.head` is the seq of the last unanswered run end: an `execution.failed`, a `run.failed` or a user stop. Each inbox row has a `tail`, set when it is admitted or moved to the steer lane. A pending prompt is runnable when its tail is past the head. A parked queue is derived from these, never stored: idle, nothing owed, prompts pending. So a stop or a failure parks the queue instead of dropping it. The next prompt wakes the thread, and the parked prompts promote with it at their boundaries. Keeping queued prompts across a stop is a deliberate choice.
+The thread row carries two log positions that decide what runs ([thread.ts](../../packages/harness/src/thread/thread.ts)). `thread.head` is the park watermark: set to the seq of an unanswered run end (`execution.failed`, `run.failed`, `execution.stopping`, or a user stop) and cleared to `0` when an unstopped run succeeds (`execution.succeeded`), so remaining follow-ups drain. Each inbox row has a `tail`, set when it is admitted or moved to the steer lane. A pending prompt is runnable when its tail is past the head. A parked queue is derived from these, never stored: idle, nothing owed, prompts pending. So a stop or a failure parks the queue instead of dropping it. The next prompt wakes the thread, and the parked prompts promote with it at their boundaries. Keeping queued prompts across a stop is a deliberate choice.
 
 A stop is recorded as a log position before anything is interrupted. `Control.interrupt` claims the active execution synchronously in the coordinator, publishes `execution.stopping` (advancing `thread.stop_seq` and `thread.head`, and closing any idle cut-off run atomically), and only then interrupts the fiber. Each `execution.started` stamps `thread.run_started_seq` and rolls back with `RunStaleError` if `stop_seq` moved since the drain read the thread, so a drain can never open past a stop that claimed it. On an open run, `stop_seq >= run_started_seq` means the user asked it to stop: a host that dies while the stop winds down sweeps it as the user's, and a host interruption that loses the race rolls back with `RunStoppingError` and is republished as the user's stop. A user stop that claims no active execution still ends whatever durable state says is owed a run (rolling back with `RunStaleError` if a drain opened concurrently).
 
