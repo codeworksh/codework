@@ -12,7 +12,7 @@ import type { Error as LocationError } from "../location/error.ts";
 import * as Location from "../location/location.ts";
 import * as Project from "../project/project.ts";
 import * as SandboxController from "../sandbox/control.ts";
-import type { SandboxMountError, SandboxReadError } from "../sandbox/errors.ts";
+import { SandboxNotFoundError, type SandboxMountError, type SandboxReadError } from "../sandbox/errors.ts";
 import { SandboxInstance as SandboxInstanceSchema } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import type { ProjectSchema } from "../project/schema.ts";
@@ -218,6 +218,7 @@ export type ForkHandleError =
 	| SessionStore.SessionLinkedSpaceNotFoundError
 	| SessionStore.RelinkError
 	| SandboxMountError
+	| SandboxNotFoundError
 	| SandboxReadError
 	| LocationError
 	| WorktreeError
@@ -466,10 +467,14 @@ const makeThread = Effect.fn("Session.makeThread")(function* (sessionId: Session
 				return yield* new SessionStore.SessionLinkedSpaceNotFoundError({ sessionId });
 			}
 			const parentEnv = placement.value.space.env;
-			const sandboxInfo =
-				parentEnv === SandboxInstanceSchema.ID.local
-					? undefined
-					: Option.getOrUndefined(yield* sandboxes.get(parentEnv));
+			let sandboxInfo: SandboxInfo | undefined;
+			if (parentEnv !== SandboxInstanceSchema.ID.local) {
+				const found = yield* sandboxes.get(parentEnv);
+				if (Option.isNone(found)) {
+					return yield* new SandboxNotFoundError({ id: parentEnv });
+				}
+				sandboxInfo = found.value;
+			}
 			const sourceDir =
 				(yield* Project.primaryCheckout(placement.value.space.projectId, parentEnv).pipe(
 					Effect.orElseSucceed(() => undefined),

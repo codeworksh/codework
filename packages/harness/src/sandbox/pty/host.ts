@@ -47,6 +47,8 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 const LOGIN_SHELLS = new Set(["bash", "zsh", "fish", "sh"]);
 const KILL_GRACE_MS = 500;
+const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024;
+const OUTPUT_LOW_WATER_BYTES = 256 * 1024;
 
 /**
  * Env vars inherited from the host app/dev/multiplexer launcher that would misdirect or
@@ -236,6 +238,20 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 	const cols = Math.max(2, Math.floor(options.cols));
 	const rows = Math.max(1, Math.floor(options.rows));
 	const env = buildTerminalEnv(process.env, options.env);
+	let hasExited = false;
+	let queuedBytes = 0;
+	let backpressurePaused = false;
+	let manualPaused = false;
+
+	const syncPauseState = (proc: ZigPtyInstance) => {
+		const shouldPause = backpressurePaused || manualPaused;
+		try {
+			if (shouldPause) proc.pause();
+			else proc.resume();
+		} catch {
+			// Ignore if exited.
+		}
+	};
 
 	const instance = yield* Effect.acquireRelease(
 		Effect.try({
@@ -251,9 +267,15 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 				proc.onData((chunk) => {
 					const bytes = typeof chunk === "string" ? utf8Encoder.encode(chunk) : Uint8Array.from(chunk);
 					if (bytes.byteLength === 0) return;
+					queuedBytes += bytes.byteLength;
 					Queue.offerUnsafe(queue, bytes);
+					if (!backpressurePaused && queuedBytes >= OUTPUT_HIGH_WATER_BYTES) {
+						backpressurePaused = true;
+						syncPauseState(proc);
+					}
 				});
 				proc.onExit(({ exitCode, signal }) => {
+					hasExited = true;
 					Deferred.doneUnsafe(
 						exited,
 						Effect.succeed({
@@ -269,18 +291,21 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 		}),
 		(proc) =>
 			Effect.gen(function* () {
-				// Interactive shells ignore SIGTERM but forward SIGHUP to jobs; send both then escalate to SIGKILL.
-				if (process.platform !== "win32") signalTree(proc, "SIGHUP");
-				signalTree(proc, "SIGTERM");
-				const exitedInTime = yield* Deferred.await(exited).pipe(
-					Effect.as(true),
-					Effect.timeoutOrElse({
-						duration: `${KILL_GRACE_MS} millis`,
-						orElse: () => Effect.succeed(false),
-					}),
-				);
-				if (!exitedInTime) {
-					signalTree(proc, "SIGKILL");
+				// Never signal an already-exited PID (prevents killing an unrelated process group after PID reuse).
+				if (!hasExited) {
+					// Interactive shells ignore SIGTERM but forward SIGHUP to jobs; send both then escalate to SIGKILL.
+					if (process.platform !== "win32") signalTree(proc, "SIGHUP");
+					signalTree(proc, "SIGTERM");
+					const exitedInTime = yield* Deferred.await(exited).pipe(
+						Effect.as(true),
+						Effect.timeoutOrElse({
+							duration: `${KILL_GRACE_MS} millis`,
+							orElse: () => Effect.succeed(false),
+						}),
+					);
+					if (!exitedInTime && !hasExited) {
+						signalTree(proc, "SIGKILL");
+					}
 				}
 				closeSafe(proc);
 				Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: 129, signal: 1 }));
@@ -291,7 +316,17 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 	const idleShellNames = new Set([shellBase, "sh", "bash", "zsh", "fish", "dash", "ash", "ksh"]);
 
 	const handle: PtyHandle = {
-		output: Stream.fromQueue(queue),
+		output: Stream.fromQueue(queue).pipe(
+			Stream.tap((bytes) =>
+				Effect.sync(() => {
+					queuedBytes = Math.max(0, queuedBytes - bytes.byteLength);
+					if (backpressurePaused && queuedBytes <= OUTPUT_LOW_WATER_BYTES) {
+						backpressurePaused = false;
+						syncPauseState(instance);
+					}
+				}),
+			),
+		),
 		exit: Deferred.await(exited),
 		write: (data) =>
 			Effect.try({
@@ -311,19 +346,13 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 			}),
 		pause: () =>
 			Effect.sync(() => {
-				try {
-					instance.pause();
-				} catch {
-					// Ignore if exited.
-				}
+				manualPaused = true;
+				syncPauseState(instance);
 			}),
 		resume: () =>
 			Effect.sync(() => {
-				try {
-					instance.resume();
-				} catch {
-					// Ignore if exited.
-				}
+				manualPaused = false;
+				syncPauseState(instance);
 			}),
 		foregroundProcess: () =>
 			Effect.sync(() => {
@@ -339,6 +368,7 @@ const open: ISandboxPty["open"] = Effect.fn("HostPty.open")(function* (options: 
 			}),
 		kill: (signal) =>
 			Effect.sync(() => {
+				if (hasExited) return;
 				try {
 					instance.kill(signal ?? "SIGHUP");
 				} catch {

@@ -54,6 +54,10 @@ interface Member {
 	readonly main: boolean;
 }
 
+// D-LOCK: one long-running server, so a module-scoped semaphore serializes concurrent Project.resolveOrCreate calls
+// across ephemeral Layer instantiations (e.g. `Worktree.create`, `Worktree.refresh`).
+const resolveLock = Semaphore.makeUnsafe(1);
+
 export const layer = Layer.effect(
 	Service,
 	Effect.gen(function* () {
@@ -66,8 +70,7 @@ export const layer = Layer.effect(
 		const { id: env } = yield* SandboxIO.Current;
 		const envColumn = SandboxInstance.toColumn(env);
 
-		// D-LOCK: one long-running server, so an in-process lock is the global one.
-		const lock = yield* Semaphore.make(1);
+		const lock = resolveLock;
 
 		const findProject = SqlSchema.findOneOption({
 			Request: Schema.String,

@@ -21,9 +21,19 @@ const resolveWasmPath = Effect.gen(function* () {
 /** Lazily load and cache the host `libghostty-vt` WASM module. */
 export const loadHostVt = (): Effect.Effect<VtEngine> =>
 	Effect.gen(function* () {
-		if (cached === undefined) {
+		let target = cached;
+		if (target === undefined) {
 			const wasmPath = yield* resolveWasmPath;
-			cached = readFile(wasmPath).then((bytes) => loadVt(bytes));
+			target = cached;
+			if (target === undefined) {
+				const loading = readFile(wasmPath).then((bytes) => loadVt(bytes));
+				cached = loading;
+				target = loading;
+				void loading.catch(() => {
+					if (cached === loading) cached = undefined;
+				});
+			}
 		}
-		return yield* Effect.promise(() => cached!);
+		const promise = target;
+		return yield* Effect.promise(() => promise);
 	});

@@ -1,5 +1,5 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- tests create throwaway directories for real zigpty shells. */
-import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, ManagedRuntime, Queue, Schema, Stream } from "effect";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,12 +7,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { Harness, Sandbox, Session, TerminalManager } from "../src/effect.ts";
 import { buildTerminalEnv, shellArgsFor } from "../src/sandbox/pty/host.ts";
 import * as VercelDriver from "../src/sandboxes/vercel/index.ts";
+import * as SandboxDriver from "@codeworksh/plugin/sandbox/driver";
+import { SandboxIO } from "@codeworksh/plugin/sandbox/io";
+import { ShellError } from "@codeworksh/plugin/sandbox/shell";
 import { TerminalID, type TerminalEvent } from "@codeworksh/schema/terminal";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-const waitForOutput = async (events: Array<TerminalEvent>, needle: string, timeoutMs = 8000): Promise<string> => {
+const waitForOutput = async (
+	events: Array<TerminalEvent>,
+	needle: string | RegExp,
+	timeoutMs = 8000,
+): Promise<string> => {
+	const matches = (text: string) => (typeof needle === "string" ? text.includes(needle) : needle.test(text));
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {
 		const joined = events
@@ -22,7 +30,7 @@ const waitForOutput = async (events: Array<TerminalEvent>, needle: string, timeo
 			)
 			.map((e) => dec.decode(e.data))
 			.join("");
-		if (joined.includes(needle)) return joined;
+		if (matches(joined)) return joined;
 		await new Promise((r) => setTimeout(r, 30));
 	}
 	const joined = events
@@ -32,7 +40,7 @@ const waitForOutput = async (events: Array<TerminalEvent>, needle: string, timeo
 		)
 		.map((e) => dec.decode(e.data))
 		.join("");
-	throw new Error(`Timed out waiting for ${JSON.stringify(needle)}; got:\n${joined}`);
+	throw new Error(`Timed out waiting for ${String(needle)}; got:\n${joined}`);
 };
 
 describe("TerminalManager + zigpty + capabilities E2E", () => {
@@ -363,7 +371,7 @@ describe("TerminalManager + zigpty + capabilities E2E", () => {
 					}),
 				),
 			);
-			const out = await waitForOutput(stubEvents, "STUBBORN_PID=");
+			const out = await waitForOutput(stubEvents, /STUBBORN_PID=\d+/);
 			const pidMatch = /STUBBORN_PID=(\d+)/.exec(out);
 			expect(pidMatch).not.toBeNull();
 			const childPid = Number(pidMatch![1]);
@@ -501,4 +509,383 @@ describe("TerminalManager + zigpty + capabilities E2E", () => {
 		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.close(info.id)));
 		await runtime.runPromise(Fiber.interrupt(wideSub)).catch(() => undefined);
 	}, 20_000);
+
+	it("hardens viewer sizing, DSR bursts, output flood, exited cleanup, atomic attach/restart, and bounded scope close", async () => {
+		// Part 1: Real local zigpty hardening (ghost resize, DSR burst, backpressure flood, natural exit + restart).
+		const info = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.open({ spaceId: localSpaceId, cols: 100, rows: 30, shell: "/bin/sh" }),
+			),
+		);
+
+		const wideEvents: Array<TerminalEvent> = [];
+		const wideSub = runtime.runFork(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				Stream.runForEach(tm.attach({ terminalId: info.id, viewerId: "v-wide", cols: 100, rows: 30 }), (ev) =>
+					Effect.sync(() => {
+						wideEvents.push(ev);
+					}),
+				),
+			),
+		);
+		await new Promise((r) => setTimeout(r, 80));
+
+		// 1. Late resize RPC from an already-detached (or never-attached) viewer must not pin terminal size.
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.resize({ terminalId: info.id, viewerId: "v-ghost", cols: 40, rows: 12 }),
+			),
+		);
+		const listedAfterGhost = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) => tm.list(localSpaceId)),
+		);
+		const ghostSlot = listedAfterGhost.find((t) => t.id === info.id);
+
+		// 2. Output flood through HostPty backpressure completes cleanly with monotonic (epoch, seq).
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({
+					terminalId: info.id,
+					data: enc.encode("yes FLOOD_LINE_0123456789 | head -n 40000 && echo FLOOD_DONE_OK\n"),
+				}),
+			),
+		);
+		await waitForOutput(wideEvents, "FLOOD_DONE_OK", 15_000);
+		let monotonic = true;
+		let prevEpoch = -1;
+		let prevSeq = -1;
+		for (const ev of wideEvents) {
+			if (ev._tag === "Snapshot" || ev._tag === "Output") {
+				if (ev.epoch < prevEpoch || (ev.epoch === prevEpoch && ev.seq <= prevSeq)) {
+					monotonic = false;
+				}
+				prevEpoch = ev.epoch;
+				prevSeq = ev.seq;
+			}
+		}
+
+		// 3. Burst of 100 DSR queries (\x1b[6n]) is coalesced/capped without flooding or wedging the shell.
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({
+					terminalId: info.id,
+					data: enc.encode("i=0; while [ $i -lt 100 ]; do printf '\\033[6n'; i=$((i+1)); done; echo DSR_OK\n"),
+				}),
+			),
+		);
+		const dsrRead = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) => tm.read({ terminalId: info.id, waitMs: 4000, idleMs: 200 })),
+		);
+		// Clear the capped DSR reply bytes from the shell's line buffer before issuing the exit command.
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) => tm.write({ terminalId: info.id, data: enc.encode("\x03\n") })),
+		);
+
+		// 4. Natural process exit closes ptyScope while read() + restart() continue working cleanly.
+		await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) =>
+				tm.write({ terminalId: info.id, data: enc.encode("echo BYE_EXIT && exit 3\n") }),
+			),
+		);
+		const exitDeadline = Date.now() + 8_000;
+		while (Date.now() < exitDeadline && !wideEvents.some((e) => e._tag === "Exited")) {
+			await new Promise((r) => setTimeout(r, 30));
+		}
+		const exitedRead = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) => tm.read({ terminalId: info.id })),
+		);
+		const restarted = await runtime.runPromise(
+			Effect.flatMap(TerminalManager.Service, (tm) => tm.restart({ terminalId: info.id })),
+		);
+
+		await runtime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.close(info.id)));
+		await runtime.runPromise(Fiber.interrupt(wideSub)).catch(() => undefined);
+
+		// Part 2: Deterministic remote PTY stub for concurrent resize, interrupt, dead transport, and hung finalizer.
+		const EmptyConfig = Schema.Struct({});
+		const RuntimeCfg = SandboxDriver.RuntimeConfigBase;
+		let ptyScopeClosed = 0;
+		let hangNextClose = false;
+		let resizeGate:
+			| { started: Deferred.Deferred<void>; release: Deferred.Deferred<void>; failDead: boolean }
+			| undefined;
+		let closeGate: { started: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined;
+		let currentQueue: Queue.Queue<Uint8Array, Cause.Done> | undefined;
+		let currentExit: Deferred.Deferred<{ readonly exitCode: number }> | undefined;
+
+		const mockDriver = SandboxDriver.driver({
+			name: SandboxDriver.Name.make("mock-pty"),
+			kind: "remote",
+			capabilities: {
+				inspect: true,
+				reattach: false,
+				wake: true,
+				stop: true,
+				destroy: true,
+				cancels: false,
+				pty: true,
+			},
+			createConfigCodec: EmptyConfig,
+			runtimeConfigCodec: RuntimeCfg,
+			create: () =>
+				Effect.succeed({
+					providerResourceId: "mock-1",
+					runtimeConfig: { defaultCwd: SandboxDriver.AbsolutePath.make("/work") },
+				}),
+			inspect: () => Effect.succeed({ status: "online" as const }),
+			wake: () => Effect.succeed({ status: "online" as const }),
+			stop: () => Effect.succeed({ status: "offline" as const }),
+			destroy: () => Effect.void,
+			attach: () =>
+				Layer.mergeAll(
+					Layer.succeed(SandboxIO.FileSystem, {
+						exists: (p: string) => Effect.succeed(p === "/work" || p === "/"),
+						stat: () =>
+							Effect.succeed({
+								type: "Directory",
+								isFile: false,
+								isDirectory: true,
+								isSymbolicLink: false,
+								size: 0,
+							}),
+						readFile: () => Effect.fail(new Error("ENOENT")),
+						readFileBuffer: () => Effect.fail(new Error("ENOENT")),
+						readdir: () => Effect.succeed([]),
+						realpath: (p: string) => Effect.succeed(p),
+					} as unknown as (typeof SandboxIO.FileSystem)["Service"]),
+					Layer.succeed(SandboxIO.Shell, {
+						exec: () => Effect.succeed({ stdout: "", stderr: "", exitCode: 0 }),
+						execArgv: () => Effect.succeed({ stdout: "", stderr: "", exitCode: 0 }),
+						stream: () => Stream.empty,
+						pty: {
+							open: () =>
+								Effect.acquireRelease(
+									Effect.gen(function* () {
+										const q = yield* Queue.bounded<Uint8Array, Cause.Done>(64);
+										const ex = yield* Deferred.make<{ readonly exitCode: number }>();
+										currentQueue = q;
+										currentExit = ex;
+										return { q, ex };
+									}),
+									({ q, ex }) =>
+										Effect.gen(function* () {
+											if (hangNextClose) {
+												hangNextClose = false;
+												return yield* Effect.never;
+											}
+											if (closeGate !== undefined) {
+												const g = closeGate;
+												closeGate = undefined;
+												Deferred.doneUnsafe(g.started, Effect.void);
+												yield* Deferred.await(g.release);
+											}
+											ptyScopeClosed += 1;
+											Deferred.doneUnsafe(ex, Effect.succeed({ exitCode: 129 }));
+											yield* Queue.end(q);
+										}),
+								).pipe(
+									Effect.map(({ q, ex }) => ({
+										output: Stream.fromQueue(q),
+										exit: Deferred.await(ex),
+										write: () => Effect.void,
+										resize: () =>
+											Effect.gen(function* () {
+												if (resizeGate !== undefined) {
+													const g = resizeGate;
+													resizeGate = undefined;
+													Deferred.doneUnsafe(g.started, Effect.void);
+													yield* Deferred.await(g.release);
+													if (g.failDead) {
+														return yield* new ShellError({
+															command: "mock.pty.resize",
+															cause: new Error("502 Bad Gateway: sandbox stopped"),
+														});
+													}
+												}
+											}),
+										kill: () => Effect.void,
+									})),
+								),
+						},
+					} as unknown as (typeof SandboxIO.Shell)["Service"]),
+				),
+		});
+
+		const mockRoot = realpathSync(mkdtempSync(join(tmpdir(), "cw-term-mock-")));
+		const mockRuntime = ManagedRuntime.make(
+			Harness.layer({
+				database: ":memory:",
+				home: join(mockRoot, "home"),
+				hostCwd: mockRoot,
+				plugins: [],
+				sandboxes: [mockDriver],
+			}),
+		);
+		let snapshotFirstDuringResize = false;
+		let wideRestoredOnNarrowInterrupt = false;
+		let naturalExitClosedPtyScope = false;
+		let restartRecoveredAfterInterrupt = false;
+		let deadResizeDetached = false;
+		let hungFinalizerBounded = false;
+		try {
+			const sb = await mockRuntime.runPromise(Sandbox.create({ driver: "mock-pty", config: {} }));
+			const sess = await mockRuntime.runPromise(
+				Session.create({ sandbox: sb, directory: "/work" }).pipe(Effect.flatMap((h) => h.info)),
+			);
+			const spaceId = sess.spaceId;
+			await mockRuntime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.wake(spaceId)));
+
+			// 5. Live output arriving during handle.resize delivers initial Snapshot first.
+			const tOrder = await mockRuntime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.open({ spaceId, cols: 100, rows: 30 })),
+			);
+			resizeGate = {
+				started: Deferred.makeUnsafe<void>(),
+				release: Deferred.makeUnsafe<void>(),
+				failDead: false,
+			};
+			const gateOrder = resizeGate;
+			const orderEvents: Array<TerminalEvent> = [];
+			const orderSub = mockRuntime.runFork(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					Stream.runForEach(tm.attach({ terminalId: tOrder.id, viewerId: "v-wide", cols: 90, rows: 28 }), (ev) =>
+						Effect.sync(() => {
+							orderEvents.push(ev);
+						}),
+					),
+				),
+			);
+			await mockRuntime.runPromise(Deferred.await(gateOrder.started));
+			Queue.offerUnsafe(currentQueue!, enc.encode("DURING_RESIZE\n"));
+			await new Promise((r) => setTimeout(r, 30));
+			Deferred.doneUnsafe(gateOrder.release, Effect.void);
+			await waitForOutput(orderEvents, "DURING_RESIZE");
+			snapshotFirstDuringResize = orderEvents[0]?._tag === "Snapshot";
+
+			// 6. Interrupting a narrow viewer mid-resize restores the surviving wide viewer's dimensions (90x28).
+			resizeGate = {
+				started: Deferred.makeUnsafe<void>(),
+				release: Deferred.makeUnsafe<void>(),
+				failDead: false,
+			};
+			const narrowGate = resizeGate;
+			const narrowAttach = mockRuntime.runFork(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					Stream.runDrain(tm.attach({ terminalId: tOrder.id, viewerId: "v-narrow", cols: 50, rows: 16 })),
+				),
+			);
+			await mockRuntime.runPromise(Deferred.await(narrowGate.started));
+			await mockRuntime.runPromise(Fiber.interrupt(narrowAttach)).catch(() => undefined);
+			const afterNarrowInterrupt = (
+				await mockRuntime.runPromise(Effect.flatMap(TerminalManager.Service, (tm) => tm.list(spaceId)))
+			).find((t) => t.id === tOrder.id);
+			wideRestoredOnNarrowInterrupt = afterNarrowInterrupt?.cols === 90 && afterNarrowInterrupt?.rows === 28;
+			await mockRuntime.runPromise(Fiber.interrupt(orderSub)).catch(() => undefined);
+
+			// 7. Natural exit immediately closes ptyScope while exited tab stays open.
+			const closedBeforeExit = ptyScopeClosed;
+			Queue.offerUnsafe(currentQueue!, enc.encode("NATURAL_EXIT\n"));
+			Queue.endUnsafe(currentQueue!);
+			Deferred.doneUnsafe(currentExit!, Effect.succeed({ exitCode: 0 }));
+			const exitWaitDeadline = Date.now() + 3000;
+			while (Date.now() < exitWaitDeadline && ptyScopeClosed === closedBeforeExit) {
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			naturalExitClosedPtyScope = ptyScopeClosed === closedBeforeExit + 1;
+
+			// 8. Interrupting restart during prevPtyScope close must not wedge slot in "restarting".
+			const restartedOk = await mockRuntime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.restart({ terminalId: tOrder.id })),
+			);
+			expect(restartedOk.status).toBe("running");
+			closeGate = {
+				started: Deferred.makeUnsafe<void>(),
+				release: Deferred.makeUnsafe<void>(),
+			};
+			const cGate = closeGate;
+			const interruptedRestart = mockRuntime.runFork(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.restart({ terminalId: tOrder.id })),
+			);
+			await mockRuntime.runPromise(Deferred.await(cGate.started));
+			const interruptFiber = mockRuntime.runFork(Fiber.interrupt(interruptedRestart));
+			await new Promise((r) => setTimeout(r, 20));
+			Deferred.doneUnsafe(cGate.release, Effect.void);
+			await mockRuntime.runPromise(Fiber.join(interruptFiber)).catch(() => undefined);
+			const recoveredRestart = await mockRuntime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.restart({ terminalId: tOrder.id })),
+			);
+			restartRecoveredAfterInterrupt = recoveredRestart.status === "running";
+
+			// 9. Hung PTY finalizer does not wedge TerminalManager.close (closeScopeBounded returns after ~3s).
+			const tHung = await mockRuntime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.open({ spaceId, cols: 80, rows: 24 })),
+			);
+			hangNextClose = true;
+			const closeStart = Date.now();
+			const closedHung = await mockRuntime.runPromise(
+				Effect.flatMap(TerminalManager.Service, (tm) => tm.close(tHung.id)),
+			);
+			const closeElapsed = Date.now() - closeStart;
+			hungFinalizerBounded = closedHung === true && closeElapsed < 5500;
+
+			// 10. Dead-transport handle.resize during attach fails cleanly with TerminalError("detached").
+			resizeGate = {
+				started: Deferred.makeUnsafe<void>(),
+				release: Deferred.makeUnsafe<void>(),
+				failDead: true,
+			};
+			const deadGate = resizeGate;
+			const deadAttachFiber = mockRuntime.runFork(
+				Effect.flatMap(TerminalManager.Service, (tm) =>
+					Stream.runDrain(tm.attach({ terminalId: tOrder.id, viewerId: "v-dead", cols: 60, rows: 18 })),
+				),
+			);
+			await mockRuntime.runPromise(Deferred.await(deadGate.started));
+			Deferred.doneUnsafe(deadGate.release, Effect.void);
+			const deadExit = await mockRuntime.runPromise(Fiber.await(deadAttachFiber));
+			if (Exit.isFailure(deadExit)) {
+				const err = Cause.squash(deadExit.cause) as { _tag?: string; reason?: string };
+				deadResizeDetached = err._tag === "TerminalError" && err.reason === "detached";
+			}
+		} finally {
+			await mockRuntime.dispose();
+			rmSync(mockRoot, { recursive: true, force: true });
+		}
+
+		const artifact = {
+			ghostResizeIgnored: ghostSlot?.cols === 100 && ghostSlot?.rows === 30,
+			dsrBurstOk: dsrRead.text.includes("DSR_OK"),
+			floodMonotonic: monotonic,
+			exitedStatus: exitedRead.status,
+			exitedCode: exitedRead.exitCode,
+			exitedTextHasBye: exitedRead.text.includes("BYE_EXIT"),
+			restartedRunning: restarted.status === "running",
+			restartedEpochAdvanced: restarted.clearEpoch > info.clearEpoch,
+			snapshotFirstDuringResize,
+			wideRestoredOnNarrowInterrupt,
+			naturalExitClosedPtyScope,
+			restartRecoveredAfterInterrupt,
+			hungFinalizerBounded,
+			deadResizeDetached,
+		};
+		expect(artifact).toEqual({
+			ghostResizeIgnored: true,
+			dsrBurstOk: true,
+			floodMonotonic: true,
+			exitedStatus: "exited",
+			exitedCode: 3,
+			exitedTextHasBye: true,
+			restartedRunning: true,
+			restartedEpochAdvanced: true,
+			snapshotFirstDuringResize: true,
+			wideRestoredOnNarrowInterrupt: true,
+			naturalExitClosedPtyScope: true,
+			restartRecoveredAfterInterrupt: true,
+			hungFinalizerBounded: true,
+			deadResizeDetached: true,
+		});
+		await expect(`${JSON.stringify(artifact, null, "\t")}\n`).toMatchFileSnapshot(
+			"./__artifacts__/terminal.hardening.json",
+		);
+	}, 45_000);
 });

@@ -27,7 +27,7 @@ export default Runtime.handler(
 			const directory = Session.AbsolutePath.make(
 				Option.isSome(cwd) ? path.resolve(process.cwd(), cwd.value) : process.cwd(),
 			);
-			const hostDir = Session.AbsolutePath.make(process.cwd());
+			const hostDir = Option.isNone(sandboxId) ? directory : Session.AbsolutePath.make(process.cwd());
 			const created = yield* rpc["worktree.create"]({
 				directory,
 				hostDir,

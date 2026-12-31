@@ -561,24 +561,38 @@ const stream =
 			),
 		);
 
+const DAYTONA_PTY_QUEUE_CAPACITY = 64;
+
 const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 	open: Effect.fn("DaytonaPty.open")(function* (opts) {
-		const queue = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+		const queue = yield* Queue.bounded<Uint8Array, Cause.Done>(DAYTONA_PTY_QUEUE_CAPACITY);
 		const exited = yield* Deferred.make<PtyExit>();
 		const cwd = resolveCwd(options.cwd, opts.cwd);
 		const cols = Math.max(2, Math.floor(opts.cols));
 		const rows = Math.max(1, Math.floor(opts.rows));
 
-		let closed = false;
-		const closePty = async (h: ProcessHandle, conn: { readonly close: () => void }) => {
-			if (closed) return;
-			closed = true;
-			// Close the terminal stream before killing so any blocked `for await`
-			// over `connection.readable` unblocks immediately.
-			conn.close();
-			// Interactive shells ignore SIGTERM; stop with SIGKILL.
-			await h.kill({ signal: "KILL" }).catch(() => {});
-		};
+		let hasExited = false;
+		let closing: Deferred.Deferred<void> | undefined;
+		const closePty = (h: ProcessHandle, conn: { readonly close: () => void }) =>
+			Effect.suspend(() => {
+				if (closing !== undefined) return Deferred.await(closing);
+				const done = Deferred.makeUnsafe<void>();
+				closing = done;
+				return Effect.gen(function* () {
+					// Close the terminal stream before killing so any blocked reader over
+					// `connection.readable` unblocks immediately.
+					yield* Effect.try(() => {
+						conn.close();
+					}).pipe(Effect.ignore);
+					// Interactive shells ignore SIGTERM; stop with SIGKILL, bounded so dead networks cannot hang teardown.
+					if (!hasExited) {
+						yield* Effect.tryPromise(() => h.kill({ signal: "KILL" })).pipe(
+							Effect.timeoutOption("3 seconds"),
+							Effect.ignore,
+						);
+					}
+				}).pipe(Effect.ensuring(Effect.sync(() => Deferred.doneUnsafe(done, Effect.void))));
+			});
 
 		const { handle, connection } = yield* Effect.acquireRelease(
 			Effect.tryPromise({
@@ -596,10 +610,10 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 				catch: (cause) => new ShellError({ command: "daytona.pty.open", cause }),
 			}),
 			({ handle: h, connection: conn }) =>
-				Effect.promise(async () => {
-					await closePty(h, conn);
-					await h.delete().catch(() => {});
-				}).pipe(
+				closePty(h, conn).pipe(
+					Effect.andThen(
+						Effect.tryPromise(() => h.delete()).pipe(Effect.timeoutOption("3 seconds"), Effect.ignore),
+					),
 					Effect.ensuring(
 						Effect.sync(() => {
 							Deferred.doneUnsafe(exited, Effect.succeed({ exitCode: 137 }));
@@ -609,21 +623,17 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 				),
 		);
 
-		yield* Effect.promise(async () => {
-			try {
-				for await (const bytes of connection.readable) {
-					if (bytes.byteLength === 0) continue;
-					Queue.offerUnsafe(queue, bytes.slice());
-				}
-			} catch {
-				// Connection close or error terminates the stream cleanly via ensuring.
-			}
-		}).pipe(Effect.ensuring(Queue.end(queue)), Effect.forkScoped);
+		yield* Stream.fromAsyncIterable(connection.readable, (cause) => cause).pipe(
+			Stream.runForEach((bytes) => (bytes.byteLength === 0 ? Effect.void : Queue.offer(queue, bytes.slice()))),
+			Effect.catchCause(() => Effect.void),
+			Effect.ensuring(Queue.end(queue)),
+			Effect.forkScoped,
+		);
 
 		// Scopes close LIFO: close the connection and SIGKILL the remote PTY
 		// before interrupting the reader fiber above, because `for await` over
 		// `connection.readable` cannot finish until the connection closes.
-		yield* Effect.addFinalizer(() => Effect.promise(() => closePty(handle, connection)));
+		yield* Effect.addFinalizer(() => closePty(handle, connection));
 
 		yield* Effect.tryPromise({
 			try: (signal) => handle.wait({ signal }),
@@ -631,7 +641,10 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 		}).pipe(
 			Effect.match({
 				onFailure: () => ({ exitCode: 1 }),
-				onSuccess: (res) => ({ exitCode: exitCodeFrom(res) }),
+				onSuccess: (res) => {
+					hasExited = true;
+					return { exitCode: exitCodeFrom(res) };
+				},
 			}),
 			Effect.flatMap((result) =>
 				Effect.sync(() => {
@@ -656,11 +669,7 @@ const ptyOf = (sandbox: RemoteSandbox, options: Options): ISandboxPty => ({
 					try: () => handle.resize(Math.max(2, Math.floor(nextCols)), Math.max(1, Math.floor(nextRows))),
 					catch: (cause) => new ShellError({ command: "daytona.pty.resize", cause }),
 				}),
-			kill: () =>
-				Effect.promise(async () => {
-					await handle.kill({ signal: "KILL" }).catch(() => {});
-					connection.close();
-				}),
+			kill: () => closePty(handle, connection),
 		};
 		return ptyHandle;
 	}),

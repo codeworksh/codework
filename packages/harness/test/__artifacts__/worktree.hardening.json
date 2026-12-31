@@ -1,0 +1,18 @@
+{
+	"flagInjectRejected": true,
+	"refspecInjectRejected": true,
+	"victimAfterCopy": "ORIGINAL_SAFE_CONTENT",
+	"dirtyForceRequired": true,
+	"termStillAlive": true,
+	"lockedRejected": true,
+	"symlinkRejected": true,
+	"prunedRemoved": true,
+	"interruptedCleanedUp": true,
+	"remoteSwitchBranch": "remote-feat",
+	"staleBaseForceRequired": true,
+	"localDefaultBaseRef": "main",
+	"unpushedLocalForceRequired": true,
+	"legacyHeadForceRequired": true,
+	"nestedCopiedMainSecret": true,
+	"concurrentRemoveOnce": true
+}
