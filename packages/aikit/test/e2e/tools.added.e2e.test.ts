@@ -1,6 +1,7 @@
 import Type from "typebox";
 import { describe, expect, it } from "vite-plus/test";
 import * as Message from "../../src/message/message.ts";
+import * as Model from "../../src/model/model.ts";
 import { complete } from "../../src/stream.ts";
 import { makeUserMessage } from "../utils/fixtures.ts";
 import {
@@ -86,12 +87,27 @@ function anthropicToolChanges(body: Record<string, unknown>): string[] {
 	});
 }
 
+/** Tool names declared in Kimi-style tool-bearing system messages. */
+function inPlaceSystemTools(body: Record<string, unknown>): string[] {
+	const messages = (body.messages ?? []) as Array<{ role?: unknown; tools?: unknown }>;
+	return messages.flatMap((message) => {
+		if (message.role !== "system" || !Array.isArray(message.tools)) return [];
+		return message.tools.map(toolName).filter((name): name is string => name !== undefined);
+	});
+}
+
 /*
  * A tool added mid-conversation is callable on the next request. The first turn only has
- * `base_tool`; after its result a system message adds `late_tool` and removes `base_tool`,
- * and the second turn must call `late_tool`. The artifact records where each tool went.
+ * `base_tool`; after its result a system message adds `late_tool` (and removes `base_tool`
+ * unless `removeBase` is false, for additions-only transports like Kimi K3), and the second
+ * turn must call `late_tool`. The artifact records where each tool went.
  */
-async function callToolAddedMidConversation(model: StreamableModel, options: object, name: string) {
+async function callToolAddedMidConversation(
+	model: StreamableModel,
+	options: object,
+	name: string,
+	{ removeBase = true }: { removeBase?: boolean } = {},
+) {
 	const context: Message.Context = {
 		systemPrompt: "You complete tasks by calling tools. Never answer in text when a tool can do the step.",
 		messages: [makeUserMessage("Call base_tool now. Once it returns, call late_tool with the code it gave you.")],
@@ -119,7 +135,10 @@ async function callToolAddedMidConversation(model: StreamableModel, options: obj
 		),
 	});
 	context.messages.push(
-		Message.createSystemMessage({ toolsAdded: [lateTool], toolsRemoved: [{ name: "base_tool" }] }),
+		Message.createSystemMessage({
+			toolsAdded: [lateTool],
+			...(removeBase ? { toolsRemoved: [{ name: "base_tool" }] } : {}),
+		}),
 	);
 
 	const requests = recordRequests();
@@ -138,12 +157,14 @@ async function callToolAddedMidConversation(model: StreamableModel, options: obj
 	if (!body) throw new Error("expected a recorded request");
 	const layout = responsesLayout(body);
 	const toolChanges = anthropicToolChanges(body);
+	const inPlaceTools = inPlaceSystemTools(body);
 	const deferred = ((body.tools ?? []) as Array<{ name?: unknown; defer_loading?: unknown }>)
 		.filter((tool) => tool.defer_loading === true)
 		.map((tool) => String(tool.name));
 	const artifact = {
 		topLevelTools: topLevelTools(body),
 		...(layout ? { input: layout } : {}),
+		...(inPlaceTools.length > 0 ? { inPlaceTools } : {}),
 		...(toolChanges.length > 0
 			? { deferredTools: deferred, toolChanges, anthropicBeta: requests.betas.at(-1)?.toSorted() }
 			: {}),
@@ -222,5 +243,48 @@ describe("Tools added mid-conversation", () => {
 			const artifact = await callToolAddedMidConversation(model, openrouterOptions(), "openrouter");
 			expect(artifact.topLevelTools).toEqual(["late_tool"]);
 		});
+
+		it(
+			"moonshotai/kimi-k3.2-flash declares added tools in place over openai-compatible",
+			{ retry: 2, timeout: 120_000 },
+			async () => {
+				const model: Model.TModel<"openai-compatible"> = {
+					id: "moonshotai/kimi-k3.2-flash",
+					name: "Kimi K3.2 Flash",
+					provider: { id: "moonshotai", name: "Moonshot AI", source: "api", env: ["OPENROUTER_API_KEY"] },
+					baseUrl: "https://openrouter.ai/api/v1",
+					reasoning: true,
+					input: ["text"],
+					cost: { input: 0.3, output: 1.2, cacheRead: 0.03, cacheWrite: 0 },
+					contextWindow: 262_144,
+					maxTokens: 16_384,
+					npm: "@ai-sdk/openai-compatible",
+					api: {
+						id: "moonshotai/kimi-k3.2-flash",
+						url: "https://openrouter.ai/api/v1",
+						method: Model.APIMethodEnum.languageModel,
+					},
+					providerOptionsKey: "openai-compatible",
+					protocol: Model.KnownProviderEnum.openaiCompatible,
+					compat: {
+						supportsMidConvoSystemMessages: true,
+						supportsMidConvoToolAdditions: true,
+					},
+				};
+				const artifact = await callToolAddedMidConversation(
+					model,
+					{
+						apiKey: process.env.OPENROUTER_API_KEY,
+						providerOptions: {
+							moonshotai: { provider: { order: ["moonshotai"], allow_fallbacks: false } },
+						},
+					},
+					"kimi-k3-flash",
+					{ removeBase: false },
+				);
+				expect(artifact.topLevelTools).toEqual(["base_tool"]);
+				expect(artifact.inPlaceTools).toEqual(["late_tool"]);
+			},
+		);
 	});
 });

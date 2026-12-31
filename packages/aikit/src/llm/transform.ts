@@ -620,29 +620,49 @@ function assistantMessages(
 }
 
 /**
- * How the model's transport expresses tool changes after the first request. Only our own
- * Responses transport can declare tools in place; the AI SDK adapters take the current tool
- * set top-level. A request limited to some tools (`activeTools`) takes them top-level too,
- * since only that list is filtered.
+ * How the model's transport expresses tool changes after the first request. Our own Responses
+ * transport supports `changes` / `additions`, and `@ai-sdk/openai-compatible` supports Kimi-style
+ * `additions`; other AI SDK adapters take the current tool set top-level. A request limited to
+ * some tools (`activeTools`) takes them top-level too, since only that list is filtered.
  */
 function transcriptToolSupport(
 	model: Model.Info,
 	method: Model.APIMethodEnum | undefined,
 	restricted = false,
 ): Transcript.TranscriptToolSupport {
-	if (restricted || !isOwnResponses(model, method)) return "none";
+	if (restricted) return "none";
+	if (kimiToolAdditions(model, method, restricted)) return "additions";
+	if (!isOwnResponses(model, method)) return "none";
 	if (supportsMidConvoSystemMessages(model, method) && model.compat?.supportsAdditionalTools) return "changes";
 	return model.compat?.supportsToolSearch ? "additions" : "none";
 }
 
 /**
- * Whether prompt changes go in place as system messages. Our own Responses transport and the
- * AI SDK's OpenAI Responses and Anthropic Messages adapters keep them where they stand; Chat
- * Completions takes the current prompt as the leading system prompt.
+ * Whether prompt changes go in place as system messages. Our own Responses transport, the
+ * AI SDK's OpenAI Responses, Anthropic Messages, and OpenAI-compatible adapters keep them
+ * where they stand; other Chat Completions transports fold them into the leading system prompt.
  */
 function supportsMidConvoSystemMessages(model: Model.Info, method: Model.APIMethodEnum | undefined): boolean {
 	if (model.compat?.supportsMidConvoSystemMessages !== true) return false;
-	return isOwnResponses(model, method) || !isChatCompletions(model, resolveMethod(model, method));
+	return (
+		isOwnResponses(model, method) ||
+		packageForModel(model) === "@ai-sdk/openai-compatible" ||
+		!isChatCompletions(model, resolveMethod(model, method))
+	);
+}
+
+/**
+ * Kimi K3 on `@ai-sdk/openai-compatible`: tools added after the last removal/redeclaration go
+ * in place in a tool-bearing system message (`{ role: "system", content: "", tools }`), and
+ * `transformRequestBody` strips those names from top-level `tools` so the cached prefix holds.
+ */
+function kimiToolAdditions(model: Model.Info, method: Model.APIMethodEnum | undefined, restricted: boolean): boolean {
+	return (
+		!restricted &&
+		packageForModel(model) === "@ai-sdk/openai-compatible" &&
+		supportsMidConvoSystemMessages(model, method) &&
+		model.compat?.supportsMidConvoToolAdditions === true
+	);
 }
 
 /**
@@ -727,6 +747,20 @@ function functionTool(tool: Message.Tool, model: Model.Info, method: Model.APIMe
 		inputSchema: JSON.parse(JSON.stringify(inputSchema)) as LanguageModelV3FunctionTool["inputSchema"],
 		...(strict ? { strict } : {}),
 		...(providerOptions ? { providerOptions } : {}),
+	};
+}
+
+/** A tool in OpenAI Chat Completions wire shape, for declaring it in a Kimi system message. */
+function openAICompatibleTool(tool: Message.Tool, model: Model.Info, method: Model.APIMethodEnum) {
+	const { inputSchema, strict } = toolWire(tool, model, method);
+	return {
+		type: "function" as const,
+		function: {
+			name: tool.name,
+			description: tool.description,
+			parameters: JSON.parse(JSON.stringify(inputSchema)) as Record<string, unknown>,
+			...(strict ? { strict } : {}),
+		},
 	};
 }
 
@@ -817,6 +851,7 @@ export function convertMessages(
 	// the next assistant message, or the end.
 	const anthropic = isAnthropicWire(model, method);
 	const references = anthropicToolReferences(model, method, activeTools !== undefined);
+	const kimiTools = kimiToolAdditions(model, method, activeTools !== undefined);
 	const leading: ModelMessage[] = [];
 	const held: ModelMessage[] = [];
 	let replied = false;
@@ -838,6 +873,24 @@ export function convertMessages(
 				continue;
 			}
 			const folded = index < transcript.foldedSystemMessages;
+			if (kimiTools) {
+				const added = folded ? [] : (msg.toolsAdded ?? []);
+				if (added.length > 0) {
+					messages.push({
+						role: "system",
+						content: "",
+						providerOptions: {
+							openaiCompatible: {
+								tools: added.map((tool) => openAICompatibleTool(tool, model, method)),
+							},
+						} as unknown as SharedV3ProviderOptions,
+					});
+				}
+				if (update.length > 0) {
+					messages.push({ role: "system", content: sanitizeSurrogates(update) });
+				}
+				continue;
+			}
 			const change = systemChangeMessage(
 				update,
 				folded ? [] : (msg.toolsAdded ?? []),

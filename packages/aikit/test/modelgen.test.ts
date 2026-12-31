@@ -796,3 +796,90 @@ describe("multimodal capabilities in modelgen and OpenRouter", () => {
 		expect(Object.keys(imageOnly.openrouter ?? {})).toEqual(["acme/pure-img"]);
 	});
 });
+
+describe("Kimi mid-conversation system message and tool-addition flags", () => {
+	const compatModel = (id: string, baseUrl: string, effort?: string[]) =>
+		modelsDevModel(id, {
+			sdk: "@ai-sdk/openai-compatible",
+			baseUrl,
+			cost: { input: 0.3, output: 1.2 },
+			...(effort ? { effort } : {}),
+		});
+
+	it("marks Kimi K3 families across Moonshot, Kimi Code Plan, OpenCode, and Fireworks", () => {
+		const catalog = buildCatalog({
+			modelsDev: {
+				moonshotai: modelsDevProvider("moonshotai", [
+					compatModel("kimi-k3", "https://api.moonshot.ai/v1", ["low", "high", "max"]),
+					compatModel("kimi-k3.1-pro", "https://api.moonshot.ai/v1", ["low", "high", "max"]),
+					compatModel("kimi-k3.2-flash", "https://api.moonshot.ai/v1", ["low", "medium", "high", "xhigh", "max"]),
+					compatModel("kimi-k2.6", "https://api.moonshot.ai/v1"),
+					compatModel("kimi-k2.7-code", "https://api.moonshot.ai/v1"),
+				]),
+				"kimi-code-plan-global": modelsDevProvider("kimi-code-plan-global", [
+					compatModel("k3", "https://api.kimi.ai/coding/v1", ["none", "low", "high", "max"]),
+					compatModel("k3.2-flash", "https://api.kimi.ai/coding/v1", ["low", "high", "max"]),
+					compatModel("kimi-for-coding", "https://api.kimi.ai/coding/v1", ["none", "low", "high", "max"]),
+					compatModel("kimi-for-coding-highspeed", "https://api.kimi.ai/coding/v1"),
+				]),
+				opencode: modelsDevProvider("opencode", [
+					compatModel("kimi-k3", "https://opencode.ai/inference/openai/v1", ["low", "high", "max"]),
+					compatModel("kimi-k3.2-flash", "https://opencode.ai/inference/openai/v1", ["low", "high", "max"]),
+					compatModel("kimi-k2.5", "https://opencode.ai/inference/openai/v1"),
+				]),
+				"fireworks-ai": modelsDevProvider("fireworks-ai", [
+					compatModel("accounts/fireworks/models/kimi-k3p2-flash", "https://api.fireworks.ai/inference/v1", [
+						"none",
+						"low",
+						"high",
+						"max",
+					]),
+					compatModel("accounts/fireworks/models/kimi-k3", "https://api.fireworks.ai/inference/v1", [
+						"low",
+						"high",
+						"max",
+					]),
+				]),
+			},
+		});
+
+		for (const id of ["kimi-k3", "kimi-k3.1-pro", "kimi-k3.2-flash"]) {
+			expect(catalog.moonshotai?.[id]?.compat, `moonshotai/${id}`).toMatchObject({
+				supportsMidConvoSystemMessages: true,
+				supportsMidConvoToolAdditions: true,
+			});
+		}
+		for (const id of ["kimi-k2.6", "kimi-k2.7-code"]) {
+			expect(catalog.moonshotai?.[id]?.compat?.supportsMidConvoSystemMessages, `moonshotai/${id}`).toBe(true);
+			expect(catalog.moonshotai?.[id]?.compat?.supportsMidConvoToolAdditions, `moonshotai/${id}`).toBeUndefined();
+		}
+
+		for (const id of ["k3", "k3.2-flash", "kimi-for-coding"]) {
+			expect(catalog["kimi-code-plan-global"]?.[id]?.compat, `kimi-code-plan-global/${id}`).toMatchObject({
+				supportsMidConvoSystemMessages: true,
+				supportsMidConvoToolAdditions: true,
+			});
+		}
+		expect(
+			catalog["kimi-code-plan-global"]?.["kimi-for-coding-highspeed"]?.compat?.supportsMidConvoSystemMessages,
+		).toBe(true);
+		expect(
+			catalog["kimi-code-plan-global"]?.["kimi-for-coding-highspeed"]?.compat?.supportsMidConvoToolAdditions,
+		).toBeUndefined();
+
+		for (const id of ["kimi-k3", "kimi-k3.2-flash"]) {
+			expect(catalog.opencode?.[id]?.compat, `opencode/${id}`).toMatchObject({
+				supportsMidConvoSystemMessages: true,
+				supportsMidConvoToolAdditions: true,
+			});
+		}
+		expect(catalog.opencode?.["kimi-k2.5"]?.compat?.supportsMidConvoSystemMessages).toBeUndefined();
+		expect(catalog.opencode?.["kimi-k2.5"]?.compat?.supportsMidConvoToolAdditions).toBeUndefined();
+
+		// Fireworks rejects omitted system content and silently drops `tools` on system messages.
+		for (const id of ["accounts/fireworks/models/kimi-k3p2-flash", "accounts/fireworks/models/kimi-k3"]) {
+			expect(catalog["fireworks-ai"]?.[id]?.compat?.supportsMidConvoSystemMessages, id).toBe(true);
+			expect(catalog["fireworks-ai"]?.[id]?.compat?.supportsMidConvoToolAdditions, id).toBeUndefined();
+		}
+	});
+});

@@ -151,6 +151,13 @@ export function resolveProviderConfig(
 	return { npm, apiKey, baseURL, headers, factoryOptions };
 }
 
+type RequestBodyTransform = (body: Record<string, unknown>) => Record<string, unknown>;
+
+function chainRequestBodyTransform(existing: unknown, next: RequestBodyTransform): RequestBodyTransform {
+	const prior = typeof existing === "function" ? (existing as RequestBodyTransform) : undefined;
+	return (body) => next(prior ? prior(body) : body);
+}
+
 /**
  * Inject a thinking-token budget the AI SDK has no field for.
  *
@@ -158,19 +165,38 @@ export function resolveProviderConfig(
  * so an endpoint-specific budget field cannot travel that way. `transformRequestBody`
  * is the SDK's own hook for exactly this: the last edit before the body is sent.
  */
-function thinkingTokenBudgetTransform(
-	field: string,
-	budget: number,
-	existing: unknown,
-): (body: Record<string, unknown>) => Record<string, unknown> {
-	const chain =
-		typeof existing === "function"
-			? (existing as (body: Record<string, unknown>) => Record<string, unknown>)
-			: undefined;
-	return (body) => {
-		const transformed = chain ? chain(body) : body;
-		return { ...transformed, [field]: budget };
-	};
+function thinkingTokenBudgetTransform(field: string, budget: number, existing: unknown): RequestBodyTransform {
+	return chainRequestBodyTransform(existing, (body) => ({ ...body, [field]: budget }));
+}
+
+/**
+ * Keep tools declared in place by Kimi-style tool-bearing system messages out of top-level
+ * `tools`, while leaving them registered in `streamText` so calls to them still parse.
+ */
+function stripInPlaceTools(body: Record<string, unknown>): Record<string, unknown> {
+	const { messages, tools } = body;
+	if (!Array.isArray(messages) || !Array.isArray(tools) || tools.length === 0) return body;
+
+	const inPlace = new Set<string>();
+	for (const message of messages) {
+		if (typeof message !== "object" || message === null) continue;
+		const { role, tools: declared } = message as { role?: unknown; tools?: unknown };
+		if (role !== "system" || !Array.isArray(declared)) continue;
+		for (const tool of declared) {
+			const name = (tool as { function?: { name?: unknown } } | null)?.function?.name;
+			if (typeof name === "string") inPlace.add(name);
+		}
+	}
+	if (inPlace.size === 0) return body;
+
+	const filtered = tools.filter((tool) => {
+		const name = (tool as { function?: { name?: unknown } } | null)?.function?.name;
+		return typeof name !== "string" || !inPlace.has(name);
+	});
+	if (filtered.length === tools.length) return body;
+	if (filtered.length > 0) return { ...body, tools: filtered };
+	const { tools: _tools, tool_choice: _toolChoice, ...rest } = body;
+	return rest;
 }
 
 export async function resolveAISDKLanguageModel(
@@ -197,6 +223,15 @@ export async function resolveAISDKLanguageModel(
 				budgetField,
 				thinkingTokenBudget,
 				factoryOptions.transformRequestBody,
+			);
+		}
+		if (
+			model.compat?.supportsMidConvoSystemMessages === true &&
+			model.compat?.supportsMidConvoToolAdditions === true
+		) {
+			factoryOptions.transformRequestBody = chainRequestBodyTransform(
+				factoryOptions.transformRequestBody,
+				stripInPlaceTools,
 			);
 		}
 	}
@@ -230,6 +265,15 @@ export async function resolveAISDKLanguageModel(
 				budgetField,
 				thinkingTokenBudget,
 				factoryOptions.transformRequestBody,
+			);
+		}
+		if (
+			model.compat?.supportsMidConvoSystemMessages === true &&
+			model.compat?.supportsMidConvoToolAdditions === true
+		) {
+			factoryOptions.transformRequestBody = chainRequestBodyTransform(
+				factoryOptions.transformRequestBody,
+				stripInPlaceTools,
 			);
 		}
 	}

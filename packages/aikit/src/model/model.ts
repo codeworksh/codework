@@ -247,6 +247,11 @@ export const CompatibilitySchema = Type.Object({
 	 * Requires `supportsMidConvoSystemMessages`.
 	 */
 	supportsAdditionalTools: Type.Optional(Type.Boolean()),
+	/**
+	 * Tools added mid-conversation go in place via Kimi-style tool-bearing system messages on
+	 * Chat Completions (`@ai-sdk/openai-compatible`). Requires `supportsMidConvoSystemMessages`.
+	 */
+	supportsMidConvoToolAdditions: Type.Optional(Type.Boolean()),
 	/** The model accepts developer messages after the conversation has started. */
 	supportsMidConvoSystemMessages: Type.Optional(Type.Boolean()),
 	supportsStrictMode: Type.Optional(Type.Boolean()),
