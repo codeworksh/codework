@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Scope } from "effect";
 import { SqlClient } from "effect/sql";
 import { describe, expect } from "vite-plus/test";
 import * as Database from "../src/db/db.ts";
@@ -352,6 +352,40 @@ describe("Sandbox.Controller", () => {
 			const swept = Option.getOrThrow(yield* restarted.get(instanceId));
 			expect(swept.status).toBe("faulted");
 			expect(Option.getOrThrow(swept.lastError).name).toBe("SandboxCreationInterrupted");
+		}),
+	);
+
+	it(
+		"hold stays atomic with stop and never deadlocks or leaks when provided an already-closed scope",
+		Effect.gen(function* () {
+			const controller = yield* SandboxController.Controller;
+			const info = yield* create(controller);
+
+			// 1. Providing an already-closed scope to `hold` must not self-deadlock on `gate` or leak a token.
+			const closedScope = yield* Scope.make("sequential");
+			yield* Scope.close(closedScope, Exit.void);
+			yield* controller.withMount(info.id, controller.hold(info.id).pipe(Scope.provide(closedScope)));
+			expect(yield* controller.held(info.id)).toBe(false);
+
+			// 2. Active hold is revoked atomically by `stop`, leaving `held === false` and `status === "offline"`.
+			let revoked = 0;
+			const holdScope = yield* Scope.make("sequential");
+			yield* controller.withMount(
+				info.id,
+				controller
+					.hold(info.id, {
+						onRevoke: () => {
+							revoked += 1;
+						},
+					})
+					.pipe(Scope.provide(holdScope)),
+			);
+			expect(yield* controller.held(info.id)).toBe(true);
+			const stopped = yield* controller.stop(info.id);
+			expect(stopped.status).toBe("offline");
+			expect(revoked).toBe(1);
+			expect(yield* controller.held(info.id)).toBe(false);
+			yield* Scope.close(holdScope, Exit.void);
 		}),
 	);
 });

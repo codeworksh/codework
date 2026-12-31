@@ -1,0 +1,34 @@
+{
+	"trailingSecretIgnored": true,
+	"deepDirIgnored": true,
+	"findUnderTrailingMatches": [
+		{
+			"path": "nested.ts",
+			"kind": "file"
+		}
+	],
+	"nonGitDirMatches": [
+		{
+			"path": "app",
+			"kind": "directory"
+		},
+		{
+			"path": "empty-dir",
+			"kind": "directory"
+		}
+	],
+	"nonGitFileMatches": [
+		{
+			"path": "app/index.ts",
+			"kind": "file"
+		}
+	],
+	"plainAliveAfterChurn": true,
+	"homeFirstFallback": "/",
+	"homeSecondRecovered": "/home/mock",
+	"concurrentRenewOk": true,
+	"findDuringStopSettled": true,
+	"deadTransportDetached": true,
+	"eisdirCode": "EISDIR",
+	"eaccesCode": "EACCES"
+}

@@ -100,6 +100,7 @@ export const realpathScripts = [
  */
 export const readBytesScript = [
 	'[ -e "$1" ] || exit 2',
+	'[ ! -d "$1" ] || exit 21',
 	// A pipeline exits with its last command's status, and `head` closing early is
 	// normal, so `tail` cannot report a file it cannot open; opening it first does.
 	'{ : < "$1"; } 2>/dev/null || exit 3',
@@ -117,7 +118,12 @@ export const readBytesViaShell =
 		const result = await run(["sh", "-c", readBytesScript, "_", path, String(offset + 1), String(length)]);
 		if (result.exitCode === 2)
 			throw Object.assign(new Error(`ENOENT: no such file or directory, readBytes '${path}'`), { code: "ENOENT" });
-		if (result.exitCode === 3) throw new Error(`readBytes: cannot open '${path}'`);
+		if (result.exitCode === 21)
+			throw Object.assign(new Error(`EISDIR: illegal operation on a directory, readBytes '${path}'`), {
+				code: "EISDIR",
+			});
+		if (result.exitCode === 3)
+			throw Object.assign(new Error(`EACCES: permission denied, readBytes '${path}'`), { code: "EACCES" });
 		if (result.exitCode !== 0)
 			throw new Error(
 				`readBytes failed (exit ${result.exitCode}): ${result.stderr?.trim() || result.stdout.trim()}`,

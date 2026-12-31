@@ -265,15 +265,21 @@ const make = (vfs: VirtualFileSystem): Interface => {
 		// `fs.realpath`) and rejects with ENOENT for a missing path.
 		realpath: (path) => vfs.promises.realpath(path),
 		readBytes: async (path, offset, length) => {
+			if (length <= 0) return new Uint8Array(0);
 			const fd = await open(path);
 			try {
 				const buffer = Buffer.alloc(length);
-				const read = await new Promise<number>((resolve, reject) =>
-					vfs.read(fd, buffer, 0, length, offset, (error, bytesRead) =>
-						error ? reject(error) : resolve(bytesRead),
-					),
-				);
-				return new Uint8Array(buffer.subarray(0, read));
+				let total = 0;
+				while (total < length) {
+					const read = await new Promise<number>((resolve, reject) =>
+						vfs.read(fd, buffer, total, length - total, offset + total, (error, bytesRead) =>
+							error ? reject(error) : resolve(bytesRead),
+						),
+					);
+					if (read === 0) break;
+					total += read;
+				}
+				return new Uint8Array(buffer.subarray(0, total));
 			} finally {
 				await close(fd);
 			}

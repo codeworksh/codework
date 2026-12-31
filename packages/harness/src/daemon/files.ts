@@ -9,7 +9,7 @@
 import { Daemon } from "@codeworksh/plugin/plugin";
 import { Detached } from "@codeworksh/plugin/plugin/daemon";
 import type { SandboxFileSystem } from "@codeworksh/plugin/sandbox/filesystem";
-import { Clock, Deferred, Effect, Schema, type Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Schema, type Scope } from "effect";
 import fuzzysort from "fuzzysort";
 import { Buffer } from "node:buffer";
 import os from "node:os";
@@ -23,6 +23,7 @@ const MAX_BASE64_BYTES = 4_194_304;
 const FIND_DEFAULT_LIMIT = 50;
 const FIND_MAX_LIMIT = 200;
 const INDEX_CAP = 100_000;
+const MAX_GIT_STDOUT_BYTES = 16 * 1024 * 1024;
 const SWR_TTL_MS = 10_000;
 
 const EntryKind = Schema.Literals(["file", "directory", "symlink", "other"]);
@@ -205,15 +206,16 @@ const statKind = (stats: SandboxFileSystem.FileStat): EntryKind =>
 
 const GIT_IGNORED_SCRIPT = [
 	"export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 LC_ALL=C",
-	"git -c core.quotepath=false ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null || exit 2",
+	"git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 2",
+	`git -c core.quotepath=false ls-files -z --others --ignored --exclude-standard --directory 2>/dev/null | head -c ${MAX_GIT_STDOUT_BYTES}`,
 ].join("\n");
 
 const GIT_INDEX_SCRIPT = [
 	"export GIT_OPTIONAL_LOCKS=0 GIT_LITERAL_PATHSPECS=1 LC_ALL=C",
 	"git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 2",
-	"git -c core.quotepath=false ls-files -z --cached --others --exclude-standard",
-	"printf '\\001\\000'",
-	"git -c core.quotepath=false ls-files -z --deleted",
+	`git -c core.quotepath=false ls-files -z --cached --others --exclude-standard | head -c ${MAX_GIT_STDOUT_BYTES}`,
+	"printf '\\000\\001\\000'",
+	`git -c core.quotepath=false ls-files -z --deleted | head -c ${MAX_GIT_STDOUT_BYTES}`,
 ].join("\n");
 
 const MACOS_TCC_DIRS = ["Library", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music"];
@@ -222,33 +224,42 @@ const nonGitFindScript = (pruneMacOsHome: boolean) => {
 	const pruned = [".git", "node_modules", ...(pruneMacOsHome ? MACOS_TCC_DIRS : [])]
 		.map((name) => `-name '${name}'`)
 		.join(" -o ");
-	return `find . \\( ${pruned} \\) -prune -o \\( -type f -o -type d \\) -print 2>/dev/null | head -n ${INDEX_CAP + 1}`;
+	return [
+		`find . \\( ${pruned} \\) -prune -o -type f -print 2>/dev/null | head -n ${INDEX_CAP + 1}`,
+		"printf '\\001\\n'",
+		`find . \\( ${pruned} \\) -prune -o -type d -print 2>/dev/null | head -n ${INDEX_CAP + 1}`,
+	].join("\n");
 };
 
 interface IgnoredSet {
 	readonly files: ReadonlySet<string>;
-	readonly dirPrefixes: ReadonlyArray<string>;
+	readonly dirs: ReadonlySet<string>;
 	readonly builtAt: number;
 }
 
-const EMPTY_IGNORED = (builtAt: number): IgnoredSet => ({ files: new Set(), dirPrefixes: [], builtAt });
+const EMPTY_IGNORED = (builtAt: number): IgnoredSet => ({ files: new Set(), dirs: new Set(), builtAt });
 
 const parseIgnored = (stdout: string, builtAt: number): IgnoredSet => {
 	const files = new Set<string>();
-	const dirPrefixes: Array<string> = [];
-	for (const raw of stdout.split("\0")) {
+	const dirs = new Set<string>();
+	const records = stdout.split("\0");
+	const end = stdout.length > 0 && !stdout.endsWith("\0") ? records.length - 1 : records.length;
+	for (let i = 0; i < end; i++) {
+		const raw = records[i]!;
 		if (raw === "") continue;
-		if (raw.endsWith("/")) dirPrefixes.push(raw);
+		if (raw.endsWith("/")) dirs.add(raw.slice(0, -1));
 		else files.add(raw);
 	}
-	return { files, dirPrefixes, builtAt };
+	return { files, dirs, builtAt };
 };
 
 const isGitIgnored = (ignored: IgnoredSet, relPath: string, isDir: boolean): boolean => {
 	if (ignored.files.has(relPath)) return true;
-	const withSlash = isDir ? `${relPath}/` : relPath;
-	for (const prefix of ignored.dirPrefixes) {
-		if (withSlash === prefix || withSlash.startsWith(prefix)) return true;
+	if (isDir && ignored.dirs.has(relPath)) return true;
+	let idx = relPath.lastIndexOf("/");
+	while (idx > 0) {
+		if (ignored.dirs.has(relPath.slice(0, idx))) return true;
+		idx = relPath.lastIndexOf("/", idx - 1);
 	}
 	return false;
 };
@@ -318,11 +329,21 @@ const buildEntries = (
 const parseGitIndex = (stdout: string, preparedCache: Map<string, PreparedTarget>, builtAt: number): FindIndex => {
 	const records = stdout.split("\0");
 	const split = records.indexOf(SEPARATOR);
-	const rawFiles = split === -1 ? records : records.slice(0, split);
-	const deleted = new Set(split === -1 ? [] : records.slice(split + 1).filter((p) => p !== ""));
+	let partial = false;
+	let rawFiles = split === -1 ? records : records.slice(0, split);
+	if (split > 0 && rawFiles[rawFiles.length - 1] !== "") {
+		rawFiles = rawFiles.slice(0, -1);
+		partial = true;
+	}
+	const rawDeleted = split === -1 ? [] : records.slice(split + 1);
+	const deletedEnd = rawDeleted.length > 0 && !stdout.endsWith("\0") ? rawDeleted.length - 1 : rawDeleted.length;
+	const deleted = new Set<string>();
+	for (let i = 0; i < deletedEnd; i++) {
+		const p = rawDeleted[i]!;
+		if (p !== "") deleted.add(p);
+	}
 	const files: Array<string> = [];
 	const dirs = new Set<string>();
-	let partial = false;
 	for (const raw of rawFiles) {
 		if (raw === "") continue;
 		if (deleted.has(raw)) continue;
@@ -342,11 +363,14 @@ const parseGitIndex = (stdout: string, preparedCache: Map<string, PreparedTarget
 
 const parseNonGitFind = (stdout: string, preparedCache: Map<string, PreparedTarget>, builtAt: number): FindIndex => {
 	const lines = stdout.split("\n");
+	const split = lines.indexOf(SEPARATOR);
+	const rawFiles = split === -1 ? lines : lines.slice(0, split);
+	const rawDirs = split === -1 ? [] : lines.slice(split + 1);
 	const files: Array<string> = [];
 	const dirs = new Set<string>();
 	let count = 0;
 	let partial = false;
-	for (const raw of lines) {
+	for (const raw of rawFiles) {
 		if (raw === "" || raw === ".") continue;
 		const rel = raw.startsWith("./") ? raw.slice(2) : raw;
 		if (rel === "") continue;
@@ -357,21 +381,39 @@ const parseNonGitFind = (stdout: string, preparedCache: Map<string, PreparedTarg
 		}
 		files.push(rel);
 	}
+	for (const raw of rawDirs) {
+		if (raw === "" || raw === ".") continue;
+		const rel = raw.startsWith("./") ? raw.slice(2) : raw;
+		if (rel === "") continue;
+		count += 1;
+		if (count > INDEX_CAP) {
+			partial = true;
+			break;
+		}
+		dirs.add(rel);
+	}
 	return { entries: buildEntries(files, dirs, preparedCache), partial, builtAt };
 };
+
+interface CacheBuildResult<T> {
+	readonly value: T;
+	/** Leave `dirty = true` when a build fell back on timeout/transient error so the next call retries. */
+	readonly keepDirty?: boolean;
+}
 
 /**
  * Unified daemon-scoped single-flight SWR cache:
  * - Dormant until first use: `markDirty` is a no-op when `value === undefined && inFlight === undefined`.
  * - Single-flight `inFlight` forked in `daemonScope` so one caller disconnecting never aborts a shared build.
- * - Uninterruptible `onExit` clears `inFlight` BEFORE `Deferred.done`, so `Detached` / errors / stop never hang waiters.
+ * - Uninterruptible `onExit` and closed-scope fiber observer guarantee `inFlight` clears and `Deferred` settles.
  * - Snapshot `changeSeq` ensures `TurnEnded` arriving mid-build keeps `dirty = true`.
  */
 const makeLazyCache = <T extends { readonly builtAt: number }, E>(options: {
 	readonly scope: Scope.Scope;
 	readonly attached: Effect.Effect<boolean>;
 	readonly spaceId: string;
-	readonly build: Effect.Effect<T, E>;
+	readonly onClosed: () => E;
+	readonly build: (existing: T | undefined) => Effect.Effect<CacheBuildResult<T>, E>;
 }) => {
 	let value: T | undefined;
 	let inFlight: Deferred.Deferred<T, E> | undefined;
@@ -383,13 +425,12 @@ const makeLazyCache = <T extends { readonly builtAt: number }, E>(options: {
 		const deferred = Deferred.makeUnsafe<T, E>();
 		const startedSeq = changeSeq;
 		inFlight = deferred;
-		const work = options.build.pipe(
-			Effect.tap((built) =>
-				Effect.sync(() => {
-					value = built;
-					dirty = changeSeq !== startedSeq;
-				}),
-			),
+		const work = options.build(value).pipe(
+			Effect.map((result) => {
+				value = result.value;
+				dirty = result.keepDirty === true || changeSeq !== startedSeq;
+				return result.value;
+			}),
 			Effect.onExit((exit) =>
 				Effect.uninterruptible(
 					Effect.sync(() => {
@@ -398,7 +439,20 @@ const makeLazyCache = <T extends { readonly builtAt: number }, E>(options: {
 				),
 			),
 		);
-		return Effect.forkIn(work, options.scope).pipe(Effect.as(deferred));
+		return Effect.forkIn(work, options.scope).pipe(
+			Effect.tap((fiber) =>
+				Effect.sync(() => {
+					// If `options.scope` is already closed, `forkIn` returns an unstarted interrupted fiber.
+					fiber.addObserver((exit) => {
+						if (Exit.isFailure(exit)) {
+							if (inFlight === deferred) inFlight = undefined;
+							Deferred.doneUnsafe(deferred, Effect.fail(options.onClosed()));
+						}
+					});
+				}),
+			),
+			Effect.as(deferred),
+		);
 	});
 
 	return {
@@ -436,7 +490,7 @@ export const daemon = Daemon.define({
 	start: (ctx) =>
 		Effect.gen(function* () {
 			const daemonScope = yield* Effect.scope;
-			const spaceRoot = posix.normalize(ctx.space.location);
+			const spaceRoot = posix.resolve(ctx.space.location);
 			const spacePrefix = spaceRoot === "/" ? "/" : `${spaceRoot}/`;
 			let cachedHome: string | undefined;
 
@@ -445,16 +499,23 @@ export const daemon = Daemon.define({
 				const home = yield* ctx.io
 					.use(
 						({ shell }) =>
-							shell.exec('printf %s "$HOME"').pipe(
-								Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : "")),
-								Effect.orElseSucceed(() => ""),
-							),
+							shell
+								.exec('printf %s "$HOME"')
+								.pipe(Effect.map((result) => (result.exitCode === 0 ? result.stdout.trim() : ""))),
 						{ budget: "10 seconds" },
 					)
-					.pipe(Effect.catchTag("Daemon.BudgetExceeded", () => Effect.succeed("")));
-				const normalized = home !== "" && home.startsWith("/") ? posix.normalize(home) : "/";
-				cachedHome = normalized;
-				return normalized;
+					.pipe(
+						Effect.catchTags({
+							"Daemon.BudgetExceeded": () => Effect.succeed(""),
+							ShellError: () => Effect.succeed(""),
+						}),
+					);
+				if (home !== "" && home.startsWith("/")) {
+					const normalized = posix.resolve(home);
+					cachedHome = normalized;
+					return normalized;
+				}
+				return "/";
 			});
 
 			const resolvePath = (raw: string | undefined) =>
@@ -470,64 +531,79 @@ export const daemon = Daemon.define({
 					if (raw === "~") return yield* getHome;
 					if (raw.startsWith("~/")) {
 						const home = yield* getHome;
-						return posix.normalize(posix.join(home, raw.slice(2)));
+						return posix.resolve(posix.join(home, raw.slice(2)));
 					}
-					if (raw.startsWith("/")) return posix.normalize(raw);
+					if (raw.startsWith("/")) return posix.resolve(raw);
 					return posix.resolve(spaceRoot, raw);
 				});
 
-			const ignoredCache = makeLazyCache({
+			const ignoredCache = makeLazyCache<IgnoredSet, Detached>({
 				scope: daemonScope,
 				attached: ctx.io.attached,
 				spaceId: ctx.space.id,
-				build: Effect.gen(function* () {
-					const now = yield* Clock.currentTimeMillis;
-					return yield* ctx.io
-						.use(
-							({ shell }) =>
-								shell.exec(GIT_IGNORED_SCRIPT).pipe(
-									Effect.map((result) =>
-										result.exitCode === 0 ? parseIgnored(result.stdout, now) : EMPTY_IGNORED(now),
+				onClosed: () => new Detached({ spaceId: ctx.space.id }),
+				build: (existing) =>
+					Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis;
+						const fallback: CacheBuildResult<IgnoredSet> = {
+							value: existing ?? EMPTY_IGNORED(now),
+							keepDirty: true,
+						};
+						return yield* ctx.io
+							.use(
+								({ shell }) =>
+									shell.exec(GIT_IGNORED_SCRIPT).pipe(
+										Effect.map((result): CacheBuildResult<IgnoredSet> => ({
+											value: result.exitCode === 0 ? parseIgnored(result.stdout, now) : EMPTY_IGNORED(now),
+										})),
 									),
-									Effect.orElseSucceed(() => EMPTY_IGNORED(now)),
-								),
-							{ budget: "15 seconds" },
-						)
-						.pipe(Effect.catchTag("Daemon.BudgetExceeded", () => Effect.succeed(EMPTY_IGNORED(now))));
-				}),
+								{ budget: "15 seconds" },
+							)
+							.pipe(
+								Effect.catchTags({
+									"Daemon.BudgetExceeded": () => Effect.succeed(fallback),
+									ShellError: () => Effect.succeed(fallback),
+								}),
+							);
+					}),
 			});
 
 			const preparedCache = new Map<string, PreparedTarget>();
 			const pruneMacOsHome =
 				ctx.space.placement.kind === "local" && process.platform === "darwin" && spaceRoot === os.homedir();
 
-			const findCache = makeLazyCache({
+			const findCache = makeLazyCache<FindIndex, Detached>({
 				scope: daemonScope,
 				attached: ctx.io.attached,
 				spaceId: ctx.space.id,
-				build: Effect.gen(function* () {
-					const now = yield* Clock.currentTimeMillis;
-					return yield* ctx.io
-						.use(
-							({ shell }) =>
-								Effect.gen(function* () {
-									const git = yield* shell
-										.exec(GIT_INDEX_SCRIPT)
-										.pipe(Effect.orElseSucceed(() => ({ stdout: "", stderr: "", exitCode: 2 })));
-									if (git.exitCode === 0) return parseGitIndex(git.stdout, preparedCache, now);
-									const fallback = yield* shell
-										.exec(nonGitFindScript(pruneMacOsHome))
-										.pipe(Effect.orElseSucceed(() => ({ stdout: "", stderr: "", exitCode: 1 })));
-									return parseNonGitFind(fallback.stdout, preparedCache, now);
+				onClosed: () => new Detached({ spaceId: ctx.space.id }),
+				build: (existing) =>
+					Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis;
+						const fallback: CacheBuildResult<FindIndex> = {
+							value: existing ?? { entries: [], partial: true, builtAt: now },
+							keepDirty: true,
+						};
+						return yield* ctx.io
+							.use(
+								({ shell }) =>
+									Effect.gen(function* () {
+										const git = yield* shell.exec(GIT_INDEX_SCRIPT);
+										if (git.exitCode === 0) {
+											return { value: parseGitIndex(git.stdout, preparedCache, now) };
+										}
+										const fallbackRes = yield* shell.exec(nonGitFindScript(pruneMacOsHome));
+										return { value: parseNonGitFind(fallbackRes.stdout, preparedCache, now) };
+									}),
+								{ budget: "20 seconds" },
+							)
+							.pipe(
+								Effect.catchTags({
+									"Daemon.BudgetExceeded": () => Effect.succeed(fallback),
+									ShellError: () => Effect.succeed(fallback),
 								}),
-							{ budget: "20 seconds" },
-						)
-						.pipe(
-							Effect.catchTag("Daemon.BudgetExceeded", () =>
-								Effect.succeed<FindIndex>({ entries: [], partial: true, builtAt: now }),
-							),
-						);
-				}),
+							);
+					}),
 			});
 
 			yield* ctx.events.on(EventList.TurnEnded, () => Effect.andThen(ignoredCache.markDirty, findCache.markDirty));
@@ -737,7 +813,7 @@ export const daemon = Daemon.define({
 							});
 						}
 						const resolvedUnder = input.under.startsWith("/")
-							? posix.normalize(input.under)
+							? posix.resolve(input.under)
 							: posix.resolve(spaceRoot, input.under);
 						if (resolvedUnder !== spaceRoot && !resolvedUnder.startsWith(spacePrefix)) {
 							return yield* new FilesDomainError({

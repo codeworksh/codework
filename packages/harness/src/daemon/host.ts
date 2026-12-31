@@ -99,7 +99,7 @@ interface BrowseHold {
 	readonly gen: number;
 	readonly scope: Scope.Closeable;
 	timerSeq: number;
-	timer: Fiber.Fiber<void>;
+	timer: Fiber.Fiber<void> | undefined;
 }
 
 interface Instance {
@@ -255,34 +255,32 @@ export const layer = (options: Options) =>
 				return Scope.close(hold.scope, Exit.void);
 			};
 
-			const armBrowseTimer = (instance: Instance, hold: BrowseHold) =>
-				Effect.suspend(() => {
-					const seq = ++hold.timerSeq;
-					return Effect.sleep(browseHoldDuration).pipe(
-						Effect.andThen(
-							Effect.suspend(() =>
-								instance.browseHold === hold && hold.timerSeq === seq
-									? closeBrowseHold(instance, hold)
-									: Effect.void,
-							),
+			const armBrowseTimer = (instance: Instance, hold: BrowseHold, seq: number) =>
+				Effect.sleep(browseHoldDuration).pipe(
+					Effect.andThen(
+						Effect.suspend(() =>
+							instance.browseHold === hold && hold.timerSeq === seq
+								? closeBrowseHold(instance, hold)
+								: Effect.void,
 						),
-						Effect.forkIn(hold.scope),
-					);
-				});
+					),
+					Effect.forkIn(hold.scope),
+				);
 
 			const openBrowseHold = (instance: Instance, env: SandboxInstance.ID) =>
 				Effect.gen(function* () {
 					yield* closeBrowseHold(instance);
-					if (env === SandboxInstance.ID.local) return;
+					if (env === SandboxInstance.ID.local || instances.get(instance.spaceId) !== instance) return;
 					const scope = Scope.forkUnsafe(instance.scope, "sequential");
 					const revoked = Deferred.makeUnsafe<void>();
-					const hold: BrowseHold = { gen: ++nextHoldGen, scope, timerSeq: 0, timer: undefined as never };
+					let revokedNow = false;
+					const hold: BrowseHold = { gen: ++nextHoldGen, scope, timerSeq: 0, timer: undefined };
 					const taken = yield* controller
 						.hold(env, {
 							// Runs synchronously inside SandboxController.stop()'s gate when holds.delete(env) executes.
 							onRevoke: () => {
-								if (instance.browseHold !== hold) return;
-								instance.browseHold = undefined;
+								revokedNow = true;
+								if (instance.browseHold === hold) instance.browseHold = undefined;
 								Deferred.doneUnsafe(revoked, Effect.void);
 							},
 						})
@@ -291,7 +289,9 @@ export const layer = (options: Options) =>
 							Effect.as(true),
 							Effect.catchCause(() => Effect.succeed(false)),
 						);
-					if (!taken) return yield* Scope.close(scope, Exit.void);
+					if (!taken || revokedNow || instances.get(instance.spaceId) !== instance) {
+						return yield* Scope.close(scope, Exit.void);
+					}
 					yield* Effect.addFinalizer(() => Effect.sync(() => Deferred.doneUnsafe(revoked, Effect.void))).pipe(
 						Scope.provide(scope),
 					);
@@ -299,8 +299,14 @@ export const layer = (options: Options) =>
 						Effect.andThen(Scope.close(scope, Exit.void)),
 						Effect.forkIn(instance.scope),
 					);
+					// Arm the expiry timer BEFORE publishing `instance.browseHold` so concurrent `renewBrowseHold`
+					// calls never observe `timer === undefined`.
+					const seq = ++hold.timerSeq;
+					hold.timer = yield* armBrowseTimer(instance, hold, seq);
+					if (revokedNow || instances.get(instance.spaceId) !== instance) {
+						return yield* Scope.close(scope, Exit.void);
+					}
 					instance.browseHold = hold;
-					hold.timer = yield* armBrowseTimer(instance, hold);
 				});
 
 			const renewBrowseHold = (instance: Instance) =>
@@ -313,14 +319,20 @@ export const layer = (options: Options) =>
 					}
 					if (instance.browseHold !== hold) return;
 					const prevTimer = hold.timer;
-					hold.timerSeq += 1;
-					yield* Fiber.interrupt(prevTimer);
-					if (instance.browseHold !== hold) return;
+					hold.timer = undefined;
+					const mySeq = ++hold.timerSeq;
+					if (prevTimer !== undefined) yield* Fiber.interrupt(prevTimer);
+					if (instance.browseHold !== hold || hold.timerSeq !== mySeq) return;
 					if (!(yield* controller.held(instance.env))) {
 						yield* closeBrowseHold(instance, hold);
 						return;
 					}
-					hold.timer = yield* armBrowseTimer(instance, hold);
+					const nextTimer = yield* armBrowseTimer(instance, hold, mySeq);
+					if (instance.browseHold !== hold || hold.timerSeq !== mySeq) {
+						yield* Fiber.interrupt(nextTimer);
+						return;
+					}
+					hold.timer = nextTimer;
 				});
 
 			const singleFlightWake = (spaceId: string, run: Effect.Effect<void, WakeError>) =>
@@ -602,9 +614,10 @@ export const layer = (options: Options) =>
 					for (const daemon of options.daemons) {
 						if (target.plugins.has(daemon.id)) continue;
 						const queue = yield* Queue.unbounded<EventSchema.Payload>();
-						// Checked again: making the queue yielded, and another mount may have started it.
-						if (target.plugins.has(daemon.id)) {
+						// Checked again: making the queue yielded, and another mount or stopSpace may have raced.
+						if (instances.get(spaceId) !== target || target.plugins.has(daemon.id)) {
 							yield* Queue.shutdown(queue);
+							if (instances.get(spaceId) !== target) break;
 							continue;
 						}
 						const running: Running = {
@@ -618,7 +631,17 @@ export const layer = (options: Options) =>
 							pending: 0,
 						};
 						target.plugins.set(daemon.id, running);
-						yield* startDaemon(target, running).pipe(Effect.forkIn(target.scope));
+						const fiber = yield* startDaemon(target, running).pipe(Effect.forkIn(target.scope));
+						// If `target.scope` was closed concurrently, `forkIn` returns an already-interrupted
+						// fiber whose body never runs — settle `ready` so `wake` / `startForCall` never hang.
+						fiber.addObserver((exit) => {
+							if (Exit.isFailure(exit)) {
+								if (target.plugins.get(running.daemon.id) === running) {
+									target.plugins.delete(running.daemon.id);
+								}
+								Deferred.doneUnsafe(running.ready, Effect.succeed(false));
+							}
+						});
 					}
 					return target;
 				});
@@ -647,7 +670,10 @@ export const layer = (options: Options) =>
 			const stop = (instance: Instance) =>
 				Effect.gen(function* () {
 					// Its last events stay: a client subscribing later still sees how the space was, and how long ago.
-					instances.delete(instance.spaceId);
+					if (instances.get(instance.spaceId) === instance) instances.delete(instance.spaceId);
+					const idle = instance.idle;
+					instance.idle = undefined;
+					if (idle !== undefined) yield* Fiber.interrupt(idle);
 					yield* closeBrowseHold(instance);
 					yield* Scope.close(instance.scope, Exit.void);
 				});
@@ -656,19 +682,30 @@ export const layer = (options: Options) =>
 
 			const scheduleIdle = (instance: Instance): Effect.Effect<void> =>
 				Effect.gen(function* () {
-					if (instance.idle !== undefined) yield* Fiber.interrupt(instance.idle);
+					if (instances.get(instance.spaceId) !== instance) return;
+					if (instance.idle !== undefined) {
+						const prev = instance.idle;
+						instance.idle = undefined;
+						yield* Fiber.interrupt(prev);
+					}
+					if (instances.get(instance.spaceId) !== instance) return;
 					instance.idle = yield* Effect.sleep(idleTimeout).pipe(
 						Effect.andThen(
 							Effect.suspend(() => {
 								instance.idle = undefined;
-								if (occupied(instance.spaceId)) return Effect.void;
+								if (instances.get(instance.spaceId) !== instance || occupied(instance.spaceId)) {
+									return Effect.void;
+								}
 								// Pending work finishes first: it is waited for another idle period.
+								// Fork `stop` in `root` so closing `instance.scope` does not self-deadlock this fiber.
 								return settled(instance).pipe(
-									Effect.flatMap((done) => (done ? stop(instance) : scheduleIdle(instance))),
+									Effect.flatMap((done) =>
+										done ? stop(instance).pipe(Effect.forkIn(root), Effect.asVoid) : scheduleIdle(instance),
+									),
 								);
 							}),
 						),
-						Effect.forkIn(root),
+						Effect.forkIn(instance.scope),
 					);
 				});
 
