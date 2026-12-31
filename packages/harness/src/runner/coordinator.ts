@@ -4,6 +4,14 @@
  */
 import { Deferred, Effect, Exit, Fiber, FiberSet, Scope } from "effect";
 
+export interface InterruptOptions {
+	readonly awaitSettlement?: boolean;
+	/** Runs after the execution is claimed as stopping and before its owner fiber is interrupted. */
+	readonly beforeInterrupt?: Effect.Effect<void>;
+	/** Marks the interruption as already recorded durably (for `settled`), without running `beforeInterrupt`. */
+	readonly recorded?: boolean;
+}
+
 /** Serializes execution for each key while allowing different keys to run concurrently. */
 export interface Coordinator<Key, E, Reason = never> {
 	/** Snapshots keys with an execution owned by this coordinator. */
@@ -18,11 +26,7 @@ export interface Coordinator<Key, E, Reason = never> {
 	 * interrupted. `awaitSettlement` waits for this execution's cleanup and
 	 * settled hook only -- `awaitIdle` follows successors admitted during it.
 	 */
-	readonly interrupt: (
-		key: Key,
-		reason?: Reason,
-		options?: { readonly awaitSettlement?: boolean },
-	) => Effect.Effect<boolean>;
+	readonly interrupt: (key: Key, reason?: Reason, options?: InterruptOptions) => Effect.Effect<boolean>;
 	/** Resolves once no execution is active for the key, successors included. Never starts work. */
 	readonly awaitIdle: (key: Key) => Effect.Effect<void>;
 }
@@ -35,21 +39,42 @@ type Execution<E, Reason> = {
 	owner?: Fiber.Fiber<void>;
 	pendingWake: boolean;
 	stopping: boolean;
+	recorded: boolean;
 	interruptionReason?: Reason;
+	/** Held while `beforeInterrupt` runs; `onExit` awaits it before `settled` and releasing the key. */
+	interrupting?: Deferred.Deferred<void>;
 };
 
 export const make = <Key, E, Reason = never>(options: {
-	/** Actual work serialized by the coordinator. */
-	readonly drain: (key: Key, force: boolean) => Effect.Effect<void, E>;
+	/** Actual work serialized by the coordinator. `live` turns false as soon as a stop claims the execution. */
+	readonly drain: (key: Key, force: boolean, live: () => boolean) => Effect.Effect<void, E>;
 	/** Runs after the final drain exits and before joiners are released. */
-	readonly settled?: (key: Key, exit: Exit.Exit<void, E>, reason?: Reason) => Effect.Effect<void>;
+	readonly settled?: (key: Key, exit: Exit.Exit<void, E>, reason?: Reason, recorded?: boolean) => Effect.Effect<void>;
 }): Effect.Effect<Coordinator<Key, E, Reason>, never, Scope.Scope> =>
 	Effect.gen(function* () {
 		const executions = new Map<Key, Execution<E, Reason>>();
+		let closed = false;
 		const fork = yield* FiberSet.makeRuntime<never, void, never>();
+		// Registered after `FiberSet` so scope close flips this first (LIFO), preventing a settling
+		// execution from starting a successor onto a closing runtime.
+		yield* Effect.addFinalizer(() => Effect.sync(() => void (closed = true)));
+
+		const awaitInterrupting = (execution: Execution<E, Reason>): Effect.Effect<void> =>
+			Effect.suspend(() => {
+				const gate = execution.interrupting;
+				if (gate === undefined) return Effect.void;
+				return Deferred.await(gate).pipe(
+					Effect.ignoreCause,
+					Effect.andThen(
+						Effect.suspend(() => (execution.interrupting === gate ? Effect.void : awaitInterrupting(execution))),
+					),
+				);
+			});
 
 		const loop = (key: Key, execution: Execution<E, Reason>, force: boolean): Effect.Effect<void, E> =>
-			Effect.suspend(() => options.drain(key, force)).pipe(
+			Effect.suspend(() =>
+				execution.stopping ? Effect.never : options.drain(key, force, () => !execution.stopping),
+			).pipe(
 				Effect.andThen(
 					Effect.suspend(() => {
 						if (execution.stopping || !execution.pendingWake) return Effect.void;
@@ -65,7 +90,12 @@ export const make = <Key, E, Reason = never>(options: {
 				done: Deferred.makeUnsafe<Exit.Exit<void, E>>(),
 				pendingWake: false,
 				stopping: false,
+				recorded: false,
 			};
+			if (closed) {
+				Deferred.doneUnsafe(execution.done, Exit.succeed(Exit.void));
+				return execution;
+			}
 			executions.set(key, execution);
 			// The leading yield lets `owner` be assigned before the drain can settle and
 			// trampolines successor executions after synchronous failures.
@@ -75,7 +105,16 @@ export const make = <Key, E, Reason = never>(options: {
 					Effect.onExit((exit) =>
 						Effect.sync(() => {
 							delete execution.owner;
-						}).pipe(Effect.andThen(options.settled?.(key, exit, execution.interruptionReason) ?? Effect.void)),
+						}).pipe(
+							Effect.andThen(awaitInterrupting(execution)),
+							Effect.andThen(
+								Effect.suspend(
+									() =>
+										options.settled?.(key, exit, execution.interruptionReason, execution.recorded) ??
+										Effect.void,
+								),
+							),
+						),
 					),
 					Effect.onExit((exit) => Effect.sync(() => settle(key, execution, exit))),
 					Effect.exit,
@@ -87,7 +126,7 @@ export const make = <Key, E, Reason = never>(options: {
 
 		// A wake that survives the loop or arrives during cleanup starts a fresh busy period.
 		const settle = (key: Key, execution: Execution<E, Reason>, exit: Exit.Exit<void, E>) => {
-			if (execution.pendingWake) start(key, false);
+			if (!closed && execution.pendingWake) start(key, false);
 			else executions.delete(key);
 			Deferred.doneUnsafe(execution.done, Exit.succeed(exit));
 		};
@@ -96,7 +135,9 @@ export const make = <Key, E, Reason = never>(options: {
 			Effect.suspend(() => {
 				const execution = executions.get(key);
 				if (execution !== undefined) {
-					if (execution.stopping) {
+					// A stopping execution or one whose drain already ended (inside `settled`) refuses
+					// joiners: wait it out, then run fresh.
+					if (execution.stopping || execution.owner === undefined) {
 						return Deferred.await(execution.done).pipe(Effect.andThen(run(key)));
 					}
 					return Deferred.await(execution.done).pipe(Effect.flatMap((exit) => exit));
@@ -106,6 +147,7 @@ export const make = <Key, E, Reason = never>(options: {
 
 		const wake = (key: Key) =>
 			Effect.sync(() => {
+				if (closed) return;
 				const execution = executions.get(key);
 				if (execution !== undefined) {
 					execution.pendingWake = true;
@@ -114,41 +156,87 @@ export const make = <Key, E, Reason = never>(options: {
 				start(key, false);
 			});
 
-		const requestInterrupt = (key: Key, reason?: Reason): Effect.Effect<boolean> =>
-			Effect.suspend(() => {
-				const execution = executions.get(key);
-				if (execution === undefined || execution.stopping) return Effect.succeed(false);
-				if (execution.owner === undefined) {
-					// The terminal exit is already decided. Claim earlier wakes so settlement
-					// does not restart work for the interrupted intent; the caller decides the
-					// rest from durable state.
-					execution.pendingWake = false;
-					return Effect.succeed(false);
-				}
-				execution.stopping = true;
-				execution.pendingWake = false;
-				if (reason !== undefined) execution.interruptionReason = reason;
-				fork(Fiber.interrupt(execution.owner));
-				return Effect.succeed(true);
-			});
-
-		const interrupt = (
-			key: Key,
-			reason?: Reason,
-			options?: { readonly awaitSettlement?: boolean },
+		const finishInterrupt = (
+			execution: Execution<E, Reason>,
+			accepted: boolean,
+			awaitSettlement?: boolean,
 		): Effect.Effect<boolean> =>
-			Effect.suspend(() => {
-				// Capture before requesting the interrupt: an execution already stopping
-				// or inside its settled hook still has cleanup a caller may need to join.
-				const execution = executions.get(key);
-				return requestInterrupt(key, reason).pipe(
-					Effect.tap(() =>
-						options?.awaitSettlement === true && execution !== undefined
-							? Deferred.await(execution.done).pipe(Effect.ignoreCause)
-							: Effect.void,
-					),
-				);
-			});
+			awaitSettlement === true
+				? Deferred.await(execution.done).pipe(Effect.ignoreCause, Effect.as(accepted))
+				: Effect.succeed(accepted);
+
+		const interrupt = (key: Key, reason?: Reason, interruptOptions?: InterruptOptions): Effect.Effect<boolean> =>
+			Effect.uninterruptibleMask((restore) =>
+				Effect.suspend(() => {
+					// Capture before requesting the interrupt: an execution already stopping
+					// or inside its settled hook still has cleanup a caller may need to join.
+					const execution = executions.get(key);
+					if (execution === undefined) return Effect.succeed(false);
+					if (execution.owner === undefined) {
+						// The terminal exit is already decided. Claim earlier wakes so settlement
+						// does not restart work for the interrupted intent; the caller decides the
+						// rest from durable state.
+						execution.pendingWake = false;
+						return restore(finishInterrupt(execution, false, interruptOptions?.awaitSettlement));
+					}
+					if (!execution.stopping) {
+						execution.stopping = true;
+						execution.pendingWake = false;
+						if (reason !== undefined) execution.interruptionReason = reason;
+						const owner = execution.owner;
+						if (interruptOptions?.beforeInterrupt !== undefined) {
+							execution.recorded = true;
+							const gate = Deferred.makeUnsafe<void>();
+							execution.interrupting = gate;
+							return restore(interruptOptions.beforeInterrupt).pipe(
+								Effect.ensuring(
+									Effect.sync(() => {
+										Deferred.doneUnsafe(gate, Exit.void);
+										if (execution.owner === owner) fork(Fiber.interrupt(owner));
+									}),
+								),
+								Effect.andThen(restore(finishInterrupt(execution, true, interruptOptions.awaitSettlement))),
+							);
+						}
+						if (interruptOptions?.recorded === true) execution.recorded = true;
+						fork(Fiber.interrupt(owner));
+						return restore(finishInterrupt(execution, true, interruptOptions?.awaitSettlement));
+					}
+					// Already stopping: upgrade a non-matching reason (e.g. `shutdown` -> `user`) while the owner
+					// is still unwinding so `onExit` sees the upgraded reason and durable stop after the gate opens.
+					if (
+						interruptOptions?.beforeInterrupt !== undefined &&
+						reason !== undefined &&
+						execution.interruptionReason !== reason
+					) {
+						execution.interruptionReason = reason;
+						execution.pendingWake = false;
+						execution.recorded = true;
+						const previous = execution.interrupting;
+						const gate = Deferred.makeUnsafe<void>();
+						execution.interrupting = gate;
+						return restore(
+							(previous === undefined ? Effect.void : Deferred.await(previous).pipe(Effect.ignoreCause)).pipe(
+								Effect.andThen(interruptOptions.beforeInterrupt),
+							),
+						).pipe(
+							Effect.ensuring(Effect.sync(() => Deferred.doneUnsafe(gate, Exit.void))),
+							Effect.andThen(restore(finishInterrupt(execution, true, interruptOptions.awaitSettlement))),
+						);
+					}
+					// Duplicate stop of the same reason: wait for any in-flight `beforeInterrupt` to commit before
+					// returning false so callers inspecting durable state observe the committed stop.
+					const waitBefore =
+						reason !== undefined &&
+						execution.interruptionReason === reason &&
+						execution.interrupting !== undefined
+							? awaitInterrupting(execution)
+							: Effect.void;
+					return restore(
+						waitBefore.pipe(Effect.andThen(finishInterrupt(execution, false, interruptOptions?.awaitSettlement))),
+					);
+				}),
+			);
 
 		const awaitIdle = (key: Key): Effect.Effect<void> =>
 			Effect.suspend(() => {

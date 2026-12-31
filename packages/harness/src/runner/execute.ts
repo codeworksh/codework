@@ -87,7 +87,7 @@ export const layer = Layer.effect(
 		const coordinator = yield* RunCoordinator.make<ThreadId, Runner.RunError, SessionSchema.InterruptReason>({
 			// A drain that failed or was interrupted ends the busy period, and the run it left open ends here: one
 			// that published its own terminal is idle by now, so a run ends exactly once.
-			settled: (threadId, exit, reason) =>
+			settled: (threadId, exit, reason, recorded) =>
 				reportLifecycle(
 					threadId,
 					Effect.gen(function* () {
@@ -98,9 +98,11 @@ export const layer = Layer.effect(
 						const open = thread.value.runState !== "idle";
 						// The stop a run was asked for is on its row, and outlasts whatever interrupted it since.
 						const stop = interrupted && (reason === "user" || Thread.stopping(thread.value));
-						// With no run open, before it opened or after it ended, a user stop is recorded only when
-						// something would otherwise still run, now or on the next start.
-						if (!open && !(stop && (yield* threads.resumable(threadId)))) return;
+						// With no run open, a user stop that already committed `ExecutionStopping` (`recorded`)
+						// has already parked pre-stop prompts and closed any idle cut-off row, so any prompt still
+						// runnable arrived after the stop and must not be swallowed here. Direct `execution.interrupt`
+						// callers (without `beforeInterrupt`) still park runnable work here.
+						if (!open && !(stop && recorded !== true && (yield* threads.resumable(threadId)))) return;
 						const interruptedAs = (as: SessionSchema.InterruptReason) =>
 							publishLifecycle(threadId, (base) =>
 								events.publish(EventList.ExecutionInterrupted, { ...base, reason: as }),
@@ -124,8 +126,8 @@ export const layer = Layer.effect(
 				),
 			// Level-triggered: work still runnable as a drain ends (queued behind a hook's `end`, or left by a
 			// lost lifecycle publish) is drained again rather than left waiting for a bell.
-			drain: (threadId: ThreadId, force: boolean): Effect.Effect<void, Runner.RunError> =>
-				drainOnce(threadId, force).pipe(
+			drain: (threadId: ThreadId, force: boolean, live: () => boolean): Effect.Effect<void, Runner.RunError> =>
+				drainOnce(threadId, force, live).pipe(
 					Effect.tapCause((cause) =>
 						Cause.hasDies(cause)
 							? Effect.logError("defect", cause).pipe(Effect.annotateLogs({ threadId }))
@@ -133,7 +135,7 @@ export const layer = Layer.effect(
 					),
 					Effect.tap(() =>
 						Effect.gen(function* () {
-							if (yield* threads.runnable(threadId)) yield* coordinator.wake(threadId);
+							if (live() && (yield* threads.runnable(threadId))) yield* coordinator.wake(threadId);
 						}),
 					),
 				),
@@ -145,11 +147,12 @@ export const layer = Layer.effect(
 		 * thread, never from what woke the drain: a run the host cut off is resumed, or ended at the restart
 		 * limit, by whichever drain gets to it first.
 		 */
-		const drainOnce = Effect.fnUntraced(function* (threadId: ThreadId, force: boolean) {
+		const drainOnce = Effect.fnUntraced(function* (threadId: ThreadId, force: boolean, live: () => boolean) {
 			const thread = yield* threads.get(threadId);
 			// Deleted with its session after something woke it: nothing is left to run.
 			if (Option.isNone(thread)) return;
 			const sessionId = thread.value.sessionId;
+			const expectedStopSeq = thread.value.stopSeq;
 			// Read before `execution.started` clears it.
 			const cut = Option.exists(
 				thread.value.runError,
@@ -164,14 +167,20 @@ export const layer = Layer.effect(
 			const restarts = thread.value.restarts;
 			// The doorbell is only a hint: an unforced drain runs only for a prompt woken past the head.
 			if (!recovered && !force && !(yield* threads.runnable(threadId))) return;
-			// Whole or not at all: a stop lands either before the run opened or on an open run. For a
-			// resumed run, the projector verifies atomically that the cut-off run still stands (no user
-			// stop landed since the read above). A run that cannot be opened does not run.
+			if (!live()) return yield* Effect.never;
+			// Whole or not at all: a stop lands either before the run opened or on an open run. Passing
+			// `expectedStopSeq` verifies atomically that no user stop landed since the read above (and for a
+			// resumed run, that the cut-off run still stands). A run that cannot be opened does not run.
 			const started = yield* Effect.uninterruptible(
-				publishLifecycle(threadId, (base) =>
-					events.publish(EventList.ExecutionStarted, { ...base, resumed: recovered }),
+				Effect.suspend((): Effect.Effect<boolean | "stopping"> =>
+					!live()
+						? Effect.succeed("stopping")
+						: publishLifecycle(threadId, (base) =>
+								events.publish(EventList.ExecutionStarted, { ...base, resumed: recovered }),
+							).pipe(Effect.provideService(Thread.ExpectedStopSeq, expectedStopSeq)),
 				),
 			);
+			if (started === "stopping" || !live()) return yield* Effect.never;
 			if (!started) return;
 			// A fresh run picks its MCP accounts again; a resumed one keeps the ones it started with.
 			if (!recovered) yield* mcpStore.unpin(threadId);

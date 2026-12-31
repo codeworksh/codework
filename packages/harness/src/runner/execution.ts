@@ -7,6 +7,7 @@ import { Context, Effect, Layer } from "effect";
 import * as SessionSchema from "../session/schema.ts";
 import * as SettingsSchema from "../settings/schema.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
+import type { InterruptOptions } from "./coordinator.ts";
 import * as Runner from "./run.ts";
 
 /**
@@ -34,7 +35,7 @@ export interface Interface {
 	readonly interrupt: (
 		threadId: ThreadSchema.ID,
 		reason?: SessionSchema.InterruptReason,
-		options?: { readonly awaitSettlement?: boolean },
+		options?: InterruptOptions,
 	) => Effect.Effect<boolean>;
 	/** Waits until this process owns no execution for the thread. */
 	readonly awaitIdle: (threadId: ThreadSchema.ID) => Effect.Effect<void>;

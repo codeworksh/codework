@@ -16,8 +16,9 @@ export const RunFailedReason = Schema.Literals(["crashloop", "interrupted", "tru
 export type RunFailedReason = typeof RunFailedReason.Type;
 
 /**
- * Why the last run did not succeed; stored as `thread.run_error` JSON. On a run still open it holds the
- * user stop that run was asked for, until its terminal lands.
+ * Why the last run did not succeed; stored as `thread.run_error` JSON on ended runs. In
+ * `ThreadSummary.lastRun.error`, an open stopping run also carries `{ _tag: "interrupted", reason: "user" }`
+ * derived from `stop_seq >= run_started_seq`.
  */
 export const RunError = Schema.Union([
 	Schema.TaggedStruct("failed", { error: Failure }),

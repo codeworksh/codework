@@ -669,4 +669,187 @@ describe("RunCoordinator", () => {
 			expect(drains).toBe(2);
 		}),
 	);
+
+	it.effect(
+		"beforeInterrupt flips live() synchronously and holds settlement until it commits",
+		Effect.gen(function* () {
+			const started = yield* Deferred.make<void>();
+			const releaseDrain = yield* Deferred.make<void>();
+			const beforeStarted = yield* Deferred.make<void>();
+			const beforeRelease = yield* Deferred.make<void>();
+			const order: string[] = [];
+			let liveDuringDrain: boolean | undefined;
+			let drains = 0;
+
+			const coordinator = yield* RunCoordinator.make<string, never, string>({
+				drain: (_key, _force, live) =>
+					Effect.gen(function* () {
+						drains += 1;
+						if (drains === 1) {
+							yield* Deferred.succeed(started, undefined);
+							yield* Deferred.await(releaseDrain);
+							liveDuringDrain = live();
+							order.push("drain1-exit");
+							return;
+						}
+						order.push("drain2-start");
+					}),
+				settled: (_key, _exit, reason, recorded) =>
+					Effect.sync(() => void order.push(`settled:${String(reason)}:${String(recorded)}`)),
+			});
+
+			yield* coordinator.wake("thread");
+			yield* Deferred.await(started);
+
+			const interrupting = yield* Effect.forkChild(
+				coordinator.interrupt("thread", "user", {
+					beforeInterrupt: Deferred.succeed(beforeStarted, undefined).pipe(
+						Effect.andThen(Deferred.await(beforeRelease)),
+						Effect.andThen(Effect.sync(() => void order.push("before-commit"))),
+					),
+				}),
+			);
+			yield* Deferred.await(beforeStarted);
+
+			// Drain finishes cleanly while beforeInterrupt is still in flight; a queued wake must not start E2
+			// until beforeInterrupt finishes and opens the interrupting gate.
+			yield* Deferred.succeed(releaseDrain, undefined);
+			yield* coordinator.wake("thread");
+			yield* settle;
+			expect(liveDuringDrain).toBe(false);
+			expect(drains).toBe(1);
+			expect(order).toEqual(["drain1-exit"]);
+
+			yield* Deferred.succeed(beforeRelease, undefined);
+			expect(yield* Fiber.join(interrupting)).toBe(true);
+			yield* coordinator.awaitIdle("thread");
+
+			expect(order).toEqual([
+				"drain1-exit",
+				"before-commit",
+				"settled:user:true",
+				"drain2-start",
+				"settled:undefined:false",
+			]);
+		}),
+	);
+
+	it.effect(
+		"a resume arriving during settled waits for settlement and runs fresh",
+		Effect.gen(function* () {
+			const settling = yield* Deferred.make<void>();
+			const release = yield* Deferred.make<void>();
+			const secondStarted = yield* Deferred.make<void>();
+			let drains = 0;
+
+			const coordinator = yield* RunCoordinator.make<string, never>({
+				drain: () =>
+					Effect.suspend(() => {
+						drains += 1;
+						return drains === 2 ? Deferred.succeed(secondStarted, undefined).pipe(Effect.asVoid) : Effect.void;
+					}),
+				settled: () =>
+					drains === 1
+						? Deferred.succeed(settling, undefined).pipe(Effect.andThen(Deferred.await(release)))
+						: Effect.void,
+			});
+
+			yield* coordinator.wake("thread");
+			yield* Deferred.await(settling);
+			const resumed = yield* Effect.forkChild(coordinator.run("thread"));
+			yield* settle;
+			expect(resumed.pollUnsafe()).toBeUndefined();
+
+			yield* Deferred.succeed(release, undefined);
+			yield* Deferred.await(secondStarted);
+			yield* Fiber.join(resumed);
+			expect(drains).toBe(2);
+		}),
+	);
+
+	it.effect(
+		"closing the coordinator scope does not spawn a successor for a late wake, while a self-interrupt still does",
+		Effect.gen(function* () {
+			// Self-interrupt (no coordinator.interrupt) still drains a pendingWake while the scope is open.
+			const started = yield* Deferred.make<void>();
+			const secondStarted = yield* Deferred.make<void>();
+			let drains = 0;
+			const open = yield* RunCoordinator.make<string, never>({
+				drain: () =>
+					Effect.suspend(() => {
+						drains += 1;
+						if (drains === 1) {
+							return Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.interrupt));
+						}
+						return Deferred.succeed(secondStarted, undefined).pipe(Effect.asVoid);
+					}),
+			});
+			yield* open.wake("thread");
+			yield* Deferred.await(started);
+			yield* open.wake("thread");
+			yield* Deferred.await(secondStarted);
+			yield* open.awaitIdle("thread");
+			expect(drains).toBe(2);
+
+			// Closing the scope suppresses successors from wakes registered during cleanup.
+			let scopedDrains = 0;
+			const scopedStarted = yield* Deferred.make<void>();
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					let wake: Effect.Effect<void> = Effect.void;
+					const coord = yield* RunCoordinator.make<string, never>({
+						drain: () =>
+							Effect.suspend(() => {
+								scopedDrains += 1;
+								return Deferred.succeed(scopedStarted, undefined).pipe(
+									Effect.andThen(Effect.never),
+									Effect.onInterrupt(() => wake),
+								);
+							}),
+					});
+					wake = coord.wake("thread");
+					yield* coord.wake("thread");
+					yield* Deferred.await(scopedStarted);
+				}),
+			);
+			yield* settle;
+			expect(scopedDrains).toBe(1);
+		}),
+	);
+
+	it.effect(
+		"a stop arriving during the leading yield before drain starts does not invoke drain while beforeInterrupt runs",
+		Effect.gen(function* () {
+			const order: string[] = [];
+
+			const coordinator = yield* RunCoordinator.make<string, never, "user">({
+				drain: () =>
+					Effect.sync(() => {
+						order.push("drain");
+					}),
+				settled: (_key, exit, reason, recorded) =>
+					Effect.sync(() => {
+						order.push(
+							`settled:${Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)}:${String(reason)}:${String(recorded)}`,
+						);
+					}),
+			});
+
+			// Wake forks the owner fiber onto its leading `Effect.yieldNow`; interrupting immediately claims it before `drain`.
+			yield* coordinator.wake("thread");
+			const accepted = yield* coordinator.interrupt("thread", "user", {
+				beforeInterrupt: Effect.gen(function* () {
+					order.push("before:start");
+					// Let the owner fiber advance past its leading yield while `beforeInterrupt` is still in flight.
+					yield* settle;
+					expect(order).toEqual(["before:start"]);
+					order.push("before:end");
+				}),
+			});
+
+			expect(accepted).toBe(true);
+			yield* coordinator.awaitIdle("thread");
+			expect(order).toEqual(["before:start", "before:end", "settled:true:user:true"]);
+		}),
+	);
 });

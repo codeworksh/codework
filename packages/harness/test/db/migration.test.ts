@@ -564,4 +564,65 @@ describe("Database migrations and backups", () => {
 			expect(liveDocs).toEqual([{ id: "doc_live" }]);
 		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
 	});
+
+	it("upgrades a 3_multimodal_usage database to 4_thread_stop_seq and backfills run_started_seq and stop_seq", async () => {
+		const dir = tempDir("v3-to-v4");
+		const dbPath = path.join(dir, "codework.db");
+		const v3Only: MigrationRecord = {
+			"1_init": Migrations.migrations["1_init"]!,
+			"2_document_thread_indexes": Migrations.migrations["2_document_thread_indexes"]!,
+			"3_multimodal_usage": Migrations.migrations["3_multimodal_usage"]!,
+		};
+
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const rev1 = (yield* sql<{ readonly rev: number }>`UPDATE store SET rev = rev + 1 RETURNING rev`)[0]!.rev;
+			yield* sql`
+				INSERT INTO project (id, name, status, created_at, updated_at, rev)
+				VALUES ('prj_1', 'demo', 'active', 1000, 1000, ${rev1})
+			`;
+			yield* sql`
+				INSERT INTO space (id, project_id, location, kind, env, status, created_at, updated_at, rev)
+				VALUES ('spc_1', 'prj_1', '/tmp/demo', 'primary', NULL, 'active', 1000, 1000, ${rev1})
+			`;
+			yield* sql`
+				INSERT INTO session (id, space_id, slug, directory, created_at, updated_at, rev)
+				VALUES
+					('ses_1', 'spc_1', 'demo-1', '/tmp/demo', 1000, 1000, ${rev1}),
+					('ses_idle', 'spc_1', 'demo-2', '/tmp/demo', 1000, 1000, ${rev1})
+			`;
+			yield* sql`INSERT INTO sequence (aggregate_id, seq) VALUES ('ses_1', 4), ('ses_idle', 1)`;
+			// Untouched idle thread stamped at rev1; active stopping thread stamped at rev2.
+			yield* sql`
+				INSERT INTO thread (id, session_id, origin_kind, created_seq, created_at, updated_at, rev)
+				VALUES ('thr_idle', 'ses_idle', 'main', 1, 1000, 1000, ${rev1})
+			`;
+			const rev2 = (yield* sql<{ readonly rev: number }>`UPDATE store SET rev = rev + 1 RETURNING rev`)[0]!.rev;
+			yield* sql`
+				INSERT INTO thread (id, session_id, origin_kind, run_state, run_error, created_seq, created_at, updated_at, rev)
+				VALUES ('thr_stopping', 'ses_1', 'main', 'running', '{"_tag":"interrupted","reason":"user"}', 1, 1000, 2000, ${rev2})
+			`;
+			yield* sql`
+				INSERT INTO event (id, aggregate_id, seq, type, data)
+				VALUES
+					('evt_1', 'ses_1', 2, 'session.execution.started.1', '{"threadId":"thr_stopping"}'),
+					('evt_2', 'ses_1', 4, 'session.execution.stopping.1', '{"threadId":"thr_stopping"}')
+			`;
+		}).pipe(Effect.provide(Database.layer(dbPath, { migrations: v3Only })), Effect.runPromise);
+
+		await Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const rows = yield* sql<{
+				readonly id: string;
+				readonly runStartedSeq: number;
+				readonly stopSeq: number;
+				readonly runError: string | null;
+				readonly rev: number;
+			}>`SELECT id, run_started_seq, stop_seq, run_error, rev FROM thread ORDER BY id`;
+			expect(rows).toEqual([
+				{ id: "thr_idle", runStartedSeq: 0, stopSeq: 0, runError: null, rev: 1 },
+				{ id: "thr_stopping", runStartedSeq: 2, stopSeq: 4, runError: null, rev: 2 },
+			]);
+		}).pipe(Effect.provide(Database.layer(dbPath)), Effect.runPromise);
+	});
 });
