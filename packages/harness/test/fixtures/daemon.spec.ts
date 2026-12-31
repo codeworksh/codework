@@ -432,15 +432,26 @@ export const relinkScenario = (drivers: ReadonlyArray<Sandbox.Driver>) => (works
 				git.settle(spaceId, (status) => status.files.some((entry) => entry.file === file));
 			const seenFor = (spaceId: string) => git.seen.filter((status) => status.spaceId === spaceId).length;
 
+			const controller = yield* SandboxController.Controller;
+			const released = (id: SandboxInstance.ID) =>
+				Effect.gen(function* () {
+					for (let attempt = 0; attempt < 120 && (yield* controller.held(id)); attempt++)
+						yield* Effect.sleep("500 millis");
+					return !(yield* controller.held(id));
+				});
+
 			const session = yield* Session.create({ sandbox: daytona, directory: onDaytona, hostDir: workspace.root });
 			const inDaytona = (yield* session.info).spaceId;
 			yield* session.main.run("printf 'on daytona\\n' > where.txt");
 			record["daytona after its run"] = stable(yield* settleIn(inDaytona, "where.txt"), heads);
+			// Let Daytona's `SpaceMountDetached` handover refresh finish before editing outside a run,
+			// otherwise a slow remote refresh still in flight can observe `left.txt` and publish it.
+			const daytonaHandoverClosed = yield* released(daytona.id);
 			const daytonaPublished = seenFor(inDaytona);
 
+			const toVercel = yield* Session.relink({ sessionId: session.id, sandbox: vercel, directory: onVercel });
 			// Changed after the session left: no drain mounts Daytona again, so its daemon must not publish.
 			yield* shell(daytona.id, onDaytona, "printf 'after the session left\\n' > left.txt");
-			const toVercel = yield* Session.relink({ sessionId: session.id, sandbox: vercel, directory: onVercel });
 			const inVercel = (yield* toVercel.info).spaceId;
 			yield* toVercel.main.run("printf 'on vercel\\n' > where.txt && printf 'from vercel\\n' >> README.md");
 			record["vercel after its run"] = stable(yield* settleIn(inVercel, "README.md"), heads);
@@ -461,14 +472,10 @@ export const relinkScenario = (drivers: ReadonlyArray<Sandbox.Driver>) => (works
 
 			// The sandboxes the session left stay borrowable for their handover; once it closes, `diff`
 			// answers from the cache.
-			const controller = yield* SandboxController.Controller;
-			const released = (id: SandboxInstance.ID) =>
-				Effect.gen(function* () {
-					for (let attempt = 0; attempt < 120 && (yield* controller.held(id)); attempt++)
-						yield* Effect.sleep("500 millis");
-					return !(yield* controller.held(id));
-				});
-			record["handovers closed"] = { daytona: yield* released(daytona.id), vercel: yield* released(vercel.id) };
+			record["handovers closed"] = {
+				daytona: daytonaHandoverClosed && (yield* released(daytona.id)),
+				vercel: yield* released(vercel.id),
+			};
 			const patch = (spaceId: string) =>
 				diff(spaceId, { files: ["where.txt"] }).pipe(
 					Effect.map((output) => ({
