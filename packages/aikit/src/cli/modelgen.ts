@@ -813,6 +813,48 @@ function applyGoogleMetadata(model: Model.Info, source: ModelsDevModel | undefin
 	};
 }
 
+//
+// Kimi (Moonshot, Kimi Code Plan, OpenCode, Fireworks).
+// Kimi K3 and its point releases accept tool-bearing system messages on Chat Completions;
+// Kimi K2.6/K2.7 and kimi-for-coding-highspeed accept mid-conversation system text only.
+const KIMI_K3_FAMILY = /^kimi-k3(?:\.\d+)?(?:-|$)/;
+const MOONSHOT_PROVIDERS = new Set(["moonshotai", "moonshotai-cn"]);
+const MOONSHOT_MID_CONVO_TEXT_MODELS = new Set(["kimi-k2.6", "kimi-k2.7-code", "kimi-k2.7-code-highspeed"]);
+const KIMI_CODE_PLAN_PROVIDERS = new Set(["kimi-code-plan-global", "kimi-code-plan-cn", "kimi-coding"]);
+const OPENCODE_PROVIDERS = new Set(["opencode", "opencode-go"]);
+
+function applyKimiMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
+	const providerId = model.provider.id;
+	const id = model.id;
+	if (MOONSHOT_PROVIDERS.has(providerId)) {
+		if (KIMI_K3_FAMILY.test(id)) {
+			mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true });
+		} else if (MOONSHOT_MID_CONVO_TEXT_MODELS.has(id)) {
+			mergeCompat(model, { supportsMidConvoSystemMessages: true });
+		}
+		return;
+	}
+	if (KIMI_CODE_PLAN_PROVIDERS.has(providerId)) {
+		// K3-style Kimi Code models list effort levels and accept tool-bearing system messages;
+		// kimi-for-coding-highspeed lists no efforts and rejects them with 400.
+		const supportsToolAdditions = id !== "kimi-for-coding-highspeed" && modelsDevEfforts(source) !== undefined;
+		mergeCompat(model, {
+			supportsMidConvoSystemMessages: true,
+			...(supportsToolAdditions ? { supportsMidConvoToolAdditions: true } : {}),
+		});
+		return;
+	}
+	if (OPENCODE_PROVIDERS.has(providerId) && KIMI_K3_FAMILY.test(id)) {
+		mergeCompat(model, { supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true });
+		return;
+	}
+	// Checked live on Fireworks: Kimi K3 follows mid-conversation system text, but Fireworks
+	// rejects omitted system `content` (400) and silently strips `tools` when `content` is set.
+	if (providerId === "fireworks-ai" && id.includes("kimi-k3")) {
+		mergeCompat(model, { supportsMidConvoSystemMessages: true });
+	}
+}
+
 function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefined): void {
 	const isGoogle =
 		model.protocol === Model.KnownProviderEnum.google || model.protocol === Model.KnownProviderEnum.googleVertex;
@@ -825,6 +867,7 @@ function applyModelMetadata(model: Model.Info, source: ModelsDevModel | undefine
 	// By id, for every provider serving these GPT models.
 	if (supportsOpenAiXhigh(model)) mergeThinkingLevelMap(model, { xhigh: "xhigh" });
 	if (isAnthropicMessages(model)) applyAnthropicMetadata(model, source);
+	if (model.protocol === Model.KnownProviderEnum.openaiCompatible) applyKimiMetadata(model, source);
 }
 
 //

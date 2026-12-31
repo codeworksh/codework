@@ -485,6 +485,229 @@ describe("transcript tool changes on the Anthropic wire", () => {
 	});
 });
 
+describe("transcript tool changes on the Kimi Chat Completions wire", () => {
+	type ChatBody = {
+		tools?: Array<{ type: string; function?: { name: string } }>;
+		tool_choice?: unknown;
+		messages: Array<{
+			role: string;
+			content?: string;
+			tools?: Array<{ type: string; function?: { name: string } }>;
+		}>;
+	};
+
+	function chatSSEResponse(chunks: unknown[]): Response {
+		const payload = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
+		return new Response(
+			new ReadableStream({
+				start(controller) {
+					controller.enqueue(new TextEncoder().encode(payload));
+					controller.close();
+				},
+			}),
+			{ status: 200, headers: { "content-type": "text/event-stream" } },
+		);
+	}
+
+	const textChunks = [
+		{
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "kimi-k3",
+			choices: [{ index: 0, delta: { role: "assistant", content: "ok" }, finish_reason: null }],
+		},
+		{
+			id: "chatcmpl-1",
+			object: "chat.completion.chunk",
+			created: 0,
+			model: "kimi-k3",
+			choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+			usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+		},
+	];
+
+	const kimiModel = (id: string, compat?: Model.Info["compat"]) =>
+		makeModel({
+			id,
+			provider: { id: "moonshotai", name: "Moonshot AI", source: "api", env: ["MOONSHOT_API_KEY"] },
+			baseUrl: "https://api.moonshot.ai/v1",
+			npm: "@ai-sdk/openai-compatible",
+			protocol: Model.KnownProviderEnum.openaiCompatible,
+			providerOptionsKey: "openai-compatible",
+			api: { id, url: "https://api.moonshot.ai/v1", method: Model.APIMethodEnum.languageModel },
+			...(compat ? { compat } : {}),
+		});
+
+	const kimiK3 = () =>
+		kimiModel("kimi-k3", { supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true });
+	const kimiK2 = () => kimiModel("kimi-k2.7-code", { supportsMidConvoSystemMessages: true });
+	const kimiHighspeed = () => kimiModel("kimi-for-coding-highspeed", { supportsMidConvoSystemMessages: true });
+	const plainCompat = () => kimiModel("custom-model");
+
+	async function captureChat(
+		model: Model.Info,
+		context: Message.Context,
+		chunks: unknown[] = textChunks,
+	): Promise<{ body: ChatBody; result: Message.AssistantMessage }> {
+		let captured: ChatBody | undefined;
+		const fetchImpl: typeof globalThis.fetch = async (_input, init) => {
+			if (typeof init?.body === "string") captured = JSON.parse(init.body) as ChatBody;
+			return chatSSEResponse(chunks);
+		};
+		const result = await stream.complete(model, context, {
+			apiKey: "test-key",
+			factoryOptions: { fetch: fetchImpl },
+		});
+		expect(result.stopReason, result.errorMessage).not.toBe("error");
+		if (!captured) throw new Error("expected captured chat request body");
+		return { body: captured, result };
+	}
+
+	const additionContext: Message.Context = {
+		systemPrompt: "base prompt",
+		tools: [baseTool],
+		messages: [makeUserMessage("before"), system({ content: "updated guidance", toolsAdded: [lateTool] })],
+	};
+
+	it("anchors Kimi K3 additions in tool-bearing system messages and parses calls to them", async () => {
+		const toolCallChunks = [
+			{
+				id: "chatcmpl-2",
+				object: "chat.completion.chunk",
+				created: 0,
+				model: "kimi-k3",
+				choices: [
+					{
+						index: 0,
+						delta: {
+							role: "assistant",
+							tool_calls: [
+								{
+									index: 0,
+									id: "call_late",
+									type: "function",
+									function: { name: "late_tool", arguments: "{}" },
+								},
+							],
+						},
+						finish_reason: null,
+					},
+				],
+			},
+			{
+				id: "chatcmpl-2",
+				object: "chat.completion.chunk",
+				created: 0,
+				model: "kimi-k3",
+				choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+				usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+			},
+		];
+		const { body, result } = await captureChat(kimiK3(), additionContext, toolCallChunks);
+
+		expect(body.tools?.map((entry) => entry.function?.name)).toEqual(["base_tool"]);
+		expect(body.messages.find((message) => message.tools)?.tools?.map((entry) => entry.function?.name)).toEqual([
+			"late_tool",
+		]);
+		expect(body.messages.filter((message) => message.role === "system").map((message) => message.content)).toEqual([
+			"base prompt",
+			"",
+			"updated guidance",
+		]);
+		expect(result.stopReason).toBe("toolUse");
+		expect(result.parts).toMatchObject([{ type: "toolCall", callID: "call_late", name: "late_tool", arguments: {} }]);
+	});
+
+	it("keeps the Kimi K3 prefix across loads after a removal", async () => {
+		const steps: Message.Message[][] = [
+			[makeUserMessage("first")],
+			[system({ toolsRemoved: [{ name: "drop_tool" }] }), makeUserMessage("after removal")],
+			[system({ toolsAdded: [lateTool] }), makeUserMessage("after first load")],
+			[system({ toolsAdded: [tool("later_tool")] }), makeUserMessage("after second load")],
+		];
+		const messages: Message.Message[] = [];
+		const bodies: ChatBody[] = [];
+		for (const step of steps) {
+			messages.push(...step);
+			const { body } = await captureChat(kimiK3(), {
+				systemPrompt: "base prompt",
+				tools: [baseTool, dropTool],
+				messages: [...messages],
+			});
+			bodies.push(body);
+		}
+
+		const [beforeRemoval, ...afterRemoval] = bodies;
+		expect(beforeRemoval?.tools?.map((entry) => entry.function?.name)).toEqual(["base_tool", "drop_tool"]);
+		for (const body of afterRemoval) {
+			expect(body.tools?.map((entry) => entry.function?.name)).toEqual(["base_tool"]);
+		}
+		for (let index = 1; index < afterRemoval.length; index++) {
+			const previous = afterRemoval[index - 1]?.messages ?? [];
+			expect(afterRemoval[index]?.messages.slice(0, previous.length)).toEqual(previous);
+		}
+		expect(
+			afterRemoval
+				.at(-1)
+				?.messages.filter((message) => message.tools)
+				.map((message) => message.tools?.[0]?.function?.name),
+		).toEqual(["late_tool", "later_tool"]);
+	});
+
+	it("omits top-level tools when every tool is added in place", async () => {
+		const { body } = await captureChat(kimiK3(), {
+			systemPrompt: "base prompt",
+			messages: [makeUserMessage("before"), system({ toolsAdded: [lateTool] })],
+		});
+
+		expect(body.tools).toBeUndefined();
+		expect(body.tool_choice).toBeUndefined();
+		expect(body.messages.find((message) => message.tools)?.tools?.map((entry) => entry.function?.name)).toEqual([
+			"late_tool",
+		]);
+	});
+
+	it("keeps Kimi Coding Highspeed additions in top-level tools", async () => {
+		const { body } = await captureChat(kimiHighspeed(), additionContext);
+
+		expect(body.tools?.map((entry) => entry.function?.name)).toEqual(["base_tool", "late_tool"]);
+		expect(body.messages.some((message) => message.tools !== undefined)).toBe(false);
+	});
+
+	it("keeps Kimi K2 system text inline without dynamic tool messages", async () => {
+		const { body } = await captureChat(kimiK2(), additionContext);
+
+		expect(body.tools?.map((entry) => entry.function?.name)).toEqual(["base_tool", "late_tool"]);
+		expect(body.messages.some((message) => message.tools !== undefined)).toBe(false);
+		expect(body.messages.filter((message) => message.role === "system").map((message) => message.content)).toEqual([
+			"base prompt",
+			"updated guidance",
+		]);
+	});
+
+	it("folds OpenAI-compatible updates into the system prompt without native support", async () => {
+		const { body } = await captureChat(plainCompat(), {
+			systemPrompt: "base prompt",
+			tools: [baseTool],
+			messages: [
+				system({ sections: { rules: "<rules>\nold rules\n</rules>", docs: "<docs>\nread docs\n</docs>" } }),
+				makeUserMessage("before"),
+				system({
+					content: "updated guidance",
+					sections: { rules: "<rules>\nnew rules\n</rules>", docs: null },
+					toolsRemoved: [{ name: "base_tool" }],
+					toolsAdded: [lateTool],
+				}),
+			],
+		});
+
+		expect(body.tools?.map((entry) => entry.function?.name)).toEqual(["late_tool"]);
+		expect(body.messages.map((message) => message.role)).toEqual(["system", "user"]);
+		expect(body.messages[0]?.content).toBe("base prompt\n\nupdated guidance\n\n<rules>\nnew rules\n</rules>");
+	});
+});
+
 describe("Transcript.diffSections prototype-key safety", () => {
 	it("records adding, updating, and removing own __proto__ and toString section keys without prototype mutation", () => {
 		const withProto = Object.fromEntries([

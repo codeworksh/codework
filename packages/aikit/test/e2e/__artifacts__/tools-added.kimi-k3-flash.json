@@ -1,0 +1,9 @@
+{
+	"topLevelTools": [
+		"base_tool"
+	],
+	"inPlaceTools": [
+		"late_tool"
+	],
+	"called": "late_tool"
+}
