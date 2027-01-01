@@ -200,6 +200,8 @@ const noticeOf = (kind: string, message: string): Notice => {
 			};
 		case "no-model-error":
 			return { title: "No Model", description: "Configure a provider, or set a model in settings.", tone: "error" };
+		case "turn_limit":
+			return { title: "Turn Limit Reached", description: cleanAlertMessage(message), tone: "error" };
 		default:
 			return { title: "Something Went Wrong", description: cleanAlertMessage(message), tone: "error" };
 	}

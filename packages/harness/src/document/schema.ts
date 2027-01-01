@@ -1,5 +1,6 @@
 import type { Model } from "@codeworksh/aikit";
 import { ThinkingLevel } from "@codeworksh/schema/model";
+import { MaxTurns } from "@codeworksh/schema/thread";
 import { Schema } from "effect";
 import { AbsolutePath, optional } from "../schema.ts";
 
@@ -28,7 +29,7 @@ export interface Definition {
 	readonly fork?: Fork;
 }
 
-export { ThinkingLevel };
+export { MaxTurns, ThinkingLevel };
 
 // The schema package cannot import aikit, so its thinking levels are held to aikit's here.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -56,6 +57,8 @@ export const Agent = Schema.Struct({
 	placement: optional(Placement),
 	/** The prompt foundation for this thread, in place of the one prompt plugins render. */
 	foundation: optional(Schema.NonEmptyString),
+	/** Maximum tool-calling turns per run; `-1` disables an inherited settings limit. */
+	maxTurns: optional(MaxTurns),
 });
 export type Agent = typeof Agent.Type;
 
@@ -66,6 +69,7 @@ export const AgentChange = Schema.Struct({
 	modelTools: optional(Schema.NullOr(ModelTools)),
 	placement: optional(Schema.NullOr(Placement)),
 	foundation: optional(Schema.NullOr(Schema.NonEmptyString)),
+	maxTurns: optional(Schema.NullOr(MaxTurns)),
 });
 export type AgentChange = typeof AgentChange.Type;
 

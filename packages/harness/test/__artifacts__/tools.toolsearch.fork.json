@@ -89,13 +89,13 @@
 		"entries": [
 			{
 				"id": "E1",
-				"seq": 31,
+				"seq": 33,
 				"type": "user",
 				"state": "committed"
 			},
 			{
 				"id": "E2",
-				"seq": 32,
+				"seq": 34,
 				"type": "system",
 				"state": "committed",
 				"data": {
@@ -135,13 +135,13 @@
 			},
 			{
 				"id": "E3",
-				"seq": 33,
+				"seq": 35,
 				"type": "assistant",
 				"state": "committed"
 			},
 			{
 				"id": "E4",
-				"seq": 37,
+				"seq": 40,
 				"type": "assistant",
 				"state": "committed"
 			}

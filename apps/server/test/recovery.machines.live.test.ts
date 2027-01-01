@@ -475,4 +475,93 @@ describeMachines("durable runs across real machine failures", () => {
 		expect(steerPromoted).toBeGreaterThan(thirdStart);
 		await snapshot("progress-steer", { log, steps });
 	}, 600_000);
+
+	it("7. SIGKILL mid sequential tool batch resumes pending calls, and maxTurns survives SIGKILL to end as turn_limit", async () => {
+		await fresh({ maxTurns: 2 });
+		const ids = await create();
+		const marker1 = `${work}/batch-first`;
+		const marker2 = `${work}/batch-second`;
+
+		// Part A: 2-tool sequential batch killed while tool 1 runs -> tool 1 aborted (never re-run), tool 2 runs on resume!
+		await prompt(ids, `bash-pair echo ran >> ${marker1} && sleep 30 ||| echo second_ran > ${marker2}`);
+		await waitFor(
+			async () => ((await cw.sh(`[ -f ${marker1} ] && echo yes || echo no`)).trim() === "yes" ? true : undefined),
+			"first bash tool marker on VM",
+			60_000,
+		);
+		expect((await cw.sh(`[ -f ${marker2} ] && echo yes || echo no`)).trim()).toBe("no");
+		await cw.stop("KILL");
+
+		await cw.start();
+		await logged(ids, "session.execution.succeeded");
+		await idle(ids);
+
+		expect((await cw.sh(`wc -l < ${marker1}`)).trim()).toBe("1");
+		expect((await cw.sh(`cat ${marker2}`)).trim()).toBe("second_ran");
+		const batchParts = await cw.sql(
+			`SELECT status, replay FROM part WHERE thread_id = '${ids.threadId}' AND type = 'toolCall' ORDER BY part_index`,
+		);
+		expect(batchParts).toEqual([
+			{ status: "aborted", replay: "unsafe" },
+			{ status: "completed", replay: "unsafe" },
+		]);
+
+		// Part B: maxTurns=2 survives a SIGKILL between tool-calling turns and ends with turn_limit (turns reset to 0).
+		const loopMarker = `${work}/loop-count`;
+		const ids2 = await create();
+		await prompt(
+			ids2,
+			'bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ "$count" -eq 0 ] || sleep 30',
+		);
+		await waitFor(
+			async () => {
+				const n = Number((await cw.sh(`wc -l < ${loopMarker} 2>/dev/null || echo 0`)).trim());
+				return n >= 2 ? n : undefined;
+			},
+			"second bash-loop tool start on VM",
+			60_000,
+		);
+		await prompt(ids2, "parked by turn limit", { delivery: "followUp" });
+		await cw.stop("KILL");
+
+		await cw.start();
+		await logged(ids2, "session.run.failed");
+		await idle(ids2);
+
+		const [thread2] = await cw.sql(
+			`SELECT turns, restarts, run_outcome, run_error FROM thread WHERE id = '${ids2.threadId}'`,
+		);
+		expect(thread2?.["turns"]).toBe(0);
+		expect(thread2?.["restarts"]).toBe(0);
+		expect(thread2?.["run_outcome"]).toBe("failed");
+		expect(JSON.parse(String(thread2?.["run_error"]))).toMatchObject({ _tag: "runFailed", reason: "turn_limit" });
+		const row2 = await rows(ids2);
+		expect(row2.prompts.find((one) => one.text === "parked by turn limit")).toMatchObject({ runnable: false });
+		// Total tool-calling turns committed must be exactly 2 (never 3!).
+		expect(count(await events(ids2), "session.turn.ended")).toBe(2);
+
+		await snapshot("tool-batch-and-turn-limit", {
+			batchParts,
+			batchLog: (await events(ids))
+				.filter((e) =>
+					[
+						"session.execution.started",
+						"session.execution.interrupted",
+						"session.execution.succeeded",
+						"session.tool.started",
+						"session.tool.settled",
+						"session.turn.ended",
+					].includes(e.type),
+				)
+				.map((e) =>
+					e.type === "session.tool.settled"
+						? `${e.type} ${(e.data["part"] as Row)["status"] as string}`
+						: e.type === "session.turn.ended" && e.data["recovered"] === true
+							? `${e.type} recovered=true`
+							: describeEvent(e),
+				),
+			turnLimitLog: await lifecycle(ids2),
+			turnLimitRow: row2,
+		});
+	}, 600_000);
 });

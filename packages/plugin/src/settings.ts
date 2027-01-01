@@ -5,10 +5,11 @@ import * as IpNetwork from "effect/net/IpNetwork";
 import type { ServerConfig } from "./plugin/mcp.ts";
 import { NonNegativeInt } from "@codeworksh/schema/common";
 import { ThinkingLevel } from "@codeworksh/schema/model";
+import { MaxTurns } from "@codeworksh/schema/thread";
 import { WorktreeBaseRef, WorktreeDefaultMode } from "@codeworksh/schema/worktree";
 import { isAikitModelInfo, validateAikitModelInfo } from "./schema.ts";
 
-export { ThinkingLevel, WorktreeBaseRef, WorktreeDefaultMode };
+export { MaxTurns, ThinkingLevel, WorktreeBaseRef, WorktreeDefaultMode };
 export const ToolExecution = Schema.Literals(["sequential", "parallel"]);
 export type ToolExecution = typeof ToolExecution.Type;
 const Budgets = Schema.Record(
@@ -219,6 +220,7 @@ export const Patch = Schema.Struct({
 	models: Schema.optional(Schema.Array(ModelEntry)),
 	retry: Schema.optional(Retry),
 	restartLimit: Schema.optional(RestartLimit),
+	maxTurns: Schema.optional(MaxTurns),
 	server: Schema.optional(Server),
 	worktree: Schema.optional(Worktree),
 });
@@ -305,6 +307,8 @@ export interface Info {
 	readonly retry: RetryPolicy;
 	/** Consecutive host crashes without durable progress before ending as `crashloop`; `-1` disables. */
 	readonly restartLimit: RestartLimit;
+	/** Maximum tool-calling turns per run; `-1` disables an inherited limit. Absent = unlimited. */
+	readonly maxTurns?: MaxTurns;
 	readonly mcp: McpSettings;
 	/** From the user settings file alone. */
 	readonly server: {

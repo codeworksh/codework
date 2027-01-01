@@ -34,6 +34,9 @@
 			]
 		},
 		{
+			"type": "session.tool.started"
+		},
+		{
 			"type": "session.execution.interrupted",
 			"reason": "crash"
 		},
@@ -64,6 +67,9 @@
 					"status": "pending"
 				}
 			]
+		},
+		{
+			"type": "session.tool.started"
 		},
 		{
 			"type": "session.execution.interrupted",
@@ -175,16 +181,16 @@
 	],
 	"run": {
 		"state": "idle",
-		"stateAt": "18 session.run.failed",
-		"startedAt": "15 session.execution.started",
-		"endedAt": "18 session.run.failed",
+		"stateAt": "20 session.run.failed",
+		"startedAt": "17 session.execution.started",
+		"endedAt": "20 session.run.failed",
 		"outcome": "failed",
 		"error": {
 			"_tag": "runFailed",
 			"reason": "crashloop",
 			"message": "The run was interrupted 2 times in a row; it is not resumed again"
 		},
-		"head": 18
+		"head": 20
 	},
 	"requests": [
 		[

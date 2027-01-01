@@ -47,7 +47,12 @@ type Execution<E, Reason> = {
 
 export const make = <Key, E, Reason = never>(options: {
 	/** Actual work serialized by the coordinator. `live` turns false as soon as a stop claims the execution. */
-	readonly drain: (key: Key, force: boolean, live: () => boolean) => Effect.Effect<void, E>;
+	readonly drain: (
+		key: Key,
+		force: boolean,
+		live: () => boolean,
+		interruptReason: () => Reason | undefined,
+	) => Effect.Effect<void, E>;
 	/** Runs after the final drain exits and before joiners are released. */
 	readonly settled?: (key: Key, exit: Exit.Exit<void, E>, reason?: Reason, recorded?: boolean) => Effect.Effect<void>;
 }): Effect.Effect<Coordinator<Key, E, Reason>, never, Scope.Scope> =>
@@ -73,7 +78,14 @@ export const make = <Key, E, Reason = never>(options: {
 
 		const loop = (key: Key, execution: Execution<E, Reason>, force: boolean): Effect.Effect<void, E> =>
 			Effect.suspend(() =>
-				execution.stopping ? Effect.never : options.drain(key, force, () => !execution.stopping),
+				execution.stopping
+					? Effect.never
+					: options.drain(
+							key,
+							force,
+							() => !execution.stopping,
+							() => execution.interruptionReason,
+						),
 			).pipe(
 				Effect.andThen(
 					Effect.suspend(() => {

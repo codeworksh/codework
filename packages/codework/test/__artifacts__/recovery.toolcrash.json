@@ -34,36 +34,7 @@
 			]
 		},
 		{
-			"type": "session.execution.interrupted",
-			"reason": "crash"
-		},
-		{
-			"type": "session.execution.started",
-			"resumed": true
-		},
-		{
-			"type": "session.tool.settled",
-			"part": {
-				"tool": "bash",
-				"status": "aborted",
-				"result": "Tool Execution Interrupted"
-			}
-		},
-		{
-			"type": "session.turn.ended"
-		},
-		{
-			"type": "session.llm.started"
-		},
-		{
-			"type": "session.llm.ended",
-			"reason": "toolUse",
-			"parts": [
-				{
-					"tool": "bash",
-					"status": "pending"
-				}
-			]
+			"type": "session.tool.started"
 		},
 		{
 			"type": "session.execution.interrupted",
@@ -98,36 +69,7 @@
 			]
 		},
 		{
-			"type": "session.execution.interrupted",
-			"reason": "crash"
-		},
-		{
-			"type": "session.execution.started",
-			"resumed": true
-		},
-		{
-			"type": "session.tool.settled",
-			"part": {
-				"tool": "bash",
-				"status": "aborted",
-				"result": "Tool Execution Interrupted"
-			}
-		},
-		{
-			"type": "session.turn.ended"
-		},
-		{
-			"type": "session.llm.started"
-		},
-		{
-			"type": "session.llm.ended",
-			"reason": "toolUse",
-			"parts": [
-				{
-					"tool": "bash",
-					"status": "pending"
-				}
-			]
+			"type": "session.tool.started"
 		},
 		{
 			"type": "session.execution.interrupted",
@@ -160,6 +102,79 @@
 					"status": "pending"
 				}
 			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "aborted",
+				"result": "Tool Execution Interrupted"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "aborted",
+				"result": "Tool Execution Interrupted"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
 		},
 		{
 			"type": "session.execution.interrupted",

@@ -55,6 +55,8 @@ export interface RuntimeInput {
 	readonly thinkingLevel?: Model.ThinkingLevel;
 	/** The thread's own prompt foundation, in place of the rendered one; `null` goes back to it. */
 	readonly foundation?: string | null;
+	/** Maximum tool-calling turns per run (`-1` disables an inherited limit; `null` goes back to settings). */
+	readonly maxTurns?: DocumentSchema.MaxTurns | null;
 	readonly tools?: ToolsConfig;
 	readonly systemPrompt?: SystemPromptConfig;
 }
@@ -165,6 +167,8 @@ export interface ThreadSummary {
 	readonly thinkingLevel?: Model.ThinkingLevel;
 	/** The prompt foundation chosen for this thread; absent when prompt plugins render it. */
 	readonly foundation?: string;
+	/** Maximum tool-calling turns per run chosen for this thread over settings; absent when settings decide. */
+	readonly maxTurns?: DocumentSchema.MaxTurns;
 	/** Where it runs instead of the session's space and directory. */
 	readonly placement?: DocumentSchema.Placement;
 	/** Billed usage of its own entries; what it inherits through a fork point counts for its source. */
@@ -274,6 +278,7 @@ const chosen = (input: RuntimeInput): DocumentSchema.AgentChange => ({
 	...(input.model === undefined ? {} : { model: { provider: input.model.provider, id: input.model.id } }),
 	...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
 	...(input.foundation === undefined ? {} : { foundation: input.foundation }),
+	...(input.maxTurns === undefined ? {} : { maxTurns: input.maxTurns }),
 });
 
 /** Records a choice as one `agent` revision; nothing when the input names none. */
@@ -391,6 +396,7 @@ export const threadSummary = Effect.fn("Session.threadSummary")(function* (id: T
 		...(agent.model === undefined ? {} : { model: agent.model }),
 		...(agent.thinkingLevel === undefined ? {} : { thinkingLevel: agent.thinkingLevel }),
 		...(agent.foundation === undefined ? {} : { foundation: agent.foundation }),
+		...(agent.maxTurns === undefined ? {} : { maxTurns: agent.maxTurns }),
 		...(agent.placement === undefined ? {} : { placement: agent.placement }),
 		usage: {
 			cost: row.cost,

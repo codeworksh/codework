@@ -141,4 +141,87 @@ describe.each(LIVE)("turn snapshots against live $name", (live) => {
 				).toMatchFileSnapshot(`./__artifacts__/runner.turns.live.${live.name}.json`);
 			}),
 	);
+
+	it.skipIf(!available(live))(
+		"stops at maxTurns with turn_limit and completes with a fresh budget on the next prompt",
+		{ timeout: 300_000 },
+		() =>
+			withSettings(async ({ root, custom }) => {
+				await writeFile(
+					join(custom, "settings.jsonc"),
+					JSON.stringify({
+						model: { provider: live.provider, id: live.id },
+						maxTurns: 1,
+					}),
+				);
+				const first = Tool.register(
+					Tool.make({
+						name: "first",
+						description: "Returns the first token and instructs calling second. Takes no arguments.",
+						parameters: Schema.Struct({}),
+						success: Schema.String,
+						encodeContent: (value) => [{ type: "text", text: value }],
+						handler: () => Effect.succeed(`${FIRST}. Now call the tool named second.`),
+					}),
+				);
+				const second = Tool.register(
+					Tool.make({
+						name: "second",
+						description: "Returns the second token. Takes no arguments.",
+						parameters: Schema.Struct({}),
+						success: Schema.String,
+						encodeContent: (value) => [{ type: "text", text: value }],
+						handler: () => Effect.succeed(SECOND),
+					}),
+				);
+				const relay = define({
+					id: "acme.tool.maxturns",
+					kind: "tool",
+					setup(ctx) {
+						ctx.plugin.tools.add(first);
+						ctx.plugin.tools.add(second);
+					},
+				});
+
+				const result = await Effect.gen(function* () {
+					const handle = yield* Session.create({ directory: root });
+					yield* handle.main.run(
+						"Call the first tool, then call the second tool, then reply with both tokens separated by a space.",
+					);
+					const afterFirst = yield* handle.main.info;
+					yield* handle.main.configure({ maxTurns: 2 });
+					yield* handle.main.run("Continue and finish calling the second tool, then reply with both tokens.");
+					const afterSecond = yield* handle.main.info;
+					const messages = yield* Effect.forEach(yield* handle.main.history(), ContextCodec.decodeMessage);
+					const last = messages.findLast((message) =>
+						ContextCodec.parts(message).some((part) => part.type === "text"),
+					);
+					return {
+						firstError: afterFirst.lastRun?.error,
+						secondOutcome: afterSecond.lastRun?.outcome,
+						reply: (last === undefined ? [] : ContextCodec.parts(last))
+							.flatMap((part) => (part.type === "text" ? [part.text] : []))
+							.join(""),
+					};
+				}).pipe(
+					Effect.provide(
+						Harness.layer({
+							home: join(root, "home"),
+							hostCwd: root,
+							database: ":memory:",
+							userConfigDir: custom,
+							plugins: [relay],
+						}),
+					),
+					Effect.scoped,
+					Effect.timeout("240 seconds"),
+					Effect.runPromise,
+				);
+
+				expect(result.firstError).toMatchObject({ _tag: "runFailed", reason: "turn_limit" });
+				expect(result.secondOutcome).toBe("succeeded");
+				expect(result.reply).toContain(FIRST);
+				expect(result.reply).toContain(SECOND);
+			}),
+	);
 });

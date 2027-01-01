@@ -1,0 +1,14 @@
+{
+	"localLimited": {
+		"status": 1,
+		"error": "error[run.turn_limit]: The run reached the turn limit of 1 tool-calling turn; the run is ended"
+	},
+	"localUnlimited": {
+		"status": 0,
+		"stdout": "Finished after 2 tool turns."
+	},
+	"remoteLimited": {
+		"status": 1,
+		"error": "error[run.turn_limit]: The run reached the turn limit of 1 tool-calling turn; the run is ended"
+	}
+}

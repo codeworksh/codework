@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Model } from "effect/schema";
+import { ToolReplay } from "@codeworksh/plugin/tool";
 import { EventSchema } from "../event/schema.ts";
 import { ProjectSchema } from "../project/schema.ts";
 import { SandboxInstance } from "../sandbox/instance.ts";
@@ -43,9 +44,8 @@ export type EntryState = (typeof entryStates)[number];
 export const partTypes = ["text", "image", "thinking", "toolCall", "skill"] as const;
 export type PartType = (typeof partTypes)[number];
 
-// aikit ToolStatusEnum, verbatim. "running" is never persisted in v0 (live-UI only)
-// but stays in the vocabulary so persisting live progress later needs no
-// migration; read-side code treats it like "pending" (unsettled).
+// aikit ToolStatusEnum, verbatim. "running" is persisted on `ToolStarted` so crash recovery
+// distinguishes started calls from never-started (`pending`) calls.
 export const toolStatuses = ["pending", "running", "completed", "error", "skipped", "aborted"] as const;
 export type ToolStatus = (typeof toolStatuses)[number];
 
@@ -150,6 +150,8 @@ export class ThreadRow extends Model.Class<ThreadRow>("ThreadRow")({
 	runOutcome: Model.GeneratedByDb(Schema.OptionFromNullOr(ThreadSchema.RunOutcome)),
 	runError: Model.GeneratedByDb(Schema.OptionFromNullOr(Schema.fromJsonString(ThreadSchema.RunError))),
 	restarts: Model.GeneratedByDb(Schema.Int),
+	// Tool-calling turns committed in the current run; preserved across crash/shutdown, reset on final run end.
+	turns: Model.GeneratedByDb(NonNegativeInt),
 	// The seq of the last run end that parks the queue (`run.failed`, `execution.failed`, a user stop),
 	// cleared to 0 when an unstopped run succeeds; written only by the session projector. A pending
 	// prompt whose `tail` is past it is runnable.
@@ -212,8 +214,8 @@ export class EntryRow extends Model.Class<EntryRow>("EntryRow")({
 }) {}
 
 // One aikit message part. `data` is the verbatim aikit part JSON and is authoritative;
-// `status`/`callId`/`toolName` are promoted copies for indexed queries. The only mutation is
-// toolCall settlement (data + status), bounded by the turn's commit.
+// `status`/`callId`/`toolName` are promoted copies for indexed queries. Tool parts move
+// pending -> running -> terminal (data + status, plus replay policy on start), bounded by commit.
 export class EntryPartRow extends Model.Class<EntryPartRow>("EntryPartRow")({
 	id: Schema.String,
 	entryId: Schema.String,
@@ -224,6 +226,7 @@ export class EntryPartRow extends Model.Class<EntryPartRow>("EntryPartRow")({
 	status: Model.FieldOption(Schema.Literals(toolStatuses)),
 	callId: Model.FieldOption(Schema.String),
 	toolName: Model.FieldOption(Schema.String),
+	replay: Model.FieldOption(ToolReplay),
 	data: Schema.String,
 	...Timestamps,
 }) {}

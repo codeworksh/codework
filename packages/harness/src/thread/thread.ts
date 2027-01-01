@@ -1,5 +1,6 @@
 import { Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema, type Statement } from "effect/sql";
+import type { ToolReplay } from "@codeworksh/plugin/tool";
 import { uuidv7 } from "uuidv7";
 import {
 	EntryPartRow,
@@ -80,6 +81,13 @@ export interface AppendEntry {
 	 * not store event metadata, so if it is to survive at all it survives here.
 	 */
 	readonly metadata?: Readonly<Record<string, string>>;
+}
+
+export interface StartToolCall {
+	readonly entryId: string; // owning assistant entry
+	readonly threadId: ThreadSchema.ID;
+	readonly callId: string;
+	readonly replay: ToolReplay;
 }
 
 export interface SettleToolCall {
@@ -216,6 +224,8 @@ export interface Interface {
 	readonly replaceAssistant: (input: ReplaceAssistant) => Effect.Effect<void>;
 	/** Projector-only: apply a streaming checkpoint to a draft assistant's parts. */
 	readonly progress: (input: ProgressAssistant) => Effect.Effect<void>;
+	/** Projector-only: mark one pending/running tool part as running with its replay policy. */
+	readonly startToolCall: (input: StartToolCall) => Effect.Effect<void>;
 	/** Projector-only: settle one pending/running tool part on a draft assistant. */
 	readonly settleToolCall: (input: SettleToolCall) => Effect.Effect<void>;
 	/** Projector-only: commit a draft after every tool part is terminal. */
@@ -551,6 +561,7 @@ export const layer = Layer.effect(
 				status: Option.fromUndefinedOr(part.status),
 				callId: Option.fromUndefinedOr(part.callId),
 				toolName: Option.fromUndefinedOr(part.toolName),
+				replay: Option.none(),
 				data: part.data,
 			});
 			yield* insertPart(partRow);
@@ -784,6 +795,48 @@ export const layer = Layer.effect(
 			);
 		}, Effect.orDie);
 
+		const startToolCall = Effect.fn("Thread.startToolCall")(
+			function* (input: StartToolCall) {
+				const asked = yield* sql`
+					SELECT 1 FROM thread
+					WHERE id = ${input.threadId} AND run_state <> 'idle' AND ${stoppedOf}
+				`;
+				if (asked.length > 0) return yield* Effect.die(new RunStoppingError({ threadId: input.threadId }));
+				const rows = yield* sql<{ readonly data: string }>`
+					SELECT data FROM part
+					WHERE entry_id = ${input.entryId}
+						AND thread_id = ${input.threadId}
+						AND call_id = ${input.callId}
+						AND type = 'toolCall'
+						AND status IN ('pending', 'running')
+						AND EXISTS (SELECT 1 FROM entry WHERE id = ${input.entryId} AND state = 'draft')
+				`;
+				if (rows.length !== 1) {
+					return yield* Effect.die(`startToolCall requires one unsettled call ${input.entryId}/${input.callId}`);
+				}
+				const parsed = yield* decodeJsonObject(rows[0]!.data);
+				const { partial: _partial, ...rest } = parsed;
+				const next = yield* encodeJsonObject({ ...rest, status: "running" });
+				const now = yield* epochNow;
+				yield* sql`
+					UPDATE part
+					SET data = ${next}, status = 'running', replay = ${input.replay}, updated_at = ${now}
+					WHERE entry_id = ${input.entryId}
+						AND call_id = ${input.callId}
+						AND type = 'toolCall'
+						AND status IN ('pending', 'running')
+						AND EXISTS (SELECT 1 FROM entry WHERE id = ${input.entryId} AND state = 'draft')
+				`;
+				yield* sql`UPDATE entry SET updated_at = ${now}, rev = ${yield* store.rev} WHERE id = ${input.entryId}`;
+				yield* sql`
+					UPDATE thread SET run_state = 'running', run_state_at = ${now}, rev = ${yield* store.rev}
+					WHERE id = ${input.threadId} AND run_state = 'starting'
+				`;
+			},
+			store.write,
+			Effect.orDie,
+		);
+
 		const settleToolCall = Effect.fn("Thread.settleToolCall")(
 			function* (input: SettleToolCall) {
 				const data = yield* decodeJsonObject(input.data).pipe(Effect.orDie);
@@ -826,6 +879,14 @@ export const layer = Layer.effect(
 				RETURNING id
 			`;
 				if (rows.length !== 1) return yield* Effect.die(`commit requires a fully-settled draft ${input.id}`);
+				const hasTools = yield* sql`
+					SELECT 1 FROM part WHERE entry_id = ${input.id} AND type = 'toolCall' LIMIT 1
+				`;
+				if (hasTools.length > 0) {
+					yield* sql`
+						UPDATE thread SET turns = turns + 1, rev = ${yield* store.rev} WHERE id = ${input.threadId}
+					`;
+				}
 				yield* usage.record(input.id);
 			},
 			store.write,
@@ -1059,6 +1120,7 @@ export const layer = Layer.effect(
 						head = MAX(head, ${change.seq}),
 						run_error = CASE WHEN ${cutOffIdle} THEN ${stop} ELSE run_error END,
 						restarts = CASE WHEN ${cutOffIdle} THEN 0 ELSE restarts END,
+						turns = CASE WHEN ${cutOffIdle} THEN 0 ELSE turns END,
 						attempt = CASE WHEN ${cutOffIdle} THEN NULL ELSE attempt END,
 						rev = ${rev}
 					WHERE id = ${threadId}
@@ -1085,11 +1147,12 @@ export const layer = Layer.effect(
 					...(change.resumed === true ? [sql`run_state = 'idle'`, interruptedOf(["crash", "shutdown"])] : []),
 					...(change.expectedStopSeq === undefined ? [] : [sql`stop_seq <= ${change.expectedStopSeq}`]),
 				];
+				const turns = change.resumed === true ? sql`turns` : sql`0`;
 				const rows = yield* sql`
 					UPDATE thread SET
 						run_state_at = ${stateAt}, run_state = ${state}, run_started_at = ${time},
 						run_started_seq = ${change.seq},
-						run_ended_at = NULL, run_outcome = NULL, run_error = NULL, rev = ${rev}
+						run_ended_at = NULL, run_outcome = NULL, run_error = NULL, turns = ${turns}, rev = ${rev}
 					WHERE ${sql.and(where)}
 					RETURNING id
 				`;
@@ -1137,6 +1200,7 @@ export const layer = Layer.effect(
 					: interrupted === "shutdown"
 						? sql`restarts`
 						: sql`0`;
+			const turns = cutOff ? sql`turns` : sql`0`;
 			const attempt = cutOff ? sql`attempt` : sql`NULL`;
 			// A succeeded run clears the park watermark so any remaining older follow-ups drain in the next run,
 			// unless a user stop (`ExecutionStopping`) landed during this run (`stoppedOf`).
@@ -1146,7 +1210,7 @@ export const layer = Layer.effect(
 				UPDATE thread SET
 					run_state_at = ${stateAt}, run_state = ${state}, run_ended_at = ${time},
 					run_outcome = ${change.outcome}, run_error = ${error}, head = ${head}, stop_seq = ${stopSeq},
-					restarts = ${restarts}, attempt = ${attempt}, rev = ${rev}
+					restarts = ${restarts}, turns = ${turns}, attempt = ${attempt}, rev = ${rev}
 				WHERE id = ${threadId}
 				RETURNING id
 			`,
@@ -1192,6 +1256,7 @@ export const layer = Layer.effect(
 			append,
 			replaceAssistant,
 			progress,
+			startToolCall,
 			settleToolCall,
 			commit,
 			abort,

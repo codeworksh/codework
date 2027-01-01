@@ -48,6 +48,13 @@ export const declared = (def: { readonly exposure?: ToolExposure }): boolean =>
 	def.exposure === undefined || def.exposure === "direct" || def.exposure === "model";
 
 /**
+ * Whether an interrupted call may be re-executed after a host crash or shutdown.
+ * `unsafe` (default) aborts an in-flight call on recovery; `safe` re-runs it if idempotent.
+ */
+export const ToolReplay = Schema.Literals(["safe", "unsafe"]);
+export type ToolReplay = typeof ToolReplay.Type;
+
+/**
  * A pure tool definition. Parametrised over the *schema* instances so the
  * decoded parameter/success/failure types can be recovered via `["Type"]`.
  */
@@ -70,6 +77,8 @@ export interface ToolDef<
 	readonly promptGuidelines?: ReadonlyArray<string>;
 	/** Where the tool is reachable. Omit → `direct`. */
 	readonly exposure?: ToolExposure;
+	/** Whether an interrupted call may be replayed after a host crash or shutdown. Omit → `unsafe`. */
+	readonly replay?: ToolReplay;
 	/**
 	 * Repair argument shapes models commonly send before they are validated against
 	 * `parameters`. Return a copy; a throw makes the arguments invalid.
@@ -133,6 +142,7 @@ interface DefineInput<
 	readonly promptSnippet?: string;
 	readonly promptGuidelines?: ReadonlyArray<string>;
 	readonly exposure?: ToolExposure;
+	readonly replay?: ToolReplay;
 	readonly prepareArguments?: (args: unknown) => unknown;
 	readonly parameters: Params;
 	readonly constrainedSampling?: Message.Tool["constrainedSampling"];

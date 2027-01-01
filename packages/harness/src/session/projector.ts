@@ -319,6 +319,15 @@ export const layer = Layer.effectDiscard(
 			}),
 		);
 
+		yield* events.project(EventList.ToolStarted, (event) =>
+			threads.startToolCall({
+				entryId: event.data.messageId,
+				threadId: event.data.threadId,
+				callId: event.data.callID,
+				replay: event.data.replay ?? "unsafe",
+			}),
+		);
+
 		yield* events.project(EventList.ToolSettled, (event) =>
 			Effect.gen(function* () {
 				const { part, threadId } = event.data;

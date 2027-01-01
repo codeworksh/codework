@@ -39,7 +39,7 @@ import * as Thread from "../thread/thread.ts";
 import * as Global from "../global.ts";
 import { merge } from "../settings/merge.ts";
 import { compose, resolveOptions } from "../settings/resolve.ts";
-import type { Block, Info, RetryPolicy } from "../settings/schema.ts";
+import type { Block, Info, MaxTurns, RetryPolicy } from "../settings/schema.ts";
 import * as Settings from "../settings/settings.ts";
 import type { Rendered } from "../plugin/prompt/render.ts";
 import type { Resolved } from "../tool/registry.ts";
@@ -87,6 +87,7 @@ export interface Options extends RequestOptions {
 	readonly model?: string;
 	readonly thinkingLevel?: Model.ThinkingLevel;
 	readonly toolExecution?: ToolExecutionMode;
+	readonly maxTurns?: MaxTurns;
 }
 
 /**
@@ -135,6 +136,8 @@ export interface Snapshot {
 	readonly toolExecution: ToolExecutionMode;
 	/** Agent-level retry of a transiently failed provider request. */
 	readonly retry: RetryPolicy;
+	/** Maximum tool-calling turns per run; absent = unlimited. */
+	readonly maxTurns?: number;
 }
 
 export interface Configuration {
@@ -378,6 +381,7 @@ export const layer = (
 				const sessionOptions = {
 					...(chosen.model === undefined ? {} : { provider: chosen.model.provider, model: chosen.model.id }),
 					...(chosen.thinkingLevel === undefined ? {} : { thinkingLevel: chosen.thinkingLevel }),
+					...(chosen.maxTurns === undefined ? {} : { maxTurns: chosen.maxTurns }),
 					...Option.getOrElse(yield* runtime.get(sessionId), () => ({})),
 				};
 				// Not wrapped: a file the user can fix is more useful to a client as a settings
@@ -453,9 +457,12 @@ export const layer = (
 						model: _model,
 						thinkingLevel: _thinkingLevel,
 						toolExecution: _toolExecution,
+						maxTurns: _maxTurns,
 						...rest
 					} = configured.runtime;
 					const { provider, model, resolvedModel, thinkingLevel, toolExecution } = configured;
+					const maxTurns =
+						configured.maxTurns === undefined || configured.maxTurns === -1 ? undefined : configured.maxTurns;
 					const request = merge(resolveOptions(configured.block), rest);
 					const sandbox = yield* SandboxIO.Current;
 					const location = yield* Location.Service;
@@ -592,6 +599,7 @@ export const layer = (
 						settings: configured.block,
 						toolExecution,
 						retry: loadedSettings.retry,
+						...(maxTurns === undefined ? {} : { maxTurns }),
 					} satisfies Snapshot;
 				}),
 			});

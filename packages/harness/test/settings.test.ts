@@ -233,4 +233,29 @@ describe("host settings loader", () => {
 				}).pipe(Effect.provide(layer)),
 			);
 		}));
+
+	it("accepts positive integer maxTurns and -1 to disable inherited limit, rejecting 0 or floats", () =>
+		withSettings(async ({ root, local, global }) => {
+			const layer = Settings.layer().pipe(
+				Layer.provide(Layer.succeed(Global.Service, Global.make({ home: global }))),
+			);
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const settings = yield* Settings.Service;
+					expect((yield* settings.load(root)).maxTurns).toBeUndefined();
+					yield* Effect.promise(() => writeFile(join(global, "settings.jsonc"), JSON.stringify({ maxTurns: 5 })));
+					expect((yield* settings.load(root)).maxTurns).toBe(5);
+					yield* Effect.promise(() => writeFile(join(local, "settings.jsonc"), JSON.stringify({ maxTurns: -1 })));
+					expect((yield* settings.load(root)).maxTurns).toBe(-1);
+					for (const bad of [0, -2, 1.5, "5"]) {
+						yield* Effect.promise(() =>
+							writeFile(join(local, "settings.jsonc"), JSON.stringify({ maxTurns: bad })),
+						);
+						const error = yield* settings.load(root).pipe(Effect.flip);
+						expect(error).toMatchObject({ reason: "decode" });
+						expect(error.detail).toContain("maxTurns");
+					}
+				}).pipe(Effect.provide(layer)),
+			);
+		}));
 });

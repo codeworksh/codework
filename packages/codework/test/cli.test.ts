@@ -730,6 +730,73 @@ describe("codework CLI", () => {
 		).toMatchFileSnapshot("./__artifacts__/cli.old-database.json");
 	}, 60_000);
 
+	it("enforces --max-turns in-process and with --server, and allows --max-turns -1 to override settings", async () => {
+		const home = mkdtempSync(join(tmpdir(), "codework-cli-max-turns-"));
+		onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+		let calls = 0;
+		const fake = await streaming((body, response) => {
+			calls += 1;
+			const toolCount = body.messages.filter((m) => m.role === "tool").length;
+			if (toolCount < 2) {
+				response.send({
+					role: "assistant",
+					tool_calls: [
+						{
+							index: 0,
+							id: `call_${calls}`,
+							type: "function",
+							function: { name: "bash", arguments: '{"command":"echo hi"}' },
+						},
+					],
+				});
+				response.finish("tool_calls");
+				return;
+			}
+			response.send({ role: "assistant", content: "Finished after 2 tool turns." });
+			response.finish("stop");
+		});
+		writeSettings(home, fake.url, { maxTurns: 1 });
+		const env = { ...process.env, HOME: home, CODEWORK_MODELS_FILE: models };
+
+		// 1. In-process --max-turns 1 stops with run.turn_limit and exits 1.
+		const localLimited = await runCli(
+			["--home", home, "--database", ":memory:", "--user-config-dir", home, "run", "--max-turns", "1", "Loop."],
+			{ cwd: home, env },
+		);
+		expect(localLimited.status).toBe(1);
+		expect(localLimited.stderr).toContain("error[run.turn_limit]:");
+
+		// 2. In-process --max-turns=-1 overrides settings maxTurns=1 and finishes!
+		const localUnlimited = await runCli(
+			["--home", home, "--database", ":memory:", "--user-config-dir", home, "run", "--max-turns=-1", "Loop."],
+			{ cwd: home, env },
+		);
+		expect(localUnlimited.status, localUnlimited.stderr).toBe(0);
+		expect(localUnlimited.stdout.trim()).toBe("Finished after 2 tool turns.");
+
+		// 3. Remote --server --max-turns 1 stops with run.turn_limit and exits 1.
+		const server = await serveCli(["--home", home, "--user-config-dir", home], { cwd: home, env });
+		const remoteLimited = await runCli(
+			["--home", home, "run", "--server", server.url, "--max-turns", "1", "Loop remote."],
+			{ cwd: home, env },
+		);
+		expect(remoteLimited.status).toBe(1);
+		expect(remoteLimited.stderr).toContain("error[run.turn_limit]:");
+
+		const errLine = (stderr: string) => stderr.slice(stderr.indexOf("error[")).trim();
+		await expect(
+			`${JSON.stringify(
+				{
+					localLimited: { status: localLimited.status, error: errLine(localLimited.stderr) },
+					localUnlimited: { status: localUnlimited.status, stdout: localUnlimited.stdout.trim() },
+					remoteLimited: { status: remoteLimited.status, error: errLine(remoteLimited.stderr) },
+				},
+				null,
+				"\t",
+			)}\n`,
+		).toMatchFileSnapshot("./__artifacts__/cli.max-turns.json");
+	}, 90_000);
+
 	it("reports a failed refresh", () => {
 		const result = runIsolated(
 			{ CODEWORK_MODELS_FILE: undefined, CODEWORK_CATALOG_URL: "http://127.0.0.1:1/v1/models.json" },

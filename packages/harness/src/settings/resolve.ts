@@ -96,6 +96,7 @@ export function resolveRequest(block: Block, model: Model.Info): State.RequestOp
 const resolveControls = (settings: Info, block: Block, runtime: State.Options) => ({
 	thinkingLevel: runtime.thinkingLevel ?? block.thinkingLevel ?? settings.model.thinkingLevel,
 	toolExecution: runtime.toolExecution ?? block.toolExecution ?? settings.model.toolExecution,
+	maxTurns: runtime.maxTurns ?? settings.maxTurns,
 });
 
 /** Pure configuration composition for the chosen model. Domain selections need not exist in the catalog. */

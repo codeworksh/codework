@@ -34,6 +34,9 @@
 			]
 		},
 		{
+			"type": "session.tool.started"
+		},
+		{
 			"type": "session.tool.settled",
 			"part": {
 				"tool": "toolsearch",

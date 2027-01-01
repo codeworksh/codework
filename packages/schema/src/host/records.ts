@@ -15,7 +15,7 @@ import {
 	TerminalStatus,
 } from "../terminal.ts";
 import { Delivery } from "../session.ts";
-import { RunError, RunOutcome, RunState } from "../thread.ts";
+import { MaxTurns, RunError, RunOutcome, RunState } from "../thread.ts";
 import { edges, tallyKinds } from "../usage.ts";
 import {
 	BranchEntry,
@@ -173,6 +173,8 @@ const ThreadFields = {
 	thinkingLevel: optional(ThinkingLevel),
 	/** The prompt foundation chosen for this thread; absent when prompt plugins render it. */
 	foundation: optional(Schema.String),
+	/** Maximum tool-calling turns per run chosen for this thread; absent when settings decide. */
+	maxTurns: optional(MaxTurns),
 	/** Where it runs instead of the session's space and directory. */
 	placement: optional(Schema.Struct({ spaceId: Schema.String, directory: AbsolutePath })),
 	usage: ThreadUsage,
@@ -372,11 +374,12 @@ export const LogSynced = Schema.Struct({
 });
 export type LogSynced = typeof LogSynced.Type;
 
-/** A thread's model, thinking and foundation choices: a given field replaces the stored one, `null` clears it. */
+/** A thread's model, thinking, foundation and turn-limit choices: a given field replaces the stored one, `null` clears it. */
 export const RuntimeConfig = Schema.Struct({
 	model: optional(Schema.NullOr(Schema.Struct({ provider: Schema.String, id: Schema.String }))),
 	thinkingLevel: optional(Schema.NullOr(ThinkingLevel)),
 	foundation: optional(Schema.NullOr(Schema.NonEmptyString)),
+	maxTurns: optional(Schema.NullOr(MaxTurns)),
 });
 export type RuntimeConfig = typeof RuntimeConfig.Type;
 
@@ -508,6 +511,7 @@ export {
 	BranchEntry,
 	BranchesInfo,
 	Delivery,
+	MaxTurns,
 	Part,
 	RunError,
 	RunOutcome,

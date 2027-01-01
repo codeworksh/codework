@@ -1,0 +1,316 @@
+{
+	"log": [
+		{
+			"type": "session.created"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "Keep calling tools."
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "Keep calling tools."
+		},
+		{
+			"type": "session.thread.system.changed"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "completed",
+				"result": "step1\n"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "followUp",
+			"text": "Parked follow-up."
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.llm.failed",
+			"reason": "aborted",
+			"errorMessage": "The host stopped while the model was answering, on attempt 1",
+			"parts": []
+		},
+		{
+			"type": "session.retry.scheduled",
+			"attempt": 1,
+			"maxRetries": 3,
+			"delayMs": 10,
+			"message": "The host stopped while the model was answering, on attempt 1"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "completed",
+				"result": "step2\n"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.run.failed",
+			"reason": "turn_limit",
+			"message": "The run reached the turn limit of 2 tool-calling turns; the run is ended"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "Continue."
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "followUp",
+			"text": "Parked follow-up."
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "Continue."
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "completed",
+				"result": "fresh\n"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "stop",
+			"parts": [
+				{
+					"text": "Done with fresh budget."
+				}
+			]
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.execution.succeeded"
+		}
+	],
+	"failedRow": {
+		"state": "idle",
+		"stateAt": "22 session.run.failed",
+		"startedAt": "14 session.execution.started",
+		"endedAt": "22 session.run.failed",
+		"outcome": "failed",
+		"error": {
+			"_tag": "runFailed",
+			"reason": "turn_limit",
+			"message": "The run reached the turn limit of 2 tool-calling turns; the run is ended"
+		},
+		"head": 22
+	},
+	"finalRow": {
+		"state": "idle",
+		"stateAt": "35 session.execution.succeeded",
+		"startedAt": "24 session.execution.started",
+		"endedAt": "35 session.execution.succeeded",
+		"outcome": "succeeded",
+		"error": null,
+		"head": 0
+	},
+	"requests": [
+		[
+			{
+				"role": "user",
+				"text": "Keep calling tools."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Keep calling tools."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step1\n"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Keep calling tools."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step1\n"
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Keep calling tools."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step1\n"
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step2\n"
+			},
+			{
+				"role": "user",
+				"text": "Parked follow-up."
+			},
+			{
+				"role": "user",
+				"text": "Continue."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Keep calling tools."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step1\n"
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "step2\n"
+			},
+			{
+				"role": "user",
+				"text": "Parked follow-up."
+			},
+			{
+				"role": "user",
+				"text": "Continue."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "fresh\n"
+			}
+		]
+	]
+}
