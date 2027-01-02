@@ -254,6 +254,7 @@ const deltaKinds: Partial<Record<string, LiveDelta["kind"]>> = {
 	[EventList.LLMTextDelta.type]: "text",
 	[EventList.LLMThinkingDelta.type]: "thinking",
 };
+const deltaTypes: ReadonlySet<string> = new Set(Object.keys(deltaKinds));
 const decodeDelta = Schema.decodeUnknownOption(
 	Schema.Struct({ messageId: Schema.String, partIndex: Schema.Int, offset: Schema.Int, delta: Schema.String }),
 );
@@ -735,7 +736,7 @@ export const layer = Contract.Api.toLayer(
 				Stream.unwrap(
 					Effect.gen(function* () {
 						const threadId = yield* resolve(ref);
-						const deltas = yield* feed.subscribe;
+						const deltas = yield* feed.filtered({ threadId, types: deltaTypes });
 						const synced = (head: Store.Head, floor?: number): ThreadItem => ({
 							_tag: "Synced",
 							storeId: head.id,
@@ -763,13 +764,7 @@ export const layer = Contract.Api.toLayer(
 									)
 								: Rows.follow(after, page, synced);
 						return rows.pipe(
-							Stream.merge(
-								deltas.pipe(
-									Stream.filter(Envelope.ofThread(threadId)),
-									Stream.map(toDeltaItem),
-									Stream.filter(Predicate.isNotUndefined),
-								),
-							),
+							Stream.merge(deltas.pipe(Stream.map(toDeltaItem), Stream.filter(Predicate.isNotUndefined))),
 						);
 					}),
 				),

@@ -48,15 +48,46 @@ export const ToolCallBaseSchema = Type.Object({
 	}),
 });
 
+export const NestedToolCallRecordSchema = Type.Object({
+	callID: Type.String(),
+	parentCallId: Type.String(),
+	name: Type.String(),
+	/** Omitted when over per-call or total byte caps; `argumentsBytes` gives size. */
+	arguments: Type.Optional(Type.Record(Type.String(), Type.Any())),
+	/** UTF-8 byte size of JSON-serialized arguments when `arguments` is omitted. */
+	argumentsBytes: Type.Optional(Type.Number()),
+	/** Compact subject returned by `ToolDef.subject(params)` (strict JSON, <= 1,024 chars). */
+	subject: Type.Optional(Type.Record(Type.String(), Type.Any())),
+	status: Type.Union([
+		Type.Literal("completed"),
+		Type.Literal("error"),
+		Type.Literal("aborted"),
+		Type.Literal("unfinished"),
+	]),
+	durationMs: Type.Optional(Type.Number()),
+	/** Truncated error text when `status === "error"`. */
+	error: Type.Optional(Type.String()),
+});
+export type NestedToolCallRecord = Static<typeof NestedToolCallRecordSchema>;
+
+export const NestedToolCallsSchema = Type.Object({
+	calls: Type.Array(NestedToolCallRecordSchema),
+	/** False when recorded entries were dropped, arguments omitted, or any call remained unfinished. */
+	complete: Type.Boolean(),
+});
+export type NestedToolCalls = Static<typeof NestedToolCallsSchema>;
+
 export const ToolSuccessResult = Type.Object({
 	content: Type.Array(Type.Union([TextContentSchema, ImageContentSchema])),
 	details: Type.Optional(Type.Any()),
 	isError: Type.Literal(false),
+	nestedCalls: Type.Optional(NestedToolCallsSchema),
 });
 export const ToolErrorResult = Type.Object({
 	content: Type.Array(Type.Union([TextContentSchema, ImageContentSchema])),
 	details: Type.Optional(Type.Any()),
 	isError: Type.Literal(true),
+	nestedCalls: Type.Optional(NestedToolCallsSchema),
 });
 export const ToolRunningPartial = Type.Object({
 	content: Type.Optional(Type.Array(Type.Union([TextContentSchema, ImageContentSchema]))),

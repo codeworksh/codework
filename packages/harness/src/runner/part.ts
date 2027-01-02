@@ -13,12 +13,19 @@ export const terminalResult = (text: string) => ({
 
 export const endTime = (call: OpenCall, now: number) => Math.max(call.time.end, now);
 
-export const abortedPart = (call: OpenCall, now: number): Message.ToolCallAbortedPart => {
+export const abortedPart = (
+	call: OpenCall,
+	now: number,
+	nestedCalls?: Message.NestedToolCalls,
+): Message.ToolCallAbortedPart => {
 	const { status: _status, ...base } = call;
 	return {
 		...base,
 		status: "aborted",
-		result: terminalResult("Tool Execution Interrupted"),
+		result: {
+			...terminalResult("Tool Execution Interrupted"),
+			...(nestedCalls === undefined ? {} : { nestedCalls }),
+		},
 		time: { ...call.time, end: endTime(call, now) },
 	};
 };

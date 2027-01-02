@@ -111,8 +111,8 @@ export const make = (tools: ReadonlyArray<RegisteredTool | ToolRegistration>): R
 			live === undefined
 				? Effect.succeed(deferred)
 				: Effect.map(live, (current) => [...deferred, ...current.filter((tool) => !known.has(tool.name))]);
-		// Only offered tools run: a call to another registered one gets `ToolUnavailable`.
-		const executor = Executor.make(offered, { registered: names, deferred: search });
+		// Only offered tools run for the model; nested calls resolve against callable tools in `effective`.
+		const executor = Executor.make(offered, { catalog: effective, deferred: search });
 		return Object.freeze({
 			defs: Object.freeze(offered.map((entry) => entry.tool.definition)),
 			wire: Object.freeze(declaredSet.map((entry) => toAikitTool(entry.tool.definition))),

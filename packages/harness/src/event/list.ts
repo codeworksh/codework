@@ -328,6 +328,49 @@ export const ToolSettled = EventSchema.define({
 });
 export type ToolSettled = typeof ToolSettled.Type;
 
+const NestedToolBaseFields = {
+	...LLMFields,
+	callID: Schema.String,
+	parentCallId: Schema.String,
+	rootCallId: Schema.String,
+};
+
+export const ToolNestedStarted = EventSchema.define({
+	type: "session.tool.nested.started",
+	schema: {
+		...NestedToolBaseFields,
+		name: Schema.String,
+		label: optional(Schema.String),
+		arguments: optional(Schema.Record(Schema.String, Schema.Json)),
+		argumentsBytes: optional(NonNegativeInt),
+		subject: optional(Schema.Record(Schema.String, Schema.Json)),
+	},
+});
+export type ToolNestedStarted = typeof ToolNestedStarted.Type;
+
+export const ToolNestedProgress = EventSchema.define({
+	type: "session.tool.nested.progress",
+	schema: {
+		...NestedToolBaseFields,
+		partial: Schema.Unknown,
+	},
+});
+export type ToolNestedProgress = typeof ToolNestedProgress.Type;
+
+export const ToolNestedSettled = EventSchema.define({
+	type: "session.tool.nested.settled",
+	schema: {
+		...NestedToolBaseFields,
+		name: Schema.String,
+		status: Schema.Literals(["completed", "error", "aborted"]),
+		isError: Schema.Boolean,
+		durationMs: NonNegativeInt,
+		subject: optional(Schema.Record(Schema.String, Schema.Json)),
+		error: optional(Schema.String),
+	},
+});
+export type ToolNestedSettled = typeof ToolNestedSettled.Type;
+
 /**
  * Lifecycle of one run: a drain that ran, from `started`, published before it promotes anything, to
  * exactly one terminal (or `session.run.failed`). The terminals are separate types rather than one
@@ -506,6 +549,9 @@ export const Definitions = EventSchema.inventory(
 	ToolStarted,
 	ToolProgress,
 	ToolSettled,
+	ToolNestedStarted,
+	ToolNestedProgress,
+	ToolNestedSettled,
 	PluginUpdated,
 	McpServerStatus,
 	SpaceMountAttached,
