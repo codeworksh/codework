@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { ToolReplay } from "@codeworksh/plugin/tool";
 import { DateTimeUtcFromMillis, NonNegativeInt, optional } from "../schema.ts";
 import * as SessionFailure from "../session/failure.ts";
 import * as SessionMessageSchema from "../session/message/schema.ts";
@@ -297,6 +298,7 @@ export type LLMFailed = typeof LLMFailed.Type;
 
 export const ToolStarted = EventSchema.define({
 	type: "session.tool.started",
+	...durableOptions,
 	schema: {
 		...LLMFields,
 		callID: Schema.String,
@@ -304,6 +306,7 @@ export const ToolStarted = EventSchema.define({
 		/** The tool's display label, when its definition declares one. */
 		label: optional(Schema.String),
 		arguments: Schema.Record(Schema.String, Schema.Json),
+		replay: optional(ToolReplay),
 	},
 });
 export type ToolStarted = typeof ToolStarted.Type;
@@ -375,8 +378,9 @@ export type ExecutionInterrupted = typeof ExecutionInterrupted.Type;
 
 /**
  * A run ended without its answer and is not resumed: the host died in it too often (`crashloop`),
- * with no retry left for the request it cut off (`interrupted`), or replies kept hitting the output
- * limit with tool calls (`truncated`). Queued prompts stay parked until the next prompt.
+ * with no retry left for the request it cut off (`interrupted`), replies kept hitting the output
+ * limit with tool calls (`truncated`), or it reached the configured tool-calling turn limit
+ * (`turn_limit`). Queued prompts stay parked until the next prompt.
  */
 export const RunFailed = EventSchema.define({
 	type: "session.run.failed",
@@ -538,5 +542,6 @@ export const DurableDefinitions = EventSchema.inventory(
 	LLMEnded,
 	LLMFailed,
 	RunFailed,
+	ToolStarted,
 	ToolSettled,
 );

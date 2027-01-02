@@ -39,6 +39,8 @@ const toolSearchDef = Tool.define({
 	description: DESCRIPTION,
 	// Searching changes what the model is offered, so only the model calls it.
 	exposure: "model",
+	// Pure search over tool metadata; safe to re-run if interrupted by a host crash.
+	replay: "safe",
 	parameters: ToolSearchParams,
 	success: ToolSearchSuccess,
 	failure: ToolSearchFailed,

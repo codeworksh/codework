@@ -1,0 +1,130 @@
+{
+	"log": [
+		{
+			"type": "session.created"
+		},
+		{
+			"type": "session.prompt.admitted",
+			"delivery": "steer",
+			"text": "Run two tools sequentially."
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": false
+		},
+		{
+			"type": "session.prompt.promoted",
+			"delivery": "steer",
+			"text": "Run two tools sequentially."
+		},
+		{
+			"type": "session.thread.system.changed"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "toolUse",
+			"parts": [
+				{
+					"tool": "bash",
+					"status": "pending"
+				},
+				{
+					"tool": "bash",
+					"status": "pending"
+				}
+			]
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.execution.interrupted",
+			"reason": "crash"
+		},
+		{
+			"type": "session.execution.started",
+			"resumed": true
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "aborted",
+				"result": "Tool Execution Interrupted"
+			}
+		},
+		{
+			"type": "session.tool.started"
+		},
+		{
+			"type": "session.tool.settled",
+			"part": {
+				"tool": "bash",
+				"status": "completed",
+				"result": "second_ran\n"
+			}
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.llm.started"
+		},
+		{
+			"type": "session.llm.ended",
+			"reason": "stop",
+			"parts": [
+				{
+					"text": "Batch recovered."
+				}
+			]
+		},
+		{
+			"type": "session.turn.ended"
+		},
+		{
+			"type": "session.execution.succeeded"
+		}
+	],
+	"row": {
+		"state": "idle",
+		"stateAt": "18 session.execution.succeeded",
+		"startedAt": "10 session.execution.started",
+		"endedAt": "18 session.execution.succeeded",
+		"outcome": "succeeded",
+		"error": null,
+		"head": 0
+	},
+	"requests": [
+		[
+			{
+				"role": "user",
+				"text": "Run two tools sequentially."
+			}
+		],
+		[
+			{
+				"role": "user",
+				"text": "Run two tools sequentially."
+			},
+			{
+				"role": "assistant",
+				"calls": [
+					"bash",
+					"bash"
+				]
+			},
+			{
+				"role": "tool",
+				"text": "Tool Execution Interrupted"
+			},
+			{
+				"role": "tool",
+				"text": "second_ran\n"
+			}
+		]
+	]
+}

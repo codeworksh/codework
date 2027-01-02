@@ -12,8 +12,12 @@ export const RunOutcome = Schema.Literals(["succeeded", "failed", "interrupted"]
 export type RunOutcome = typeof RunOutcome.Type;
 
 /** Why a run ended without its answer and is not resumed; see `session.run.failed`. */
-export const RunFailedReason = Schema.Literals(["crashloop", "interrupted", "truncated"]);
+export const RunFailedReason = Schema.Literals(["crashloop", "interrupted", "truncated", "turn_limit"]);
 export type RunFailedReason = typeof RunFailedReason.Type;
+
+/** Maximum tool-calling turns per run; positive integer (`>= 1`), or `-1` for unlimited. */
+export const MaxTurns = Schema.Union([Schema.Literal(-1), Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))]);
+export type MaxTurns = typeof MaxTurns.Type;
 
 /**
  * Why the last run did not succeed; stored as `thread.run_error` JSON on ended runs. In

@@ -62,10 +62,17 @@ const render = (state: Ref.Ref<RenderState>, ended?: Queue.Queue<string>) =>
 		}
 	});
 
-const finish = Effect.fn("CLI.finish")(function* (state: Ref.Ref<RenderState>, columns: number) {
+const finish = Effect.fn("CLI.finish")(function* (
+	state: Ref.Ref<RenderState>,
+	columns: number,
+	runFailed?: { readonly reason: string; readonly message: string },
+) {
 	const rendered = yield* Ref.get(state);
 	if (rendered.textSeen && !rendered.textEndsWithNewline) yield* writeOut("\n");
 	yield* writeError(usage(rendered.usage, columns));
+	if (runFailed !== undefined) {
+		return yield* new Client.ExecutionError({ type: `run.${runFailed.reason}`, message: runFailed.message });
+	}
 	if (rendered.reason === "length") {
 		yield* writeError("Response was truncated: the model reached its output token limit.\n");
 		yield* Effect.sync(() => {
@@ -102,6 +109,7 @@ export default Runtime.handler(
 		provider,
 		model,
 		thinking,
+		maxTurns,
 		skill,
 		branch,
 		base,
@@ -201,6 +209,7 @@ export default Runtime.handler(
 				? {}
 				: { model: { provider: provider.value, id: model.value } }),
 			...(Option.isNone(thinking) ? {} : { thinkingLevel: thinking.value }),
+			...(Option.isNone(maxTurns) ? {} : { maxTurns: maxTurns.value }),
 		};
 		const remote = Effect.gen(function* () {
 			const rpc = yield* Client.make;
@@ -299,7 +308,9 @@ export default Runtime.handler(
 			const leaf = (yield* handle.history()).at(-1);
 			if (leaf !== undefined) yield* awaitMessage(ended, leaf.entry.id);
 			yield* Fiber.interrupt(printer);
-			yield* finish(renderState, columns);
+			const endError = (yield* handle.info).lastRun?.error;
+			const runFailed = endError?._tag === "runFailed" ? endError : undefined;
+			yield* finish(renderState, columns, runFailed);
 		});
 
 		// Scope inside the provided layer, so the run's finalizers (stopping a created sandbox) close

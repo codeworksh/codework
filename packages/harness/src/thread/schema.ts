@@ -22,7 +22,7 @@ export type Origin =
 	 */
 	| { readonly kind: "subagent"; readonly threadId: ThreadID; readonly callId: string; readonly entryId?: string };
 
-export { RunError, RunFailedReason, RunOutcome, RunState } from "@codeworksh/schema/thread";
+export { MaxTurns, RunError, RunFailedReason, RunOutcome, RunState } from "@codeworksh/schema/thread";
 
 /** `main` names a session's main thread wherever a thread id is accepted from a person. */
 export const MAIN = "main";

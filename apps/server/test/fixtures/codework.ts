@@ -74,15 +74,18 @@ const promptOf = (input: LLM.Input) => {
 	return user?.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
 };
 
-/** The `bash <command>` a prompt asks for, unless its call was already made; `bash-loop <command>` repeats every turn. */
-const bashOf = (input: LLM.Input) => {
+/** The `bash <command>` a prompt asks for, unless its call was already made; `bash-loop <command>` repeats every turn; `bash-pair <c1> ||| <c2>` emits two sequential calls once. */
+const bashCommandsOf = (input: LLM.Input): ReadonlyArray<string> | undefined => {
 	const text = promptOf(input);
 	const loop = /^bash-loop (.+)$/s.exec(text)?.[1];
-	if (loop !== undefined) return loop;
+	if (loop !== undefined) return [loop];
 	const messages = input.context.messages;
 	const last = messages.findLastIndex((message) => message.role === "user");
 	if (messages.slice(last + 1).some((message) => message.role === "assistant")) return undefined;
-	return /^bash (.+)$/s.exec(text)?.[1];
+	const pair = /^bash-pair (.+?) \|\|\| (.+)$/s.exec(text);
+	if (pair !== null) return [pair[1]!, pair[2]!];
+	const single = /^bash (.+)$/s.exec(text)?.[1];
+	return single === undefined ? undefined : [single];
 };
 
 // With `CODEWORK_FIXTURE_NOW=1` a reply took the last 1.5 s of real time, so usage lands in today's
@@ -103,28 +106,31 @@ const scripted: LLM.Open = (input, signal) =>
 		const index = count;
 		const messageId = `assistant_${process.pid}_${index}`;
 		const text = promptOf(input);
-		const command = bashOf(input);
-		if (command !== undefined || text.startsWith("bash ") || text.startsWith("bash-loop ")) {
+		const commands = bashCommandsOf(input);
+		if (
+			commands !== undefined ||
+			text.startsWith("bash ") ||
+			text.startsWith("bash-loop ") ||
+			text.startsWith("bash-pair ")
+		) {
 			const reply =
-				command === undefined
+				commands === undefined
 					? assistant(input, index, { messageId, parts: [{ type: "text", text: "done" }] })
 					: assistant(input, index, {
 							messageId,
 							stopReason: "toolUse",
-							parts: [
-								{
-									type: "toolCall",
-									callID: `call_${process.pid}_${index}`,
-									name: "bash",
-									arguments: { command },
-									status: "pending",
-									time: { start: index, end: index },
-								},
-							],
+							parts: commands.map((command, partIdx) => ({
+								type: "toolCall" as const,
+								callID: `call_${process.pid}_${index}_${partIdx}`,
+								name: "bash",
+								arguments: { command },
+								status: "pending" as const,
+								time: { start: index, end: index },
+							})),
 						});
 			const stream = createAssistantMessageEventStream();
 			stream.push({ type: "start", partial: reply });
-			stream.push({ type: "done", reason: command === undefined ? "stop" : "toolUse", message: reply });
+			stream.push({ type: "done", reason: commands === undefined ? "stop" : "toolUse", message: reply });
 			return stream;
 		}
 		const long = /^long (\d+)$/.exec(text);

@@ -1,0 +1,62 @@
+{
+	"batchParts": [
+		{
+			"status": "aborted",
+			"replay": "unsafe"
+		},
+		{
+			"status": "completed",
+			"replay": "unsafe"
+		}
+	],
+	"batchLog": [
+		"session.execution.started resumed=false",
+		"session.tool.started",
+		"session.execution.interrupted crash",
+		"session.execution.started resumed=true",
+		"session.tool.settled aborted",
+		"session.tool.started",
+		"session.tool.settled completed",
+		"session.turn.ended recovered=true",
+		"session.turn.ended",
+		"session.execution.succeeded"
+	],
+	"turnLimitLog": [
+		"session.prompt.admitted steer \"bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ \"$count\" -eq 0 ] || sleep 30\"",
+		"session.execution.started resumed=false",
+		"session.prompt.promoted steer \"bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ \"$count\" -eq 0 ] || sleep 30\"",
+		"session.llm.started",
+		"session.llm.started",
+		"session.prompt.admitted followUp \"parked by turn limit\"",
+		"session.execution.interrupted crash",
+		"session.execution.started resumed=true",
+		"session.run.failed turn_limit"
+	],
+	"turnLimitRow": {
+		"head": "session.run.failed turn_limit",
+		"restarts": 0,
+		"runState": "idle",
+		"outcome": "failed",
+		"error": {
+			"_tag": "runFailed",
+			"reason": "turn_limit",
+			"message": "The run reached the turn limit of 2 tool-calling turns; the run is ended"
+		},
+		"prompts": [
+			{
+				"text": "bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ \"$count\" -eq 0 ] || sleep 30",
+				"delivery": "steer",
+				"tail": "session.prompt.admitted steer \"bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ \"$count\" -eq 0 ] || sleep 30\"",
+				"promoted": "session.prompt.promoted steer \"bash-loop count=$(wc -l < loop-count 2>/dev/null || echo 0); echo x >> loop-count; [ \"$count\" -eq 0 ] || sleep 30\"",
+				"runnable": false
+			},
+			{
+				"text": "parked by turn limit",
+				"delivery": "followUp",
+				"tail": "session.prompt.admitted followUp \"parked by turn limit\"",
+				"promoted": null,
+				"runnable": false
+			}
+		]
+	}
+}

@@ -73,3 +73,6 @@ videos
 
 # Local worktrees (.cw/*) — never commit
 .cw
+
+# formal verification models; eventually open!
+quint

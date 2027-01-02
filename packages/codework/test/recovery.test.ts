@@ -237,7 +237,11 @@ const runRow = (home: string, threadId: string, events: ReadonlyArray<EventEnvel
 		state,
 		stateAt: at(
 			"run_state_at",
-			state === "starting" ? ["session.execution.started"] : state === "running" ? ["session.llm.started"] : ends,
+			state === "starting"
+				? ["session.execution.started"]
+				: state === "running"
+					? ["session.llm.started", "session.retry.scheduled", "session.tool.started"]
+					: ends,
 		),
 		startedAt: at("run_started_at", ["session.execution.started"]),
 		endedAt: at("run_ended_at", ends),
@@ -1288,5 +1292,153 @@ describe("recovery after the host is killed", () => {
 				requests: fake.requests.map(sent),
 			}),
 		).toMatchFileSnapshot("./__artifacts__/recovery.deferred-steer.json");
+	}, 120_000);
+
+	it("truncation streak survives a SIGKILL between replies and ends as truncated at the limit", async () => {
+		const fake = await streaming((_body, response, index) => {
+			if (index === 0) return truncate(response);
+			if (index === 1) return hang(response);
+			if (index === 2) return truncate(response);
+			// Must never reach a 3rd truncated attempt!
+			answer(response, "Should not run.");
+		});
+		const { home, start } = setup(fake.url, retry);
+
+		const first = await start();
+		const created = await call(first, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Truncate across crash." }));
+		await logged(first, ids, "session.turn.ended", 1);
+		await until("second request in flight", () => fake.requests.length === 2);
+		await first.kill();
+
+		// Resume retries attempt 2, which also truncates with tool calls -> durable count reaches 2 -> truncated!
+		const second = await start();
+		await logged(second, ids, "session.run.failed");
+		await call(second, (rpc) => rpc["thread.wait"](ids));
+
+		const events = await log(second, ids);
+		const row = await endedRow(second, home, ids, "truncated");
+		expect(fake.requests).toHaveLength(3); // attempt 1 (trunc), attempt 2 (killed), retry of attempt 2 (trunc)
+
+		await expect(
+			artifact({
+				log: events.map(summary),
+				row,
+				requests: fake.requests.map(sent),
+			}),
+		).toMatchFileSnapshot("./__artifacts__/recovery.truncated-crash.json");
+	}, 120_000);
+
+	it("maxTurns survives a SIGKILL, ends as turn_limit parking follow-ups, and the next prompt gets a fresh budget", async () => {
+		const holdSecond = gate();
+		const fake = await streaming((_body, response, index) => {
+			if (index === 0) {
+				response.send(toolCalls([{ name: "bash", arguments: { command: "echo step1" } }]));
+				response.finish("tool_calls");
+				return;
+			}
+			if (index === 1) {
+				// Killed while turn 2's request is in flight (turns is already 1 in SQLite!).
+				hang(response);
+				return;
+			}
+			if (index === 2) {
+				void holdSecond.opened.then(() => {
+					response.send(toolCalls([{ name: "bash", arguments: { command: "echo step2" } }]));
+					response.finish("tool_calls");
+				});
+				return;
+			}
+			if (index === 3) {
+				// Fresh run after turn_limit: gets a fresh budget (1 tool turn + final answer).
+				response.send(toolCalls([{ name: "bash", arguments: { command: "echo fresh" } }]));
+				response.finish("tool_calls");
+				return;
+			}
+			answer(response, "Done with fresh budget.");
+		});
+		const { home, start } = setup(fake.url, { ...retry, maxTurns: 2 });
+
+		const first = await start();
+		const created = await call(first, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Keep calling tools." }));
+		await logged(first, ids, "session.turn.ended", 1);
+		await until("turn 2 request in flight", () => fake.requests.length === 2);
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Parked follow-up.", delivery: "followUp" }));
+		await first.kill();
+
+		holdSecond.open();
+		const second = await start();
+		await logged(second, ids, "session.run.failed");
+		await call(second, (rpc) => rpc["thread.wait"](ids));
+
+		const failedRow = await endedRow(second, home, ids, "turn_limit");
+		expect((await call(second, (rpc) => rpc["thread.info"](ids))).parked).toBe(true);
+		expect(fake.requests).toHaveLength(3);
+
+		// Next prompt wakes parked follow-up and gets a fresh turn budget!
+		await call(second, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Continue." }));
+		await logged(second, ids, "session.execution.succeeded");
+		await call(second, (rpc) => rpc["thread.wait"](ids));
+		const events = await log(second, ids);
+
+		await expect(
+			artifact({
+				log: events.map(summary),
+				failedRow,
+				finalRow: runRow(home, ids.threadId, events),
+				requests: fake.requests.map(sent),
+			}),
+		).toMatchFileSnapshot("./__artifacts__/recovery.turn-limit.json");
+	}, 120_000);
+
+	it("a SIGKILL mid sequential tool batch aborts only the running call and runs the never-started pending call on resume", async () => {
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "codework-recovery-batch-")));
+		onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+		const firstMarker = join(dir, "first");
+		const secondMarker = join(dir, "second");
+		const fake = await streaming((_body, response, index) => {
+			if (index === 0) {
+				response.send(
+					toolCalls([
+						{ name: "bash", arguments: { command: `echo ran >> ${firstMarker} && sleep 20` } },
+						{ name: "bash", arguments: { command: `echo second_ran | tee ${secondMarker}` } },
+					]),
+				);
+				response.finish("tool_calls");
+				return;
+			}
+			answer(response, "Batch recovered.");
+		});
+		const { home, start } = setup(fake.url, retry);
+
+		const first = await start();
+		const created = await call(first, (rpc) => rpc["session.create"]({}));
+		const ids = { sessionId: created.session.id, threadId: created.id };
+		await call(first, (rpc) => rpc["thread.prompt"]({ ...ids, text: "Run two tools sequentially." }));
+		await until("first bash tool started", () => existsSync(firstMarker));
+		expect(existsSync(secondMarker)).toBe(false);
+		await first.kill();
+
+		const second = await start();
+		const events = await logged(second, ids, "session.execution.succeeded");
+		await call(second, (rpc) => rpc["thread.wait"](ids));
+
+		// First tool was running -> aborted, NEVER re-executed. Second tool was pending -> executed on resume!
+		expect(readFileSync(firstMarker, "utf8").trim().split("\n")).toHaveLength(1);
+		expect(readFileSync(secondMarker, "utf8").trim()).toBe("second_ran");
+		const toolsSent = fake.requests[1]!.messages.filter((m) => m.role === "tool");
+		expect(toolsSent).toHaveLength(2);
+		expect(toolsSent[0]?.content).toContain("Tool Execution Interrupted");
+		expect(toolsSent[1]?.content).toContain("second_ran");
+
+		const raw = artifact({
+			log: events.map(summary),
+			row: runRow(home, ids.threadId, events),
+			requests: fake.requests.map(sent),
+		});
+		await expect(raw.replaceAll(dir, "<dir>")).toMatchFileSnapshot("./__artifacts__/recovery.tool-batch.json");
 	}, 120_000);
 });

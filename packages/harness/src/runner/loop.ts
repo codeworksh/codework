@@ -6,6 +6,7 @@
  */
 
 import { type Message, Transcript } from "@codeworksh/aikit";
+import type { ToolReplay } from "@codeworksh/plugin/tool";
 import { Cause, DateTime, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
 import type * as ContextAssembly from "../context/assemble.ts";
 import * as ContextCodec from "../context/codec.ts";
@@ -52,12 +53,23 @@ const { abortedPart, endTime, terminalResult } = RunnerPart;
 const encodeJson = (value: unknown) =>
 	Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(value).pipe(Effect.orDie);
 
-const skippedPart = (call: Message.ToolCallPendingPart, message: string, now: number): Message.ToolCallSkippedPart => ({
-	...call,
-	status: "skipped",
-	result: terminalResult(message),
-	time: { ...call.time, end: endTime(call, now) },
-});
+type OpenToolCall = Message.ToolCallPendingPart | Message.ToolCallRunningPart;
+
+const asPending = (call: OpenToolCall): Message.ToolCallPendingPart => {
+	if (call.status === "pending") return call;
+	const { status: _status, partial: _partial, ...base } = call;
+	return { ...base, status: "pending" };
+};
+
+const skippedPart = (call: OpenToolCall, message: string, now: number): Message.ToolCallSkippedPart => {
+	const { status: _status, ...base } = asPending(call);
+	return {
+		...base,
+		status: "skipped",
+		result: terminalResult(message),
+		time: { ...call.time, end: endTime(call, now) },
+	};
+};
 
 const truncatedCall = (name: string) =>
 	`Tool call "${name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`;
@@ -92,16 +104,15 @@ interface Carried {
 	readonly failed?: string;
 }
 
-const errorPart = (
-	call: Message.ToolCallPendingPart,
-	cause: Cause.Cause<unknown>,
-	now: number,
-): Message.ToolCallErrorPart => ({
-	...call,
-	status: "error",
-	result: terminalResult(`tool execution failed: ${errorMessage(cause)}`),
-	time: { ...call.time, end: endTime(call, now) },
-});
+const errorPart = (call: OpenToolCall, cause: Cause.Cause<unknown>, now: number): Message.ToolCallErrorPart => {
+	const { status: _status, ...base } = asPending(call);
+	return {
+		...base,
+		status: "error",
+		result: terminalResult(`tool execution failed: ${errorMessage(cause)}`),
+		time: { ...call.time, end: endTime(call, now) },
+	};
+};
 
 /** The `mcpservers` section is the one the run started with: servers that connect mid-run show at the next run. */
 const holdServers = (start: State.Snapshot, next: State.Snapshot): State.Snapshot => {
@@ -124,6 +135,7 @@ export const layer = (options: Options = {}) =>
 			const threads = yield* Thread.Service;
 			const state = yield* State.Service;
 			const requestLLM = options.request ?? LLM.run;
+			const isRunStopping = Schema.is(Thread.RunStoppingError);
 
 			const decodeDraft = Effect.fn("Loop.decodeDraft")(function* (draft: Thread.HydratedEntry) {
 				const decoded = yield* ContextCodec.decodeMessage(draft).pipe(Effect.orDie);
@@ -270,56 +282,106 @@ export const layer = (options: Options = {}) =>
 				message,
 			});
 
-			const settleTools = Effect.fn("Loop.settleTools")(function* (
-				snapshot: State.Snapshot,
-				message: Message.AssistantMessage,
-				reason: "stop" | "length" | "toolUse",
-				markCommitted: () => void,
-			) {
-				const pending = message.parts.filter(
-					(part): part is Message.ToolCallPendingPart => part.type === "toolCall" && part.status === "pending",
-				);
-				let interruptedCause: Cause.Cause<never> | undefined;
-				const messageId = SessionMessageSchema.ID.from(message.messageId);
+			const isUserStop = (
+				threadId: ThreadSchema.ID,
+				interruptReason?: () => SessionSchema.InterruptReason | undefined,
+			) =>
+				Effect.gen(function* () {
+					if (interruptReason?.() === "user") return true;
+					const row = yield* threads.get(threadId);
+					return Option.isSome(row) && Thread.stopping(row.value);
+				});
 
+			/** Whether any toolCall part on `entryId` settled as `aborted` (read durably across restarts). */
+			const anyAbortedCall = (entryId: string) =>
+				threads
+					.entry(entryId)
+					.pipe(
+						Effect.map((found) =>
+							Option.exists(found, (hydrated) =>
+								hydrated.parts.some(
+									(part) => part.type === "toolCall" && Option.getOrUndefined(part.status) === "aborted",
+								),
+							),
+						),
+					);
+
+			/** Committed consecutive trailing `length`-with-tools replies on the thread line. */
+			const trailingTruncations = Effect.fn("Loop.trailingTruncations")(function* (threadId: ThreadSchema.ID) {
+				const entries = yield* threads.line(threadId);
+				let count = 0;
+				for (let i = entries.length - 1; i >= 0; i--) {
+					const item = entries[i]!;
+					if (item.entry.state !== "committed" || item.entry.type === "system") continue;
+					if (item.entry.type !== "assistant") break;
+					const decoded = yield* ContextCodec.decodeMessage(item).pipe(Effect.orDie);
+					if (decoded.role === "assistant" && decoded.stopReason === "length" && hasToolCalls(decoded)) {
+						count += 1;
+						continue;
+					}
+					break;
+				}
+				return count;
+			});
+
+			const currentTurns = (threadId: ThreadSchema.ID) =>
+				threads.get(threadId).pipe(
+					Effect.map((row) =>
+						Option.getOrElse(
+							Option.map(row, (one) => one.turns),
+							() => 0,
+						),
+					),
+				);
+
+			const turnLimitFailure = (maxTurns: number) =>
+				failed(
+					"turn_limit",
+					`The run reached the turn limit of ${maxTurns} tool-calling ${maxTurns === 1 ? "turn" : "turns"}; the run is ended`,
+				);
+
+			const truncationFailure = (truncations: number) =>
+				failed(
+					"truncated",
+					`The response hit the output token limit with tool calls ${truncations} times in a row; the run is ended`,
+				);
+
+			const executeToolBatch = Effect.fn("Loop.executeToolBatch")(function* (
+				snapshot: State.Snapshot,
+				messageId: SessionMessageSchema.ID,
+				calls: ReadonlyArray<OpenToolCall>,
+				interruptReason: (() => SessionSchema.InterruptReason | undefined) | undefined,
+				callbacks?: { readonly onCommitted?: () => void; readonly onLeftOpen?: () => void },
+			) {
+				let interruptedCause: Cause.Cause<never> | undefined;
 				const settle = (part: Message.ToolCallTerminalPart) => publishSettled(snapshot, messageId, part);
-				const commit = () => publishCommit(snapshot, messageId).pipe(Effect.tap(() => Effect.sync(markCommitted)));
 
 				yield* Effect.uninterruptibleMask((restore) =>
 					Effect.gen(function* () {
-						// The model re-issues them from these results: the drain continues as after tool use.
-						if (reason === "length") {
-							for (const call of pending) {
-								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
-								yield* settle(skippedPart(call, truncatedCall(call.name), now));
-							}
-							yield* commit();
-							return;
-						}
-
-						if (reason !== "toolUse") {
-							for (const call of pending) {
-								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
-								yield* settle(skippedPart(call, "unexpected tool call for terminal response", now));
-							}
-							yield* commit();
-							return;
-						}
-
 						const settled = new Set<string>();
-						const handle = Effect.fn("Loop.handleTool")(function* (call: Message.ToolCallPendingPart) {
-							yield* events.publish(EventList.ToolStarted, {
-								timestamp: yield* DateTime.now,
-								sessionId: snapshot.sessionId,
-								threadId: snapshot.threadId,
-								messageId,
-								callID: call.callID,
-								name: call.name,
-								label: snapshot.tools.defs.find((def) => def.name === call.name)?.label,
-								arguments: call.arguments,
-							});
+						const handle = Effect.fn("Loop.handleTool")(function* (call: OpenToolCall) {
+							const def = snapshot.tools.defs.find((item) => item.name === call.name);
+							const replay: ToolReplay = def?.replay ?? "unsafe";
+							yield* events
+								.publish(EventList.ToolStarted, {
+									timestamp: yield* DateTime.now,
+									sessionId: snapshot.sessionId,
+									threadId: snapshot.threadId,
+									messageId,
+									callID: call.callID,
+									name: call.name,
+									...(def?.label === undefined ? {} : { label: def.label }),
+									arguments: call.arguments,
+									replay,
+								})
+								.pipe(
+									Effect.catchDefect((defect) =>
+										isRunStopping(defect) ? Effect.interrupt : Effect.die(defect),
+									),
+								);
+							const pendingCall = asPending(call);
 							const execute = snapshot.tools
-								.handle(call, {
+								.handle(pendingCall, {
 									sessionId: snapshot.sessionId,
 									threadId: snapshot.threadId,
 									messageId,
@@ -343,7 +405,7 @@ export const layer = (options: Options = {}) =>
 										(cause) =>
 											Effect.map(
 												Effect.clockWith((clock) => clock.currentTimeMillis),
-												(now) => errorPart(call, cause, now),
+												(now) => errorPart(pendingCall, cause, now),
 											),
 									),
 								);
@@ -359,7 +421,7 @@ export const layer = (options: Options = {}) =>
 							);
 						});
 
-						const execution = Effect.forEach(pending, handle, {
+						const execution = Effect.forEach(calls, handle, {
 							discard: true,
 							concurrency: snapshot.toolExecution === "parallel" ? "unbounded" : 1,
 						});
@@ -367,17 +429,125 @@ export const layer = (options: Options = {}) =>
 						if (Exit.isFailure(exit)) {
 							if (!Cause.hasInterrupts(exit.cause)) return yield* Effect.failCause(exit.cause);
 							interruptedCause = exit.cause;
-							for (const call of pending) {
+							// Clean shutdown leaves the draft open so restart recovery handles pending and
+							// replayable calls through the same path as a crash and preserves `restarts`.
+							if (!(yield* isUserStop(snapshot.threadId, interruptReason))) {
+								callbacks?.onLeftOpen?.();
+								return;
+							}
+							for (const call of calls) {
 								if (settled.has(call.callID)) continue;
 								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
 								yield* settle(abortedPart(call, now));
 							}
 						}
-						yield* commit();
+						const recovered = (yield* anyAbortedCall(messageId)) ? true : undefined;
+						yield* publishCommit(snapshot, messageId, recovered);
+						callbacks?.onCommitted?.();
 					}),
 				);
 
 				return interruptedCause;
+			});
+
+			const settleTools = Effect.fn("Loop.settleTools")(function* (
+				snapshot: State.Snapshot,
+				message: Message.AssistantMessage,
+				reason: "stop" | "length" | "toolUse",
+				interruptReason: (() => SessionSchema.InterruptReason | undefined) | undefined,
+				keepDraft: () => void,
+			) {
+				const pending = message.parts.filter(
+					(part): part is Message.ToolCallPendingPart => part.type === "toolCall" && part.status === "pending",
+				);
+				const messageId = SessionMessageSchema.ID.from(message.messageId);
+
+				if (reason === "length" || reason !== "toolUse") {
+					const skipMessage =
+						reason === "length" ? truncatedCall : () => "unexpected tool call for terminal response";
+					yield* Effect.uninterruptible(
+						Effect.gen(function* () {
+							for (const call of pending) {
+								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+								yield* publishSettled(snapshot, messageId, skippedPart(call, skipMessage(call.name), now));
+							}
+							yield* publishCommit(snapshot, messageId);
+							keepDraft();
+						}),
+					);
+					return undefined;
+				}
+
+				return yield* executeToolBatch(snapshot, messageId, pending, interruptReason, {
+					onCommitted: keepDraft,
+					onLeftOpen: keepDraft,
+				});
+			});
+
+			/**
+			 * Finishes an open draft left by a crash or clean shutdown after `LLMEnded`.
+			 * - `length`: skips remaining unsettled calls with the truncation notice and commits.
+			 * - `toolUse`: aborts non-replayable `running` calls, then runs `pending` calls and `running`
+			 *   calls marked `replay: "safe"` both when started and in the current tool catalog.
+			 */
+			const resumeDraft = Effect.fn("Loop.resumeDraft")(function* (
+				snapshot: State.Snapshot,
+				draft: Thread.HydratedEntry,
+				decoded: Message.AssistantMessage,
+				interruptReason: (() => SessionSchema.InterruptReason | undefined) | undefined,
+			) {
+				const messageId = SessionMessageSchema.ID.from(decoded.messageId);
+				if (decoded.stopReason === "length") {
+					yield* Effect.uninterruptible(
+						Effect.gen(function* () {
+							for (const part of decoded.parts) {
+								if (part.type !== "toolCall" || (part.status !== "pending" && part.status !== "running"))
+									continue;
+								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+								yield* publishSettled(snapshot, messageId, skippedPart(part, truncatedCall(part.name), now));
+							}
+							yield* publishCommit(snapshot, messageId);
+						}),
+					);
+					return { messageId, reason: "length" as const, toolCalls: true } satisfies TurnResult;
+				}
+
+				const openByCallId = new Map<string, OpenToolCall>();
+				for (const part of decoded.parts) {
+					if (part.type === "toolCall" && (part.status === "pending" || part.status === "running")) {
+						openByCallId.set(part.callID, part);
+					}
+				}
+				const sortedParts = [...draft.parts].sort((left, right) => left.partIndex - right.partIndex);
+				const toAbort: OpenToolCall[] = [];
+				const toRun: OpenToolCall[] = [];
+				for (const row of sortedParts) {
+					if (row.type !== "toolCall") continue;
+					const callId = Option.getOrUndefined(row.callId);
+					const call = callId === undefined ? undefined : openByCallId.get(callId);
+					if (call === undefined) continue;
+					if (call.status === "running") {
+						const storedReplay = Option.getOrUndefined(row.replay) ?? "unsafe";
+						const currentReplay = snapshot.tools.defs.find((def) => def.name === call.name)?.replay ?? "unsafe";
+						if (storedReplay === "safe" && currentReplay === "safe") toRun.push(call);
+						else toAbort.push(call);
+					} else {
+						toRun.push(call);
+					}
+				}
+
+				yield* Effect.uninterruptible(
+					Effect.gen(function* () {
+						for (const call of toAbort) {
+							const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+							yield* publishSettled(snapshot, messageId, abortedPart(call, now));
+						}
+					}),
+				);
+
+				const interrupted = yield* executeToolBatch(snapshot, messageId, toRun, interruptReason);
+				if (interrupted !== undefined) return yield* Effect.failCause(interrupted);
+				return { messageId, reason: "toolUse" as const, toolCalls: true } satisfies TurnResult;
 			});
 
 			/**
@@ -424,6 +594,7 @@ export const layer = (options: Options = {}) =>
 				snapshot: State.Snapshot,
 				continuing: boolean,
 				carried: Carried | undefined,
+				interruptReason: (() => SessionSchema.InterruptReason | undefined) | undefined,
 			) {
 				const { sessionId, threadId } = snapshot;
 				if (promotion !== undefined) {
@@ -549,9 +720,15 @@ export const layer = (options: Options = {}) =>
 						),
 					);
 
-					const interrupted = yield* settleTools(snapshot, terminal.message, terminal.reason, () => {
-						committed = true;
-					});
+					const interrupted = yield* settleTools(
+						snapshot,
+						terminal.message,
+						terminal.reason,
+						interruptReason,
+						() => {
+							committed = true;
+						},
+					);
 					if (interrupted !== undefined) return yield* Effect.failCause(interrupted);
 					return {
 						messageId: terminal.message.messageId,
@@ -587,8 +764,9 @@ export const layer = (options: Options = {}) =>
 				snapshot: State.Snapshot,
 				continuing: boolean,
 				carried: Carried | undefined,
+				interruptReason: (() => SessionSchema.InterruptReason | undefined) | undefined,
 			) {
-				return yield* runTurnAttempt(promotion, snapshot, continuing, carried);
+				return yield* runTurnAttempt(promotion, snapshot, continuing, carried, interruptReason);
 			});
 
 			const run = Effect.fn("Loop.run")(function* (input: {
@@ -596,15 +774,16 @@ export const layer = (options: Options = {}) =>
 				readonly force: boolean;
 				readonly recovered?: boolean;
 				readonly shutdown?: boolean;
+				readonly interruptReason?: () => SessionSchema.InterruptReason | undefined;
 			}) {
 				// Only a host that stopped leaves an attempt marked: every run that ends otherwise clears it. It is
 				// the request in flight, or the one a retry backoff waits for. A shutdown failed nothing: that
 				// request goes again as itself. A crash failed that attempt, streaming or not: with no draft open
 				// the restart went uncounted, so the retry budget is what bounds a host that keeps dying there.
-				const stored = Option.getOrUndefined(
-					Option.flatMap(yield* threads.get(input.threadId), (row) => row.attempt),
-				);
-				const streaming = Option.isSome(yield* threads.draft(input.threadId));
+				const threadRow = Option.getOrUndefined(yield* threads.get(input.threadId));
+				const stored = threadRow === undefined ? undefined : Option.getOrUndefined(threadRow.attempt);
+				const openDraft = yield* threads.draft(input.threadId);
+				const streaming = Option.isSome(openDraft);
 				const carried: Carried | undefined =
 					stored === undefined
 						? undefined
@@ -616,37 +795,37 @@ export const layer = (options: Options = {}) =>
 										? `The host stopped while the model was answering, on attempt ${stored}`
 										: `The host stopped before attempt ${stored} was sent`,
 								};
-				// When recovering a tool batch (no request in flight), settle aborted tools now so
-				// `context.assemble` sees the committed tool results. When a request was in flight
-				// (`carried !== undefined`), keep the draft open until `state.snapshot` finishes: a crash
-				// during `state.snapshot` then still reads as active (not asleep in backoff) and counts
-				// toward `restartLimit`.
-				if (carried === undefined) yield* healDraft(input.threadId, undefined);
+				// When recovering a tool-calling or truncated draft (`carried === undefined`) that was NOT
+				// superseded by a user stop or earlier run failure (`draft.entry.seq > stopSeq && > head`),
+				// keep it open until `state.snapshot` finishes so `resumeDraft` can finish pending/replayable
+				// tool calls (and a crash during `state.snapshot` still counts toward `restartLimit`). Any
+				// other non-carried draft is healed now.
+				let pendingDraft:
+					| { readonly draft: Thread.HydratedEntry; readonly decoded: Message.AssistantMessage }
+					| undefined;
+				if (carried === undefined) {
+					if (
+						input.recovered === true &&
+						Option.isSome(openDraft) &&
+						threadRow !== undefined &&
+						openDraft.value.entry.seq > threadRow.stopSeq &&
+						openDraft.value.entry.seq > threadRow.head
+					) {
+						const decoded = yield* decodeDraft(openDraft.value);
+						if (hasToolCalls(decoded) && (decoded.stopReason === "toolUse" || decoded.stopReason === "length")) {
+							pendingDraft = { draft: openDraft.value, decoded };
+						} else {
+							yield* healDraft(input.threadId, undefined);
+						}
+					} else {
+						yield* healDraft(input.threadId, undefined);
+					}
+				}
 
 				const hasSteer = yield* inputs.hasPending(input.threadId, "steer");
 				const hasFollowUp = yield* inputs.hasPending(input.threadId, "followUp");
 				if (!input.force && !hasSteer && !hasFollowUp) return "drained" as const;
 
-				// On recovery:
-				// - An interrupted request (`carried !== undefined`) or an unanswered user prompt retries
-				//   with no inbox boundary: queued steers and follow-ups wait for the next `postTools` or
-				//   `final` boundary.
-				// - An interrupted tool batch (or post-tool boundary, `carried === undefined` with tool
-				//   calls at the leaf) promotes steers while follow-ups wait.
-				// - Otherwise (fresh run, or crash before any prompt was promoted), promote at `final`.
-				const assembled = yield* context.assemble(input.threadId);
-				const unanswered = assembled.messages.length > 0 && !leafAnswered(assembled);
-				const leaf =
-					assembled.lastAssistant?.entryId === assembled.leafEntryId ? assembled.lastAssistant.message : undefined;
-				const awaitingTools = leaf !== undefined && hasToolCalls(leaf);
-				const cutOff = (input.recovered === true || input.force) && unanswered;
-				let promotion: Promotion = cutOff
-					? carried === undefined && awaitingTools
-						? "postTools"
-						: undefined
-					: hasSteer || hasFollowUp
-						? "final"
-						: undefined;
 				/** The steers and the oldest follow-up, in admission order: what a run promotes first. */
 				const peekPending = (threadId: ThreadSchema.ID) =>
 					Effect.map(inputs.pending(threadId), (queued) => {
@@ -657,51 +836,108 @@ export const layer = (options: Options = {}) =>
 				const drain = Effect.gen(function* () {
 					const start = yield* state.snapshot(input.threadId).pipe(
 						Effect.onError((cause) => {
-							if (carried === undefined) return Effect.void;
-							if (!Cause.hasInterruptsOnly(cause)) return healDraft(input.threadId, carried.failed);
-							// A clean shutdown interrupts the fiber without failing the run; keep the carried draft
+							if (carried === undefined && pendingDraft === undefined) return Effect.void;
+							const inFlight = carried?.failed;
+							if (!Cause.hasInterruptsOnly(cause)) return healDraft(input.threadId, inFlight);
+							// A clean shutdown interrupts the fiber without failing the run; keep the draft
 							// open for the next resume and settle it here only for an explicit user stop.
-							return Effect.flatMap(threads.get(input.threadId), (row) =>
-								Option.isSome(row) && Thread.stopping(row.value)
-									? healDraft(input.threadId, carried.failed)
-									: Effect.void,
+							return Effect.flatMap(isUserStop(input.threadId, input.interruptReason), (userStop) =>
+								userStop ? healDraft(input.threadId, inFlight) : Effect.void,
 							);
 						}),
 					);
-					if (carried !== undefined) {
-						const failure = carried.failed;
-						if (failure !== undefined) {
-							const delayMs = Retry.delay(start.retry, carried.retries, hostStopped(start, failure));
-							if (delayMs === undefined) {
-								yield* healDraft(input.threadId, failure);
-								return failed("interrupted", failure);
+
+					let promotion: Promotion;
+					let firstResult: TurnResult | undefined;
+					let hasFirstResult = false;
+					let resent = carried;
+
+					if (pendingDraft !== undefined) {
+						firstResult = yield* resumeDraft(
+							start,
+							pendingDraft.draft,
+							pendingDraft.decoded,
+							input.interruptReason,
+						);
+						hasFirstResult = true;
+					} else {
+						// On recovery:
+						// - An interrupted request (`carried !== undefined`) or an unanswered user prompt retries
+						//   with no inbox boundary: queued steers and follow-ups wait for the next `postTools` or
+						//   `final` boundary.
+						// - A post-tool boundary (`carried === undefined` with tool calls at the leaf) promotes
+						//   steers while follow-ups wait.
+						// - Otherwise (fresh run, or crash before any prompt was promoted), promote at `final`.
+						const assembled = yield* context.assemble(input.threadId);
+						const unanswered = assembled.messages.length > 0 && !leafAnswered(assembled);
+						const leaf =
+							assembled.lastAssistant?.entryId === assembled.leafEntryId
+								? assembled.lastAssistant.message
+								: undefined;
+						const awaitingTools = leaf !== undefined && hasToolCalls(leaf);
+						const cutOff = (input.recovered === true || input.force) && unanswered;
+						const pendingNow =
+							hasSteer ||
+							hasFollowUp ||
+							(yield* inputs.hasPending(input.threadId, "steer")) ||
+							(yield* inputs.hasPending(input.threadId, "followUp"));
+						promotion = cutOff
+							? carried === undefined && awaitingTools
+								? "postTools"
+								: undefined
+							: pendingNow
+								? "final"
+								: undefined;
+
+						if (input.recovered === true && awaitingTools) {
+							if (carried === undefined && leaf.stopReason === "length") {
+								const truncations = yield* trailingTruncations(input.threadId);
+								if (truncations >= TRUNCATION_LIMIT) return truncationFailure(truncations);
 							}
-							// Abort the in-flight draft and enter retry backoff together so an interrupt cannot leave
-							// the draft aborted without scheduling the retry (and resetting `restarts`).
-							yield* Effect.uninterruptible(
-								Effect.gen(function* () {
+							if (start.maxTurns !== undefined) {
+								const turns = yield* currentTurns(input.threadId);
+								if (turns >= start.maxTurns) {
+									if (carried !== undefined) yield* healDraft(input.threadId, carried.failed);
+									return turnLimitFailure(start.maxTurns);
+								}
+							}
+						}
+
+						if (carried !== undefined) {
+							const failure = carried.failed;
+							if (failure !== undefined) {
+								const delayMs = Retry.delay(start.retry, carried.retries, hostStopped(start, failure));
+								if (delayMs === undefined) {
 									yield* healDraft(input.threadId, failure);
-									yield* publishRetryScheduled(start, carried.retries, delayMs, failure);
-								}),
-							);
-							yield* Effect.sleep(Duration.millis(delayMs));
-						} else {
-							yield* healDraft(input.threadId, undefined);
+									return failed("interrupted", failure);
+								}
+								// Abort the in-flight draft and enter retry backoff together so an interrupt cannot leave
+								// the draft aborted without scheduling the retry (and resetting `restarts`).
+								yield* Effect.uninterruptible(
+									Effect.gen(function* () {
+										yield* healDraft(input.threadId, failure);
+										yield* publishRetryScheduled(start, carried.retries, delayMs, failure);
+									}),
+								);
+								yield* Effect.sleep(Duration.millis(delayMs));
+							} else {
+								yield* healDraft(input.threadId, undefined);
+							}
 						}
 					}
+
 					let snapshot = start;
 					let continuing = input.force;
-					let resent = carried;
-					let truncations = 0;
 					// Tool results (and hook continuations) keep this run going; once a turn answers,
 					// the run ends and any queued steers or follow-ups start the next run at `final`.
 					while (true) {
-						const result: TurnResult = yield* runTurn(promotion, snapshot, continuing, resent);
+						const result: TurnResult = hasFirstResult
+							? ((hasFirstResult = false), firstResult)
+							: yield* runTurn(promotion, snapshot, continuing, resent, input.interruptReason);
 						resent = undefined;
 						// A reply cut off at the output limit gets its tool calls back as errors to re-issue.
 						const truncated = result?.reason === "length" && result.toolCalls;
 						const toolUse = result?.reason === "toolUse" || truncated;
-						truncations = truncated ? truncations + 1 : 0;
 						const completed: Hooks.Completed | undefined =
 							result === undefined
 								? undefined
@@ -714,17 +950,19 @@ export const layer = (options: Options = {}) =>
 						const decision = completed === undefined ? undefined : yield* hooks.finishTurn(completed);
 						// Queued steers and follow-ups start the next run.
 						if (decision === "end") return "drained" as const;
-						if (truncations >= TRUNCATION_LIMIT) {
-							return failed(
-								"truncated",
-								`The response hit the output token limit with tool calls ${truncations} times in a row; the run is ended`,
-							);
+						if (truncated) {
+							const truncations = yield* trailingTruncations(input.threadId);
+							if (truncations >= TRUNCATION_LIMIT) return truncationFailure(truncations);
 						}
 
 						// A forced continuation after a finished reply sends nothing: the leaf guard in
 						// `runTurnAttempt` ends the turn unless something was appended after it.
 						continuing = toolUse || decision === "continue";
 						if (!continuing) return "drained" as const;
+						if (snapshot.maxTurns !== undefined) {
+							const turns = yield* currentTurns(input.threadId);
+							if (turns >= snapshot.maxTurns) return turnLimitFailure(snapshot.maxTurns);
+						}
 						// Only tool results open a `postTools` boundary (steers only). A hook continuation after a
 						// non-tool reply runs without touching the inbox, so queued steers and follow-ups stay in
 						// admission order for the next run's `final` boundary.

@@ -75,7 +75,7 @@
 		{
 			"step": "resumed",
 			"state": "running",
-			"stateAt": "18 session.llm.started",
+			"stateAt": "17 session.retry.scheduled",
 			"startedAt": "15 session.execution.started",
 			"endedAt": null,
 			"outcome": null,

@@ -137,46 +137,54 @@
 		},
 		{
 			"seq": 8,
-			"type": "session.tool.settled.1"
+			"type": "session.tool.started.1"
 		},
 		{
 			"seq": 9,
-			"type": "session.turn.ended.1"
-		},
-		{
-			"seq": 10,
-			"type": "session.thread.system.changed.1"
-		},
-		{
-			"seq": 11,
-			"type": "session.llm.started.1"
-		},
-		{
-			"seq": 12,
-			"type": "session.llm.ended.1"
-		},
-		{
-			"seq": 13,
 			"type": "session.tool.settled.1"
 		},
 		{
-			"seq": 14,
+			"seq": 10,
 			"type": "session.turn.ended.1"
 		},
 		{
-			"seq": 15,
+			"seq": 11,
+			"type": "session.thread.system.changed.1"
+		},
+		{
+			"seq": 12,
 			"type": "session.llm.started.1"
 		},
 		{
-			"seq": 16,
+			"seq": 13,
 			"type": "session.llm.ended.1"
 		},
 		{
-			"seq": 17,
+			"seq": 14,
+			"type": "session.tool.started.1"
+		},
+		{
+			"seq": 15,
+			"type": "session.tool.settled.1"
+		},
+		{
+			"seq": 16,
 			"type": "session.turn.ended.1"
 		},
 		{
+			"seq": 17,
+			"type": "session.llm.started.1"
+		},
+		{
 			"seq": 18,
+			"type": "session.llm.ended.1"
+		},
+		{
+			"seq": 19,
+			"type": "session.turn.ended.1"
+		},
+		{
+			"seq": 20,
 			"type": "session.execution.succeeded.1"
 		}
 	],
@@ -212,7 +220,7 @@
 		},
 		{
 			"id": "E4",
-			"seq": 10,
+			"seq": 11,
 			"type": "system",
 			"state": "committed",
 			"data": {
@@ -252,13 +260,13 @@
 		},
 		{
 			"id": "E5",
-			"seq": 11,
+			"seq": 12,
 			"type": "assistant",
 			"state": "committed"
 		},
 		{
 			"id": "E6",
-			"seq": 15,
+			"seq": 17,
 			"type": "assistant",
 			"state": "committed"
 		}
@@ -269,7 +277,7 @@
 			"value": {}
 		},
 		{
-			"seq": 8,
+			"seq": 9,
 			"value": {
 				"modelTools": {
 					"add": [

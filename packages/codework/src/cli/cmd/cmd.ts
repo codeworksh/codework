@@ -1,4 +1,5 @@
 import { Model } from "@codeworksh/aikit";
+import { MaxTurns } from "@codeworksh/schema/thread";
 import { Schema } from "effect";
 import { Argument, Flag } from "effect/cli";
 import * as Spec from "../../framework/spec.ts";
@@ -426,6 +427,11 @@ export const Cmd = Spec.make("codework", {
 				model: Flag.String("model").pipe(Flag.withDescription("Model ID"), Flag.optional),
 				thinking: Flag.Literals("thinking", thinkingLevels).pipe(
 					Flag.withDescription("Reasoning effort the model uses before answering"),
+					Flag.optional,
+				),
+				maxTurns: Flag.Int("max-turns").pipe(
+					Flag.withSchema(MaxTurns),
+					Flag.withDescription("Maximum tool-calling turns per run (-1 for unlimited)"),
 					Flag.optional,
 				),
 				skill: Flag.String("skill").pipe(

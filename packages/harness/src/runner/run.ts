@@ -11,6 +11,7 @@ import { SandboxFileSystem } from "../sandbox/fs/filesystem.ts";
 import { SandboxInstance } from "../sandbox/instance.ts";
 import { SandboxIO } from "../sandbox/io.ts";
 import type * as Settings from "../settings/settings.ts";
+import type * as SessionSchema from "../session/schema.ts";
 import type { SessionLinkedSpaceNotFoundError, SessionNotFoundError } from "../session/session.ts";
 import type * as ThreadSchema from "../thread/schema.ts";
 import type { ThreadNotFoundError } from "../thread/thread.ts";
@@ -121,6 +122,8 @@ export interface Interface {
 		readonly recovered?: boolean;
 		/** The last run was ended by a clean shutdown: the request it stopped is resent at once, as the same attempt. */
 		readonly shutdown?: boolean;
+		/** Reason an in-progress interruption was requested for this drain, when known. */
+		readonly interruptReason?: () => SessionSchema.InterruptReason | undefined;
 	}) => Effect.Effect<Outcome, RunError, SandboxIO.Provides | Location.Service>;
 	/**
 	 * Ends a run the server no longer resumes: settles what the dead process left of its reply and

@@ -126,8 +126,13 @@ export const layer = Layer.effect(
 				),
 			// Level-triggered: work still runnable as a drain ends (queued behind a hook's `end`, or left by a
 			// lost lifecycle publish) is drained again rather than left waiting for a bell.
-			drain: (threadId: ThreadId, force: boolean, live: () => boolean): Effect.Effect<void, Runner.RunError> =>
-				drainOnce(threadId, force, live).pipe(
+			drain: (
+				threadId: ThreadId,
+				force: boolean,
+				live: () => boolean,
+				interruptReason: () => SessionSchema.InterruptReason | undefined,
+			): Effect.Effect<void, Runner.RunError> =>
+				drainOnce(threadId, force, live, interruptReason).pipe(
 					Effect.tapCause((cause) =>
 						Cause.hasDies(cause)
 							? Effect.logError("defect", cause).pipe(Effect.annotateLogs({ threadId }))
@@ -147,7 +152,12 @@ export const layer = Layer.effect(
 		 * thread, never from what woke the drain: a run the host cut off is resumed, or ended at the restart
 		 * limit, by whichever drain gets to it first.
 		 */
-		const drainOnce = Effect.fnUntraced(function* (threadId: ThreadId, force: boolean, live: () => boolean) {
+		const drainOnce = Effect.fnUntraced(function* (
+			threadId: ThreadId,
+			force: boolean,
+			live: () => boolean,
+			interruptReason: () => SessionSchema.InterruptReason | undefined,
+		) {
 			const thread = yield* threads.get(threadId);
 			// Deleted with its session after something woke it: nothing is left to run.
 			if (Option.isNone(thread)) return;
@@ -275,7 +285,7 @@ export const layer = Layer.effect(
 				yield* mcp.lease({ sessionId, threadId });
 				return yield* ending(
 					runner
-						.run({ threadId, force: force || recovered, recovered, shutdown })
+						.run({ threadId, force: force || recovered, recovered, shutdown, interruptReason })
 						.pipe(Effect.provideContext(Context.merge(locationContext, mountContext))),
 				);
 			});

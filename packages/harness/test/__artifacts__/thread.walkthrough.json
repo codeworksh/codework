@@ -8,30 +8,31 @@
 		"6 session.thread.system.changed.1 T1",
 		"7 session.llm.started.1 T1",
 		"8 session.llm.ended.1 T1",
-		"9 session.thread.configured.1 T1",
-		"10 session.tool.settled.1 T1",
-		"11 session.turn.ended.1 T1",
-		"12 session.llm.started.1 T1",
-		"13 session.llm.ended.1 T1",
-		"14 session.turn.ended.1 T1",
-		"15 session.execution.succeeded.1 T1",
-		"16 session.prompt.admitted.1 T1",
-		"17 session.execution.started.1 T1",
-		"18 session.prompt.promoted.1 T1",
-		"19 session.llm.started.1 T1",
-		"20 session.llm.ended.1 T1",
-		"21 session.turn.ended.1 T1",
-		"22 session.execution.succeeded.1 T1",
-		"23 session.thread.forked.1 T2",
-		"24 session.prompt.admitted.1 T2",
-		"25 session.execution.started.1 T2",
-		"26 session.prompt.promoted.1 T2",
-		"27 session.llm.started.1 T2",
-		"28 session.llm.ended.1 T2",
-		"29 session.turn.ended.1 T2",
-		"30 session.execution.succeeded.1 T2",
-		"31 session.thread.configured.1 T2",
-		"32 session.thread.forked.1 T3"
+		"9 session.tool.started.1 T1",
+		"10 session.thread.configured.1 T1",
+		"11 session.tool.settled.1 T1",
+		"12 session.turn.ended.1 T1",
+		"13 session.llm.started.1 T1",
+		"14 session.llm.ended.1 T1",
+		"15 session.turn.ended.1 T1",
+		"16 session.execution.succeeded.1 T1",
+		"17 session.prompt.admitted.1 T1",
+		"18 session.execution.started.1 T1",
+		"19 session.prompt.promoted.1 T1",
+		"20 session.llm.started.1 T1",
+		"21 session.llm.ended.1 T1",
+		"22 session.turn.ended.1 T1",
+		"23 session.execution.succeeded.1 T1",
+		"24 session.thread.forked.1 T2",
+		"25 session.prompt.admitted.1 T2",
+		"26 session.execution.started.1 T2",
+		"27 session.prompt.promoted.1 T2",
+		"28 session.llm.started.1 T2",
+		"29 session.llm.ended.1 T2",
+		"30 session.turn.ended.1 T2",
+		"31 session.execution.succeeded.1 T2",
+		"32 session.thread.configured.1 T2",
+		"33 session.thread.forked.1 T3"
 	],
 	"threads": [
 		{
@@ -43,25 +44,25 @@
 		{
 			"thread": "T2",
 			"origin": "fork T1 at E4",
-			"createdSeq": 23,
+			"createdSeq": 24,
 			"title": "Use OAuth instead"
 		},
 		{
 			"thread": "T3",
 			"origin": "fork T1 at E3",
-			"createdSeq": 32,
+			"createdSeq": 33,
 			"title": null
 		}
 	],
 	"entries": [
 		"E1 T1 user seq=5 committed=5 committed",
 		"E2 T1 system seq=6 committed=6 committed",
-		"E3 T1 assistant seq=7 committed=11 committed",
-		"E4 T1 assistant seq=12 committed=14 committed",
-		"E5 T1 user seq=18 committed=18 committed",
-		"E6 T1 assistant seq=19 committed=21 committed",
-		"E7 T2 user seq=26 committed=26 committed",
-		"E8 T2 assistant seq=27 committed=29 committed"
+		"E3 T1 assistant seq=7 committed=12 committed",
+		"E4 T1 assistant seq=13 committed=15 committed",
+		"E5 T1 user seq=19 committed=19 committed",
+		"E6 T1 assistant seq=20 committed=22 committed",
+		"E7 T2 user seq=27 committed=27 committed",
+		"E8 T2 assistant seq=28 committed=30 committed"
 	],
 	"documents": [
 		{
@@ -70,22 +71,22 @@
 			"revisions": [
 				"1 {}",
 				"2 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"}}",
-				"9 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
+				"10 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
 			]
 		},
 		{
 			"thread": "T2",
 			"kind": "agent",
 			"revisions": [
-				"23 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}",
-				"31 {\"model\":{\"provider\":\"anthropic\",\"id\":\"claude-sonnet-5-5\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
+				"24 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}",
+				"32 {\"model\":{\"provider\":\"anthropic\",\"id\":\"claude-sonnet-5-5\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
 			]
 		},
 		{
 			"thread": "T3",
 			"kind": "agent",
 			"revisions": [
-				"32 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
+				"33 {\"model\":{\"provider\":\"openai\",\"id\":\"gpt-5.4\"},\"modelTools\":{\"add\":[\"web_fetch\"]}}"
 			]
 		}
 	],

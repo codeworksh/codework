@@ -580,6 +580,11 @@ export const migrations: MigrationRecord = {
 				)
 		`;
 	}),
+	"5_loop_durability": Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		yield* sql`ALTER TABLE thread ADD COLUMN turns INTEGER NOT NULL DEFAULT 0`;
+		yield* sql`ALTER TABLE part ADD COLUMN replay TEXT`;
+	}),
 };
 
 /** Parses and validates a migration record, requiring contiguous positive integer ids starting at 1. */

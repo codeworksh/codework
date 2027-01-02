@@ -104,6 +104,7 @@ const toThreadSummary = (info: Session.ThreadSummary): ThreadSummary => ({
 	...(info.model === undefined ? {} : { model: info.model }),
 	...(info.thinkingLevel === undefined ? {} : { thinkingLevel: info.thinkingLevel }),
 	...(info.foundation === undefined ? {} : { foundation: info.foundation }),
+	...(info.maxTurns === undefined ? {} : { maxTurns: info.maxTurns }),
 	...(info.placement === undefined ? {} : { placement: info.placement }),
 	usage: info.usage,
 	runState: info.runState,
@@ -175,6 +176,7 @@ const runtimeInput = (runtime: RuntimeConfig | undefined): Session.RuntimeInput 
 	...(runtime?.model == null ? {} : { model: runtime.model }),
 	...(runtime?.thinkingLevel == null ? {} : { thinkingLevel: runtime.thinkingLevel }),
 	...(runtime?.foundation == null ? {} : { foundation: runtime.foundation }),
+	...(runtime?.maxTurns == null ? {} : { maxTurns: runtime.maxTurns }),
 });
 
 // Assistant entry envelopes carry the provider and model that produced the reply.
@@ -683,6 +685,7 @@ export const layer = Contract.Api.toLayer(
 					...(runtime.model === undefined ? {} : { model: runtime.model }),
 					...(runtime.thinkingLevel === undefined ? {} : { thinkingLevel: runtime.thinkingLevel }),
 					...(runtime.foundation === undefined ? {} : { foundation: runtime.foundation }),
+					...(runtime.maxTurns === undefined ? {} : { maxTurns: runtime.maxTurns }),
 				};
 				if (Object.keys(change).length > 0) {
 					yield* events.publish(EventList.ThreadConfigured, {

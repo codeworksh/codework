@@ -42,32 +42,36 @@
 		},
 		{
 			"seq": 8,
+			"type": "session.tool.started"
+		},
+		{
+			"seq": 9,
 			"type": "session.prompt.admitted",
 			"delivery": "followUp",
 			"text": "Queued before the stop."
 		},
 		{
-			"seq": 9,
+			"seq": 10,
 			"type": "session.execution.stopping"
 		},
 		{
-			"seq": 10,
+			"seq": 11,
 			"type": "session.execution.interrupted",
 			"reason": "user"
 		},
 		{
-			"seq": 11,
+			"seq": 12,
 			"type": "session.prompt.admitted",
 			"delivery": "steer",
 			"text": "Next."
 		},
 		{
-			"seq": 12,
+			"seq": 13,
 			"type": "session.execution.started",
 			"resumed": false
 		},
 		{
-			"seq": 13,
+			"seq": 14,
 			"type": "session.tool.settled",
 			"part": {
 				"tool": "bash",
@@ -76,27 +80,27 @@
 			}
 		},
 		{
-			"seq": 14,
+			"seq": 15,
 			"type": "session.turn.ended"
 		},
 		{
-			"seq": 15,
+			"seq": 16,
 			"type": "session.prompt.promoted",
 			"delivery": "followUp",
 			"text": "Queued before the stop."
 		},
 		{
-			"seq": 16,
+			"seq": 17,
 			"type": "session.prompt.promoted",
 			"delivery": "steer",
 			"text": "Next."
 		},
 		{
-			"seq": 17,
+			"seq": 18,
 			"type": "session.llm.started"
 		},
 		{
-			"seq": 18,
+			"seq": 19,
 			"type": "session.llm.ended",
 			"reason": "stop",
 			"parts": [
@@ -106,18 +110,18 @@
 			]
 		},
 		{
-			"seq": 19,
+			"seq": 20,
 			"type": "session.turn.ended"
 		},
 		{
-			"seq": 20,
+			"seq": 21,
 			"type": "session.execution.succeeded"
 		}
 	],
 	"steps": [
 		{
 			"step": "reopened",
-			"head": 10,
+			"head": 11,
 			"restarts": 0,
 			"prompts": [
 				{
@@ -130,8 +134,8 @@
 				{
 					"text": "Queued before the stop.",
 					"delivery": "followUp",
-					"admittedSeq": 8,
-					"tail": 8,
+					"admittedSeq": 9,
+					"tail": 9,
 					"promotedSeq": null
 				}
 			]
@@ -151,16 +155,16 @@
 				{
 					"text": "Queued before the stop.",
 					"delivery": "followUp",
-					"admittedSeq": 8,
-					"tail": 8,
-					"promotedSeq": 15
+					"admittedSeq": 9,
+					"tail": 9,
+					"promotedSeq": 16
 				},
 				{
 					"text": "Next.",
 					"delivery": "steer",
-					"admittedSeq": 11,
-					"tail": 11,
-					"promotedSeq": 16
+					"admittedSeq": 12,
+					"tail": 12,
+					"promotedSeq": 17
 				}
 			]
 		}

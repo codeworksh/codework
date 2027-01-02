@@ -7,7 +7,7 @@ import * as Settings from "../src/settings/settings.ts";
 import { createAssistantMessageEventStream, Message, Transcript } from "@codeworksh/aikit";
 import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import * as Context from "../src/context/context.ts";
 import * as Control from "../src/control.ts";
 import * as Database from "../src/db/db.ts";
@@ -2797,4 +2797,411 @@ describe("runner loop — stop position races", () => {
 			expect(yield* threads.resumable(threadId)).toBe(false);
 		}),
 	);
+});
+
+describe("runner loop — turn limit, durable truncation, and tool-batch crash resume", () => {
+	const okResult = Schema.Struct({ ok: Schema.String });
+	const tagParams = Schema.Struct({ tag: Schema.String });
+
+	it("enforces maxTurns across restarts, supports -1 override and null clear, and inherits on fork", async () => {
+		let calls = 0;
+		const open: LLM.Open = (input) =>
+			Effect.sync(() => {
+				calls += 1;
+				const stream = createAssistantMessageEventStream();
+				if (calls <= 2 || calls === 4 || calls === 6) {
+					const reply = assistant(input, calls, {
+						stopReason: "toolUse",
+						parts: [pendingCall("noop", { tag: `t${calls}` }, `c_${calls}`)],
+					});
+					stream.push({ type: "start", partial: reply });
+					stream.push({ type: "done", reason: "toolUse", message: reply });
+					return stream;
+				}
+				const reply = assistant(input, calls, {
+					stopReason: "stop",
+					parts: [{ type: "text", text: `done-${calls}` }],
+				});
+				stream.push({ type: "start", partial: reply });
+				stream.push({ type: "done", reason: "stop", message: reply });
+				return stream;
+			});
+
+		const noopPlugin: Plugin = {
+			id: "test.noop",
+			kind: "tool",
+			setup: (ctx) => {
+				ctx.plugin.tools.add(
+					Tool.register(
+						Tool.make({
+							name: "noop",
+							description: "Noop tool",
+							parameters: tagParams,
+							success: okResult,
+							handler: ({ tag }) => Effect.succeed({ ok: tag }),
+						}),
+					),
+				);
+			},
+		};
+
+		const settingsWithLimit: Info = { ...named, maxTurns: 1 };
+		await Effect.gen(function* () {
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			// 1. Settings maxTurns=1 stops after 1 tool-calling turn (calls === 1, no 2nd LLM call).
+			yield* control.run({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("hit limit"),
+				delivery: "followUp",
+			});
+			expect(calls).toBe(1);
+			const hit = Option.getOrThrow(yield* threads.get(threadId));
+			expect(Option.getOrUndefined(hit.runError)).toMatchObject({ _tag: "runFailed", reason: "turn_limit" });
+			expect(hit.turns).toBe(0);
+
+			// 2. Thread override maxTurns=-1 disables inherited settings limit, and fork inherits it.
+			yield* events.publish(EventList.ThreadConfigured, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+				change: { maxTurns: -1 },
+			});
+			yield* control.run({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("unlimited"),
+				delivery: "followUp",
+			});
+			expect(calls).toBe(3); // turn 2 (toolUse) + turn 3 (stop)
+			expect(Option.getOrUndefined(Option.getOrThrow(yield* threads.get(threadId)).runOutcome)).toBe("succeeded");
+
+			// Fork cut at latest committed entry inherits maxTurns: -1.
+			const leaf = (yield* threads.line(threadId)).findLast((item) => item.entry.state === "committed")!;
+			const forked = yield* threads.fork({ threadId, entryId: leaf.entry.id });
+			const forkedId = forked.thread.id;
+			yield* control.run({
+				sessionId,
+				threadId: forkedId,
+				prompt: PromptSchema.Prompt.fromText("forked unlimited"),
+				delivery: "followUp",
+			});
+			expect(calls).toBe(5); // turn 4 (toolUse) + turn 5 (stop)
+			expect(Option.getOrUndefined(Option.getOrThrow(yield* threads.get(forkedId)).runOutcome)).toBe("succeeded");
+
+			// 3. Clearing maxTurns with null reverts to settings maxTurns=1.
+			yield* events.publish(EventList.ThreadConfigured, {
+				sessionId,
+				threadId: forkedId,
+				timestamp: yield* DateTime.now,
+				change: { maxTurns: null },
+			});
+			yield* control.run({
+				sessionId,
+				threadId: forkedId,
+				prompt: PromptSchema.Prompt.fromText("back to settings"),
+				delivery: "followUp",
+			});
+			expect(calls).toBe(6);
+			expect(Option.getOrUndefined(Option.getOrThrow(yield* threads.get(forkedId)).runError)).toMatchObject({
+				_tag: "runFailed",
+				reason: "turn_limit",
+			});
+		}).pipe(
+			Effect.scoped,
+			Effect.provide(runtime({ open, plugins: [noopPlugin], settings: settingsWithLimit })),
+			Effect.runPromise,
+		);
+	});
+
+	it("resumes pending and replay-safe tools on recovery, respects policy flip to unsafe, and rejects ToolStarted after ExecutionStopping", async () => {
+		let safePolicy: Tool.ToolReplay = "safe";
+		const execCounts = new Map<string, number>();
+		let pauseCall: string | undefined;
+		let entered = Deferred.makeUnsafe<void>();
+		let release = Deferred.makeUnsafe<void>();
+
+		const testPlugin: Plugin = {
+			id: "test.replay",
+			kind: "tool",
+			setup: (ctx) => {
+				ctx.plugin.tools.add(
+					Tool.register(
+						Tool.make({
+							name: "safe_tool",
+							description: "Replay-safe tool",
+							replay: safePolicy,
+							parameters: tagParams,
+							success: okResult,
+							handler: (params, toolCtx) =>
+								Effect.gen(function* () {
+									execCounts.set(toolCtx.callID, (execCounts.get(toolCtx.callID) ?? 0) + 1);
+									if (pauseCall === toolCtx.callID) {
+										pauseCall = undefined;
+										yield* Deferred.succeed(entered, undefined);
+										yield* Deferred.await(release);
+									}
+									return { ok: params.tag };
+								}),
+						}),
+					),
+				);
+				ctx.plugin.tools.add(
+					Tool.register(
+						Tool.make({
+							name: "unsafe_tool",
+							description: "Unsafe tool",
+							replay: "unsafe",
+							parameters: tagParams,
+							success: okResult,
+							handler: (params, toolCtx) =>
+								Effect.gen(function* () {
+									execCounts.set(toolCtx.callID, (execCounts.get(toolCtx.callID) ?? 0) + 1);
+									if (pauseCall === toolCtx.callID) {
+										pauseCall = undefined;
+										yield* Deferred.succeed(entered, undefined);
+										yield* Deferred.await(release);
+									}
+									return { ok: params.tag };
+								}),
+						}),
+					),
+				);
+			},
+		};
+
+		let step = 0;
+		const open: LLM.Open = (input) =>
+			Effect.sync(() => {
+				step += 1;
+				const stream = createAssistantMessageEventStream();
+				if (step === 1) {
+					const reply = assistant(input, step, {
+						stopReason: "toolUse",
+						parts: [
+							pendingCall("safe_tool", { tag: "a" }, "safe_1"),
+							pendingCall("unsafe_tool", { tag: "b" }, "unsafe_pending"),
+						],
+					});
+					stream.push({ type: "start", partial: reply });
+					stream.push({ type: "done", reason: "toolUse", message: reply });
+					return stream;
+				}
+				if (step === 3) {
+					const reply = assistant(input, step, {
+						stopReason: "toolUse",
+						parts: [pendingCall("safe_tool", { tag: "c" }, "safe_flip")],
+					});
+					stream.push({ type: "start", partial: reply });
+					stream.push({ type: "done", reason: "toolUse", message: reply });
+					return stream;
+				}
+				const reply = assistant(input, step, {
+					stopReason: "stop",
+					parts: [{ type: "text", text: `ok-${step}` }],
+				});
+				stream.push({ type: "start", partial: reply });
+				stream.push({ type: "done", reason: "stop", message: reply });
+				return stream;
+			});
+
+		await Effect.gen(function* () {
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			// 1. Clean shutdown mid safe_tool leaves draft open (no abort, restarts=0); resume replays safe_1 and runs pending unsafe_pending.
+			pauseCall = "safe_1";
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("first"),
+				delivery: "followUp",
+			});
+			yield* Deferred.await(entered);
+			expect(yield* control.interrupt(threadId, { reason: "shutdown", awaitSettlement: true })).toBe(true);
+			// Draft must still be open after clean shutdown!
+			const openDraft = yield* threads.draft(threadId);
+			expect(Option.isSome(openDraft)).toBe(true);
+			expect(
+				openDraft
+					.pipe(Option.map((d) => d.parts.map((p) => Option.getOrUndefined(p.status))))
+					.pipe(Option.getOrUndefined),
+			).toEqual(["running", "pending"]);
+			expect(Option.getOrThrow(yield* threads.get(threadId)).restarts).toBe(0);
+
+			yield* control.resumeUnfinished;
+			expect(execCounts.get("safe_1")).toBe(2); // replayed!
+			expect(execCounts.get("unsafe_pending")).toBe(1); // ran once!
+			const afterFirst = (yield* threads.line(threadId)).find(
+				(e) => e.entry.id === openDraft.pipe(Option.getOrThrow).entry.id,
+			)!;
+			expect(afterFirst.parts.map((p) => Option.getOrUndefined(p.status))).toEqual(["completed", "completed"]);
+
+			// 2. Policy flip to unsafe before resume aborts previously-safe running call instead of replaying it.
+			entered = Deferred.makeUnsafe<void>();
+			release = Deferred.makeUnsafe<void>();
+			pauseCall = "safe_flip";
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("second"),
+				delivery: "followUp",
+			});
+			yield* Deferred.await(entered);
+			expect(yield* control.interrupt(threadId, { reason: "shutdown", awaitSettlement: true })).toBe(true);
+			const flipDraft = Option.getOrThrow(yield* threads.draft(threadId));
+			safePolicy = "unsafe";
+			yield* control.resumeUnfinished;
+			expect(execCounts.get("safe_flip")).toBe(1); // NOT replayed after policy flipped to unsafe!
+			const afterFlip = (yield* threads.line(threadId)).find((e) => e.entry.id === flipDraft.entry.id)!;
+			expect(afterFlip.parts.map((p) => Option.getOrUndefined(p.status))).toEqual(["aborted"]);
+
+			// 3. ToolStarted rolls back with RunStoppingError when thread is stopping.
+			const stopDraftId = SessionMessageSchema.ID.create();
+			yield* events.publish(EventList.ExecutionStarted, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+				resumed: false,
+			});
+			yield* events.publish(EventList.LLMStarted, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+				messageId: stopDraftId,
+				message: assistant(
+					{
+						context: { systemPrompt: "", messages: [], tools: [] },
+						provider: "openai",
+						model: "gpt-5.6-luna",
+						thinkingLevel: "medium",
+					} as unknown as LLM.Input,
+					99,
+					{
+						messageId: stopDraftId,
+						stopReason: "toolUse",
+						parts: [pendingCall("unsafe_tool", { tag: "x" }, "blocked_call")],
+					},
+				),
+			});
+			yield* events.publish(EventList.ExecutionStopping, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+			});
+			const defect = yield* events
+				.publish(EventList.ToolStarted, {
+					sessionId,
+					threadId,
+					timestamp: yield* DateTime.now,
+					messageId: stopDraftId,
+					callID: "blocked_call",
+					name: "unsafe_tool",
+					arguments: { tag: "x" },
+					replay: "unsafe",
+				})
+				.pipe(Effect.exit);
+			expect(Exit.isFailure(defect)).toBe(true);
+			expect(
+				Schema.is(Thread.RunStoppingError)(Cause.squash(Exit.isFailure(defect) ? defect.cause : Cause.empty)),
+			).toBe(true);
+		}).pipe(Effect.scoped, Effect.provide(runtime({ open, plugins: [testPlugin] })), Effect.runPromise);
+	});
+
+	it("healing an old stopped tool-calling draft does not charge thread.turns to a fresh run", async () => {
+		const entered = Deferred.makeUnsafe<void>();
+		const release = Deferred.makeUnsafe<void>();
+		let pauseFirst = true;
+
+		const testPlugin: Plugin = {
+			id: "test.healed.turns",
+			kind: "tool",
+			setup: (ctx) => {
+				ctx.plugin.tools.add(
+					Tool.register(
+						Tool.make({
+							name: "work",
+							description: "tool for healed draft turn-count test",
+							parameters: tagParams,
+							success: okResult,
+							handler: ({ tag }) =>
+								Effect.gen(function* () {
+									if (pauseFirst) {
+										pauseFirst = false;
+										yield* Deferred.succeed(entered, undefined);
+										yield* Deferred.await(release);
+									}
+									return { ok: tag };
+								}),
+						}),
+					),
+				);
+			},
+		};
+
+		let llmCalls = 0;
+		const open: LLM.Open = (input) =>
+			Effect.sync(() => {
+				llmCalls += 1;
+				const stream = createAssistantMessageEventStream();
+				const reply = assistant(input, llmCalls, {
+					stopReason: "toolUse",
+					parts: [pendingCall("work", { tag: `t${llmCalls}` }, `call_${llmCalls}`)],
+				});
+				stream.push({ type: "start", partial: reply });
+				stream.push({ type: "done", reason: "toolUse", message: reply });
+				return stream;
+			});
+
+		await Effect.gen(function* () {
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			// 1. Run 1 enters a tool call, shuts down cleanly (leaving the draft open), then the user
+			//    stops the cut-off idle thread so stop_seq and head advance past the open draft.
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("stopped run"),
+				delivery: "followUp",
+			});
+			yield* Deferred.await(entered);
+			expect(yield* control.interrupt(threadId, { reason: "shutdown", awaitSettlement: true })).toBe(true);
+			const oldDraft = Option.getOrThrow(yield* threads.draft(threadId));
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			expect(Option.isSome(yield* threads.draft(threadId))).toBe(true);
+
+			// 2. Configure maxTurns = 2 and start a fresh run for a new prompt.
+			//    Healing Run 1's old draft must not spend one of Run 2's 2 turns.
+			yield* events.publish(EventList.ThreadConfigured, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+				change: { maxTurns: 2 },
+			});
+			yield* control.run({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("fresh run"),
+				delivery: "followUp",
+			});
+
+			// Run 1 made 1 LLM call; Run 2 must get its full 2 tool-calling turns before hitting turn_limit.
+			expect(llmCalls).toBe(3);
+			const healed = (yield* threads.line(threadId)).find((e) => e.entry.id === oldDraft.entry.id)!;
+			expect(healed.entry.state).toBe("committed");
+			expect(healed.parts.map((p) => Option.getOrUndefined(p.status))).toEqual(["aborted"]);
+			const row = Option.getOrThrow(yield* threads.get(threadId));
+			expect(Option.getOrUndefined(row.runError)).toMatchObject({ _tag: "runFailed", reason: "turn_limit" });
+			expect(row.turns).toBe(0);
+		}).pipe(Effect.scoped, Effect.provide(runtime({ open, plugins: [testPlugin] })), Effect.runPromise);
+	});
 });
