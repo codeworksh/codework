@@ -32,6 +32,7 @@ const writeDef = Tool.define({
 	encodeContent: (success) => [{ type: "text", text: `Successfully wrote to ${success.path}` }],
 	encodeFailureContent: (failure) => [{ type: "text", text: failure.message }],
 	encodeDetails: () => undefined,
+	subject: ({ path }) => ({ path }),
 });
 
 /** Filesystem failures are the model's to see, as the backend reported them. */

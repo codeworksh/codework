@@ -93,6 +93,7 @@ const editDef = Tool.define({
 		patch,
 		...(firstChangedLine === undefined ? {} : { firstChangedLine }),
 	}),
+	subject: ({ path }) => ({ path }),
 });
 
 const fail = (message: string) => Effect.fail(new EditFailed({ message }));

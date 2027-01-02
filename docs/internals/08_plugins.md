@@ -79,15 +79,15 @@ A later `tools.add` with the same name replaces the earlier tool. `tools.update`
 
 `ToolExposure` ([tool.ts](../../packages/plugin/src/tool.ts)) decides where a tool is reachable:
 
-| Value      | Meaning                                                   |
-| ---------- | --------------------------------------------------------- |
-| `direct`   | Declared to the model every turn. The default.            |
-| `model`    | Declared every turn, never callable from other tools.     |
-| `deferred` | Off the wire until `toolsearch` loads it.                 |
-| `codemode` | For codemode scripts. Not callable until codemode exists. |
-| `hidden`   | Never reaches the model.                                  |
+| Value      | Meaning                                                                |
+| ---------- | ---------------------------------------------------------------------- |
+| `direct`   | Declared to the model every turn and callable from other tools. Default. |
+| `model`    | Declared every turn, never callable from other tools.                  |
+| `deferred` | Off the wire until `toolsearch` loads it; callable from other tools.   |
+| `codemode` | Never declared to the model; callable from other tools via `ToolCaller`. |
+| `hidden`   | Never reaches the model and never callable from other tools.           |
 
-`toolsearch` itself is `model`, because searching changes what the model is offered. A loaded deferred tool reaches the model as a transcript message, not in the request's `tools`, so loading one keeps the cached request prefix.
+`toolsearch` itself is `model`, because searching changes what the model is offered. A loaded deferred tool reaches the model as a transcript message, not in the request's `tools`, so loading one keeps the cached request prefix. Tools call other tools through `ToolCaller` (a `Context.Reference` in `@codeworksh/plugin`), running through the same executor pipeline and hooks (`ToolCallContext.caller = "tools"` with `parentCallId` and `rootCallId`). Nested calls emit ephemeral `session.tool.nested.*` events and leave a bounded `nestedCalls` summary on the outer model call's result instead of writing their own transcript rows.
 
 ### Explicit Failures
 

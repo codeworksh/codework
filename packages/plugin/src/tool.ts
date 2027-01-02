@@ -23,6 +23,10 @@ import type { ToolProgress } from "./tool/progress.ts";
 /** What the model reads next turn (the `content` side of content/details). */
 export type ModelContent = ReadonlyArray<Message.TextContent | Message.ImageContent>;
 
+/** Who invoked a tool call: the model or another tool via `ToolCaller`. */
+export const ToolCallerKind = Schema.Literals(["model", "tools"]);
+export type ToolCallerKind = typeof ToolCallerKind.Type;
+
 /** Per-call metadata handed to a handler instead of positional args. */
 export const ToolCallContext = Schema.Struct({
 	callID: Schema.String,
@@ -32,6 +36,12 @@ export const ToolCallContext = Schema.Struct({
 	modelId: Schema.optional(Schema.String),
 	/** Input modalities of the model the call answers, e.g. `["text", "image"]`. */
 	modelInput: Schema.optional(Schema.Array(Schema.Literals(["text", "image"]))),
+	/** Who invoked this call: the model or another tool via `ToolCaller`. */
+	caller: Schema.optional(ToolCallerKind),
+	/** Immediate calling tool's callID (e.g. "tc_1" or "tc_1/1") when `caller === "tools"`. */
+	parentCallId: Schema.optional(Schema.String),
+	/** Outermost model-issued transcript callID (e.g. "tc_1") when `caller === "tools"`. */
+	rootCallId: Schema.optional(Schema.String),
 });
 export type ToolCallContext = typeof ToolCallContext.Type;
 
@@ -46,6 +56,15 @@ export type ToolExposure = typeof ToolExposure.Type;
 /** Whether a tool is declared to the model every turn. Omitted exposure means `direct`. */
 export const declared = (def: { readonly exposure?: ToolExposure }): boolean =>
 	def.exposure === undefined || def.exposure === "direct" || def.exposure === "model";
+
+/** Whether another tool may invoke this tool via `ToolCaller`. `model` and `hidden` are excluded. */
+export const callable = (def: { readonly exposure?: ToolExposure }): boolean =>
+	def.exposure === undefined ||
+	def.exposure === "direct" ||
+	def.exposure === "codemode" ||
+	def.exposure === "deferred";
+
+export { ToolCaller, type IToolCaller, type NestedCallOptions, type NestedToolResult } from "./tool/caller.ts";
 
 /**
  * Whether an interrupted call may be re-executed after a host crash or shutdown.
@@ -102,6 +121,13 @@ export interface ToolDef<
 	 * success. Set it when `encodeContent` already carries the payload, so it is not stored twice.
 	 */
 	readonly encodeDetails?: (success: Success["Type"]) => unknown;
+	/**
+	 * Compact summary of what a nested call acted on (e.g. `{ path }` for file tools),
+	 * computed from validated params so it is kept even when large arguments are omitted
+	 * from nested call records and live events. Must be pure and serialize to <= 1,024 chars
+	 * of strict JSON; larger or invalid values are dropped.
+	 */
+	readonly subject?: (params: Params["Type"]) => Record<string, unknown>;
 }
 
 /** A handler: validated params + context → typed success or typed failure. */
@@ -151,6 +177,7 @@ interface DefineInput<
 	readonly encodeContent?: (success: Success["Type"]) => ModelContent;
 	readonly encodeFailureContent?: (failure: Failure["Type"]) => ModelContent;
 	readonly encodeDetails?: (success: Success["Type"]) => unknown;
+	readonly subject?: (params: Params["Type"]) => Record<string, unknown>;
 }
 
 /** Define a pure tool (handler attached later via {@link implement} or a toolkit). */

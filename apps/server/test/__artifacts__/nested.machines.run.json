@@ -1,0 +1,203 @@
+{
+	"fileLines": 900,
+	"orchestrateDetails": {
+		"wroteOk": true,
+		"helperOk": true,
+		"bashOk": true,
+		"deniedError": true,
+		"missingError": true
+	},
+	"nestedCalls": {
+		"complete": false,
+		"calls": [
+			{
+				"callID": "call_root/1",
+				"parentCallId": "call_root",
+				"name": "write",
+				"status": "completed",
+				"argumentsBytes": 11740,
+				"subject": {
+					"path": "nested-large.txt"
+				}
+			},
+			{
+				"callID": "call_root/2",
+				"parentCallId": "call_root",
+				"name": "codemode_read",
+				"status": "completed",
+				"arguments": {
+					"path": "nested-large.txt"
+				},
+				"subject": {
+					"path": "nested-large.txt"
+				}
+			},
+			{
+				"callID": "call_root/2/1",
+				"parentCallId": "call_root/2",
+				"name": "read",
+				"status": "completed",
+				"arguments": {
+					"path": "nested-large.txt"
+				},
+				"subject": {
+					"path": "nested-large.txt"
+				}
+			},
+			{
+				"callID": "call_root/3",
+				"parentCallId": "call_root",
+				"name": "bash",
+				"status": "completed",
+				"arguments": {
+					"command": "echo hello-from-nested-bash"
+				}
+			},
+			{
+				"callID": "call_root/4",
+				"parentCallId": "call_root",
+				"name": "model_only_check",
+				"status": "error",
+				"arguments": {},
+				"error": "Tool \"model_only_check\" can only be called by the model, not from other tools."
+			},
+			{
+				"callID": "call_root/5",
+				"parentCallId": "call_root",
+				"name": "missing_nested_tool",
+				"status": "error",
+				"arguments": {},
+				"error": "Unknown Tool: missing_nested_tool"
+			}
+		]
+	},
+	"liveLifecycle": [
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/1",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "write",
+			"argumentsBytes": 11740,
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/1",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "write",
+			"status": "completed",
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/2",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "codemode_read",
+			"arguments": {
+				"path": "nested-large.txt"
+			},
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/2/1",
+			"parentCallId": "call_root/2",
+			"rootCallId": "call_root",
+			"name": "read",
+			"arguments": {
+				"path": "nested-large.txt"
+			},
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/2/1",
+			"parentCallId": "call_root/2",
+			"rootCallId": "call_root",
+			"name": "read",
+			"status": "completed",
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/2",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "codemode_read",
+			"status": "completed",
+			"subject": {
+				"path": "nested-large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/3",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "bash",
+			"arguments": {
+				"command": "echo hello-from-nested-bash"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/3",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "bash",
+			"status": "completed"
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/4",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "model_only_check",
+			"arguments": {}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/4",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "model_only_check",
+			"status": "error",
+			"error": "Tool \"model_only_check\" can only be called by the model, not from other tools."
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "call_root/5",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "missing_nested_tool",
+			"arguments": {}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "call_root/5",
+			"parentCallId": "call_root",
+			"rootCallId": "call_root",
+			"name": "missing_nested_tool",
+			"status": "error",
+			"error": "Unknown Tool: missing_nested_tool"
+		}
+	],
+	"hasProgressEvents": true,
+	"durableToolEvents": [
+		"session.tool.started",
+		"session.tool.settled"
+	]
+}

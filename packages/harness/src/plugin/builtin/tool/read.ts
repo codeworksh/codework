@@ -85,6 +85,7 @@ const readDef = Tool.define({
 			: success.imageUnsupportedByModel !== undefined
 				? { imageUnsupportedByModel: success.imageUnsupportedByModel }
 				: undefined,
+	subject: ({ path }) => ({ path }),
 });
 
 const fail = (message: string) => Effect.fail(new ReadFailed({ message }));

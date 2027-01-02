@@ -359,6 +359,7 @@ export const layer = (options: Options = {}) =>
 				yield* Effect.uninterruptibleMask((restore) =>
 					Effect.gen(function* () {
 						const settled = new Set<string>();
+						const abortedNested = new Map<string, Message.NestedToolCalls>();
 						const handle = Effect.fn("Loop.handleTool")(function* (call: OpenToolCall) {
 							const def = snapshot.tools.defs.find((item) => item.name === call.name);
 							const replay: ToolReplay = def?.replay ?? "unsafe";
@@ -387,6 +388,7 @@ export const layer = (options: Options = {}) =>
 									messageId,
 									modelId: snapshot.resolvedModel.id,
 									modelInput: snapshot.resolvedModel.input,
+									sequential: snapshot.toolExecution === "sequential",
 									onProgress: (progress) =>
 										events
 											.publish(EventList.ToolProgress, {
@@ -398,6 +400,41 @@ export const layer = (options: Options = {}) =>
 												partial: progress.partial,
 											})
 											.pipe(Effect.asVoid),
+									nested: {
+										onStarted: (event) =>
+											Effect.flatMap(DateTime.now, (timestamp) =>
+												events.publish(EventList.ToolNestedStarted, {
+													timestamp,
+													sessionId: snapshot.sessionId,
+													threadId: snapshot.threadId,
+													messageId,
+													...event,
+												}),
+											).pipe(Effect.asVoid),
+										onProgress: (event) =>
+											Effect.flatMap(DateTime.now, (timestamp) =>
+												events.publish(EventList.ToolNestedProgress, {
+													timestamp,
+													sessionId: snapshot.sessionId,
+													threadId: snapshot.threadId,
+													messageId,
+													...event,
+												}),
+											).pipe(Effect.asVoid),
+										onSettled: (event) =>
+											Effect.flatMap(DateTime.now, (timestamp) =>
+												events.publish(EventList.ToolNestedSettled, {
+													timestamp,
+													sessionId: snapshot.sessionId,
+													threadId: snapshot.threadId,
+													messageId,
+													...event,
+												}),
+											).pipe(Effect.asVoid),
+										onInterrupted: (nestedCalls) => {
+											abortedNested.set(call.callID, nestedCalls);
+										},
+									},
 								})
 								.pipe(
 									Effect.catchCauseIf(
@@ -438,7 +475,7 @@ export const layer = (options: Options = {}) =>
 							for (const call of calls) {
 								if (settled.has(call.callID)) continue;
 								const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
-								yield* settle(abortedPart(call, now));
+								yield* settle(abortedPart(call, now, abortedNested.get(call.callID)));
 							}
 						}
 						const recovered = (yield* anyAbortedCall(messageId)) ? true : undefined;

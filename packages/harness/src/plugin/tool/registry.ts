@@ -39,6 +39,8 @@ const assertTool = (tool: RegisteredTool) => {
 		throw new Error(`Tool ${name}: prepareArguments must be a function`);
 	if (def.encodeDetails !== undefined && !Predicate.isFunction(def.encodeDetails))
 		throw new Error(`Tool ${name}: encodeDetails must be a function`);
+	if (def.subject !== undefined && !Predicate.isFunction(def.subject))
+		throw new Error(`Tool ${name}: subject must be a function`);
 	if (!Predicate.isFunction(tool.handler)) throw new Error(`Tool ${name}: handler must be a function`);
 };
 

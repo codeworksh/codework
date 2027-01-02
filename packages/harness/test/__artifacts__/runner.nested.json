@@ -1,0 +1,366 @@
+{
+	"withheldModelCall": {
+		"status": "error",
+		"details": {
+			"_tag": "ToolUnavailable",
+			"name": "withheld_direct"
+		}
+	},
+	"orchestrateResult": {
+		"wroteOk": true,
+		"helpedText": "helper-rewritten-by-hook",
+		"helperProgress": [
+			"reading large.txt"
+		],
+		"blockedError": true,
+		"modelOnlyText": "Tool \"model_only_tool\" can only be called by the model, not from other tools.",
+		"hiddenError": true,
+		"withheldText": "withheld:ok",
+		"missingError": true
+	},
+	"nestedCalls": {
+		"calls": [
+			{
+				"callID": "tc_orch/1",
+				"parentCallId": "tc_orch",
+				"name": "write",
+				"status": "completed",
+				"argumentsBytes": 12033,
+				"subject": {
+					"path": "large.txt"
+				},
+				"durationMs": 0
+			},
+			{
+				"callID": "tc_orch/2",
+				"parentCallId": "tc_orch",
+				"name": "codemode_helper",
+				"status": "completed",
+				"arguments": {
+					"path": "large.txt"
+				},
+				"subject": {
+					"path": "large.txt",
+					"kind": "helper"
+				},
+				"durationMs": 0
+			},
+			{
+				"callID": "tc_orch/2/1",
+				"parentCallId": "tc_orch/2",
+				"name": "read",
+				"status": "completed",
+				"arguments": {
+					"path": "large.txt"
+				},
+				"subject": {
+					"path": "large.txt"
+				},
+				"durationMs": 0
+			},
+			{
+				"callID": "tc_orch/3",
+				"parentCallId": "tc_orch",
+				"name": "blocked_tool",
+				"status": "error",
+				"arguments": {
+					"target": "secret"
+				},
+				"subject": {
+					"target": "secret"
+				},
+				"durationMs": 0,
+				"error": "Denied by policy"
+			},
+			{
+				"callID": "tc_orch/4",
+				"parentCallId": "tc_orch",
+				"name": "model_only_tool",
+				"status": "error",
+				"arguments": {},
+				"durationMs": 0,
+				"error": "Tool \"model_only_tool\" can only be called by the model, not from other tools."
+			},
+			{
+				"callID": "tc_orch/5",
+				"parentCallId": "tc_orch",
+				"name": "hidden_tool",
+				"status": "error",
+				"arguments": {},
+				"durationMs": 0,
+				"error": "Tool \"hidden_tool\" is not available in this thread."
+			},
+			{
+				"callID": "tc_orch/6",
+				"parentCallId": "tc_orch",
+				"name": "withheld_direct",
+				"status": "completed",
+				"arguments": {
+					"note": "ok"
+				},
+				"durationMs": 0
+			},
+			{
+				"callID": "tc_orch/7",
+				"parentCallId": "tc_orch",
+				"name": "does_not_exist",
+				"status": "error",
+				"arguments": {},
+				"durationMs": 0,
+				"error": "Unknown Tool: does_not_exist"
+			}
+		],
+		"complete": false
+	},
+	"liveNested": [
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/1",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "write",
+			"label": "write",
+			"argumentsBytes": 12033,
+			"subject": {
+				"path": "large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/1",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "write",
+			"status": "completed",
+			"isError": false,
+			"durationMs": 0,
+			"subject": {
+				"path": "large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/2",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "codemode_helper",
+			"label": "Codemode Helper",
+			"arguments": {
+				"path": "large.txt"
+			},
+			"subject": {
+				"path": "large.txt",
+				"kind": "helper"
+			}
+		},
+		{
+			"type": "session.tool.nested.progress",
+			"callID": "tc_orch/2",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"partial": {
+				"content": [
+					{
+						"type": "text",
+						"text": "reading large.txt"
+					}
+				]
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/2/1",
+			"parentCallId": "tc_orch/2",
+			"rootCallId": "tc_orch",
+			"name": "read",
+			"label": "read",
+			"arguments": {
+				"path": "large.txt"
+			},
+			"subject": {
+				"path": "large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/2/1",
+			"parentCallId": "tc_orch/2",
+			"rootCallId": "tc_orch",
+			"name": "read",
+			"status": "completed",
+			"isError": false,
+			"durationMs": 0,
+			"subject": {
+				"path": "large.txt"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/2",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "codemode_helper",
+			"status": "completed",
+			"isError": false,
+			"durationMs": 0,
+			"subject": {
+				"path": "large.txt",
+				"kind": "helper"
+			}
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/3",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "blocked_tool",
+			"arguments": {
+				"target": "secret"
+			},
+			"subject": {
+				"target": "secret"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/3",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "blocked_tool",
+			"status": "error",
+			"isError": true,
+			"durationMs": 0,
+			"subject": {
+				"target": "secret"
+			},
+			"error": "Denied by policy"
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/4",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "model_only_tool",
+			"arguments": {}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/4",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "model_only_tool",
+			"status": "error",
+			"isError": true,
+			"durationMs": 0,
+			"error": "Tool \"model_only_tool\" can only be called by the model, not from other tools."
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/5",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "hidden_tool",
+			"arguments": {}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/5",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "hidden_tool",
+			"status": "error",
+			"isError": true,
+			"durationMs": 0,
+			"error": "Tool \"hidden_tool\" is not available in this thread."
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/6",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "withheld_direct",
+			"arguments": {
+				"note": "ok"
+			}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/6",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "withheld_direct",
+			"status": "completed",
+			"isError": false,
+			"durationMs": 0
+		},
+		{
+			"type": "session.tool.nested.started",
+			"callID": "tc_orch/7",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "does_not_exist",
+			"arguments": {}
+		},
+		{
+			"type": "session.tool.nested.settled",
+			"callID": "tc_orch/7",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"name": "does_not_exist",
+			"status": "error",
+			"isError": true,
+			"durationMs": 0,
+			"error": "Unknown Tool: does_not_exist"
+		}
+	],
+	"hookTrace": [
+		{
+			"hook": "before",
+			"toolName": "orchestrate",
+			"callID": "tc_orch",
+			"caller": "model"
+		},
+		{
+			"hook": "before",
+			"toolName": "codemode_helper",
+			"callID": "tc_orch/2",
+			"caller": "tools",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch"
+		},
+		{
+			"hook": "after",
+			"toolName": "codemode_helper",
+			"callID": "tc_orch/2",
+			"caller": "tools",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch",
+			"status": "completed"
+		},
+		{
+			"hook": "before",
+			"toolName": "blocked_tool",
+			"callID": "tc_orch/3",
+			"caller": "tools",
+			"parentCallId": "tc_orch",
+			"rootCallId": "tc_orch"
+		},
+		{
+			"hook": "after",
+			"toolName": "orchestrate",
+			"callID": "tc_orch",
+			"caller": "model",
+			"nestedCount": 8
+		}
+	],
+	"durableToolEvents": [
+		"session.tool.started.1",
+		"session.tool.settled.1",
+		"session.tool.started.1",
+		"session.tool.settled.1"
+	],
+	"storedToolPartCallIds": [
+		"tc_withheld",
+		"tc_orch"
+	]
+}

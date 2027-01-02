@@ -1,7 +1,7 @@
 /* @effect-diagnostics nodeBuiltinImport:off -- a CodeWork server run as its own process by the sync suite. */
 import { createAssistantMessageEventStream, type Message } from "@codeworksh/aikit";
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Clock, Effect, Layer } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
 import { HttpRouter } from "effect/http";
 import { RpcSerialization } from "effect/rpc";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -23,6 +23,11 @@ import * as Registration from "../../../../packages/codework/src/server/registra
 import * as Server from "../../../../packages/codework/src/server/server.ts";
 import { Control, Harness } from "../../../../packages/harness/src/effect.ts";
 import { bashPlugin } from "../../../../packages/harness/src/plugin/builtin/tool/bash.ts";
+import { readPlugin } from "../../../../packages/harness/src/plugin/builtin/tool/read.ts";
+import { writePlugin } from "../../../../packages/harness/src/plugin/builtin/tool/write.ts";
+import { define as definePlugin } from "../../../../packages/harness/src/plugin/plugin.ts";
+import { ToolProgress } from "../../../../packages/harness/src/tool/progress.ts";
+import * as Tool from "../../../../packages/harness/src/tool/tool.ts";
 import * as DaytonaDriver from "../../../../packages/harness/src/sandboxes/daytona/index.ts";
 
 /*
@@ -98,6 +103,99 @@ const assistant: typeof scriptedAssistant = (input, index, overrides) =>
 		...overrides,
 	});
 
+const nestedFixtureEnabled = process.env.CODEWORK_FIXTURE_NESTED === "1";
+
+const nestedModeOf = (input: LLM.Input): "run" | "interrupt" | "crash" | undefined => {
+	if (!nestedFixtureEnabled) return undefined;
+	const text = promptOf(input);
+	const mode = /^nested-(run|interrupt|crash)$/.exec(text)?.[1] as "run" | "interrupt" | "crash" | undefined;
+	if (mode === undefined) return undefined;
+	const messages = input.context.messages;
+	const last = messages.findLastIndex((message) => message.role === "user");
+	if (messages.slice(last + 1).some((message) => message.role === "assistant")) return undefined;
+	return mode;
+};
+
+const nestedFixturePlugin = definePlugin({
+	id: "fixture.tool.nested",
+	kind: "tool",
+	setup: (ctx) => {
+		ctx.plugin.tools.add(
+			Tool.register(
+				Tool.make({
+					name: "codemode_read",
+					label: "Codemode Read",
+					description: "Reads a file via nested read tool",
+					exposure: "codemode",
+					parameters: Schema.Struct({ path: Schema.String }),
+					success: Schema.String,
+					subject: ({ path }) => ({ path }),
+					handler: ({ path }) =>
+						Effect.gen(function* () {
+							const progress = yield* ToolProgress;
+							yield* progress.report({ content: [{ type: "text", text: `codemode reading ${path}` }] });
+							const caller = yield* Tool.ToolCaller;
+							const res = yield* caller.execute("read", { path });
+							return res.isError ? "read-error" : "read-ok";
+						}),
+				}),
+			),
+		);
+		ctx.plugin.tools.add(
+			Tool.register(
+				Tool.make({
+					name: "model_only_check",
+					description: "Only callable by the model",
+					exposure: "model",
+					parameters: Schema.Struct({}),
+					success: Schema.String,
+					handler: () => Effect.succeed("model-only"),
+				}),
+			),
+		);
+		ctx.plugin.tools.add(
+			Tool.register(
+				Tool.make({
+					name: "orchestrate_nested",
+					label: "Orchestrate Nested",
+					description: "Runs real nested tool calls on the host",
+					parameters: Schema.Struct({ mode: Schema.Literals(["run", "interrupt", "crash"]) }),
+					success: Schema.Record(Schema.String, Schema.Unknown),
+					handler: ({ mode }) =>
+						Effect.gen(function* () {
+							const caller = yield* Tool.ToolCaller;
+							if (mode === "run") {
+								const large = "nested-line\n".repeat(900); // > 8 KiB
+								const wrote = yield* caller.execute("write", { path: "nested-large.txt", content: large });
+								const helper = yield* caller.execute("codemode_read", { path: "nested-large.txt" });
+								const ran = yield* caller.execute("bash", { command: "echo hello-from-nested-bash" });
+								const denied = yield* caller.execute("model_only_check");
+								const missing = yield* caller.execute("missing_nested_tool");
+								return {
+									wroteOk: !wrote.isError,
+									helperOk: !helper.isError,
+									bashOk: !ran.isError,
+									deniedError: denied.isError,
+									missingError: missing.isError,
+								};
+							}
+							if (mode === "interrupt") {
+								yield* caller.execute("bash", { command: "echo before-interrupt" });
+								yield* caller.execute("bash", {
+									command: "echo $$ > interrupt.pid && echo interrupt-ready && exec sleep 60",
+								});
+								return { mode };
+							}
+							yield* caller.execute("bash", { command: "echo before-crash" });
+							yield* caller.execute("bash", { command: "echo crash-ready && exec sleep 5" });
+							return { mode };
+						}),
+				}),
+			),
+		);
+	},
+});
+
 // Ids unique across restarts of this process: entry ids are the reply's message ids.
 let count = 0;
 const scripted: LLM.Open = (input, signal) =>
@@ -106,6 +204,30 @@ const scripted: LLM.Open = (input, signal) =>
 		const index = count;
 		const messageId = `assistant_${process.pid}_${index}`;
 		const text = promptOf(input);
+		const nestedMode = nestedModeOf(input);
+		if (nestedMode !== undefined || (nestedFixtureEnabled && /^nested-(run|interrupt|crash)$/.test(text))) {
+			const reply =
+				nestedMode === undefined
+					? assistant(input, index, { messageId, parts: [{ type: "text", text: "done" }] })
+					: assistant(input, index, {
+							messageId,
+							stopReason: "toolUse",
+							parts: [
+								{
+									type: "toolCall" as const,
+									callID: `call_${process.pid}_${index}_0`,
+									name: "orchestrate_nested",
+									arguments: { mode: nestedMode },
+									status: "pending" as const,
+									time: { start: index, end: index },
+								},
+							],
+						});
+			const stream = createAssistantMessageEventStream();
+			stream.push({ type: "start", partial: reply });
+			stream.push({ type: "done", reason: nestedMode === undefined ? "stop" : "toolUse", message: reply });
+			return stream;
+		}
 		const commands = bashCommandsOf(input);
 		if (
 			commands !== undefined ||
@@ -179,8 +301,14 @@ const scripted: LLM.Open = (input, signal) =>
 
 // A remote sandbox driver when this machine was given its credentials.
 const sandboxes = process.env.DAYTONA_API_KEY?.trim() ? [DaytonaDriver.make()] : [];
-// Only the bash tool: the scripted model's `bash <command>` prompts call it, and nothing else varies the prompt.
-const harness = { home, hostCwd: home, plugins: [bashPlugin], llm: scripted, sandboxes };
+// Only the bash tool by default: `CODEWORK_FIXTURE_NESTED=1` adds the nested fixture tools.
+const harness = {
+	home,
+	hostCwd: home,
+	plugins: nestedFixtureEnabled ? [bashPlugin, readPlugin, writePlugin, nestedFixturePlugin] : [bashPlugin],
+	llm: scripted,
+	sandboxes,
+};
 
 const named = process.env.CODEWORK_FIXTURE_HOST ?? "Fixture";
 const identity =
