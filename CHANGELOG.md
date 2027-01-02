@@ -6,6 +6,63 @@ This file is the canonical source for unreleased changes and published release n
 
 - Add in-progress work under `## [Unreleased]`.
 
+## [@codeworksh/cli@0.19.0] - 2027-01-02
+
+### Added
+
+- Added `--max-turns <n>` to `codework run` (both in-process and `--server`, with `-1` to disable an inherited limit), wired `maxTurns` through RPC (`session.create`, `thread.configure`, thread summaries), and aligned in-process `RunFailed` exit codes and error formatting with `--server`.
+- Added `--capability <chat|decision|image|all>` to `codework models` and error formatting for unsupported model capabilities.
+
+### Fixed
+
+- Settled `codework run --server` on its own run's outcome using durable log attribution so follow-up prompts queued behind it never bleed into an earlier caller's output or exit code.
+- Hardened OAuth connectors and loopback callbacks: added SQLite `IMMEDIATE`-transaction CAS and single-flight coalescing on vault token refreshes, failed closed on revoked/expired/errored credentials without silently falling back to another account, validated `enterpriseUrl` and loopback callback targets, drained in-flight vault refreshes on shutdown, and redacted sensitive OAuth error bodies.
+- Preserved `--cwd` as `hostDir` for local `codework worktree create`.
+
+## [@codeworksh/harness@0.19.0] - 2027-01-02
+
+### Added
+
+- Added durable per-run tool-calling turn limits (`maxTurns` across runtime overrides, thread `agent` config, and `settings.jsonc`; inherited on fork, `-1` disables, `null` clears), durable output-limit truncation tracking across restarts, durable `session.tool.started` events with per-tool `replay` (`"safe"` / `"unsafe"`, with `toolsearch` marked `"safe"`), and crash/shutdown recovery that resumes never-started and replay-safe tool calls (`5_loop_durability` migration).
+- Added capability-based `decision` and `image` model support via host-backed `ctx.models` for plugins, keeping chat pickers and runs isolated to `chat`-capable models and persisting non-chat usage/cost in `multimodal_usage` (`3_multimodal_usage` migration).
+
+### Fixed
+
+- Closed the stop-start race with durable `run_started_seq` and `stop_seq` positions (`4_thread_stop_seq` migration), atomic `ExpectedStopSeq` / `ExpectedIdle` guards, `beforeInterrupt` stop commits ahead of fiber interruption, `shutdown`-to-`user` stop upgrades, and `RunStoppingError` checks on tool starts.
+- Ended each run as soon as a turn produces a final answer (`ExecutionSucceeded` clearing the park watermark unless stopped) so queued follow-ups run and settle in their own runs.
+- Hardened crash recovery and shell execution: required `run_state = 'running'` in backoff sleep checks so startup crashes count toward `restartLimit`, preserved open drafts across clean shutdown during `state.snapshot`, avoided charging `thread.turns` when healing superseded drafts, and cleaned up buffered `bash` processes before fiber interruption.
+- Hardened git worktree operations and interactive terminals against argument injection, symlink traversal, unsafe fallback removals, concurrent lifecycle races, unbounded PTY queues, and Host/Daytona PTY close deadlocks.
+- Hardened `DaemonHost`, `SandboxController.hold`, the `files` space daemon, Daytona v2 status/symlink/timeout handling, MCP teardown/schema declarability/loopback callbacks, and OAuth `AbortSignal` / origin-binding checks.
+
+## [@codeworksh/plugin@0.13.0] - 2027-01-02
+
+### Added
+
+- Exposed `ctx.models` (`list`, `available`, `get`, `complete`, `decide`, `generateImages`) on `SharedPluginContext` so plugins can discover and invoke chat, decision, and image models without handling credentials.
+- Added `ToolReplay` (`"safe" | "unsafe"`) on `ToolDef` and `maxTurns` (`MaxTurns`) on `Settings.Patch` and `Settings.Info`.
+
+### Fixed
+
+- Hardened remote sandbox filesystem helpers: preserved stdout errors when stderr is empty, narrowed parent-creation retries to missing-path errors, rejected directories (`EISDIR`) and surfaced `EACCES` in `readBytesViaShell`, and guarded dangling symlinks in `realpath`.
+
+## [@codeworksh/schema@0.8.0] - 2027-01-02
+
+### Added
+
+- Added shared `Capability`, multimodal error types (`UnsupportedCapabilityError`, `UnsupportedInputError`, `UnsupportedOptionError`, `InvalidModelInputError`, `ModelNotFoundError`, `ProviderError`), and custom-provider capability/image-pricing fields in `@codeworksh/schema/model`.
+- Added `"turn_limit"` to `RunFailedReason`, `MaxTurns` (`-1` or positive integer), and `maxTurns` on `ThreadFields` and `RuntimeConfig`, plus `runStartedSeq` / `stopSeq` on thread run state.
+
+## [@codeworksh/aikit@0.18.0] - 2027-01-02
+
+### Added
+
+- Added `decision` (`decide()`) and `image` (`generateImages()`) model capabilities, modality-aware cost calculation (`imageInput` / `imageOutput`, `reportedCostUsd`), `getModels({ capability })` filtering, and `--capabilities` support in `modelgen`.
+- Added in-place mid-conversation tool additions and mid-conversation system message support for Kimi K3 on `@ai-sdk/openai-compatible` (`supportsMidConvoToolAdditions`) to preserve prompt cache prefixes.
+
+### Fixed
+
+- Hardened credential origin binding across custom `baseURL` overrides, scoped `authToken` detection to `@ai-sdk/anthropic`, validated Copilot/GitHub Enterprise HTTPS endpoints, added a default timeout on Codex token refreshes, and refreshed the offline `baseline.json` catalog.
+
 ## [@codeworksh/cli@0.18.1] - 2026-12-29
 
 ### Fixed
