@@ -17,7 +17,6 @@
 		"check:packages": "vp run -r check",
 		"dev:cli": "vp run --filter @codeworksh/cli start",
 		"dev:desktop": "vp run --filter @codeworksh/desktop dev",
-		"dev:www": "vp run --filter @codeworksh/www dev",
 		"knip": "knip",
 		"knip:check": "node scripts/knip-check.mjs",
 		"lint": "vp lint",

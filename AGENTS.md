@@ -149,7 +149,6 @@ Most code changes don't need a doc change; people and agents can read the code. 
 - `packages/schema` - schemas shared across packages: ids, projects, spaces, locations, events, sandbox instances, the host's RPC contract, Relay and signed machine requests. Browser-safe, published, one subpath per module.
 - `apps/desktop` - the Electron app. `apps/server` is its app server, `apps/web` its UI, `apps/ui` its shared UI primitives, `apps/contract` the RPC contract between them, and `apps/widget` the widget SDK.
 - `infra/relay` - Relay, the cloud API for accounts, workspaces and machines. `infra/catalog` serves the model catalog, `infra/mail` renders and sends invite emails, and `infra/iroh` holds managed `iroh-relay` configuration.
-- `sites/www` - the public marketing site (excluded from default CI checks).
 - `extras/` - example third-party plugins, handy as templates.
 - `packages/tui` - paused. It stays in the tree but outside the workspace, so nothing checks, builds or publishes it.
 - `.repos/` - vendored reference repos, read-only. Read them for ideas and idioms (Effect 4 lives in `.repos/effect`, start with its `LLMS.md`), but never edit or import from them.
