@@ -796,9 +796,10 @@ export const layer = (options: Options = {}) =>
 										: `The host stopped before attempt ${stored} was sent`,
 								};
 				// When recovering a tool-calling or truncated draft (`carried === undefined`) that was NOT
-				// stopped by the user (`draft.entry.seq > stopSeq`), keep it open until `state.snapshot`
-				// finishes so `resumeDraft` can finish pending/replayable tool calls (and a crash during
-				// `state.snapshot` still counts toward `restartLimit`). Any other non-carried draft is healed now.
+				// superseded by a user stop or earlier run failure (`draft.entry.seq > stopSeq && > head`),
+				// keep it open until `state.snapshot` finishes so `resumeDraft` can finish pending/replayable
+				// tool calls (and a crash during `state.snapshot` still counts toward `restartLimit`). Any
+				// other non-carried draft is healed now.
 				let pendingDraft:
 					| { readonly draft: Thread.HydratedEntry; readonly decoded: Message.AssistantMessage }
 					| undefined;
@@ -807,7 +808,8 @@ export const layer = (options: Options = {}) =>
 						input.recovered === true &&
 						Option.isSome(openDraft) &&
 						threadRow !== undefined &&
-						openDraft.value.entry.seq > threadRow.stopSeq
+						openDraft.value.entry.seq > threadRow.stopSeq &&
+						openDraft.value.entry.seq > threadRow.head
 					) {
 						const decoded = yield* decodeDraft(openDraft.value);
 						if (hasToolCalls(decoded) && (decoded.stopReason === "toolUse" || decoded.stopReason === "length")) {

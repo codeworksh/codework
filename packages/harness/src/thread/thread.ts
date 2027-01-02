@@ -867,7 +867,7 @@ export const layer = Layer.effect(
 		const commit = Effect.fn("Thread.commit")(
 			function* (input: EndAssistant) {
 				const now = yield* epochNow;
-				const rows = yield* sql`
+				const rows = yield* sql<{ readonly seq: number }>`
 				UPDATE entry SET state = 'committed', committed_seq = ${input.seq}, updated_at = ${now}, rev = ${yield* store.rev}
 				WHERE id = ${input.id}
 					AND thread_id = ${input.threadId}
@@ -876,15 +876,19 @@ export const layer = Layer.effect(
 					AND NOT EXISTS (
 						SELECT 1 FROM part WHERE entry_id = ${input.id} AND status IN ('pending', 'running')
 					)
-				RETURNING id
+				RETURNING seq
 			`;
 				if (rows.length !== 1) return yield* Effect.die(`commit requires a fully-settled draft ${input.id}`);
+				const entrySeq = rows[0]!.seq;
 				const hasTools = yield* sql`
 					SELECT 1 FROM part WHERE entry_id = ${input.id} AND type = 'toolCall' LIMIT 1
 				`;
 				if (hasTools.length > 0) {
+					// Only drafts created after the last stop/failure belong to the current (or resumed) run;
+					// healing an older stopped/failed draft at the start of a fresh run must not spend its turns.
 					yield* sql`
-						UPDATE thread SET turns = turns + 1, rev = ${yield* store.rev} WHERE id = ${input.threadId}
+						UPDATE thread SET turns = turns + 1, rev = ${yield* store.rev}
+						WHERE id = ${input.threadId} AND stop_seq < ${entrySeq} AND head < ${entrySeq}
 					`;
 				}
 				yield* usage.record(input.id);

@@ -3113,4 +3113,95 @@ describe("runner loop — turn limit, durable truncation, and tool-batch crash r
 			).toBe(true);
 		}).pipe(Effect.scoped, Effect.provide(runtime({ open, plugins: [testPlugin] })), Effect.runPromise);
 	});
+
+	it("healing an old stopped tool-calling draft does not charge thread.turns to a fresh run", async () => {
+		const entered = Deferred.makeUnsafe<void>();
+		const release = Deferred.makeUnsafe<void>();
+		let pauseFirst = true;
+
+		const testPlugin: Plugin = {
+			id: "test.healed.turns",
+			kind: "tool",
+			setup: (ctx) => {
+				ctx.plugin.tools.add(
+					Tool.register(
+						Tool.make({
+							name: "work",
+							description: "tool for healed draft turn-count test",
+							parameters: tagParams,
+							success: okResult,
+							handler: ({ tag }) =>
+								Effect.gen(function* () {
+									if (pauseFirst) {
+										pauseFirst = false;
+										yield* Deferred.succeed(entered, undefined);
+										yield* Deferred.await(release);
+									}
+									return { ok: tag };
+								}),
+						}),
+					),
+				);
+			},
+		};
+
+		let llmCalls = 0;
+		const open: LLM.Open = (input) =>
+			Effect.sync(() => {
+				llmCalls += 1;
+				const stream = createAssistantMessageEventStream();
+				const reply = assistant(input, llmCalls, {
+					stopReason: "toolUse",
+					parts: [pendingCall("work", { tag: `t${llmCalls}` }, `call_${llmCalls}`)],
+				});
+				stream.push({ type: "start", partial: reply });
+				stream.push({ type: "done", reason: "toolUse", message: reply });
+				return stream;
+			});
+
+		await Effect.gen(function* () {
+			const control = yield* Control.Service;
+			const events = yield* Event.Service;
+			const threads = yield* Thread.Service;
+			const { sessionId, threadId } = yield* seedSession();
+
+			// 1. Run 1 enters a tool call, shuts down cleanly (leaving the draft open), then the user
+			//    stops the cut-off idle thread so stop_seq and head advance past the open draft.
+			yield* control.prompt({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("stopped run"),
+				delivery: "followUp",
+			});
+			yield* Deferred.await(entered);
+			expect(yield* control.interrupt(threadId, { reason: "shutdown", awaitSettlement: true })).toBe(true);
+			const oldDraft = Option.getOrThrow(yield* threads.draft(threadId));
+			expect(yield* control.interrupt(threadId, { reason: "user" })).toBe(true);
+			expect(Option.isSome(yield* threads.draft(threadId))).toBe(true);
+
+			// 2. Configure maxTurns = 2 and start a fresh run for a new prompt.
+			//    Healing Run 1's old draft must not spend one of Run 2's 2 turns.
+			yield* events.publish(EventList.ThreadConfigured, {
+				sessionId,
+				threadId,
+				timestamp: yield* DateTime.now,
+				change: { maxTurns: 2 },
+			});
+			yield* control.run({
+				sessionId,
+				threadId,
+				prompt: PromptSchema.Prompt.fromText("fresh run"),
+				delivery: "followUp",
+			});
+
+			// Run 1 made 1 LLM call; Run 2 must get its full 2 tool-calling turns before hitting turn_limit.
+			expect(llmCalls).toBe(3);
+			const healed = (yield* threads.line(threadId)).find((e) => e.entry.id === oldDraft.entry.id)!;
+			expect(healed.entry.state).toBe("committed");
+			expect(healed.parts.map((p) => Option.getOrUndefined(p.status))).toEqual(["aborted"]);
+			const row = Option.getOrThrow(yield* threads.get(threadId));
+			expect(Option.getOrUndefined(row.runError)).toMatchObject({ _tag: "runFailed", reason: "turn_limit" });
+			expect(row.turns).toBe(0);
+		}).pipe(Effect.scoped, Effect.provide(runtime({ open, plugins: [testPlugin] })), Effect.runPromise);
+	});
 });
